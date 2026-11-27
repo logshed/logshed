@@ -363,7 +363,7 @@ Migration v3 constitutes the complete schema upgrade from LogShed v1.2.0 to v1.3
 
 ### 2.3a Schema Migration v4 (LogShed 1.4.0)
 
-One step for the whole 1.4.0 release: later 1.4.0 changes add to it until 1.4.0 ships. Its backup leaves the logs out (`MIGRATION_NEEDS[4]`: `backup_without_logs`, 16 MiB `extra_space`), because it changes no log row; an install coming from 1.2.x also runs v3 and so gets a full backup.
+The one upgrade step of the 1.4.0 release, frozen since it shipped: a later schema change is a new step, never an edit to v4. Its backup leaves the logs out (`MIGRATION_NEEDS[4]`: `backup_without_logs`, 16 MiB `extra_space`), because it changes no log row; an install coming from 1.2.x also runs v3 and so gets a full backup.
 - **Stored secrets re-encrypted:** every stored secret moves from the single pre-1.4.0 key to the stored-secrets key ([security.md](security.md), section 7): `system_settings.value` where `is_encrypted = 1`, `notification_channels.url` and `docker_endpoints.client_key` (empty values are skipped). A value already under the new key is left as it is. A value neither key reads was already unusable: it is left as it is and a `WARNING` names its table, column and row (never the value). The rewrite runs inside the step's transaction, so a failure part way leaves every value and `user_version` as they were; it runs after the backup before the upgrade, which therefore holds the old values. A new database has nothing to re-encrypt and does not read the key.
 
 - **The list of day files:** new logs are stored in one file per UTC day (section 2.3c). v4 adds the file list to `logs.db` and lists the `logs` table every earlier version wrote as its `legacy` entry, without touching its rows or making a day file:
