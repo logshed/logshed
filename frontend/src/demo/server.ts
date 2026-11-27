@@ -8,7 +8,7 @@ import { makeHistory, makeLog } from './generator.ts';
 import * as store from './store.ts';
 import { FOLLOW_UPS, pickDiagnosis } from './aiAnswers.ts';
 
-export const DEMO_VERSION = '1.3.1';
+export const DEMO_VERSION = '1.4.0';
 const MAX_LOGS = 20000;
 
 const logs: LogEntry[] = makeHistory();
