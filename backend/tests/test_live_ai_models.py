@@ -226,15 +226,15 @@ async def test_live_openrouter_models():
 
 @pytest.mark.asyncio
 # Free models only, so the maintainer's free-tier key can run these (2026-11-16, no end date):
-# particle-1 can stop reasoning (off is none); ernie-5.5-flash-preview always reasons and lists only
-# high, so off asks for high, the nearest effort it lists. (inkling-2-small, also free, refused with
-# 403 "not available in your region" on 2026-11-16.)
+# both can stop reasoning (off is none). ernie-5.5-flash-preview always reasoned and listed only high
+# until OpenRouter listed none for it (2026-11-30), so no free model now covers one that must reason.
+# (inkling-2-small, also free, refused with 403 "not available in your region" on 2026-11-16.)
 @pytest.mark.parametrize(
     "model, thinking_level, effort",
     [
         ("particle-ai/particle-1:free", "off", "none"),
         ("particle-ai/particle-1:free", "high", "high"),
-        ("baidu/ernie-5.5-flash-preview:free", "off", "high"),
+        ("baidu/ernie-5.5-flash-preview:free", "off", "none"),
     ],
 )
 async def test_live_openrouter_runs_an_analysis(model, thinking_level, effort, caplog):
