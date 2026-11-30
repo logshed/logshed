@@ -14,6 +14,7 @@ from unittest.mock import patch
 from app.api.deps import run_db_query
 from app.core.migrations import run_migrations
 from tests.db_helpers import stored_logs
+from tests.wait_helpers import wait_until
 from app.core import pipeline as pipeline_mod
 from app.core.pipeline import (
     InternalLogHandler,
@@ -130,11 +131,7 @@ class TestMultilineAssembly:
         await asm.feed("s1:app", entry)
 
         q = get_queue()
-        for _ in range(100):
-            if not q.empty():
-                break
-            await asyncio.sleep(0.01)
-        assert not q.empty()
+        await wait_until(lambda: not q.empty())
         item = q.get_nowait()
         assert item["message"] == "single line"
 
@@ -501,12 +498,7 @@ class TestQueueConsumer:
 
         consumer_task = asyncio.create_task(consumer.run())
 
-        for _ in range(20):
-            if q.empty():
-                break
-            await asyncio.sleep(0.05)
-
-        assert q.empty()
+        await wait_until(q.empty)
         await consumer.stop()
         await consumer_task
 
@@ -565,10 +557,7 @@ class TestQueueConsumer:
         consumer_task = asyncio.create_task(consumer.run())
 
         # Allow consumer to reach batch deadline (2.0s) and retry to succeed
-        for _ in range(50):
-            if attempts >= 3:
-                break
-            await asyncio.sleep(0.1)
+        await wait_until(lambda: attempts >= 3)
 
         await consumer.stop()
         await consumer_task
@@ -603,23 +592,14 @@ class TestQueueConsumer:
         consumer_task = asyncio.create_task(consumer.run())
 
         # Wait for the first insert failure
-        for _ in range(35):
-            if attempts >= 1:
-                break
-            await asyncio.sleep(0.1)
-
-        assert attempts >= 1
+        await wait_until(lambda: attempts >= 1)
 
         # While consumer is retrying batch 1, enqueue a second item
         q.put_nowait(_make_entry(message="batch_2_msg"))
 
         # Let the consumer retry batch 1 a few more times
         first_retry = attempts
-        for _ in range(100):
-            if attempts >= first_retry + 3:
-                break
-            await asyncio.sleep(0.01)
-        assert attempts >= first_retry + 3
+        await wait_until(lambda: attempts >= first_retry + 3)
 
         # batch_2_msg must NOT have been popped/drained from queue
         assert q.qsize() == 1
@@ -763,12 +743,7 @@ class TestQueueConsumer:
 
         consumer_task = asyncio.create_task(consumer.run())
 
-        for _ in range(20):
-            if q.empty():
-                break
-            await asyncio.sleep(0.05)
-
-        assert q.empty()
+        await wait_until(q.empty)
         await consumer.stop()
         await consumer_task
 
@@ -1087,7 +1062,7 @@ class TestKeyedMultilineAssemblerLimits:
 
         await asm.feed("s1:radarr", _make_entry(message=""))
         await asm.feed("s1:radarr", _make_entry(message="   "))
-        await asyncio.sleep(0.03)
+        await asm.flush_all()
 
         assert q.empty()
 
@@ -1175,9 +1150,7 @@ class TestKeyedMultilineAssemblerLimits:
         q = get_queue()
 
         await asm.feed("stream1:app", _make_entry(message="stream 1 line 1"))
-        await asyncio.sleep(0.01)
         await asm.feed("stream2:app", _make_entry(message="stream 2 line 1"))
-        await asyncio.sleep(0.01)
         await asm.feed("stream3:app", _make_entry(message="stream 3 line 1"))
         assert q.empty()
 
@@ -1190,26 +1163,42 @@ class TestKeyedMultilineAssemblerLimits:
     @pytest.mark.asyncio
     async def test_hard_lifetime_forces_flush_despite_continuous_feed(self):
         """Continuous continuation lines within debounce cannot postpone flush past max_stream_lifetime."""
-        asm = KeyedMultilineAssembler(flush_timeout=0.2, max_stream_lifetime=0.15)
+        asm = KeyedMultilineAssembler(flush_timeout=10.0, max_stream_lifetime=0.15)
         q = get_queue()
 
         # Start stream
         await asm.feed("s1:app", _make_entry(message="Traceback (most recent call last):"))
         assert q.empty()
 
-        # Feed continuation after 0.08s (before flush_timeout of 0.2s)
-        await asyncio.sleep(0.08)
+        # The stream started 0.08 s ago: within max_stream_lifetime (0.15 s), so it stays open
+        asm._stream_start_times["s1:app"] -= 0.08
         await asm.feed("s1:app", _make_entry(message="  line 1"))
         assert q.empty()
 
-        # Feed continuation after total 0.16s (exceeding max_stream_lifetime of 0.15s)
-        await asyncio.sleep(0.08)
+        # 0.16 s ago: past max_stream_lifetime, so the next line flushes it
+        asm._stream_start_times["s1:app"] -= 0.08
         await asm.feed("s1:app", _make_entry(message="  line 2"))
 
         # Stream must have been flushed due to max_stream_lifetime expiration
         assert not q.empty()
         item = q.get_nowait()
         assert "Traceback (most recent call last):" in item["message"]
+
+    @pytest.mark.asyncio
+    async def test_flush_deadline_is_capped_at_the_stream_lifetime(self):
+        """A line late in a stream's life sets its flush for the end of that life, not flush_timeout away."""
+        asm = KeyedMultilineAssembler(flush_timeout=10.0, max_stream_lifetime=0.15)
+        q = get_queue()
+        loop = asyncio.get_running_loop()
+        await asm.feed("s1:app", _make_entry(message="Traceback (most recent call last):"))
+        # The stream started 0.10 s ago, so 0.05 s of its life is left
+        asm._stream_start_times["s1:app"] -= 0.10
+        fed_at = loop.time()
+        await asm.feed("s1:app", _make_entry(message="  line 1"))
+        assert q.empty()
+        assert asm._flush_deadlines["s1:app"] <= fed_at + 0.05 + 0.01
+        await wait_until(lambda: not q.empty())
+        assert q.get_nowait()["message"].count("\n") == 1
 
     @pytest.mark.asyncio
     async def test_continuation_check_matches_the_joined_buffer_text(self):
@@ -1278,7 +1267,7 @@ class TestKeyedMultilineAssemblerLimits:
             assert asm._timers["s1:app"] is timer
         assert [q.get_nowait()["message"] for _ in range(20)] == ["first"] + [f"line {n}" for n in range(19)]
         # The last line still flushes on time, and the timer ends with it
-        await asyncio.sleep(0.12)
+        await wait_until(lambda: not q.empty())
         assert q.get_nowait()["message"] == "line 19"
         assert asm._timers == {} and asm._flush_deadlines == {}
 
@@ -1287,14 +1276,26 @@ class TestKeyedMultilineAssemblerLimits:
         """A stream flushes flush_timeout after its last line, however many lines came before."""
         asm = KeyedMultilineAssembler(flush_timeout=0.06)
         q = get_queue()
+        loop = asyncio.get_running_loop()
         await asm.feed("s1:app", _make_entry(message="Traceback (most recent call last):"))
+        deadline = asm._flush_deadlines["s1:app"]
         for line in ("  File a", "  File b", "  File c"):
-            await asyncio.sleep(0.03)
+            last_line_at = loop.time()
             await asm.feed("s1:app", _make_entry(message=line))
-        # 0.09 s after the first line, 0.03 s after the last: still open
-        await asyncio.sleep(0.03)
+            assert asm._flush_deadlines["s1:app"] >= max(deadline, last_line_at + 0.06)
+            deadline = asm._flush_deadlines["s1:app"]
         assert q.empty()
-        await asyncio.sleep(0.06)
+        # A timer that fires before the stream's latest deadline sets itself again for that deadline
+        asm._flush_deadlines["s1:app"] += 0.05
+        deadline = asm._flush_deadlines["s1:app"]
+        first_timer = asm._timers["s1:app"]
+        asm._on_flush_timer("s1:app")
+        assert q.empty()
+        assert asm._timers["s1:app"] is not first_timer
+        assert asm._timers["s1:app"].when() == deadline
+        # It flushes once, as one entry, and not before its latest deadline
+        await wait_until(lambda: not q.empty())
+        assert loop.time() >= deadline - 0.001
         assert q.get_nowait()["message"].count("\n") == 3
         assert asm._timers == {} and asm._flush_deadlines == {}
 
@@ -1322,14 +1323,14 @@ class TestQueueConsumerPersistentConnection:
 
         # Enqueue batch 1
         q.put_nowait(_make_entry(message="batch 1 msg"))
-        await asyncio.sleep(0.1)
+        await wait_until(lambda: len(stored_logs(db_path)) == 1)
 
         conn1 = consumer._conn
         assert conn1 is not None
 
         # Enqueue batch 2
         q.put_nowait(_make_entry(message="batch 2 msg"))
-        await asyncio.sleep(0.1)
+        await wait_until(lambda: len(stored_logs(db_path)) == 2)
 
         conn2 = consumer._conn
         # Must be the exact same persistent connection object
