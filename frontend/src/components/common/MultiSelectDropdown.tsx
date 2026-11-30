@@ -217,6 +217,13 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
     !options.some((opt) => opt.toLowerCase() === searchTerm.trim().toLowerCase()) &&
     !selected.some((opt) => opt.toLowerCase() === searchTerm.trim().toLowerCase());
 
+  // What Enter in the search box ticks: the option named exactly, or the only one the search leaves.
+  // Typed text is added as a new value only when no option matches.
+  const enterPick = hasSearchTerm
+    ? (allOptions.find((opt) => opt.toLowerCase() === searchTerm.trim().toLowerCase()) ??
+      (filteredOptions.length === 1 ? filteredOptions[0] : undefined))
+    : undefined;
+
   const renderDropdownMenu = () => (
     <>
       {/* Search Box */}
@@ -228,19 +235,16 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && allowCustomInput && isSearchTermNew) {
+              if (e.key !== 'Enter') return;
+              if (enterPick) {
+                // Ticks it (never unticks), and clears the search for the next one
+                e.preventDefault();
+                setSearchTerm('');
+                if (!selected.includes(enterPick)) toggleOption(enterPick);
+                else if (singleSelect) setIsOpen(false);
+              } else if (allowCustomInput && isSearchTermNew) {
                 e.preventDefault();
                 handleAddCustom();
-              } else if (e.key === 'Enter' && singleSelect) {
-                // One value at most: Enter on a name the list already has picks it
-                const term = searchTerm.trim().toLowerCase();
-                const match = allOptions.find((opt) => opt.toLowerCase() === term);
-                if (match) {
-                  e.preventDefault();
-                  setSearchTerm('');
-                  if (!selected.includes(match)) toggleOption(match);
-                  else setIsOpen(false);
-                }
               }
             }}
             placeholder={`Search or add ${label.toLowerCase()}...`}
@@ -308,7 +312,8 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
             }}
             role="button"
             tabIndex={0}
-            className="flex items-center gap-2 px-2.5 py-1.5 cursor-pointer bg-raised/60 hover:bg-accent-950/60 text-accent-300 text-[11px] border-b border-line-subtle focus:outline-hidden focus:bg-accent-950/60"
+            // Shaded only while Enter adds it: with one option left, that option is shaded instead
+            className={`flex items-center gap-2 px-2.5 py-1.5 cursor-pointer ${enterPick ? '' : 'bg-raised/60 '}hover:bg-accent-950/60 text-accent-300 text-[11px] border-b border-line-subtle focus:outline-hidden focus:bg-accent-950/60`}
           >
             <Plus className="w-3 h-3 text-accent-400 shrink-0" />
             <span className="truncate">Add "{searchTerm.trim()}"</span>
@@ -322,6 +327,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
         ) : (
           filteredOptions.map((option) => {
             const isChecked = selected.includes(option);
+            const isEnterPick = option === enterPick;
             const hint = optionHint?.(option);
             return (
               <div
@@ -339,7 +345,9 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                 className={`flex items-center justify-between px-2.5 py-1 cursor-pointer select-none text-[11px] transition focus:outline-hidden focus:bg-raised ${
                   isChecked
                     ? 'bg-accent-950/50 text-accent-200'
-                    : 'text-fg-soft hover:bg-raised hover:text-fg-strong'
+                    : isEnterPick
+                      ? 'bg-raised text-fg-strong'
+                      : 'text-fg-soft hover:bg-raised hover:text-fg-strong'
                 }`}
               >
                 <span className="truncate pr-2" title={hint ? `${option} (${hint})` : option}>

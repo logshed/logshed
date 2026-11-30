@@ -511,15 +511,15 @@ describe('LogSearchBar capped-list note follows the server limit', () => {
   it('names the limit the server reported', async () => {
     await renderSettled(<LogSearchBar {...baseProps} filters={{}} onFilterChange={vi.fn()} facetsTruncated facetsLimit={250} />);
     fireEvent.click(screen.getByText('All Hosts'));
-    expect(screen.getByText('Showing the first 250 hosts. Type a name to add others.')).toBeInTheDocument();
+    expect(screen.getByText('Showing the first 250 hosts. Type a name, then choose Add to add others.')).toBeInTheDocument();
     fireEvent.click(screen.getByText('All Apps'));
-    expect(screen.getByText('Showing the first 250 apps. Type a name to add others.')).toBeInTheDocument();
+    expect(screen.getByText('Showing the first 250 apps. Type a name, then choose Add to add others.')).toBeInTheDocument();
   });
 
   it('does not guess a number when the limit is unknown', async () => {
     await renderSettled(<LogSearchBar {...baseProps} filters={{}} onFilterChange={vi.fn()} facetsTruncated />);
     fireEvent.click(screen.getByText('All Hosts'));
-    expect(screen.getByText('Showing only some hosts. Type a name to add others.')).toBeInTheDocument();
+    expect(screen.getByText('Showing only some hosts. Type a name, then choose Add to add others.')).toBeInTheDocument();
   });
 });
 

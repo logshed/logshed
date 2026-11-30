@@ -30,7 +30,7 @@ const TIME_PRESET_MS: Record<string, number> = {
 /** Note for a host or app list the facets endpoint capped; the limit comes from the response. */
 function facetsNote(kind: 'hosts' | 'apps', limit?: number): string {
   const shown = limit ? `the first ${limit}` : 'only some';
-  return `Showing ${shown} ${kind}. Type a name to add others.`;
+  return `Showing ${shown} ${kind}. Type a name, then choose Add to add others.`;
 }
 
 export const SEARCH_PLACEHOLDER = 'Search logs, e.g. "disk full", error OR timeout, app:nginx';
