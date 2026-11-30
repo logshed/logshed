@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.5.0] - Unreleased
 
+### Changed
+- **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
+
+### Security
+- **Updated dependencies**, including Apprise 2.3 with its fix for GHSA-rmjg-h4cf-m74j.
+
 ## [1.4.1] - 2026-11-30
 
 ### Changed
