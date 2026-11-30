@@ -22,6 +22,7 @@ from app.collectors.syslog import (
     parse_syslog_message,
 )
 from tests.db_helpers import open_db
+from tests.wait_helpers import stays_true, wait_until
 
 
 @pytest.fixture
@@ -577,7 +578,7 @@ class TestSyslogNetworkAndProtocol:
 
         data = b"<14>Jan  1 10:00:00 host1 app1: line 1\n<14>Jan  1 10:00:01 host1 app1: line 2\n"
         proto.data_received(data)
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 2
         assert received[0][1]["message"] == "line 1"
@@ -608,7 +609,7 @@ class TestSyslogNetworkAndProtocol:
             b"<14>Jan  1 10:00:00 host1 app1: hello udp",
             ("10.0.0.9", 514),
         )
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 1
         assert received[0][0] == "10.0.0.9:app1"
@@ -639,7 +640,7 @@ class TestSyslogNetworkAndProtocol:
             b"<134>1 2024-01-15T10:30:00.000Z pve-node2 qemu-server 1234 ID47 - VM 100 started",
             ("192.168.1.2", 514),
         )
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 2
         assert received[0][1]["source_alias"] == "gateway01"
@@ -670,7 +671,7 @@ class TestSyslogNetworkAndProtocol:
         proto.connection_made(MockTransport())
 
         proto.data_received(b"<14>Jan  1 10:00:00 pihole-dns dnsmasq: query[A] example.com\n")
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 1
         assert received[0][1]["source_alias"] == "pihole-dns"
@@ -694,7 +695,7 @@ class TestSyslogNetworkAndProtocol:
             b"<165>1 2024-03-01T12:00:00Z - app 1234 - - Message with nil hostname",
             ("192.168.1.4", 514),
         )
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 1
         assert received[0][1]["source_alias"] == "192.168.1.4"
@@ -718,7 +719,7 @@ class TestSyslogNetworkAndProtocol:
 
         proto.datagram_received(b"<14>Jan 15 10:00:00 Tower kernel: disk spun down", ("192.168.1.50", 514))
         proto.datagram_received(b"<14>Jan 15 10:00:01 nas01 kernel: disk spun up", ("192.168.1.51", 514))
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         aliases = {entry["source_ip"]: entry["source_alias"] for _, entry in received}
         assert aliases == {"192.168.1.50": "192.168.1.50", "192.168.1.51": "nas01"}
@@ -742,7 +743,7 @@ class TestSyslogNetworkAndProtocol:
         alias_cache = AliasCache(db_path)
         proto = SyslogUDPProtocol(MockAssembler(), alias_cache)
         proto.datagram_received(b"<14>Jan 15 10:00:00 TrueNAS sshd: root login", ("172.17.0.4", 514))
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert [entry["source_alias"] for _, entry in received] == ["172.17.0.4"]
 
@@ -778,7 +779,7 @@ class TestSyslogNetworkAndProtocol:
             b"<78>Sep  7 14:15:00 crond[330276]: USER root pid 718623 cmd run-parts /etc/periodic/15min",
             ("192.168.1.76", 514),
         )
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 2
         # Message 1:
@@ -801,7 +802,7 @@ class TestSyslogNetworkAndProtocol:
 
         # start() runs until stop(), so it goes in a task
         task = asyncio.create_task(server.start())
-        await _wait_until(lambda: _listening(server))
+        await wait_until(lambda: _listening(server))
 
         await server.stop()
         await asyncio.wait_for(task, timeout=2.0)
@@ -866,7 +867,7 @@ class TestSyslogNetworkAndProtocol:
         assert transport.pause_reading.call_count == 1
         assert proto.paused and proto._inactivity_handle is None
 
-        await _wait_until(lambda: len(dispatched) == 6)
+        await wait_until(lambda: len(dispatched) == 6)
         assert dispatched == [b"<14>msg %d" % i for i in range(1, 7)]
         assert transport.resume_reading.call_count == 1
         assert not proto.paused and proto._inactivity_handle is not None
@@ -903,7 +904,7 @@ class TestSyslogNetworkAndProtocol:
             protos[name].data_received(b"".join(b"<14>%s%d\n" % (name.encode(), i) for i in range(3)))
         assert all(p.paused and p.buffer for p in protos.values())
 
-        await _wait_until(lambda: len(dispatched) == 9)
+        await wait_until(lambda: len(dispatched) == 9)
         rest = [d.decode()[4:] for d in dispatched[4:]]
         # a filled the queue again and went to the back, behind b
         assert rest == ["c2", "a1", "b1", "b2", "a2"]
@@ -990,7 +991,7 @@ class TestSyslogNetworkAndProtocol:
         frame = f"{len(msg)} ".encode("ascii") + msg
 
         proto.data_received(frame)
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 1
         assert received[0][0] == "10.0.0.8:myapp"
@@ -1023,7 +1024,7 @@ class TestSyslogNetworkAndProtocol:
         # Back-to-back without newlines
         batch1 = f"{len(msg1)} ".encode("ascii") + msg1 + f"{len(msg2)} ".encode("ascii") + msg2
         proto.data_received(batch1)
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 2
         assert received[0][1]["message"] == "msg 1"
@@ -1033,7 +1034,7 @@ class TestSyslogNetworkAndProtocol:
         msg3 = b"<14>Jan  1 10:00:02 host1 app1: msg 3"
         batch2 = b"\n" + f"{len(msg3)} ".encode("ascii") + msg3 + b"\r\n"
         proto.data_received(batch2)
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 3
         assert received[2][1]["message"] == "msg 3"
@@ -1064,17 +1065,17 @@ class TestSyslogNetworkAndProtocol:
 
         # Split 1: length prefix split
         proto.data_received(frame[:2])
-        await asyncio.sleep(0.02)
+        await proto.queue.close()
         assert len(received) == 0
 
         # Split 2: payload body split
         proto.data_received(frame[2:20])
-        await asyncio.sleep(0.02)
+        await proto.queue.close()
         assert len(received) == 0
 
         # Split 3: remainder
         proto.data_received(frame[20:])
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 1
         assert received[0][1]["message"] == "long message arriving in fragments"
@@ -1134,7 +1135,7 @@ class TestSyslogNetworkAndProtocol:
         frame2 = b"<14>Jan  1 10:00:01 host1 app1: newline message\n"
         proto.data_received(frame2)
 
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert len(received) == 2
         assert received[0][1]["message"] == "octet message"
@@ -1173,7 +1174,7 @@ class TestSyslogNetworkAndProtocol:
         frame2 = b"404 Not Found - GET /missing\n"
         proto.data_received(frame2)
 
-        await asyncio.sleep(0.05)
+        await proto.queue.close()
 
         assert transport.closed is False
         assert proto.buffer == b""
@@ -1296,7 +1297,7 @@ class TestAliasCache:
             )
             conn.commit()
 
-        await asyncio.sleep(0.12)
+        await wait_until(lambda: cache.resolve("192.168.1.10") == "nas-primary")
         assert cache.resolve("192.168.1.10") == "nas-primary"
 
         await cache.stop()
@@ -1353,7 +1354,6 @@ class TestSyslogMultilineTracebackAssembly:
 
         for pkt in multiline_packets:
             await proto.process_message(pkt, "172.22.2.100")
-            await asyncio.sleep(0.01)
 
         await assembler.flush_all()
 
@@ -1395,7 +1395,6 @@ class TestSyslogMultilineTracebackAssembly:
 
         for pkt in multiline_packets:
             await proto.process_message(pkt, "172.22.2.100")
-            await asyncio.sleep(0.01)
 
         await assembler.flush_all()
 
@@ -1436,7 +1435,6 @@ class TestSyslogMultilineTracebackAssembly:
 
         for pkt in packets:
             await proto.process_message(pkt, "10.0.0.50")
-            await asyncio.sleep(0.01)
 
         await assembler.flush_all()
 
@@ -1585,7 +1583,7 @@ class TestSyslogTCPConnectionLimitsAndTimeout:
         assert not transport.close.called
 
         # Wait for timeout to expire
-        await asyncio.sleep(0.15)
+        await wait_until(lambda: transport.close.called)
         assert transport.close.called
         await proto.stop()
 
@@ -1612,19 +1610,20 @@ class TestSyslogTCPConnectionLimitsAndTimeout:
         transport.is_closing.return_value = False
 
         proto.connection_made(transport)
+        first = proto._inactivity_handle
+        assert first is not None
 
-        # Send data at 0.08s
-        await asyncio.sleep(0.08)
+        # Data cancels the running timer and starts a full one from now
+        loop = asyncio.get_running_loop()
+        received_at = loop.time()
         proto.data_received(b"<14>Jan 15 10:00:00 app-srv worker: heartbeat\n")
+        assert first.cancelled()
+        assert proto._inactivity_handle is not first
+        assert proto._inactivity_handle.when() >= received_at + 0.15
         assert not transport.close.called
 
-        # After another 0.08s (total 0.16s, which would have expired without reset), still active
-        await asyncio.sleep(0.08)
-        assert not transport.close.called
-
-        # Wait until remaining time expires without further data
-        await asyncio.sleep(0.12)
-        assert transport.close.called
+        # With no more data, the new timer closes the connection
+        await wait_until(lambda: transport.close.called)
         await proto.stop()
 
     @pytest.mark.asyncio
@@ -1683,7 +1682,6 @@ class TestSyslogTCPConnectionLimitsAndTimeout:
         proto.connection_made(transport)
 
         assert proto._inactivity_handle is None
-        await asyncio.sleep(0.05)
         assert not transport.close.called
         await proto.stop()
 
@@ -1718,20 +1716,9 @@ class TestSyslogTCPConnectionLimitsAndTimeout:
         assert get_syslog_tcp_inactivity_timeout() == 0.0
 
 
-
-
 # ===================================================================
 # 7. Listener robustness: supervision, per-IP cap, truncation, drain
 # ===================================================================
-
-async def _wait_until(predicate, timeout: float = 2.0) -> None:
-    """Poll predicate() until it is true, failing the test after timeout seconds."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while not predicate():
-        if loop.time() > deadline:
-            raise AssertionError("condition not met in time")
-        await asyncio.sleep(0.01)
 
 
 def _listening(server: SyslogServer) -> bool:
@@ -1796,10 +1783,10 @@ class TestSyslogListenerSupervision:
 
         task = asyncio.create_task(_supervise_worker(counting_start, "SyslogServer"))
         try:
-            await _wait_until(lambda: attempts >= 2)
+            await wait_until(lambda: attempts >= 2)
             assert not task.done()
             sock.close()
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             assert not task.done()
         finally:
             sock.close()
@@ -1811,9 +1798,8 @@ class TestSyslogListenerSupervision:
     async def test_stop_ends_running_start(self, db_path: Path):
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
-        await _wait_until(lambda: _listening(server))
-        await asyncio.sleep(0.02)
-        assert not task.done(), "start() must keep running while the listeners are up"
+        await wait_until(lambda: _listening(server))
+        await stays_true(lambda: not task.done(), 0.02, "start() running while the listeners are up")
 
         await server.stop()
         await asyncio.wait_for(task, timeout=2.0)
@@ -1836,11 +1822,11 @@ class TestSyslogListenerSupervision:
         """A persistent TCP sender (such as rsyslog) must not hang shutdown."""
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
-        await _wait_until(lambda: _listening(server))
+        await wait_until(lambda: _listening(server))
         tcp_port = server.tcp_server.sockets[0].getsockname()[1]
         reader, writer = await asyncio.open_connection("127.0.0.1", tcp_port)
         try:
-            await _wait_until(lambda: server.active_tcp_connections == 1)
+            await wait_until(lambda: server.active_tcp_connections == 1)
             await asyncio.wait_for(server.stop(), timeout=3.0)
             await asyncio.wait_for(task, timeout=2.0)
             # The server closed the client connection
@@ -1853,7 +1839,7 @@ class TestSyslogListenerSupervision:
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             server.udp_transport.close()
             with pytest.raises(OSError):
                 await asyncio.wait_for(task, timeout=2.0)
@@ -1906,13 +1892,13 @@ class TestSyslogMessageCaps:
         task = asyncio.create_task(server.start())
         writers = []
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             tcp_port = server.tcp_server.sockets[0].getsockname()[1]
 
             for _ in range(20):
                 _, w = await asyncio.open_connection("127.0.0.1", tcp_port)
                 writers.append(w)
-            await _wait_until(lambda: server.active_tcp_connections == 20)
+            await wait_until(lambda: server.active_tcp_connections == 20)
 
             reader21, w21 = await asyncio.open_connection("127.0.0.1", tcp_port)
             writers.append(w21)
@@ -1927,7 +1913,7 @@ class TestSyslogMessageCaps:
             await asyncio.get_running_loop().sock_connect(other, ("127.0.0.1", tcp_port))
             reader_o, w_o = await asyncio.open_connection(sock=other)
             writers.append(w_o)
-            await _wait_until(lambda: server.active_tcp_connections == 21)
+            await wait_until(lambda: server.active_tcp_connections == 21)
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(reader_o.read(), timeout=0.1)
         finally:
@@ -1945,18 +1931,18 @@ class TestSyslogMessageCaps:
         task = asyncio.create_task(server.start())
         writers = []
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             tcp_port = server.tcp_server.sockets[0].getsockname()[1]
             _, w1 = await asyncio.open_connection("127.0.0.1", tcp_port)
             writers.append(w1)
-            await _wait_until(lambda: server.active_tcp_connections == 1)
+            await wait_until(lambda: server.active_tcp_connections == 1)
 
             w1.close()
-            await _wait_until(lambda: server.active_tcp_connections == 0)
+            await wait_until(lambda: server.active_tcp_connections == 0)
 
             reader2, w2 = await asyncio.open_connection("127.0.0.1", tcp_port)
             writers.append(w2)
-            await _wait_until(lambda: server.active_tcp_connections == 1)
+            await wait_until(lambda: server.active_tcp_connections == 1)
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(reader2.read(), timeout=0.1)
         finally:
@@ -2065,9 +2051,9 @@ class TestSyslogSharedParseQueue:
                 proto.data_received(b"".join(
                     b"<14>Jan  1 10:00:00 host%d app%d: line %d\n" % (i, n % 3, n) for n in range(150)
                 ))
-            await _wait_until(lambda: all(p.queue.qsize() == 0 for p in protos))
+            await wait_until(lambda: all(p.queue.qsize() == 0 for p in protos))
             await server.assembler.flush_all()
-            await _wait_until(lambda: ingest.qsize() == 0)
+            await wait_until(lambda: ingest.qsize() == 0)
             assert get_dropped_count() == initial_drops
             assert stored == 8 * 150
         finally:
@@ -2079,7 +2065,7 @@ class TestSyslogSharedParseQueue:
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             first, second = server._create_tcp_protocol(), server._create_tcp_protocol()
             assert first.queue is second.queue is server.udp_protocol.queue is server.parse_queue
             # An idle connection starts no task of its own
@@ -2115,7 +2101,7 @@ class TestSyslogSharedParseQueue:
             shared.put_udp(b"frame %d" % n, "10.0.0.1")
         other = asyncio.create_task(other_task())
         try:
-            await _wait_until(lambda: order.count("frame") == 6)
+            await wait_until(lambda: order.count("frame") == 6)
         finally:
             other.cancel()
             await shared.close()
@@ -2195,32 +2181,31 @@ class TestSyslogSharedParseQueue:
             # Full: the worker waits for room, then gives up and the entry is lost
             begin = loop.time()
             shared.put_udp(b"a", "10.0.0.1")
-            await _wait_until(lambda: get_dropped_count() == initial_drops + 1)
+            await wait_until(lambda: get_dropped_count() == initial_drops + 1)
             assert loop.time() - begin >= 0.05
 
             # Still full: no second wait
             begin = loop.time()
             shared.put_udp(b"b", "10.0.0.1")
-            await _wait_until(lambda: get_dropped_count() == initial_drops + 2)
+            await wait_until(lambda: get_dropped_count() == initial_drops + 2)
             assert loop.time() - begin < 0.05
 
             # Below half full again: stored, and the next full queue is waited for again
             for _ in range(3):
                 ingest.get_nowait()
             shared.put_udp(b"c", "10.0.0.1")
-            await _wait_until(lambda: ingest.qsize() == 2)
+            await wait_until(lambda: ingest.qsize() == 2)
             ingest.put_nowait({"message": "x"})
             ingest.put_nowait({"message": "y"})
             monkeypatch.setattr(syslog_mod, "INGEST_ROOM_WAIT", 5.0)
             shared.put_udp(b"d", "10.0.0.1")
-            await asyncio.sleep(0.02)
+            await wait_until(lambda: shared.qsize() == 0)
             assert shared.qsize() == 0 and ingest.qsize() == 4
             # Woken once the consumer has taken enough for one message
             ingest.get_nowait()
-            await asyncio.sleep(0.01)
-            assert ingest.qsize() == 3
+            await stays_true(lambda: ingest.qsize() == 3, 0.01)
             ingest.get_nowait()
-            await _wait_until(lambda: ingest.qsize() == 3)
+            await wait_until(lambda: ingest.qsize() == 3)
             assert get_dropped_count() == initial_drops + 2
         finally:
             await shared.close()
@@ -2362,12 +2347,12 @@ class TestSyslogTcpDisconnectDrain:
     async def _send_and_disconnect(server: SyslogServer, count: int) -> None:
         tcp_port = server.tcp_server.sockets[0].getsockname()[1]
         _, writer = await asyncio.open_connection("127.0.0.1", tcp_port)
-        await _wait_until(lambda: server.active_tcp_connections == 1)
+        await wait_until(lambda: server.active_tcp_connections == 1)
         writer.write(b"".join(f"<14>line {i}\n".encode() for i in range(count)))
         await writer.drain()
         writer.close()
         await writer.wait_closed()
-        await _wait_until(lambda: server.active_tcp_connections == 0)
+        await wait_until(lambda: server.active_tcp_connections == 0)
 
     @pytest.mark.asyncio
     async def test_frames_queued_before_disconnect_are_all_dispatched(self, db_path: Path, monkeypatch):
@@ -2384,13 +2369,13 @@ class TestSyslogTcpDisconnectDrain:
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             await self._send_and_disconnect(server, 50)
             # The parser is still blocked: the frames wait in the shared queue
             assert dispatched == []
             assert server.parse_queue.qsize() == 49
             release.set()
-            await _wait_until(lambda: len(dispatched) == 50)
+            await wait_until(lambda: len(dispatched) == 50)
             assert dispatched == [f"<14>line {i}".encode() for i in range(50)]
         finally:
             release.set()
@@ -2412,7 +2397,7 @@ class TestSyslogTcpDisconnectDrain:
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             await self._send_and_disconnect(server, 20)
             assert server.parse_queue.qsize() == 19
 
@@ -2565,7 +2550,7 @@ class TestSyslogUdpReceiveBuffer:
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
         task = asyncio.create_task(server.start())
         try:
-            await _wait_until(lambda: _listening(server))
+            await wait_until(lambda: _listening(server))
             assert len(calls) == 1
             sock, requested = calls[0]
             assert requested == 262144
@@ -2638,7 +2623,7 @@ class TestUdpReceiveErrorCounter:
             server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
             task = asyncio.create_task(server.start())
             try:
-                await _wait_until(lambda: _listening(server))
+                await wait_until(lambda: _listening(server))
                 assert syslog_mod._udp_receive_errors_baseline == expected_baseline
             finally:
                 await server.stop()
