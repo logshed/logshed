@@ -36,6 +36,7 @@ from app.collectors.docker_collector import (
     resolve_container_display_name,
 )
 from tests.db_helpers import open_db
+from tests.wait_helpers import stays_true, wait_for_log, wait_until
 
 
 @pytest.fixture
@@ -218,16 +219,6 @@ class TestDockerLogParsing:
 # 3. Graceful Docker Socket Fallback
 # ===================================================================
 
-async def _wait_for_log(caplog, text: str, timeout: float = 5.0) -> None:
-    """Wait until text is logged. A fixed sleep fails whenever the loop stalls (a full garbage
-    collection pass in this suite can take 200 to 500 ms), so wait for the line itself."""
-    deadline = time.monotonic() + timeout
-    while text not in caplog.text:
-        if time.monotonic() > deadline:
-            raise AssertionError(f"{text!r} was not logged within {timeout} s; log so far: {caplog.text!r}")
-        await asyncio.sleep(0.01)
-
-
 def _fake_socket(monkeypatch, appears_on_check: int | None):
     """
     Make /var/run/docker.sock missing, or appear on the given os.path.exists check. Every other
@@ -271,7 +262,7 @@ class TestDockerSocketFallback:
         tailer = self._tailer(tmp_path, socket_poll_interval=0.01, socket_poll_max=0.02)
 
         task = asyncio.create_task(tailer.run())
-        await _wait_for_log(
+        await wait_for_log(
             caplog,
             "Docker socket not found at /var/run/docker.sock. "
             "Docker container tailing disabled; operating in syslog-only mode.",
@@ -312,7 +303,7 @@ class TestDockerSocketFallback:
         monkeypatch.setattr(tailer, "_watch_events", _mock_watch)
 
         task = asyncio.create_task(tailer.run())
-        await _wait_for_log(caplog, "Connected to Docker daemon at /var/run/docker.sock")
+        await wait_for_log(caplog, "Connected to Docker daemon at /var/run/docker.sock")
 
         assert "Docker socket found at /var/run/docker.sock" in caplog.text
         assert pings == ["/_ping"]
@@ -327,7 +318,7 @@ class TestDockerSocketFallback:
         tailer = self._tailer(tmp_path)
 
         task = asyncio.create_task(tailer.run())
-        await _wait_for_log(caplog, "Docker container tailing disabled by configuration; operating in syslog-only mode.")
+        await wait_for_log(caplog, "Docker container tailing disabled by configuration; operating in syslog-only mode.")
 
         assert "Polling for socket" not in caplog.text
         await tailer.stop()
@@ -343,7 +334,7 @@ class TestDockerSocketFallback:
         tailer = self._tailer(tmp_path)
 
         task = asyncio.create_task(tailer.run())
-        await _wait_for_log(caplog, "Docker connection error at http://127.0.0.1:59999")
+        await wait_for_log(caplog, "Docker connection error at http://127.0.0.1:59999")
 
         await tailer.stop()
         await task
@@ -396,9 +387,7 @@ class TestDockerTailerTaskCleanup:
         task, _ = tailer._tailers[container_id]
 
         # After EOF, the task does not die; it remains running and in _tailers
-        await asyncio.sleep(0.05)
-        assert not task.done()
-        assert container_id in tailer._tailers
+        await stays_true(lambda: not task.done() and container_id in tailer._tailers, 0.05)
 
         # It terminates permanently when container is stopped
         await tailer._stop_tailer(container_id)
@@ -1006,7 +995,7 @@ class TestDockerTimestampAndAccurateResume:
             )
 
             # Flush the assembler
-            await asyncio.sleep(0.2)
+            await wait_until(lambda: len(queued_entries) == 1)
             assert len(queued_entries) == 1
             entry = queued_entries[0]
             assert "Exception: connection failure" in entry["message"]
@@ -1855,11 +1844,13 @@ class TestDockerDemuxFrameResync:
         """When Docker tailer is stopped while waiting on quiet events, it terminates without hanging."""
         assembler = KeyedMultilineAssembler()
         tailer = DockerTailer(assembler)
+        reading = asyncio.Event()
 
         class MockHungEventsResp:
             def raise_for_status(self):
                 pass
             async def aiter_lines(self):
+                reading.set()
                 await asyncio.sleep(100)
                 yield ""
             async def __aenter__(self):
@@ -1878,7 +1869,7 @@ class TestDockerDemuxFrameResync:
                 return MockHungEventsResp()
 
         watch_task = asyncio.create_task(tailer._watch_events(MockClient()))
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(reading.wait(), timeout=5)
 
         # Signal stop
         await tailer.stop()
@@ -1892,11 +1883,13 @@ class TestDockerDemuxFrameResync:
         """When container tailer is cancelled while stream is idle, it exits immediately without hanging."""
         assembler = KeyedMultilineAssembler()
         cancel_event = asyncio.Event()
+        reading = asyncio.Event()
 
         class MockIdleResp:
             def raise_for_status(self):
                 pass
             async def aiter_bytes(self):
+                reading.set()
                 await asyncio.sleep(100)
                 yield b""
             async def __aenter__(self):
@@ -1924,7 +1917,7 @@ class TestDockerDemuxFrameResync:
                 heartbeat_interval=30.0,
             )
         )
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(reading.wait(), timeout=5)
 
         # Trigger cancellation
         cancel_event.set()
@@ -2109,7 +2102,7 @@ class TestDockerDemuxFrameResync:
                 heartbeat_interval=0,
             )
         )
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 1)
         cancel_event.set()
         await task
 
@@ -2178,7 +2171,7 @@ class TestDockerDemuxFrameResync:
                 heartbeat_interval=0,
             )
         )
-        await asyncio.sleep(0.08)
+        await wait_until(lambda: len(entries) == 3)
         cancel_event.set()
         await task
 
@@ -2232,7 +2225,7 @@ class TestDockerDemuxFrameResync:
                 heartbeat_interval=0,
             )
         )
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 1)
         cancel_event.set()
         await task
 
@@ -2288,7 +2281,7 @@ class TestDockerDemuxFrameResync:
                     heartbeat_interval=0,
                 )
             )
-            await asyncio.sleep(0.08)
+            await wait_until(lambda: len(entries) == 2)
             cancel_event.set()
             await task
 
@@ -2352,7 +2345,7 @@ class TestDockerDemuxFrameResync:
                     heartbeat_interval=0,
                 )
             )
-            await asyncio.sleep(0.2)
+            await wait_until(lambda: sum(len(e["message"]) for e in entries) == frame_count * len(frame_payload))
             cancel_event.set()
             await task
 
@@ -2591,7 +2584,7 @@ class TestDockerHostAliases:
 
         # 1. Send first log line before alias update
         await stream_queue.put(_make_frame("2026-09-08T08:50:00.000000000Z Line 1 unaliased\n"))
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 1)
         assert len(entries) == 1
         assert entries[0]["source_alias"] == "docker"
 
@@ -2606,7 +2599,7 @@ class TestDockerHostAliases:
 
         # 3. Send second log line after alias update
         await stream_queue.put(_make_frame("2026-09-08T08:52:30.000000000Z Line 2 aliased to unraid\n"))
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 2)
         assert len(entries) == 2
         assert entries[1]["source_alias"] == "docker-unraid"
 
@@ -2620,7 +2613,7 @@ class TestDockerHostAliases:
 
         # 5. Send third log line
         await stream_queue.put(_make_frame("2026-09-08T08:55:00.000000000Z Line 3 second alias\n"))
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 3)
         assert len(entries) == 3
         assert entries[2]["source_alias"] == "unraid-main"
 
@@ -2693,7 +2686,7 @@ class TestDockerHostAliases:
 
         # Line 1: aliased
         await stream_queue.put(_make_frame("2026-09-08T08:50:00.000000000Z Line 1 aliased\n"))
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 1)
         assert len(entries) == 1
         assert entries[0]["source_alias"] == "docker-unraid"
 
@@ -2705,7 +2698,7 @@ class TestDockerHostAliases:
 
         # Line 2: reverted to 'docker'
         await stream_queue.put(_make_frame("2026-09-08T08:51:00.000000000Z Line 2 unaliased\n"))
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) == 2)
         assert len(entries) == 2
         assert entries[1]["source_alias"] == "docker"
 
@@ -2948,8 +2941,8 @@ class TestBatchUpdateAppAliases:
         tailer._schedule_app_alias_update("homelab_radarr_1", "radarr")
         assert len(tailer._updated_app_aliases) == 1
 
-        # Give background thread brief moment to complete
-        await asyncio.sleep(0.05)
+        # Let the background update finish before stopping
+        await asyncio.gather(*tailer._bg_tasks)
         await tailer.stop()
 
     @pytest.mark.asyncio
@@ -3014,7 +3007,7 @@ class TestBatchUpdateAppAliases:
         await tailer._attach_running_containers(mock_client)
 
         # Allow tailer to consume stream
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: len(entries) >= 1)
 
         assert len(entries) >= 1
         assert entries[0]["app_name"] == "web"
@@ -3142,11 +3135,7 @@ class TestEventsStreamGap:
         tailer._schedule_app_alias_update = lambda *args, **kwargs: None
         task = asyncio.create_task(tailer.run())
         try:
-            async def second_connection_tails_both():
-                while {cid[0] for n, cid, _ in daemon.log_requests if n == 2} != {"a", "b"}:
-                    await asyncio.sleep(0.005)
-
-            await asyncio.wait_for(second_connection_tails_both(), timeout=5)
+            await wait_until(lambda: {cid[0] for n, cid, _ in daemon.log_requests if n == 2} == {"a", "b"})
         finally:
             daemon.released.set()
             await tailer.stop()
