@@ -564,6 +564,56 @@ describe('Console buffer and live rows', () => {
       }
     });
 
+    it('catches up once when a back-forward cache restore and the tab turning visible both ask for it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        let fetchSpy: ReturnType<typeof vi.spyOn> | null = null;
+        let streamsWhileHidden = 0;
+        // The newest page arrives only after both events, as a real request would
+        const pending: Array<() => void> = [];
+        await scrollBackHideAndReturn(() => {
+          const page = {
+            logs: [missedLog(403), missedLog(402), missedLog(401), ...sampleLogs],
+            total: sampleLogs.length + 3,
+            limit: 500,
+            offset: 0,
+          };
+          fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(
+            () => new Promise((resolve) => pending.push(() => resolve(page))),
+          );
+          fetchSpy.mockClear();
+          // The paused page goes into the back-forward cache, and comes back from it as it turns visible
+          act(() => {
+            window.dispatchEvent(new Event('pagehide'));
+          });
+          streamsWhileHidden = MockEventSource.instances.length;
+          const pageshow = new Event('pageshow') as PageTransitionEvent;
+          Object.defineProperty(pageshow, 'persisted', { value: true });
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+          act(() => {
+            window.dispatchEvent(pageshow);
+          });
+        });
+        await act(async () => {
+          pending.forEach((release) => release());
+        });
+        await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(streamsWhileHidden));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(screen.getByText(/3 new logs at top/)).toBeInTheDocument();
+        const missed = [...document.querySelectorAll('.log-row')].map((r) => r.textContent ?? '').filter((t) => t.includes('Missed while hidden'));
+        expect(missed).toHaveLength(3);
+        expect(fetchSpy!).toHaveBeenCalledTimes(1);
+        expect(MockEventSource.instances.length).toBe(streamsWhileHidden + 1);
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
     it('counts them and reloads when auto-scroll resumes, when too many arrived to join the list', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {

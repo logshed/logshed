@@ -416,7 +416,7 @@ export function useLogBuffer({
    * listed. If none does, joining them would leave a gap, so they are only counted and the list
    * reloads once auto-scroll resumes. Resolves when done, so the stream can reconnect after it.
    */
-  const catchUpLiveLogs = useCallback(async () => {
+  const runCatchUp = useCallback(async () => {
     if (isAutoScrollRef.current || logsRef.current.length === 0) {
       await loadInitialLogs();
       return;
@@ -460,6 +460,19 @@ export function useLogBuffer({
     // Oldest first, as the stream delivers them
     for (let i = missed.length - 1; i >= 0; i -= 1) queueLiveLog(missed[i]);
   }, [filters, loadInitialLogs, logsRef, queueLiveLog]);
+
+  // One catch-up at a time: a back-forward cache restore and the tab turning visible can both ask at
+  // once, and two runs would each add the missed logs, listing and counting them twice. A request made
+  // while one runs shares its result.
+  const catchUpRunningRef = useRef<Promise<void> | null>(null);
+  const catchUpLiveLogs = useCallback((): Promise<void> => {
+    if (catchUpRunningRef.current) return catchUpRunningRef.current;
+    const run = runCatchUp().finally(() => {
+      if (catchUpRunningRef.current === run) catchUpRunningRef.current = null;
+    });
+    catchUpRunningRef.current = run;
+    return run;
+  }, [runCatchUp]);
 
   // Logs missed during a stream pause that could not join the list: reload once auto-scroll resumes
   useEffect(() => {
