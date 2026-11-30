@@ -45,7 +45,7 @@ import { SELECT_ALL_LIMIT, useLogSelection } from './useLogSelection.ts';
 import { SourcesChange, useSourcesConfig } from './useSourcesConfig.ts';
 import { useLogFacets } from './useLogFacets.ts';
 import { useQuickFilterChips } from './useQuickFilterChips.ts';
-import { StreamToolbar } from './StreamToolbar.tsx';
+import { QuickFilterChips, QuickFilterChipsProps, StreamToolbar } from './StreamToolbar.tsx';
 import { SelectionActionBar } from './SelectionActionBar.tsx';
 import { DeleteSelectedDialog } from './DeleteSelectedDialog.tsx';
 import { DownloadLogsDialog, DownloadScope } from './DownloadLogsDialog.tsx';
@@ -871,21 +871,26 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     );
   };
 
+  const quickFilterProps: QuickFilterChipsProps = {
+    pinnedViews,
+    activeSavedView,
+    onApplySavedView: handleApplySavedView,
+    onResetFilters: handleResetFilters,
+    hostChips: chips.hostChips,
+    appChips: chips.appChips,
+    activeHosts: activeSources,
+    activeApps,
+    selectableHosts: chips.selectableHosts,
+    selfReportedHosts: facets.selfReportedHosts,
+    onToggleHost: toggleQuickSource,
+    onToggleApp: toggleQuickApp,
+  };
+  const hasQuickFilters = pinnedViews.length + chips.hostChips.length + chips.appChips.length > 0;
+
   const streamToolbar = (
     <StreamToolbar
       isMobile={isMobile}
-      pinnedViews={pinnedViews}
-      activeSavedView={activeSavedView}
-      onApplySavedView={handleApplySavedView}
-      onResetFilters={handleResetFilters}
-      hostChips={chips.hostChips}
-      appChips={chips.appChips}
-      activeHosts={activeSources}
-      activeApps={activeApps}
-      selectableHosts={chips.selectableHosts}
-      selfReportedHosts={facets.selfReportedHosts}
-      onToggleHost={toggleQuickSource}
-      onToggleApp={toggleQuickApp}
+      {...quickFilterProps}
       bufferSize={logs.length}
       hasSelection={selectedLogIds.size > 0}
       onSelectAll={selection.selectAll}
@@ -925,7 +930,19 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           mobileToolbar={isMobile ? streamToolbar : undefined}
         />
 
-        {/* Stream Controls & Filter Pills Bar (on phones it is part of the search bar) */}
+        {/* Quick filters on phones: a row of their own, as the controls fill the search bar's second line */}
+        {isMobile && hasQuickFilters && (
+          <div
+            role="group"
+            aria-label="Quick filters"
+            data-testid="quick-filters-row"
+            className="bg-surface px-3 py-1 border-b border-line flex items-center"
+          >
+            <QuickFilterChips showLabel={false} {...quickFilterProps} />
+          </div>
+        )}
+
+        {/* Stream Controls & Filter Pills Bar (on phones the controls are part of the search bar) */}
         {!isMobile && (
           <div className="bg-surface px-3 py-1.5 border-b border-line flex flex-nowrap items-center justify-between gap-2 text-xs select-none relative overflow-hidden">
             {streamToolbar}

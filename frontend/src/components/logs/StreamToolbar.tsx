@@ -7,8 +7,8 @@ import { buttonClass, IconButton } from '../common/Button.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 
-interface StreamToolbarProps {
-  isMobile: boolean;
+/** The quick filter chips: pinned saved views, then the busiest hosts and apps */
+export interface QuickFilterChipsProps {
   /** Saved views pinned to the bar, and the one the filters match */
   pinnedViews: SavedView[];
   activeSavedView: SavedView | null | undefined;
@@ -24,6 +24,10 @@ interface StreamToolbarProps {
   selfReportedHosts?: Record<string, string[]>;
   onToggleHost: (host: string) => void;
   onToggleApp: (app: string) => void;
+}
+
+interface StreamToolbarProps extends QuickFilterChipsProps {
+  isMobile: boolean;
   bufferSize: number;
   hasSelection: boolean;
   onSelectAll: () => void;
@@ -43,12 +47,9 @@ interface StreamToolbarProps {
   onDismissHistogramCallout?: () => void;
 }
 
-/**
- * Quick filter chips and stream controls: a band under the search bar on desktop, and on phones
- * part of the search bar's second line, next to Filters, to save a row.
- */
-export const StreamToolbar: React.FC<StreamToolbarProps> = ({
-  isMobile,
+/** The quick filter chips in a strip that scrolls sideways, faded at its right edge */
+export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: boolean }> = ({
+  showLabel = true,
   pinnedViews,
   activeSavedView,
   onApplySavedView,
@@ -61,6 +62,105 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   selfReportedHosts = {},
   onToggleHost,
   onToggleApp,
+}) => (
+  <div className="relative flex-1 min-w-0 flex items-center overflow-hidden">
+    <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-8 scrollbar-none [&::-webkit-scrollbar]:hidden max-w-full">
+      {/* On phones the row is named for screen readers instead, to leave its width to the chips */}
+      {showLabel && <span className="text-fg-muted font-medium text-[11px] shrink-0">Quick Filters:</span>}
+      {/* Pinned saved views first: a click applies the view, as the Views menu does, and a
+          click on the active view clears its filters again, like a host or app chip */}
+      {pinnedViews.map((view) => {
+        const isActive = activeSavedView?.id === view.id;
+        return (
+          <button
+            key={`view-${view.id}`}
+            type="button"
+            data-testid="quick-filter-view"
+            onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
+            aria-pressed={isActive}
+            title={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}
+            className={`flex items-center gap-1 px-2 h-6.5 md:h-5.5 rounded text-[11px] border transition cursor-pointer shrink-0 ${
+              isActive
+                ? 'bg-accent-950 text-accent-300 border-accent-500 font-semibold'
+                : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
+            }`}
+          >
+            <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
+            <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
+          </button>
+        );
+      })}
+      {hostChips.length > 0 && (
+        <span className={`flex items-center gap-1 text-fg-muted text-[10px] font-medium uppercase tracking-wide shrink-0 select-none ${pinnedViews.length > 0 ? 'ml-1' : ''}`}>
+          <Server className="w-3 h-3" aria-hidden="true" />
+          <span>Hosts</span>
+        </span>
+      )}
+      {hostChips.map((src) => {
+        const isSelected = activeHosts.includes(src);
+        const isDisabled = !isSelected && !selectableHosts.has(src);
+        const reportedBy = selfReportedHosts[src];
+        return (
+          <button
+            key={src}
+            data-testid="quick-filter-host"
+            onClick={() => onToggleHost(src)}
+            disabled={isDisabled}
+            title={
+              isDisabled
+                ? `No logs from ${src} for the selected app${activeApps.length > 1 ? 's' : ''}`
+                : reportedBy
+                ? selfReportedTitle(src, reportedBy)
+                : undefined
+            }
+            className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition shrink-0 ${
+              isSelected
+                ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold cursor-pointer'
+                : isDisabled
+                ? 'bg-raised text-fg-soft border-line opacity-40 cursor-not-allowed'
+                : 'bg-raised text-fg-soft border-line hover:border-line-stronger cursor-pointer'
+            }`}
+          >
+            <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
+          </button>
+        );
+      })}
+      {appChips.length > 0 && (
+        <span className="flex items-center gap-1 text-fg-muted text-[10px] font-medium uppercase tracking-wide shrink-0 select-none ml-1">
+          <Box className="w-3 h-3" aria-hidden="true" />
+          <span>Apps</span>
+        </span>
+      )}
+      {appChips.map((app) => {
+        const isSelected = activeApps.includes(app);
+        return (
+          <button
+            key={app}
+            data-testid="quick-filter-app"
+            onClick={() => onToggleApp(app)}
+            className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition cursor-pointer shrink-0 ${
+              isSelected
+                ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold'
+                : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
+            }`}
+          >
+            <span className="text-trim">{app}</span>
+          </button>
+        );
+      })}
+    </div>
+    {/* Fade overlay on the right edge of quick filters */}
+    <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-linear-to-r from-transparent to-surface z-10" />
+  </div>
+);
+
+/**
+ * Stream controls, after the quick filters on desktop (a band under the search bar). On phones the
+ * controls sit on the search bar's second line, next to Filters, and the quick filters have a row of
+ * their own under it, so neither is squeezed.
+ */
+export const StreamToolbar: React.FC<StreamToolbarProps> = ({
+  isMobile,
   bufferSize,
   hasSelection,
   onSelectAll,
@@ -74,6 +174,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   onToggleHistogram,
   showHistogramCallout = false,
   onDismissHistogramCallout,
+  ...chipProps
 }) => {
   const chartBtnRef = useRef<HTMLButtonElement>(null);
   const [calloutPos, setCalloutPos] = useState<{ top: number; right: number; arrowRight: number } | null>(null);
@@ -121,96 +222,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
 
   return (
   <>
-    {/* Left: Quick Filter Pills */}
-    <div className="relative flex-1 min-w-0 flex items-center overflow-hidden">
-      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-8 scrollbar-none [&::-webkit-scrollbar]:hidden max-w-full">
-        {/* On phones the Filters button that comes first on the line does the labelling */}
-        {!isMobile && <span className="text-fg-muted font-medium text-[11px] shrink-0">Quick Filters:</span>}
-        {/* Pinned saved views first: a click applies the view, as the Views menu does, and a
-            click on the active view clears its filters again, like a host or app chip */}
-        {pinnedViews.map((view) => {
-          const isActive = activeSavedView?.id === view.id;
-          return (
-            <button
-              key={`view-${view.id}`}
-              type="button"
-              data-testid="quick-filter-view"
-              onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
-              aria-pressed={isActive}
-              title={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}
-              className={`flex items-center gap-1 px-2 h-6.5 md:h-5.5 rounded text-[11px] border transition cursor-pointer shrink-0 ${
-                isActive
-                  ? 'bg-accent-950 text-accent-300 border-accent-500 font-semibold'
-                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
-              }`}
-            >
-              <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
-              <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
-            </button>
-          );
-        })}
-        {hostChips.length > 0 && (
-          <span className={`flex items-center gap-1 text-fg-muted text-[10px] font-medium uppercase tracking-wide shrink-0 select-none ${pinnedViews.length > 0 ? 'ml-1' : ''}`}>
-            <Server className="w-3 h-3" aria-hidden="true" />
-            <span>Hosts</span>
-          </span>
-        )}
-        {hostChips.map((src) => {
-          const isSelected = activeHosts.includes(src);
-          const isDisabled = !isSelected && !selectableHosts.has(src);
-          const reportedBy = selfReportedHosts[src];
-          return (
-            <button
-              key={src}
-              data-testid="quick-filter-host"
-              onClick={() => onToggleHost(src)}
-              disabled={isDisabled}
-              title={
-                isDisabled
-                  ? `No logs from ${src} for the selected app${activeApps.length > 1 ? 's' : ''}`
-                  : reportedBy
-                  ? selfReportedTitle(src, reportedBy)
-                  : undefined
-              }
-              className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition shrink-0 ${
-                isSelected
-                  ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold cursor-pointer'
-                  : isDisabled
-                  ? 'bg-raised text-fg-soft border-line opacity-40 cursor-not-allowed'
-                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger cursor-pointer'
-              }`}
-            >
-              <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
-            </button>
-          );
-        })}
-        {appChips.length > 0 && (
-          <span className="flex items-center gap-1 text-fg-muted text-[10px] font-medium uppercase tracking-wide shrink-0 select-none ml-1">
-            <Box className="w-3 h-3" aria-hidden="true" />
-            <span>Apps</span>
-          </span>
-        )}
-        {appChips.map((app) => {
-          const isSelected = activeApps.includes(app);
-          return (
-            <button
-              key={app}
-              data-testid="quick-filter-app"
-              onClick={() => onToggleApp(app)}
-              className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition cursor-pointer shrink-0 ${
-                isSelected
-                  ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold'
-                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
-              }`}
-            >
-              <span className="text-trim">{app}</span>
-            </button>
-          );
-        })}
-      </div>
-      {/* Fade overlay on the right edge of quick filters */}
-      <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-linear-to-r from-transparent to-surface z-10" />
-    </div>
+    {/* Left: the quick filters; on phones they have a row of their own (QuickFilterChips) */}
+    {!isMobile && <QuickFilterChips {...chipProps} />}
 
     {/* Right: Stream State Controls */}
     <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">

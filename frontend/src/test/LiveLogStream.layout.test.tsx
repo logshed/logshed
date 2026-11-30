@@ -1,5 +1,5 @@
 // Layout on desktop and phones, timestamps, and the empty-list states.
-import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
 import { onboardingLoggerCommand } from '../components/logs/ConsoleEmptyState.tsx';
@@ -99,7 +99,7 @@ describe('Console layout and time display', () => {
     expect(screen.queryByTitle(/Clear screen buffer/i)).toBeNull();
   });
 
-  it('on a phone, puts the quick filters and stream controls on the Filters line, saving a row', async () => {
+  it('on a phone, puts the stream controls on the Filters line and the quick filters on a row of their own', async () => {
     window.matchMedia = vi.fn().mockImplementation((query) => ({
       matches: query.includes('767px'),
       media: query,
@@ -121,6 +121,14 @@ describe('Console layout and time display', () => {
     expect(line).toContainElement(screen.getByTitle('Auto-scroll is on: click to pause'));
     expect(screen.getAllByTitle('Auto-scroll is on: click to pause')).toHaveLength(1);
     expect(screen.queryByText('Quick Filters:')).toBeNull();
+    // The chips no longer share the line, where Reset and the match count squeezed them to a sliver
+    const row = await screen.findByRole('group', { name: 'Quick filters' });
+    const hostChips = within(row).getAllByTestId('quick-filter-host');
+    expect(hostChips.length).toBeGreaterThan(0);
+    for (const chip of screen.getAllByTestId('quick-filter-host')) {
+      expect(line).not.toContainElement(chip);
+      expect(row).toContainElement(chip);
+    }
   });
 
   it('on a desktop, keeps the quick filters in their own band under the search bar', async () => {
@@ -130,6 +138,7 @@ describe('Console layout and time display', () => {
       expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument();
     });
     expect(screen.getByText('Quick Filters:')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Quick filters' })).toBeNull();
     expect(screen.getByTestId('search-bar-mobile-line')).not.toContainElement(
       screen.getByTitle('Auto-scroll is on: click to pause')
     );
