@@ -243,8 +243,9 @@ def forget_histogram_counts():
     log_store.forget_histogram_counts()
 
 
-# What pytest_sessionfinish found still unclosed, for the summary
+# What pytest_sessionfinish found still unclosed, for the summary, and what each pytest-xdist worker found
 _unclosed_at_end: list[str] = []
+_unclosed_in_workers: list[str] = []
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -253,6 +254,8 @@ def pytest_sessionfinish(session, exitstatus):
     reference cycle, so it is freed only when the garbage collector runs: during the run the
     filters in pytest.ini make that an error in the test then running, and this catches the ones
     still waiting at the end. Rerun with PYTHONTRACEMALLOC=12 to see where each was opened.
+    With pytest-xdist each worker checks its own process and hands the list to the controller,
+    which fails the run.
     """
     import gc
     import warnings
@@ -261,9 +264,20 @@ def pytest_sessionfinish(session, exitstatus):
         warnings.simplefilter("always", ResourceWarning)
         warnings.filterwarnings("ignore", message="Unclosed <MemoryObject", category=ResourceWarning)
         gc.collect()
-    _unclosed_at_end[:] = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    found = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    workeroutput = getattr(session.config, "workeroutput", None)
+    if workeroutput is not None:
+        workeroutput["unclosed_at_end"] = found
+        return
+    _unclosed_at_end[:] = found + _unclosed_in_workers
     if _unclosed_at_end and session.exitstatus == 0:
         session.exitstatus = 1
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    """A pytest-xdist worker has finished: keep what it found unclosed (the controller's side)."""
+    _unclosed_in_workers.extend(getattr(node, "workeroutput", {}).get("unclosed_at_end", []))
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

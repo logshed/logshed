@@ -13,7 +13,7 @@ These are the project rules for any AI coding agent working in this repository (
 
 ## Commands
 - Python: always the project venv (`.venv/bin/python`, `.venv/bin/pytest`), never the system Python. Inspect installed packages with `.venv/bin/pip show <pkg>`, or `uv pip show <pkg>` in a venv built with `uv`.
-- Backend tests: `.venv/bin/pytest backend/tests/` (one file: `.venv/bin/pytest backend/tests/test_schema.py`).
+- Backend tests: `.venv/bin/pytest backend/tests/ -n auto` (in parallel, one worker per CPU core; about a third faster on 3 cores). One file or one test runs in one process, which is simpler to debug: `.venv/bin/pytest backend/tests/test_schema.py`.
 - Backend lint: `.venv/bin/ruff check backend` (rules in `ruff.toml`; CI runs it).
 - Frontend tests: `cd frontend && npm test`. Lint: `cd frontend && npm run lint` (ESLint with the React hooks rules; rules in `frontend/eslint.config.js`, and CI runs it). Build: `cd frontend && npm run build` (runs `tsc`, then bundles to `backend/app/static`).
 - `test_spa_serves_index_html_for_frontend_routes` needs the frontend built first.
@@ -89,7 +89,7 @@ New code goes through these, never around them:
 A new environment variable also goes into `.env.example`, `unraid-template.xml`, `docs/CONFIGURATION.md` and the settings list in `docs/spec/architecture.md`.
 
 ## Dependencies
-- **No new dependencies without the maintainer's approval.** Approved: everything already in `backend/requirements*.txt` and `frontend/package.json`. In particular `fastapi`, `uvicorn`, `httpx`, `argon2-cffi`, `cryptography`, `google-genai`, `openai`, `anthropic`, `mcp`, `pydantic`, `apprise`, `regex`, `@tanstack/react-virtual`, `recharts`, `lucide-react`, and the frontend dev dependency `swagger-ui-dist` (the build copies its bundle to `/docs-assets/` for the self-hosted `/docs` page). `regex` is only for user-written alert and drop rule patterns, because it supports a per-match timeout. `httpx2` is the HTTP library inside the `openai`, `anthropic` and `google-genai` SDKs; LogShed imports it only to catch their transport errors, and makes its own requests with `httpx`.
+- **No new dependencies without the maintainer's approval.** Approved: everything already in `backend/requirements*.txt` and `frontend/package.json`. In particular `fastapi`, `uvicorn`, `httpx`, `argon2-cffi`, `cryptography`, `google-genai`, `openai`, `anthropic`, `mcp`, `pydantic`, `apprise`, `regex`, `@tanstack/react-virtual`, `recharts`, `lucide-react`, the backend dev dependency `pytest-xdist` (parallel test runs; not in the image), and the frontend dev dependency `swagger-ui-dist` (the build copies its bundle to `/docs-assets/` for the self-hosted `/docs` page). `regex` is only for user-written alert and drop rule patterns, because it supports a per-match timeout. `httpx2` is the HTTP library inside the `openai`, `anthropic` and `google-genai` SDKs; LogShed imports it only to catch their transport errors, and makes its own requests with `httpx`.
 - **Standard library first:** for anything else, reach for `sqlite3`, `json`, `dataclasses`, `pathlib`, `logging` and `typing` before an external package.
 - **Never add:** `aiosqlite`, the `docker` or `aiodocker` SDKs (use `httpx`, above), ORMs such as `sqlalchemy`, or data-science libraries such as `pandas`, `numpy` and `scipy`. They are heavy for a single small container and duplicate what the code already does.
 

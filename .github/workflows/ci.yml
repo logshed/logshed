@@ -64,4 +64,4 @@ jobs:
         run: ruff check backend
 
       - name: Run backend test suite
-        run: pytest backend/tests/ -v
+        run: pytest backend/tests/ -v -n auto
