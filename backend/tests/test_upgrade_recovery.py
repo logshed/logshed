@@ -6,7 +6,6 @@ The lifespan runs for real; the services it starts afterwards are replaced by mo
 whether they started without running the workers.
 """
 
-import asyncio
 import collections
 import json
 import sqlite3
@@ -30,6 +29,7 @@ from app.core.rate_limiter import login_rate_limiter
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.services.notifier import NotifierService
 from app.version import APP_VERSION
+from tests.wait_helpers import stays_true, wait_until
 
 DiskUsage = collections.namedtuple("DiskUsage", "total used free")
 GiB = 1024**3
@@ -94,14 +94,6 @@ def _archives(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.glob("*.tar.gz")) if folder.exists() else []
 
 
-async def _wait_for(condition, timeout: float = 5.0) -> None:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while not condition():
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError("condition not met in time")
-        await asyncio.sleep(0.01)
-
-
 @asynccontextmanager
 async def _running():
     app = main_mod.create_app()
@@ -131,7 +123,7 @@ async def test_upgrade_serves_the_status_page_and_503_until_ready(env, monkeypat
 
     _with_next_step(monkeypatch, slow_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.snapshot().get("stage") == "migrate")
+        await wait_until(lambda: lifecycle.snapshot().get("stage") == "migrate")
 
         page = await client.get("/storage", headers={"Accept": "text/html"})
         assert page.status_code == 503
@@ -155,7 +147,7 @@ async def test_upgrade_serves_the_status_page_and_503_until_ready(env, monkeypat
         env.started.assert_not_called()
 
         gate.set()
-        await _wait_for(lifecycle.is_ready)
+        await wait_until(lifecycle.is_ready)
         env.started.assert_awaited_once()
         assert (await client.get("/api/health")).json()["status"] == "ok"
     assert _schema(env.db) == NEXT
@@ -172,7 +164,7 @@ async def test_status_page_shows_backup_progress():
 async def test_failed_step_enters_recovery_with_marker_and_one_notification(env, monkeypatch):
     _with_next_step(monkeypatch, _failing_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         marker = json.loads(lifecycle.marker_path(env.db).read_text())
         archives = _archives(env.folder)
         assert len(archives) == 1
@@ -217,9 +209,7 @@ async def test_failed_step_enters_recovery_with_marker_and_one_notification(env,
     env.send.reset_mock()
     async with _running():
         assert lifecycle.status() == lifecycle.RECOVERY
-        await asyncio.sleep(0.05)
-        assert _archives(env.folder) == archives
-        env.send.assert_not_called()
+        await stays_true(lambda: _archives(env.folder) == archives and not env.send.called, 0.05)
         env.started.assert_not_called()
     assert lifecycle.marker_path(env.db).exists()
 
@@ -227,7 +217,7 @@ async def test_failed_step_enters_recovery_with_marker_and_one_notification(env,
 async def test_recovery_actions_need_a_session_and_the_csrf_header(env, monkeypatch):
     _with_next_step(monkeypatch, _failing_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         for path in ("/api/system/recovery/retry", "/api/system/recovery/skip-backup"):
             assert (await client.post(path, headers=CSRF)).status_code == 401
         _signed_in(client)
@@ -247,12 +237,12 @@ async def test_retry_reuses_the_backup_of_the_failed_run(env, monkeypatch):
 
     _with_next_step(monkeypatch, flaky_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         archives = _archives(env.folder)
         _signed_in(client)
         response = await client.post("/api/system/recovery/retry", headers=CSRF)
         assert response.status_code == 200 and response.json()["status"] == "upgrading"
-        await _wait_for(lifecycle.is_ready)
+        await wait_until(lifecycle.is_ready)
         env.started.assert_awaited_once()
         # A click once the upgrade has finished is refused
         assert (await client.post("/api/system/recovery/retry", headers=CSRF)).status_code == 409
@@ -276,12 +266,12 @@ async def test_retry_backs_up_again_when_the_failed_run_moved_the_schema(env, tm
 
     _with_next_step(monkeypatch, flaky_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         marker = lifecycle.recovery_marker()
         assert (marker["from_schema"], marker["current_schema"]) == (2, LATEST)
         _signed_in(client)
         assert (await client.post("/api/system/recovery/retry", headers=CSRF)).status_code == 200
-        await _wait_for(lifecycle.is_ready)
+        await wait_until(lifecycle.is_ready)
     title, body = env.send.await_args.args[:2]
     assert "now matches LogShed 1.4.x" in body and "restore the backup" in body and "unchanged" not in body
     names = _archives(env.folder)
@@ -295,7 +285,7 @@ async def test_no_room_for_the_backup_stops_in_recovery_and_skip_backup_upgrades
     _with_next_step(monkeypatch, _create_next)
     monkeypatch.setattr(db_backup.shutil, "disk_usage", lambda p: DiskUsage(50 * GiB, 50 * GiB, 0))
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         marker = lifecycle.recovery_marker()
         assert marker["stage"] == "backup" and marker["backup_filename"] is None
         assert "Not enough free space" in marker["error"]
@@ -307,7 +297,7 @@ async def test_no_room_for_the_backup_stops_in_recovery_and_skip_backup_upgrades
         assert details["backup_needed_bytes"] > 0 and details["backup_floor_bytes"] == 5 * GiB
 
         assert (await client.post("/api/system/recovery/skip-backup", headers=CSRF)).status_code == 200
-        await _wait_for(lifecycle.is_ready)
+        await wait_until(lifecycle.is_ready)
         env.started.assert_awaited_once()
     assert _schema(env.db) == NEXT and _archives(env.folder) == []
     assert not lifecycle.marker_path(env.db).exists()
@@ -324,7 +314,7 @@ async def test_a_marker_from_another_version_is_removed_and_the_upgrade_runs(env
     _with_next_step(monkeypatch, _create_next)
     _write_marker(env.db, app_version="1.3.9")
     async with _running():
-        await _wait_for(lifecycle.is_ready)
+        await wait_until(lifecycle.is_ready)
     assert _schema(env.db) == NEXT
     assert not lifecycle.marker_path(env.db).exists()
     env.send.assert_not_called()
@@ -357,7 +347,7 @@ async def test_stopping_during_the_backup_leaves_no_partial_file_and_no_marker(e
 
     monkeypatch.setattr(lifecycle, "report_progress", blocking_progress)
     async with _running():
-        await _wait_for(reached.is_set)
+        await wait_until(reached.is_set)
     assert list(env.folder.glob("*")) == []
     assert not lifecycle.marker_path(env.db).exists()
     assert _schema(env.db) == LATEST
@@ -418,7 +408,7 @@ async def test_a_failed_service_start_after_the_upgrade_stops_logshed(env, monke
     kills = []
     monkeypatch.setattr(main_mod.os, "kill", lambda pid, sig: kills.append(sig))
     async with _running():
-        await _wait_for(lambda: bool(kills))
+        await wait_until(lambda: bool(kills))
         assert not lifecycle.is_ready()
     assert kills == [main_mod.signal.SIGTERM]
 
@@ -431,7 +421,7 @@ async def test_recovery_works_when_the_marker_cannot_be_written(env, monkeypatch
 
     monkeypatch.setattr(lifecycle, "write_marker", unwritable)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         env.send.assert_awaited_once()
         _signed_in(client)
         assert "failed on purpose" in (await client.get("/api/system/recovery")).json()["error"]
@@ -441,7 +431,7 @@ async def test_recovery_works_when_the_marker_cannot_be_written(env, monkeypatch
 async def test_recovery_lets_through_only_what_the_screen_needs(env, monkeypatch):
     _with_next_step(monkeypatch, _failing_next)
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         _signed_in(client)
         closed = [
             ("GET", "/api/logs"), ("HEAD", "/api/logs"), ("GET", "/api/logs/stream"), ("POST", "/mcp"),
@@ -462,7 +452,7 @@ async def test_the_space_figure_counts_what_the_pending_steps_need(env, monkeypa
         migrations_mod, "MIGRATION_NEEDS", {NEXT: migrations_mod.MigrationNeeds(extra_space=lambda size: 7 * GiB)}
     )
     async with _running() as client:
-        await _wait_for(lambda: lifecycle.status() == lifecycle.RECOVERY)
+        await wait_until(lambda: lifecycle.status() == lifecycle.RECOVERY)
         _signed_in(client)
         details = (await client.get("/api/system/recovery")).json()
     plain = db_backup.backup_space_needed(env.db, db_backup.METHOD_LOCKED_STREAM)
