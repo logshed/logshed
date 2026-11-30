@@ -122,8 +122,9 @@ interface LogSearchBarProps {
   /** Most entries the facets endpoint returns per list (its `limit` field). */
   facetsLimit?: number;
   /**
-   * Shown after the Filters, count and Reset controls on the second line on phones, which then
-   * becomes a compact toolbar band (the Console passes its stream controls; its quick filters have a row of their own).
+   * Shown after the Filters button on the second line on phones, which then becomes a compact toolbar
+   * band (the Console passes its quick filters and stream controls). The count and Reset then go on a
+   * filter row under it, shown while filters are set.
    */
   mobileToolbar?: React.ReactNode;
   /** The server time zone: custom From and To times are read and shown on its clock, as every log time is. */
@@ -221,29 +222,6 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
 
   const hasActiveFilters = activeFilterCount > 0;
 
-  // One pill per active filter for the phone filter row, each removing only its own filter
-  const filterPills: { key: string; label: string; mono?: boolean; remove: () => void }[] = [];
-  if (active.query) filterPills.push({ key: 'q', label: `"${(filters.query ?? '').trim()}"`, mono: true, remove: () => onFilterChange({ ...filters, query: '' }) });
-  if (active.severity && filters.severity_max !== undefined && filters.severity_max !== null) {
-    filterPills.push({ key: 'sev', label: compactMoreSevereLabel(filters.severity_max), remove: () => onFilterChange({ ...filters, severity_max: undefined }) });
-  }
-  if (active.time) {
-    const preset = timeOptions('Custom range').find((o) => o.value === timePreset);
-    filterPills.push({
-      key: 'time',
-      label: preset && timePreset !== 'custom' ? preset.label : 'Custom range',
-      remove: () => {
-        setCustomTimeRequested(false);
-        onFilterChange({ ...filters, from: undefined, to: undefined });
-      },
-    });
-  }
-  for (const host of activeSources) {
-    filterPills.push({ key: `h:${host}`, label: host, mono: true, remove: () => onFilterChange(withHosts(filters, activeSources.filter((h) => h !== host))) });
-  }
-  for (const app of activeApps) {
-    filterPills.push({ key: `a:${app}`, label: app, mono: true, remove: () => onFilterChange(withApps(filters, activeApps.filter((a) => a !== app))) });
-  }
 
   const handleTimePresetChange = useCallback((preset: string) => {
     if (preset === 'custom') {
@@ -279,6 +257,32 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     onFilterChange({ ...filters, severity_max: val === '' ? undefined : parseInt(val, 10) });
   const handleClearSeverity = () => onFilterChange({ ...filters, severity_max: undefined });
   const handleClearTime = () => handleTimePresetChange('all');
+
+  // One pill per active filter for the phone filter row, each removing only its own filter
+  const filterPills: { key: string; label: string; mono?: boolean; remove: () => void }[] = [];
+  if (active.query) {
+    const query = (filters.query ?? '').trim();
+    // In quotes, unless the query is already a quoted phrase
+    const label = /^".*"$/.test(query) ? query : `"${query}"`;
+    filterPills.push({ key: 'q', label, mono: true, remove: () => onFilterChange({ ...filters, query: '' }) });
+  }
+  if (active.severity && filters.severity_max !== undefined && filters.severity_max !== null) {
+    filterPills.push({ key: 'sev', label: compactMoreSevereLabel(filters.severity_max), remove: () => onFilterChange({ ...filters, severity_max: undefined }) });
+  }
+  if (active.time) {
+    const preset = timeOptions('Custom range').find((o) => o.value === timePreset);
+    filterPills.push({
+      key: 'time',
+      label: preset && timePreset !== 'custom' ? preset.label : 'Custom range',
+      remove: handleClearTime,
+    });
+  }
+  for (const host of activeSources) {
+    filterPills.push({ key: `h:${host}`, label: host, mono: true, remove: () => onFilterChange(withHosts(filters, activeSources.filter((h) => h !== host))) });
+  }
+  for (const app of activeApps) {
+    filterPills.push({ key: `a:${app}`, label: app, mono: true, remove: () => onFilterChange(withApps(filters, activeApps.filter((a) => a !== app))) });
+  }
 
   const handleResetFilters = useCallback(() => {
     setCustomTimeRequested(false);
@@ -365,13 +369,14 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           </button>
         </div>
 
-        {/* Second line on phones: filters drawer, match count and reset, then the toolbar the
-            caller passes. With a toolbar the line is a compact band and the buttons show icons only. */}
+        {/* Second line on phones: the filters drawer, then the match count and Reset, or with a toolbar
+            from the caller that toolbar instead (a compact band, Filters an icon; the count and Reset
+            then have the filter row below). */}
         <div
           data-testid="search-bar-mobile-line"
           className={
             mobileToolbar
-              ? '-mx-2.5 -mb-2.5 px-3 py-1.5 bg-surface border-t border-line flex flex-nowrap items-center gap-2 relative overflow-hidden md:contents'
+              ? `-mx-2.5 ${hasActiveFilters ? '' : '-mb-2.5'} px-3 py-1.5 bg-surface border-t border-line flex flex-nowrap items-center gap-2 relative overflow-hidden md:contents`
               : 'flex items-center gap-2 md:contents'
           }
         >
@@ -385,7 +390,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             {/* Named by its text, count included ("Filters 3 active"), so the name matches what is shown */}
             <SlidersHorizontal className="w-3.5 h-3.5 text-accent-400" aria-hidden="true" />
             <span className={mobileToolbar ? 'sr-only' : ''}>Filters</span>
-            {activeFilterCount > 0 && (
+            {/* No badge on the phone toolbar: it would widen the button and shift the chips beside it,
+                and the filter row's pills show each filter; the count is still read */}
+            {mobileToolbar && activeFilterCount > 0 && <span className="sr-only">{` ${activeFilterCount} active`}</span>}
+            {!mobileToolbar && activeFilterCount > 0 && (
               <span className="bg-accent-700 text-on-fill text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold leading-none">
                 {' '}
                 {activeFilterCount}
@@ -410,11 +418,11 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             <button
               onClick={handleResetFilters}
               title="Reset all active filters"
-              className={`bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2.5 ${mobileToolbar ? 'py-1 md:py-1.5' : 'py-1.5 ml-auto md:ml-0'} rounded-sm flex items-center gap-1.5 transition shadow-xs font-medium cursor-pointer duration-150 shrink-0`}
+              className={`bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2.5 py-1.5 ml-auto md:ml-0 rounded-sm flex items-center gap-1.5 transition shadow-xs font-medium cursor-pointer duration-150 shrink-0`}
             >
-              {/* Named by its text ("Reset 3 active filters"); on the phone toolbar the word is read, not shown */}
+              {/* Named by its text ("Reset 3 active filters") */}
               <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
-              <span className={mobileToolbar ? 'sr-only md:not-sr-only' : ''}>Reset</span>
+              <span>Reset</span>
               <span className="bg-warning-500/30 text-warning-200 border border-warning-500/50 text-[10px] font-mono px-1.5 py-0.5 rounded-full font-bold leading-none">
                 {' '}
                 {activeFilterCount}
@@ -430,7 +438,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
         {mobileToolbar && hasActiveFilters && (
           <div
             data-testid="search-bar-filter-row"
-            className="md:hidden -mx-2.5 -mb-2.5 px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2"
+            className="md:hidden -mx-2.5 -mt-2 -mb-2.5 px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2"
           >
             {totalCount !== undefined && totalCount !== null && (
               <span
@@ -450,9 +458,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                     data-testid="active-filter-pill"
                     onClick={pill.remove}
                     aria-label={`Remove filter ${pill.label}`}
+                    title={`Remove filter ${pill.label}`}
                     className={`inline-flex items-center gap-1 pl-2 pr-1 h-6.5 rounded text-[11px] border bg-accent-950 text-accent-300 border-accent-700 shrink-0 cursor-pointer ${pill.mono ? 'font-mono' : ''}`}
                   >
-                    <span className="max-w-32 truncate">{pill.label}</span>
+                    <span className="max-w-32 truncate text-trim">{pill.label}</span>
                     <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
                   </button>
                 ))}

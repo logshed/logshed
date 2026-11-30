@@ -63,7 +63,11 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
   onToggleHost,
   onToggleApp,
 }) => (
-  <div className="relative flex-1 min-w-0 flex items-center overflow-hidden">
+  // Without the visible label, the strip is named for screen readers
+  <div
+    className="relative flex-1 min-w-0 flex items-center overflow-hidden"
+    {...(showLabel ? {} : { role: 'group', 'aria-label': 'Quick filters' })}
+  >
     <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-8 scrollbar-none [&::-webkit-scrollbar]:hidden max-w-full">
       {/* Left out on phones, where the Filters button before the chips does the labelling */}
       {showLabel && <span className="text-fg-muted font-medium text-[11px] shrink-0">Quick Filters:</span>}

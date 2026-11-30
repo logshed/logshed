@@ -599,6 +599,49 @@ describe('LogSearchBar phone toolbar slot', () => {
     expect(within(row).getByRole('button', { name: 'Remove filter "disk"' })).toBeInTheDocument();
   });
 
+  it('names the time pill as the time list does, and "Custom range" for dates', async () => {
+    const pillNames = () => screen.getAllByTestId('active-filter-pill').map((p) => p.getAttribute('aria-label'));
+    const toolbar = <button type="button">Scroll</button>;
+    const { unmount } = render(
+      <LogSearchBar filters={{ from: 'since_midnight' }} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} mobileToolbar={toolbar} />
+    );
+    await act(async () => {});
+    expect(pillNames()).toEqual(['Remove filter Today']);
+    unmount();
+    const second = render(
+      <LogSearchBar filters={{ from: '2026-11-01T00:00:00Z', to: '2026-11-02T00:00:00Z' }} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} mobileToolbar={toolbar} />
+    );
+    await act(async () => {});
+    expect(pillNames()).toEqual(['Remove filter Custom range']);
+    second.unmount();
+    const onFilterChange = vi.fn();
+    render(
+      <LogSearchBar filters={{ to: '2026-11-02T00:00:00Z' }} onFilterChange={onFilterChange} onSearch={vi.fn()} onReset={vi.fn()} mobileToolbar={toolbar} />
+    );
+    await act(async () => {});
+    expect(pillNames()).toEqual(['Remove filter Custom range']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Custom range' }));
+    expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ from: undefined, to: undefined }));
+  });
+
+  it('removes a host or app given in the single form from its pill', async () => {
+    const onFilterChange = vi.fn();
+    await renderBar(<button type="button">Scroll</button>, { source: 'host-a,host-b', app_name: 'nginx' }, onFilterChange);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter host-a' }));
+    const afterHost = onFilterChange.mock.lastCall![0];
+    expect(afterHost.sources).toEqual(['host-b']);
+    expect(afterHost).not.toHaveProperty('source');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter nginx' }));
+    const afterApp = onFilterChange.mock.lastCall![0];
+    expect(afterApp.apps).toEqual([]);
+    expect(afterApp).not.toHaveProperty('app_name');
+  });
+
+  it('does not quote a query that is already a quoted phrase', async () => {
+    await renderBar(<button type="button">Scroll</button>, { query: '"disk full"' });
+    expect(screen.getByRole('button', { name: 'Remove filter "disk full"' })).toBeInTheDocument();
+  });
+
   it('shows no filter row while nothing is filtering', async () => {
     await renderBar(<button type="button">Scroll</button>, {});
     expect(screen.queryByTestId('search-bar-filter-row')).toBeNull();
@@ -768,7 +811,10 @@ describe('LogSearchBar filter controls name what they show', () => {
 
   it('keeps the count in the names when the phone toolbar shows Filters as an icon', async () => {
     await renderBar({ query: 'x' }, <button type="button">Scroll</button>);
-    expect(screen.getByRole('button', { name: spacedName('Filters', '1', 'active') })).toBeInTheDocument();
+    const filtersButton = screen.getByRole('button', { name: spacedName('Filters', '1', 'active') });
+    // No visible badge, which would widen the button and shift the chips beside it
+    expect(filtersButton.querySelector('.rounded-full')).toBeNull();
+    expect(within(filtersButton).getByText(/1 active/).className).toBe('sr-only');
     const reset = screen.getByRole('button', { name: spacedName('Reset', '1', 'active filters') });
     // The phone filter row has room for the word
     expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
