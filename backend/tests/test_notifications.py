@@ -911,13 +911,25 @@ class TestNotifierProxyHandling:
         assert isinstance(refused.value.__cause__, BlockedNotificationDestinationError)
         assert answers[0][4][0] == "127.0.0.1"
 
-    def test_loading_fails_when_apprise_has_no_dns_pool_to_wrap(self, monkeypatch):
+    @pytest.mark.parametrize("pool", [None, object()], ids=["missing", "no-submit"])
+    def test_loading_carries_on_with_a_warning_when_apprise_has_no_dns_pool_to_wrap(
+        self, monkeypatch, caplog, pool
+    ):
+        """An Apprise update that moves its private DNS pool must not stop LogShed from starting."""
+        import logging
         import apprise.utils.http as apprise_http
         import app.services.notifier as notifier_mod
 
-        monkeypatch.setattr(apprise_http, "_DNS_POOL", None)
-        with pytest.raises(RuntimeError, match="_DNS_POOL"):
+        if pool is None:
+            monkeypatch.delattr(apprise_http, "_DNS_POOL")
+        else:
+            monkeypatch.setattr(apprise_http, "_DNS_POOL", pool)
+        with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
             notifier_mod._carry_context_into_apprise_dns_pool()
+        assert getattr(apprise_http, "_DNS_POOL", None) is pool
+        warnings = [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].levelno == logging.WARNING
 
     def test_nostr_relay_from_a_relay_list_is_checked_inside_the_guard(self, caplog):
         """

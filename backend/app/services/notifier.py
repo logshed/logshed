@@ -634,17 +634,20 @@ class _ContextCarryingPool:
 
 
 def _carry_context_into_apprise_dns_pool() -> None:
-    """Wrap Apprise's DNS lookup pool once; refuse to load if Apprise no longer has it where expected."""
+    """Wrap Apprise's DNS lookup pool once; warn and carry on if Apprise no longer has it where expected."""
     pool = getattr(apprise_http, "_DNS_POOL", None)
     if getattr(pool, "_logshed_context_pool", False):
         # Module reloaded: the pool is already wrapped
         return
     if not callable(getattr(pool, "submit", None)):
-        # Failing here keeps a changed Apprise from sending with lookups the guard cannot see
-        raise RuntimeError(
+        # A private Apprise detail: start without the wrapper rather than not at all.
+        # The save-time checks on notification URLs still apply.
+        logger.warning(
             "apprise.utils.http._DNS_POOL was not found, so LogShed cannot apply its connect-time "
-            "address check to Apprise's DNS lookups. Install the Apprise version in backend/requirements.txt."
+            "address check to lookups Apprise runs in its own thread pool. The save-time checks still "
+            "apply. Install the Apprise version in backend/requirements.txt to restore it."
         )
+        return
     apprise_http._DNS_POOL = _ContextCarryingPool(pool)
 
 
