@@ -39,6 +39,7 @@ import app.services.system_metrics as metrics_mod
 import app.api.mcp as mcp_api_mod
 import app.cli as cli_mod
 from tests.db_helpers import open_db
+from tests.wait_helpers import stays_true
 
 
 @pytest.fixture(autouse=True)
@@ -1637,8 +1638,7 @@ class TestStreamableGetStreamRevocation:
         other_stream = await StreamableGetStream(other["raw"], other_sid, path).open()
         try:
             assert stream.status == 200
-            await asyncio.sleep(0.05)
-            assert not stream.task.done()
+            await stays_true(lambda: not stream.task.done(), 0.05)
 
             assert (await client.delete(f"/api/tokens/{token['id']}", headers=auth_headers)).status_code == 200
             await asyncio.wait_for(asyncio.shield(stream.task), timeout=5.0)
@@ -1660,8 +1660,7 @@ class TestStreamableGetStreamRevocation:
         try:
             res = await client.patch(f"/api/tokens/{token['id']}", json={"name": "Renamed"}, headers=auth_headers)
             assert res.status_code == 200
-            await asyncio.sleep(0.05)
-            assert not stream.task.done()
+            await stays_true(lambda: not stream.task.done(), 0.05)
 
             res = await client.patch(
                 f"/api/tokens/{token['id']}", json={"scopes": ["alerts:read", "system:read"]}, headers=auth_headers
