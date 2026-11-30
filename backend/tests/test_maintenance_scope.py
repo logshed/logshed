@@ -6,7 +6,6 @@ carry a mode and targets too, and a schedule's window starts and ends on time in
 checks the ingest path and the evaluator run.
 """
 
-import asyncio
 import datetime
 import json
 import sqlite3
@@ -286,7 +285,6 @@ class TestEvaluatorWithTargetedMaintenance:
         monkeypatch.setattr(NotifierService, "send_notification", mock_send)
         evaluator = AlertEvaluator(env)
         await evaluator.evaluate_batch([_log("router", "10.0.0.1"), _log("router", "10.0.0.1")])
-        await asyncio.sleep(0.1)
         await evaluator.stop()
         assert len(sent) == 1
 
@@ -305,7 +303,6 @@ class TestEvaluatorWithTargetedMaintenance:
         monkeypatch.setattr(NotifierService, "send_notification", mock_send)
         evaluator = AlertEvaluator(env)
         await evaluator.evaluate_batch([_log("router", "10.0.0.1"), _log("router", "10.0.0.1")])
-        await asyncio.sleep(0.1)
         await evaluator.stop()
         assert sent == []
 
