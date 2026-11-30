@@ -167,6 +167,8 @@ If you ever forget your password, reset it from the host terminal:
 docker exec -it logshed python -m app.cli reset-admin
 ```
 
+Use your container's name in place of `logshed`: the Unraid template names it `LogShed`.
+
 ---
 
 ## Home Assistant Integration

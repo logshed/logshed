@@ -63,6 +63,7 @@ fi
 ```
 
 ## 4. Unraid Template Directives
+* The template is `unraid-template.xml` at the repository root (container name `LogShed`), with its own raw GitHub URL in `<TemplateURL>`, categories `Tools:System Network:Management` and a `<Requires>` note that `/data` must be a pool path. `ca_profile.xml` beside it is the repository profile Community Applications shows (it refuses a submission without a non-empty `<Profile>`).
 * Map `/data` to direct cache-pool appdata: `/mnt/cache/appdata/logshed` (avoids Unraid FUSE `shfs` locking/mmap issues on SQLite WAL and prevents spinning up array parity disks).
 * Map host port `1514` (UDP/TCP) to container `1514`.
 * Template defaults to `PUID=99` and `PGID=100` (`nobody:users`) to match standard Unraid share permission conventions. The container `entrypoint.sh` automatically maps these IDs and adjusts `/data` ownership on startup.

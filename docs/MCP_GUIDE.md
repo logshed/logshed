@@ -227,6 +227,7 @@ Use this method when Claude Desktop runs on the exact same physical workstation 
      }
    }
    ```
+   Replace `logshed` in `args` with your container's name if it differs (the Unraid template names it `LogShed`).
 2. Restart Claude Desktop.
 
 The stdio server reads the same database as the web process (`DB_PATH`, or `logs.db` in `DATA_DIR`). To point it at another database file, add `"--db-path", "/path/to/logs.db"` after `"mcp"` in `args`. The **Model Context Protocol** switch must be on in that database's settings.

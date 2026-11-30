@@ -5,6 +5,7 @@ Tests for packaging, deployment, container privilege dropping, Unraid template, 
 import os
 import pathlib
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -138,13 +139,34 @@ class TestUnraidTemplate:
         root = tree.getroot()
 
         name = root.find("Name")
-        assert name is not None and name.text == "logshed"
+        assert name is not None and name.text == "LogShed"
 
         network = root.find("Network")
         assert network is not None and network.text == "bridge"
 
         webui = root.find("WebUI")
         assert webui is not None and "8080" in webui.text
+
+    def test_community_applications_listing_fields(self):
+        """What Community Applications asks of a listing: the template's own URL, categories and requirements."""
+        root = ET.parse(UNRAID_TEMPLATE_PATH).getroot()
+
+        assert root.findtext("TemplateURL") == (
+            "https://raw.githubusercontent.com/logshed/logshed/main/unraid-template.xml"
+        )
+        # Space-separated Category:Subcategory names, none of them empty
+        categories = root.findtext("Category").split()
+        assert categories and all(re.fullmatch(r"[A-Za-z]+:[A-Za-z]+", c) for c in categories)
+        assert "/mnt/user" in root.findtext("Requires")
+
+    def test_community_applications_profile(self):
+        """CA refuses to finish a submission without ca_profile.xml at the root and a non-empty Profile."""
+        root = ET.parse(REPO_ROOT / "ca_profile.xml").getroot()
+
+        assert root.tag == "CommunityApplications"
+        assert (root.findtext("Profile") or "").strip()
+        assert root.findtext("Icon") == ET.parse(UNRAID_TEMPLATE_PATH).getroot().findtext("Icon")
+        assert root.findtext("WebPage") == "https://logshed.dev"
 
     def test_unraid_port_mappings(self):
         tree = ET.parse(UNRAID_TEMPLATE_PATH)
