@@ -42,6 +42,7 @@ from app.services.storage_metrics import (
     sample_storage_metrics,
 )
 from tests.db_helpers import open_db, stored_logs
+from tests.wait_helpers import stays_true
 
 
 @pytest.fixture(autouse=True)
@@ -1711,9 +1712,7 @@ class TestDatabaseVacuum:
             queue.put_nowait(test_entry)
 
             # Check that log was NOT inserted into db while paused
-            await asyncio.sleep(0.1)
-            count = sum(1 for r in stored_logs(db_file) if r["app_name"] == "test-app")
-            assert count == 0
+            await stays_true(lambda: not any(r["app_name"] == "test-app" for r in stored_logs(db_file)), 0.1)
             assert queue.qsize() == 1
 
             # Resume writes
