@@ -633,22 +633,34 @@ class _ContextCarryingPool:
         return getattr(self._pool, name)
 
 
+# False when Apprise had no DNS lookup pool to wrap; said at startup by log_dns_pool_notice_if_unwrapped
+_dns_pool_wrapped = True
+
+
 def _carry_context_into_apprise_dns_pool() -> None:
-    """Wrap Apprise's DNS lookup pool once; warn and carry on if Apprise no longer has it where expected."""
+    """Wrap Apprise's DNS lookup pool once; carry on without it if Apprise no longer has it where expected."""
+    global _dns_pool_wrapped
     pool = getattr(apprise_http, "_DNS_POOL", None)
     if getattr(pool, "_logshed_context_pool", False):
         # Module reloaded: the pool is already wrapped
+        _dns_pool_wrapped = True
         return
-    if not callable(getattr(pool, "submit", None)):
-        # A private Apprise detail: start without the wrapper rather than not at all.
-        # The save-time checks on notification URLs still apply.
+    # A private Apprise detail: start without the wrapper rather than not at all. This runs at import,
+    # before LogShed's log handlers exist, so the warning waits for startup.
+    _dns_pool_wrapped = callable(getattr(pool, "submit", None))
+    if _dns_pool_wrapped:
+        apprise_http._DNS_POOL = _ContextCarryingPool(pool)
+
+
+def log_dns_pool_notice_if_unwrapped() -> None:
+    """Logs at startup that Apprise's own lookups go unchecked, when its DNS pool could not be wrapped."""
+    if not _dns_pool_wrapped:
         logger.warning(
             "apprise.utils.http._DNS_POOL was not found, so LogShed cannot apply its connect-time "
-            "address check to lookups Apprise runs in its own thread pool. The save-time checks still "
-            "apply. Install the Apprise version in backend/requirements.txt to restore it."
+            "address check to lookups Apprise runs in its own thread pool. The checks when a channel "
+            "is saved and before each send still apply. Install the Apprise version in "
+            "backend/requirements.txt to restore it."
         )
-        return
-    apprise_http._DNS_POOL = _ContextCarryingPool(pool)
 
 
 _carry_context_into_apprise_dns_pool()

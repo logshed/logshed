@@ -924,12 +924,24 @@ class TestNotifierProxyHandling:
             monkeypatch.delattr(apprise_http, "_DNS_POOL")
         else:
             monkeypatch.setattr(apprise_http, "_DNS_POOL", pool)
+        monkeypatch.setattr(notifier_mod, "_dns_pool_wrapped", True)
         with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
             notifier_mod._carry_context_into_apprise_dns_pool()
+            # Import runs before LogShed's log handlers exist, so the warning waits for startup
+            assert not [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
+            notifier_mod.log_dns_pool_notice_if_unwrapped()
         assert getattr(apprise_http, "_DNS_POOL", None) is pool
         warnings = [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
         assert len(warnings) == 1
         assert warnings[0].levelno == logging.WARNING
+
+    def test_no_dns_pool_notice_at_startup_when_the_pool_is_wrapped(self, caplog):
+        import logging
+        import app.services.notifier as notifier_mod
+
+        with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
+            notifier_mod.log_dns_pool_notice_if_unwrapped()
+        assert not [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
 
     def test_nostr_relay_from_a_relay_list_is_checked_inside_the_guard(self, caplog):
         """

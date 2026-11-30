@@ -463,8 +463,10 @@ async def _start_services(db_path) -> None:
         logger.warning(f"Error pre-seeding additional Docker hosts: {e}")
 
     # Say at startup, not at the first send, when notifications go through an HTTP proxy
-    from app.services.notifier import log_proxy_notice_if_configured
+    # and when Apprise's own DNS lookups cannot get the connect-time check
+    from app.services.notifier import log_dns_pool_notice_if_unwrapped, log_proxy_notice_if_configured
     log_proxy_notice_if_configured()
+    log_dns_pool_notice_if_unwrapped()
 
     # Ensure user presets directories exist in DATA_DIR
     for preset_sub in ("alerts", "drops"):
