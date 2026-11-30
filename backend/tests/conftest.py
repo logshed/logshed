@@ -2,8 +2,11 @@
 Pytest configuration and global fixtures for LogShed backend test suite.
 """
 
+import ipaddress
+import socket
 from pathlib import Path
 
+import _socket
 import pytest
 from argon2 import PasswordHasher
 import app.main as main_mod
@@ -75,6 +78,39 @@ def fast_passphrase_kdf():
     security.SCRYPT_N = 2**4
     yield original
     security.SCRYPT_N = original
+
+
+# Host name lookups never leave the machine, so the suite passes offline and does not depend on public
+# DNS. A notification URL's host (discord.com and the like) resolves to a public address. Names that do not
+# resolve on a real network either, single labels and reserved or local suffixes, still fail. IP literals and
+# localhost go to the real resolver, which answers them without a network. A test that needs other answers
+# patches _socket.getaddrinfo (socket.getaddrinfo would also replace the notifier's guard); either replaces this one.
+_PUBLIC_TEST_ADDRESS = "93.184.216.34"
+_UNRESOLVABLE_SUFFIXES = (".invalid", ".test", ".example", ".localdomain", ".lan", ".local", ".internal", ".home.arpa")
+
+
+def _offline_getaddrinfo(real):
+    def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        name = host.decode("idna") if isinstance(host, bytes) else host
+        bare = (name or "").rstrip(".").lower()
+        try:
+            ipaddress.ip_address(bare.strip("[]").split("%", 1)[0])
+            literal = True
+        except ValueError:
+            literal = False
+        if name is None or literal or bare == "localhost" or bare.endswith(".localhost"):
+            return real(host, port, family, type, proto, flags)
+        if "." not in bare or bare.endswith(_UNRESOLVABLE_SUFFIXES) or family == socket.AF_INET6:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        text = "" if port is None else port.decode() if isinstance(port, bytes) else str(port)
+        port_num = int(text) if text.isdigit() else socket.getservbyname(text) if text else 0
+        return [(socket.AF_INET, type or socket.SOCK_STREAM, proto or socket.IPPROTO_TCP, "", (_PUBLIC_TEST_ADDRESS, port_num))]
+    return getaddrinfo
+
+
+@pytest.fixture(autouse=True)
+def offline_dns(monkeypatch):
+    monkeypatch.setattr(_socket, "getaddrinfo", _offline_getaddrinfo(_socket.getaddrinfo))
 
 
 @pytest.fixture(autouse=True)
