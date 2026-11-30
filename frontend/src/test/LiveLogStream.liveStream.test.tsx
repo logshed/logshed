@@ -753,6 +753,42 @@ describe('LiveLogStream loading, connection and selection', () => {
     }
   });
 
+  it('resumes the stream when a frozen tab fires its pause and becomes visible before React renders', async () => {
+    // iOS freezes a locked page's timers; on unlock the overdue pause can run while the page still
+    // counts as hidden, and the page turns visible before React renders the pause
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    renderStream();
+    await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const firstEs = MockEventSource.instances[0];
+    const closeSpy = vi.spyOn(firstEs, 'close');
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const countBeforeUnlock = MockEventSource.instances.length;
+      const fetchesBeforeUnlock = fetchSpy.mock.calls.length;
+      // The overdue timer and the visibility change in one turn, with no render between them
+      act(() => {
+        vi.advanceTimersByTime(SSE_HIDDEN_PAUSE_MS);
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(closeSpy).toHaveBeenCalled();
+      // The missed logs are fetched, then a new stream opens
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(countBeforeUnlock));
+      expect(fetchSpy.mock.calls.length).toBeGreaterThan(fetchesBeforeUnlock);
+      // Resumed once, not twice
+      expect(MockEventSource.instances.length).toBe(countBeforeUnlock + 1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
   it('resets the shift-click anchor after deleting a log from the detail modal', async () => {
     vi.spyOn(logsApi, 'deleteSingleLog').mockResolvedValue(undefined as any);
     renderStream();

@@ -411,6 +411,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       hiddenPauseTimerRef.current = setTimeout(() => {
         hiddenPauseTimerRef.current = null;
         if (document.visibilityState === 'hidden') {
+          // Set the ref now, not at the next render: on iOS the overdue timer of a locked page can run
+          // just before the page turns visible, and the visibility handler must see the pause to resume
+          streamPausedForHiddenRef.current = true;
           setStreamPausedForHidden(true);
         }
       }, SSE_HIDDEN_PAUSE_MS);
