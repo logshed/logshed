@@ -74,6 +74,10 @@ describe('Console layout and time display', () => {
     });
 
     expect(screen.getAllByText('(homelab-host)').length).toBeGreaterThan(0);
+    // The message breaks at spaces first, so an address such as 203.0.113.77 is not cut mid-word
+    const message = screen.getByText('Nginx upstream connection timeout');
+    expect(message).toHaveClass('wrap-anywhere', 'line-clamp-2', 'h-8');
+    expect(message).not.toHaveClass('break-all');
   });
 
   it('on a phone, labels the auto-scroll button "Scroll" and leaves out the clear buffer button', async () => {

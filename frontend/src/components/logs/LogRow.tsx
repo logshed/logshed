@@ -147,8 +147,8 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
           </span>
         </div>
 
-        {/* Line 2: Message Payload (break-all, 2 lines clamp, always two full lines of height) */}
-        <div className="text-fg text-xs font-mono break-all line-clamp-2 select-text leading-4 h-8 shrink-0">
+        {/* Line 2: Message Payload (breaks at spaces first and splits only a word longer than the line, 2 lines clamp, always two full lines of height) */}
+        <div className="text-fg text-xs font-mono wrap-anywhere line-clamp-2 select-text leading-4 h-8 shrink-0">
           {displayMessage.trim() ? (
             displayMessage
           ) : (
