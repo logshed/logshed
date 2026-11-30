@@ -31,6 +31,7 @@ from app.main import (
     get_internal_log_handler,
 )
 from tests.db_helpers import open_db, stored_logs
+from tests.wait_helpers import wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -581,7 +582,7 @@ class TestInternalLogHandler:
         try:
             logging.getLogger("app.services.ai_engine").info("AI analysis attempting model 'gemini-3.7-flash' (attempt 1/1)...")
             logging.getLogger("app.services.retention").info("Prune completed: deleted 12 logs.")
-            await asyncio.sleep(0.5)
+            await wait_until(lambda: len(stored_logs(db_file)) >= 2)
             await consumer.stop()
             await consumer_task
 
