@@ -123,7 +123,7 @@ interface LogSearchBarProps {
   facetsLimit?: number;
   /**
    * Shown after the Filters, count and Reset controls on the second line on phones, which then
-   * becomes a compact toolbar band (the Console passes its quick filters and stream controls).
+   * becomes a compact toolbar band (the Console passes its stream controls; its quick filters have a row of their own).
    */
   mobileToolbar?: React.ReactNode;
   /** The server time zone: custom From and To times are read and shown on its clock, as every log time is. */

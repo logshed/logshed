@@ -379,6 +379,33 @@ describe('Console empty states', () => {
       expect(screen.getByTestId('volume-histogram')).toBeInTheDocument();
     });
 
+    it('on a phone, closes the notice band for good with its X or Escape', async () => {
+      window.matchMedia = vi.fn().mockImplementation((query) => ({
+        matches: query.includes('767px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+      const { unmount } = renderStream();
+      fireEvent.click(within(await screen.findByTestId('histogram-callout')).getByRole('button', { name: 'Dismiss new chart notice' }));
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+      unmount();
+      const again = renderStream();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Show the log volume chart' })).toBeInTheDocument());
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+      again.unmount();
+
+      window.localStorage.clear();
+      renderStream();
+      expect(await screen.findByTestId('histogram-callout')).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+    });
+
     it('dismisses the callout on Escape when no dialog is open', async () => {
       renderStream();
       expect(await screen.findByTestId('histogram-callout')).toBeInTheDocument();

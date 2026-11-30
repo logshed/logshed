@@ -367,7 +367,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         document.body,
       )}
 
-      {/* Left out on phones to leave room for the quick filters */}
+      {/* Left out on phones, where the controls share the line with Filters and Reset */}
       {!isMobile && (
         <IconButton label="Download logs of this search" size="sm" onClick={onDownload}>
           <Download className="w-3.5 h-3.5" />
