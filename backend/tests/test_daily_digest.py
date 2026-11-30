@@ -30,6 +30,7 @@ from app.services.daily_digest import (
 from app.services.drop_filter import init_drop_filter
 from app.services.notifier import encrypt_channel_url
 from tests.db_helpers import open_db
+from tests.wait_helpers import wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -390,11 +391,9 @@ async def test_daily_digest_worker_trigger(tmp_path: Path):
 
         # Start worker and run for one cycle
         task = asyncio.create_task(worker.run())
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: run_mock.called)
         await worker.stop()
         await task
-
-    assert run_mock.called
 
 
 @pytest.mark.asyncio
@@ -475,11 +474,9 @@ async def test_daily_digest_worker_scheduled_trigger(tmp_path: Path):
 
         # Worker check
         task = asyncio.create_task(worker.run())
-        await asyncio.sleep(0.05)
+        await wait_until(lambda: run_mock.called)
         await worker.stop()
         await task
-
-    assert run_mock.called
 
 
 def _local_now(day_offset: int, hour: int, minute: int, second: int = 0) -> datetime.datetime:
