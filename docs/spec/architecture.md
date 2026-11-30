@@ -48,7 +48,7 @@ The following environment variables are supplied at container start and are stri
 - `AUTO_BACKUP_ON_MIGRATION` - Back up the database before a schema upgrade (default on; `false` turns it off). When set it wins over the stored `backup_before_migration` setting (the Storage page's checkbox), which the UI then shows locked. See the database backups section in [database.md](database.md).
 - `ENVIRONMENT` / `DEBUG` - `ENVIRONMENT=development` adds the localhost development CORS origins and debug logging (`production` by default). `DEBUG=true` alone no longer trusts localhost origins.
 - `CORS_ORIGINS` - Comma-separated list of allowed cross-origin hosts (defaults to empty in production). A `*` entry is ignored and logged as an error.
-- `ENABLE_API_DOCS` - Serves `/docs`, `/redoc` and `/openapi.json` (default `true`).
+- `ENABLE_API_DOCS` - Serves `/docs` and `/openapi.json` (default `true`), and the `/redoc` redirect to `/docs`.
 - `DOCKER_ALLOWED_SOCKETS` - Comma-separated extra Unix socket paths accepted for Docker hosts whose path does not end in `docker.sock`.
 - `INGEST_MAX_BODY_BYTES` - Largest `POST /api/v1/ingest` body in bytes (default 5 MiB).
 - `USER_REGEX_TIMEOUT_MS` - Per-match time limit for user alert and drop rule patterns (default `50`).

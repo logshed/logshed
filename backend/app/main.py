@@ -1103,10 +1103,10 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-# API docs (Swagger UI at /docs, ReDoc at /redoc, and /openapi.json) need the web login;
-# /openapi.json also accepts any valid API token. Both pages load Swagger UI and ReDoc from
-# /docs-assets/ (copied there by the frontend build) and LogShed's own favicon, so nothing
-# comes from a CDN or Google Fonts.
+# API docs (Swagger UI at /docs and /openapi.json) need the web login; /openapi.json also accepts
+# any valid API token. The page loads Swagger UI from /docs-assets/ (copied there by the frontend
+# build) and LogShed's own favicon, so nothing comes from a CDN or Google Fonts. /redoc (ReDoc,
+# until 1.5.0) redirects to /docs.
 _DOCS_ASSETS_URL = "/docs-assets"
 _DOCS_FAVICON_URL = "/favicon.svg"
 _DOCS_URL = "/docs"
@@ -1124,43 +1124,12 @@ def _inline_script_hashes(page: str) -> list[str]:
     ]
 
 
-def _redoc_html(title: str) -> str:
-    """
-    The ReDoc page. ReDoc 3's bundle uses import.meta, so it has to load as a module script, which
-    FastAPI's get_redoc_html does not do. disable-telemetry turns off ReDoc's usage reports (the
-    page's connect-src would block them anyway).
-    """
-    return f"""<!DOCTYPE html>
-<html>
-<head>
-<title>{html.escape(title)}</title>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="shortcut icon" href="{_DOCS_FAVICON_URL}">
-<style>
-  body {{
-    margin: 0;
-    padding: 0;
-  }}
-</style>
-</head>
-<body>
-<noscript>
-    ReDoc requires JavaScript to function. Please enable it to browse the documentation.
-</noscript>
-<redoc spec-url="{_OPENAPI_URL}" disable-telemetry="true"></redoc>
-<script type="module" src="{_DOCS_ASSETS_URL}/redoc.standalone.js"></script>
-</body>
-</html>
-"""
-
-
 def _docs_content_security_policy(script_hashes: list[str]) -> str:
-    """The strict app policy, plus the docs start-up script by hash, ReDoc's blob: worker and its data: icon font."""
+    """The strict app policy, plus the docs start-up script by hash."""
     script_src = " ".join(["'self'", *script_hashes])
     return (
-        "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-        f"script-src {script_src}; connect-src 'self'; worker-src 'self' blob:; "
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        f"script-src {script_src}; connect-src 'self'; "
         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     )
 
@@ -1178,10 +1147,7 @@ def _register_api_docs(app: FastAPI) -> tuple[set[str], str]:
         # The online validator badge would send the spec URL to validator.swagger.io
         swagger_ui_parameters={"validatorUrl": None},
     ).body.decode("utf-8")
-    redoc_html = _redoc_html(f"{app.title} - ReDoc")
-    policy = _docs_content_security_policy(
-        _inline_script_hashes(swagger_html) + _inline_script_hashes(redoc_html)
-    )
+    policy = _docs_content_security_policy(_inline_script_hashes(swagger_html))
 
     @app.get(_DOCS_URL, include_in_schema=False)
     async def swagger_ui_page(user: Optional[dict] = Depends(get_optional_user)):
@@ -1190,10 +1156,9 @@ def _register_api_docs(app: FastAPI) -> tuple[set[str], str]:
         return HTMLResponse(swagger_html)
 
     @app.get(_REDOC_URL, include_in_schema=False)
-    async def redoc_page(user: Optional[dict] = Depends(get_optional_user)):
-        if not user:
-            return RedirectResponse("/", status_code=302)
-        return HTMLResponse(redoc_html)
+    async def redoc_page():
+        # The ReDoc page was removed in 1.5.0; /docs covers the same API (and asks for the login)
+        return RedirectResponse(_DOCS_URL, status_code=302)
 
     @app.get(_OPENAPI_URL, include_in_schema=False)
     async def openapi_document(_auth: dict = Depends(require_auth_or_token([]))):
@@ -1208,7 +1173,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def _api_docs_enabled() -> bool:
-    """ENABLE_API_DOCS (default true) serves /docs, /redoc and /openapi.json."""
+    """ENABLE_API_DOCS (default true) serves /docs and /openapi.json (and the /redoc redirect)."""
     return env_bool("ENABLE_API_DOCS", True)
 
 

@@ -719,7 +719,7 @@ class TestHttpPerimeterHeaders:
             redoc = await ac.get("/redoc")
             spec = await ac.get("/openapi.json")
         assert docs.status_code == 200 and "swagger-ui" in docs.text
-        assert redoc.status_code == 200 and "redoc" in redoc.text.lower()
+        assert redoc.status_code == 302 and redoc.headers["location"] == "/docs"
         assert spec.status_code == 200 and "openapi" in spec.json()
         for res in (docs, redoc):
             csp = res.headers.get("Content-Security-Policy", "")
@@ -743,7 +743,7 @@ class TestHttpPerimeterHeaders:
             redoc = await ac.get("/redoc")
             spec = await ac.get("/openapi.json")
         assert "swagger-ui" not in docs.text
-        assert "redoc.standalone" not in redoc.text
+        assert redoc.headers.get("location") != "/docs"
         assert spec.status_code == 404 or "application/json" not in spec.headers.get("content-type", "")
         for res in (docs, redoc, spec):
             assert "cdn.jsdelivr.net" not in res.headers.get("Content-Security-Policy", "")
@@ -757,7 +757,6 @@ STATIC_DIR = REPO_ROOT / "backend" / "app" / "static"
 DOCS_ASSET_FILES = (
     "swagger-ui-bundle.js",
     "swagger-ui.css",
-    "redoc.standalone.js",
 )
 
 
@@ -808,11 +807,12 @@ class TestApiDocsAccess:
     async def test_anonymous_docs_pages_redirect_to_the_login(self, docs_env):
         async with self._client(create_app()) as ac:
             docs = await ac.get("/docs")
-            redoc = await ac.get("/redoc")
+            redoc = await ac.get("/redoc", follow_redirects=True)
         for res in (docs, redoc):
-            assert res.status_code == 302
-            assert res.headers["location"] == "/"
             assert "swagger-ui" not in res.text
+        assert docs.status_code == 302 and docs.headers["location"] == "/"
+        # /redoc goes to /docs, which sends a caller without a session to the login
+        assert [str(r.url.path) for r in redoc.history] == ["/redoc", "/docs"]
 
     @pytest.mark.asyncio
     async def test_anonymous_openapi_json_is_refused(self, docs_env):
@@ -828,7 +828,7 @@ class TestApiDocsAccess:
             redoc = await ac.get("/redoc")
             spec = await ac.get("/openapi.json")
         assert docs.status_code == 200 and "SwaggerUIBundle" in docs.text
-        assert redoc.status_code == 200 and "<redoc" in redoc.text
+        assert redoc.status_code == 302 and redoc.headers["location"] == "/docs"
         assert spec.status_code == 200 and "/api/v1/logs" in spec.json()["paths"]
         for res in (docs, redoc, spec):
             csp = res.headers.get("Content-Security-Policy", "")
@@ -852,8 +852,9 @@ class TestApiDocsAccess:
         assert "'unsafe-inline'" not in directives["script-src"]
         assert "'unsafe-eval'" not in directives["script-src"]
         assert "https:" not in directives.get("img-src", [])
-        # ReDoc 3 inlines its icon font as a data: URI; fonts still come from nowhere else
-        assert directives["font-src"] == ["'self'", "data:"]
+        # Fonts and workers fall back to default-src: Swagger UI needs neither from elsewhere
+        assert "font-src" not in directives
+        assert "worker-src" not in directives
         assert directives["default-src"] == ["'self'"]
 
         scripts = self._inline_scripts(docs.text)
@@ -867,28 +868,23 @@ class TestApiDocsAccess:
 
         async with self._client(create_app(), logged_in=True) as ac:
             docs = await ac.get("/docs")
-            redoc = await ac.get("/redoc")
-        for res in (docs, redoc):
-            urls = re.findall(r'(?:src|href)="([^"]*)"', res.text)
-            assert urls
-            for url in urls:
-                assert url.startswith("/") and not url.startswith("//"), url
-            assert "http://" not in res.text and "https://" not in res.text
-            assert 'href="/favicon.svg"' in res.text
+        urls = re.findall(r'(?:src|href)="([^"]*)"', docs.text)
+        assert urls
+        for url in urls:
+            assert url.startswith("/") and not url.startswith("//"), url
+        assert "http://" not in docs.text and "https://" not in docs.text
+        assert 'href="/favicon.svg"' in docs.text
         assert 'src="/docs-assets/swagger-ui-bundle.js"' in docs.text
         assert 'href="/docs-assets/swagger-ui.css"' in docs.text
-        assert 'src="/docs-assets/redoc.standalone.js"' in redoc.text
         # The online validator badge would send the spec URL to validator.swagger.io
         assert '"validatorUrl": null' in docs.text
 
     @pytest.mark.asyncio
-    async def test_redoc_loads_as_a_module_with_usage_reports_off(self, docs_env):
-        # ReDoc 3's bundle uses import.meta, which a classic script cannot run
+    async def test_the_old_redoc_page_leads_to_swagger_ui(self, docs_env):
         async with self._client(create_app(), logged_in=True) as ac:
-            redoc = await ac.get("/redoc")
-        assert '<script type="module" src="/docs-assets/redoc.standalone.js"></script>' in redoc.text
-        assert '<redoc spec-url="/openapi.json" disable-telemetry="true"></redoc>' in redoc.text
-        assert "<title>LogShed - ReDoc</title>" in redoc.text
+            redoc = await ac.get("/redoc", follow_redirects=True)
+        assert redoc.status_code == 200 and "SwaggerUIBundle" in redoc.text
+        assert "redoc" not in redoc.text.lower()
 
     @pytest.mark.asyncio
     async def test_any_valid_api_token_reads_openapi_json(self, docs_env):
@@ -926,7 +922,7 @@ class TestApiDocsAccess:
             redoc = await ac.get("/redoc")
             spec = await ac.get("/openapi.json")
         assert "SwaggerUIBundle" not in docs.text
-        assert "<redoc" not in redoc.text
+        assert redoc.headers.get("location") != "/docs"
         assert spec.status_code == 404 or "application/json" not in spec.headers.get("content-type", "")
         for res in (docs, redoc, spec):
             assert "'sha256-" not in res.headers.get("Content-Security-Policy", "")
@@ -949,9 +945,8 @@ class TestApiDocsAccess:
 
         package = json.loads((REPO_ROOT / "frontend" / "package.json").read_text())
         lock = json.loads((REPO_ROOT / "frontend" / "package-lock.json").read_text())
-        for name in ("swagger-ui-dist", "redoc"):
-            assert name in package["devDependencies"], name
-            assert lock["packages"][f"node_modules/{name}"]["version"], name
+        assert package["devDependencies"]["swagger-ui-dist"]
+        assert lock["packages"]["node_modules/swagger-ui-dist"]["version"]
         vite_config = (REPO_ROOT / "frontend" / "vite.config.ts").read_text()
         for name in DOCS_ASSET_FILES:
             assert name in vite_config, name
