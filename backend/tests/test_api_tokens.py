@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from app.api import deps
 from app.core import pipeline as pipeline_mod
 from app.core.api_tokens import (
     api_token_rate_limiter,
@@ -32,6 +33,11 @@ from app.core.security import (
 from app.core.sse import sse_manager
 from app.main import create_app
 from tests.db_helpers import open_db
+
+
+async def _last_used_writes_done() -> None:
+    """A request records the token's last use in a background task; wait for it to be written."""
+    await asyncio.gather(*list(deps._background_tasks))
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _TOKEN_SCOPES_TS = _REPO_ROOT / "frontend/src/components/settings/tokenScopes.ts"
@@ -302,8 +308,7 @@ class TestApiTokensApi:
         # First request updates last_used_at
         res1 = await client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {raw_token}"})
         assert res1.status_code == 200
-        # Allow async task brief execution window
-        await asyncio.sleep(0.05)
+        await _last_used_writes_done()
 
         with open_db(db_path) as conn:
             cur = conn.cursor()
@@ -314,7 +319,7 @@ class TestApiTokensApi:
         # Immediate second request should be throttled (no database rewrite)
         res2 = await client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {raw_token}"})
         assert res2.status_code == 200
-        await asyncio.sleep(0.05)
+        await _last_used_writes_done()
 
         with open_db(db_path) as conn:
             cur = conn.cursor()
@@ -454,7 +459,7 @@ class TestTokenEdit:
         token_id = created["token"]["id"]
         bearer = {"Authorization": f"Bearer {created['raw_token']}"}
         assert (await client.get("/api/v1/auth/verify", headers=bearer)).status_code == 200
-        await asyncio.sleep(0.05)
+        await _last_used_writes_done()
         before = self._row(tmp_path, token_id)
         assert before["last_used_at"] is not None
 
@@ -569,7 +574,7 @@ class TestTokenEdit:
         assert (
             await client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {created['raw_token']}"})
         ).status_code == 200
-        await asyncio.sleep(0.05)
+        await _last_used_writes_done()
         before = self._row(tmp_path, token_id)
 
         refresh_ingest = MagicMock()
@@ -788,7 +793,6 @@ class TestBackgroundLastUsedTask:
 
     @pytest.mark.asyncio
     async def test_task_reference_retained_and_released(self):
-        from app.api import deps
 
         before = len(deps._background_tasks)
         deps._schedule_last_used_update(987654)
