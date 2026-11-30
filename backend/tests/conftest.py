@@ -138,6 +138,10 @@ def forget_histogram_counts():
     log_store.forget_histogram_counts()
 
 
+# What pytest_sessionfinish found still unclosed, for the summary
+_unclosed_at_end: list[str] = []
+
+
 def pytest_sessionfinish(session, exitstatus):
     """
     Fail the run when something is still unclosed at the end. A leaked SQLite connection sits in a
@@ -152,12 +156,14 @@ def pytest_sessionfinish(session, exitstatus):
         warnings.simplefilter("always", ResourceWarning)
         warnings.filterwarnings("ignore", message="Unclosed <MemoryObject", category=ResourceWarning)
         gc.collect()
-    leaks = [w for w in caught if issubclass(w.category, ResourceWarning)]
-    if leaks:
-        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-        if reporter is not None:
-            reporter.write_line(f"{len(leaks)} unclosed at the end of the run:", red=True)
-            for w in leaks[:20]:
-                reporter.write_line(f"  {w.message}", red=True)
-        if session.exitstatus == 0:
-            session.exitstatus = 1
+    _unclosed_at_end[:] = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    if _unclosed_at_end and session.exitstatus == 0:
+        session.exitstatus = 1
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    if _unclosed_at_end:
+        terminalreporter.section("unclosed at the end of the run", red=True)
+        terminalreporter.write_line(f"{len(_unclosed_at_end)} left unclosed, so the run fails:", red=True)
+        for message in _unclosed_at_end[:20]:
+            terminalreporter.write_line(f"  {message}", red=True)
