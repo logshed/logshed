@@ -10,7 +10,7 @@
   <Support>https://github.com/logshed/logshed/issues</Support>
   <Project>https://github.com/logshed/logshed</Project>
   <Overview>LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search, and alerts to 100+ services through Apprise. It also has maintenance windows, a REST API, an MCP server for AI assistants and a Home Assistant integration. AI diagnosis is optional and stays off until you add a provider.</Overview>
-  <Category>Tools:System Network:Management</Category>
+  <Category>Tools:Utilities Network:Management</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/logshed/logshed/main/unraid-template.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/logshed/logshed/main/assets/logshed-logo.png</Icon>
