@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Syslog from senders that put a space between date and time.** An RFC 5424 line such as `<14>1 2026-11-29 14:07:38 omada-controller Omada ...` (as an Omada controller sends) no longer gets the time of day as its host, a timestamp of midnight and the host as its app. Logs already stored keep the fields they were given.
 - **Phones asked to sign in again after waking.** When a phone wakes and reloads LogShed, its first requests can fail for a few seconds without reaching the server. LogShed showed the sign-in form at the first failure although the session was still valid; it now keeps showing "Loading LogShed..." and asks again for about 15 seconds, at once when the page comes back to the front or the phone back online.
+- **A Console live stream that died without an error now reconnects.** An iPhone that locked while connected over HTTP/3 could keep the stream looking open after unlocking, with no new logs and no "disconnected" note. The server's 15-second ping is now an event the page sees, and after 40 seconds with nothing at all the Console fetches the logs it missed and connects again.
 
 ## [1.4.0] - 2026-11-30
 

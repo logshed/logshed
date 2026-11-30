@@ -103,6 +103,11 @@ const MAX_FOCUS_PAGES = 10;
 // How long a background tab keeps the live SSE stream open before pausing it: avoids
 // filling the browser/proxy flow-control window or stalling HTTP/2 refreshes after idle
 export const SSE_HIDDEN_PAUSE_MS = 30_000;
+// The server sends a ping event every 15 s on a quiet stream. Nothing at all for this long, while
+// the page is visible, means the connection died without an error (seen on an iPhone over HTTP/3
+// after a lock), so the stream reconnects. Checked every STREAM_SILENCE_CHECK_MS.
+export const STREAM_SILENCE_RECONNECT_MS = 40_000;
+const STREAM_SILENCE_CHECK_MS = 5_000;
 
 const EMPTY_SELECTED_LOGS: ProcessedLogEntry[] = [];
 
@@ -386,6 +391,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const filtersToRef = useRef<string | undefined>(filters.to);
   filtersToRef.current = filters.to;
   const { catchUpLiveLogs } = buffer;
+  const catchUpLiveLogsRef = useRef(catchUpLiveLogs);
+  catchUpLiveLogsRef.current = catchUpLiveLogs;
 
   // Connect to SSE stream
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -477,8 +484,15 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     const streamUrl = `/api/logs/stream${params.toString() ? `?${params.toString()}` : ''}`;
     const es = new EventSource(streamUrl);
     eventSourceRef.current = es;
+    let lastEventAt = Date.now();
+    const noteEvent = () => {
+      lastEventAt = Date.now();
+    };
+
+    es.addEventListener('ping', noteEvent);
 
     es.addEventListener('log', (event: MessageEvent) => {
+      noteEvent();
       try {
         const entry: LogEntry = JSON.parse(event.data);
 
@@ -496,6 +510,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
 
     // The server dropped entries this stream could not keep up with: the rows shown are not every new log
     es.addEventListener('skipped', (event: MessageEvent) => {
+      noteEvent();
       try {
         noteSkipped(Number(JSON.parse(event.data).count));
       } catch (e) {
@@ -503,7 +518,19 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       }
     });
 
+    // An open stream that has gone silent: add the logs it missed, then connect again
+    const silenceTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible' || es.readyState !== 1) return;
+      if (Date.now() - lastEventAt < STREAM_SILENCE_RECONNECT_MS) return;
+      clearInterval(silenceTimer);
+      console.warn('Live stream silent, reconnecting');
+      es.close();
+      if (eventSourceRef.current === es) eventSourceRef.current = null;
+      void catchUpLiveLogsRef.current().finally(() => setStreamReconnectNonce((n) => n + 1));
+    }, STREAM_SILENCE_CHECK_MS);
+
     es.onopen = () => {
+      noteEvent();
       streamRetryAttemptRef.current = 0;
       setStreamDisconnected(false);
     };
@@ -532,6 +559,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     };
 
     return () => {
+      clearInterval(silenceTimer);
       if (streamRetryTimerRef.current !== null) {
         clearTimeout(streamRetryTimerRef.current);
         streamRetryTimerRef.current = null;

@@ -1522,6 +1522,31 @@ class TestSseLimitsAndPayload:
 
         assert logs_mod.SSE_PING_INTERVAL_SECONDS == 15
 
+    @pytest.mark.asyncio
+    async def test_idle_stream_pings_with_an_event_the_page_can_see(self, client, auth_cookie, monkeypatch):
+        """A ping is an event with an empty data line: a comment or a data-less event never reaches page code."""
+        from app.api import logs as logs_mod
+
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setattr(logs_mod, "SSE_PING_INTERVAL_SECONDS", 0.02)
+
+        async def _broadcast_after_pings():
+            for _ in range(200):
+                if sse_manager.subscriber_count() > 0:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.1)
+            await sse_manager.broadcast({"id": 1, "message": "after the pings", "severity": 6})
+
+        task = asyncio.create_task(_broadcast_after_pings())
+        response = await client.get("/api/logs/stream", params={"max_events": 1})
+        await task
+
+        body = response.text
+        assert body.startswith("event: ping\ndata:\n\n")
+        assert ": ping" not in body.splitlines()
+        assert "after the pings" in body.split("event: log\n", 1)[1]
+
 
 class TestUiFilterValueCap:
     """The web UI list and stream routes refuse more than 500 source or app_name values."""

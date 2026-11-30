@@ -43,6 +43,7 @@ class DemoEventSource extends EventTarget {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
   private unsubscribe: (() => void) | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(url: string | URL) {
     super();
@@ -58,6 +59,8 @@ class DemoEventSource extends EventTarget {
       this.unsubscribe = subscribe((log) => {
         if (match(log)) this.dispatchEvent(new MessageEvent('log', { data: JSON.stringify(log) }));
       });
+      // As the server does, so the Console does not take a quiet filtered stream for a dead one
+      this.pingTimer = setInterval(() => this.dispatchEvent(new MessageEvent('ping', { data: '' })), 15_000);
     }, 150);
   }
 
@@ -65,6 +68,8 @@ class DemoEventSource extends EventTarget {
     this.readyState = 2;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    this.pingTimer = null;
   }
 }
 
