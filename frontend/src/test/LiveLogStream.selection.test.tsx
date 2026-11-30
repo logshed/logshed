@@ -723,6 +723,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
   };
   const goneDockerLog: LogEntry = { ...dockerLog, id: 202, source_ip: '192.168.1.70', source_alias: 'old-docker', message: 'Old container line', raw: 'Old container line' };
   const unnamedLog: LogEntry = { ...sampleLogs[2], id: 203, source_ip: '10.0.0.9', source_alias: '10.0.0.9', message: 'Unnamed sender line', raw: '<14>Unnamed sender line' };
+  const levelLog: LogEntry = { ...sampleLogs[0], id: 204, message: 'ERROR: Backup of VM 105 failed', raw: '<11>vzdump: ERROR: Backup of VM 105 failed' };
 
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
@@ -731,7 +732,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     MockEventSource.instances = [];
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs, dockerLog, goneDockerLog, unnamedLog], total: 7, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs, dockerLog, goneDockerLog, unnamedLog, levelLog], total: 8, limit: 500, offset: 0 });
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ sources: ['homelab-host'], apps: ['nginx'], host_to_apps: {}, app_to_hosts: {} } as any);
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([endpoint]);
@@ -773,6 +774,18 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Drop Rule/i })).toBeNull());
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();
+  });
+
+  it('Create Drop Rule starts its pattern from the trimmed message and its sample from the stored one', async () => {
+    const drawer = await openDrawer('Backup of VM 105 failed', 204);
+    fireEvent.click(within(drawer).getByRole('button', { name: /Create Drop Rule/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Drop Rule/i });
+    // The pattern leaves out the leading level, so later lines with another time or level match too
+    await waitFor(() => expect(within(dialog).getByDisplayValue('Backup of VM 105 failed')).toBeInTheDocument());
+    // The tester checks the line the rule will really see
+    expect(within(dialog).getByDisplayValue('ERROR: Backup of VM 105 failed')).toBeInTheDocument();
+    // The whole-line tip still shows while the pattern is the prefilled text
+    expect(within(dialog).getByTestId('whole-line-pattern-hint')).toBeInTheDocument();
   });
 
   it('Add Host Alias opens the alias dialog with the address, saves, and reloads the names', async () => {

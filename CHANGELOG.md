@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
 
 ### Fixed
+- **The log drawer shows the whole message.** Message Payload and Copy Message no longer drop a leading level or time (`ERROR:`, `[warn]`) or cut a logfmt line to its `msg` value, so a log found by searching for `error` shows that word. The Console rows stay shortened. Create Alert Rule's From log box and Create Drop Rule's Sample Log Message start from the whole message too (the drop rule's pattern still leaves out a leading level or time, so it keeps matching later lines).
 - **Settings stay in force when the database is briefly unreadable.** If LogShed could not read its settings (a locked or failing disk), it used the environment and defaults for the next 10 seconds, so trusted proxies, secure cookies, MCP and the Docker options could switch off with no log line. It now keeps the last settings it read and logs a warning.
 - **API docs**: `/docs` and `/redoc` no longer list a "Serve Spa" `GET /{full_path}` operation; it is the route that serves the web interface, not part of the API.
 

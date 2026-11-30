@@ -6,7 +6,7 @@ import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { SlideOver } from '../common/SlideOver.tsx';
 import { HostName } from './HostName.tsx';
 import { ReportedHostNote } from './ReportedHostNote.tsx';
-import { stripAnsi, cleanLogMessageForDisplay, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
+import { stripAnsi, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { Button, buttonClass } from '../common/Button.tsx';
@@ -266,7 +266,9 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   const isDockerSource = Boolean(matchedDockerEndpoint || isDeletedDockerHost);
   // HTTP-ingested logs have neither a syslog packet nor container output as their raw text
   const rawLabel = isDockerSource ? 'Raw Container Output' : isSyslogRaw ? 'Raw Syslog Packet' : 'Raw Log Record';
-  const cleanedPayload = cleanLogMessageForDisplay(log?.message || '');
+  // The stored message, as search and export see it: list rows trim a leading level or time,
+  // but here a search hit must show the words it matched
+  const messageText = stripAnsi(log?.message || '');
   const jsonMessage = useMemo(() => parseJsonMessage(log?.message), [log?.message]);
   const showTree = jsonMessage !== null && messageView === 'tree';
 
@@ -533,7 +535,7 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
                   </Button>
                 </div>
               )}
-              <CopyButton text={cleanedPayload} label="Copy Message" title="Copy message payload" className="whitespace-nowrap" />
+              <CopyButton text={messageText} label="Copy Message" title="Copy message payload" className="whitespace-nowrap" />
             </div>
           </div>
           {showTree && jsonMessage ? (
@@ -555,8 +557,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
               className="bg-canvas border border-line rounded-lg p-3 font-mono text-fg text-xs whitespace-pre-wrap break-all select-text max-h-60 overflow-y-auto focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
             >
               {/* Sanitized text element without dangerouslySetInnerHTML */}
-              {cleanedPayload.trim() ? (
-                cleanedPayload
+              {messageText.trim() ? (
+                messageText
               ) : (
                 <span className="italic text-fg-subtle select-none">(empty message)</span>
               )}

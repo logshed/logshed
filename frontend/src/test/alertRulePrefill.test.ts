@@ -25,6 +25,11 @@ describe('alertRulePrefillFromLog', () => {
     });
   });
 
+  it('keeps a leading level, so the reference text is the stored message that patterns match', () => {
+    const prefill = alertRulePrefillFromLog({ ...log, message: 'ERROR: Backup of VM 105 failed' }, ['nginx']);
+    expect(prefill.referenceMessage).toBe('ERROR: Backup of VM 105 failed');
+  });
+
   it('leaves the app filter empty when the app is not among the known apps', () => {
     expect(alertRulePrefillFromLog({ ...log, app_name: 'mystery-app' }, ['nginx']).filterApps).toEqual([]);
   });

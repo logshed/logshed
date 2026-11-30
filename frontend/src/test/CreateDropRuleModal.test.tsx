@@ -182,6 +182,24 @@ describe('CreateDropRuleModal severity range and whole-line hint', () => {
     expect(screen.queryByText(HINT)).toBeNull();
   });
 
+  it('fills the sample from its own value and keeps the hint for the prefilled pattern', () => {
+    render(
+      <CreateDropRuleModal
+        isOpen={true}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+        ruleToEdit={null}
+        initialMessage="DHCPACK(eth0) 10.0.0.5 aa:bb"
+        initialSample="Nov 30 03:00:12 DHCPACK(eth0) 10.0.0.5 aa:bb"
+      />
+    );
+    expect(screen.getByPlaceholderText(/e\.g\. DHCPACK, query/)).toHaveValue('DHCPACK(eth0) 10.0.0.5 aa:bb');
+    expect(screen.getByDisplayValue('Nov 30 03:00:12 DHCPACK(eth0) 10.0.0.5 aa:bb')).toBeInTheDocument();
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. DHCPACK, query/), { target: { value: 'DHCPACK' } });
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
   it('does not show the hint without a pattern or when editing', () => {
     const { unmount } = render(
       <CreateDropRuleModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} ruleToEdit={null} />

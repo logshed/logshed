@@ -408,7 +408,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     expect(nextBtn).toBeDisabled();
   });
 
-  it('renders cleaned message payload and Raw Container Output for Docker logs', () => {
+  it('renders the whole stored message payload and Raw Container Output for Docker logs', () => {
     const dockerLog: LogEntry = {
       id: 935138,
       timestamp: '2026-10-03T15:56:31.293875+00:00',
@@ -431,8 +431,8 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       />
     );
 
-    // Cleaned payload extracted
-    expect(screen.getByText('Successfully refreshed custom fields cache with 0 fields.')).toBeInTheDocument();
+    // The whole logfmt line, as search and export see it, not only its msg value
+    expect(screen.getByRole('region', { name: 'Message text' })).toHaveTextContent(dockerLog.message);
     // Dynamic container label
     expect(screen.getByText('Raw Container Output')).toBeInTheDocument();
     expect(screen.queryByText('Raw Syslog Packet')).toBeNull();
@@ -483,6 +483,22 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
 
     expect(screen.getByText('Raw Syslog Packet')).toBeInTheDocument();
     expect(screen.queryByText('Raw Container Output')).toBeNull();
+  });
+
+  it('shows and copies the stored message with its leading level, as search and export hold it', async () => {
+    const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);
+    const backupLog: LogEntry = {
+      ...sampleLog,
+      message: 'ERROR: Backup of VM 105 failed: job errors',
+      raw: '<11>Nov 26 03:00:12 pve-node1 vzdump[2211]: ERROR: Backup of VM 105 failed: job errors',
+    };
+    render(<LogDetailModal log={backupLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
+
+    expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe(backupLog.message);
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('Copy message payload'));
+    });
+    expect(copySpy).toHaveBeenLastCalledWith(backupLog.message);
   });
 
   it('renders intact message payload for logs starting with an error sentence without a colon', () => {

@@ -286,7 +286,7 @@ LogShed makes rule creation effortless:
 1. **1-Click Creation from Log Detail**:
    - While browsing the live stream or search results, click any log entry to open the Log Detail modal.
    - Click the **Create Drop Rule** button in the action bar.
-   - LogShed fills in a rule name, the host (its alias, or the IP when the host has no alias), the app name and the whole log message. Shorten the message to the part that repeats: while the pattern is still the whole line, a tip suggests removing the numbers, times or IDs that change between lines. Or select that part in the tester's **Sample Log Message** box and click **Use selection as pattern**. A drop rule's plain text reads `*` and `?` as wildcards, so a selection holding either is put in as an escaped regular expression (the Regular Expression box is ticked), and it matches only that text.
+   - LogShed fills in a rule name, the host (its alias, or the IP when the host has no alias), the app name and the log message as the Console row shows it, without a leading level or time; the tester's **Sample Log Message** gets the whole stored line. Shorten the message to the part that repeats: while the pattern is still the filled-in line, a tip suggests removing the numbers, times or IDs that change between lines. Or select that part in the tester's **Sample Log Message** box and click **Use selection as pattern**. A drop rule's plain text reads `*` and `?` as wildcards, so a selection holding either is put in as an escaped regular expression (the Regular Expression box is ticked), and it matches only that text.
 
 2. **Dry-Run Test Simulation**:
    - Inside the drop rule creation modal, use the integrated test simulator before saving.

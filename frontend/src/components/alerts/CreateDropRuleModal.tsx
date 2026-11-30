@@ -37,6 +37,8 @@ interface CreateDropRuleModalProps {
   initialSource?: string;
   initialApp?: string;
   initialMessage?: string;
+  /** The tester's Sample Log Message, when it differs from the pattern (the whole stored line) */
+  initialSample?: string;
   initialName?: string;
   availableSources?: string[];
   availableApps?: string[];
@@ -59,6 +61,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   initialSource = '',
   initialApp = '',
   initialMessage = '',
+  initialSample,
   initialName = '',
   availableSources = [],
   availableApps = [],
@@ -133,7 +136,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
   const currentTargetKey = ruleToEdit
     ? `rule:${ruleToEdit.id}`
-    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialName}`;
+    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}`;
 
   // Initialize form state only on open or when target rule / initial values change
   useEffect(() => {
@@ -173,7 +176,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         setSources(splitPatternList(initialSource));
         setApps(splitPatternList(initialApp));
 
-        setSampleMessage(initialMessage);
+        setSampleMessage(initialSample ?? initialMessage);
         setSampleSource(initialSource);
         setSampleApp(initialApp);
         setSampleSeverity('');
@@ -596,7 +599,8 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             </div>
           </div>
 
-          {!ruleToEdit && messagePattern.trim() !== '' && messagePattern.trim() === sampleMessage.trim() && (
+          {!ruleToEdit && messagePattern.trim() !== '' &&
+            (messagePattern.trim() === sampleMessage.trim() || messagePattern.trim() === initialMessage.trim()) && (
             <div
               data-testid="whole-line-pattern-hint"
               className="p-2 rounded-sm border text-[11px] bg-warning-950/40 border-warning-800/60 text-warning-300"
