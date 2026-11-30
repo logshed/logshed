@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bookmark, Box, ChartColumn, Clock, Download, Pause, Play, Server, Trash2, X } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
-import { buttonClass, IconButton } from '../common/Button.tsx';
+import { Button, buttonClass, IconButton } from '../common/Button.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 
@@ -42,7 +42,7 @@ interface StreamToolbarProps extends QuickFilterChipsProps {
   /** Whether the volume histogram shows above the list */
   histogramShown: boolean;
   onToggleHistogram: () => void;
-  /** One-time first-load callout highlighting the chart button */
+  /** One-time first-load callout highlighting the chart button (on phones, HistogramBanner instead) */
   showHistogramCallout?: boolean;
   onDismissHistogramCallout?: () => void;
 }
@@ -155,6 +155,31 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
 );
 
 /**
+ * The one-time "New: Log volume chart" notice on phones: a slim band above the log list. A callout
+ * floating under the chart button would cover the first log row there, so a tap on it hit the callout.
+ */
+export const HistogramBanner: React.FC<{ onShowChart: () => void; onDismiss: () => void }> = ({
+  onShowChart,
+  onDismiss,
+}) => (
+  <div
+    role="region"
+    aria-label="New: Log volume chart"
+    data-testid="histogram-callout"
+    className="bg-surface px-3 py-0.5 border-b border-line flex items-center gap-2 text-xs"
+  >
+    <ChartColumn className="w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
+    <span className="font-semibold text-fg-strong truncate">New: Log volume chart</span>
+    <Button variant="soft" size="sm" onClick={onShowChart} className="shrink-0">
+      Show chart
+    </Button>
+    <IconButton label="Dismiss new chart notice" size="sm" onClick={onDismiss} className="ml-auto">
+      <X className="w-3.5 h-3.5" />
+    </IconButton>
+  </div>
+);
+
+/**
  * Stream controls, after the quick filters on desktop (a band under the search bar). On phones the
  * controls sit on the search bar's second line, next to Filters, and the quick filters have a row of
  * their own under it, so neither is squeezed.
@@ -179,9 +204,11 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   const chartBtnRef = useRef<HTMLButtonElement>(null);
   const [calloutPos, setCalloutPos] = useState<{ top: number; right: number; arrowRight: number } | null>(null);
   const calloutVisible = showHistogramCallout && !histogramShown;
+  // Phones show the notice as a band above the list (HistogramBanner), not floating over it
+  const floatingCallout = calloutVisible && !isMobile;
 
   useLayoutEffect(() => {
-    if (!calloutVisible) {
+    if (!floatingCallout) {
       setCalloutPos(null);
       return;
     }
@@ -207,7 +234,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       window.removeEventListener('scroll', updatePosition, true);
       ro?.disconnect();
     };
-  }, [calloutVisible]);
+  }, [floatingCallout]);
 
   useEffect(() => {
     if (!calloutVisible || !onDismissHistogramCallout) return;
@@ -298,7 +325,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         </span>
       </button>
 
-      {calloutVisible && calloutPos && createPortal(
+      {floatingCallout && calloutPos && createPortal(
         <div
           role="region"
           aria-label="New: Log volume chart"

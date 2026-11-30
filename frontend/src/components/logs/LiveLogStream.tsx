@@ -45,7 +45,7 @@ import { SELECT_ALL_LIMIT, useLogSelection } from './useLogSelection.ts';
 import { SourcesChange, useSourcesConfig } from './useSourcesConfig.ts';
 import { useLogFacets } from './useLogFacets.ts';
 import { useQuickFilterChips } from './useQuickFilterChips.ts';
-import { QuickFilterChips, QuickFilterChipsProps, StreamToolbar } from './StreamToolbar.tsx';
+import { HistogramBanner, QuickFilterChips, QuickFilterChipsProps, StreamToolbar } from './StreamToolbar.tsx';
 import { SelectionActionBar } from './SelectionActionBar.tsx';
 import { DeleteSelectedDialog } from './DeleteSelectedDialog.tsx';
 import { DownloadLogsDialog, DownloadScope } from './DownloadLogsDialog.tsx';
@@ -947,6 +947,10 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <div className="bg-surface px-3 py-1.5 border-b border-line flex flex-nowrap items-center justify-between gap-2 text-xs select-none relative overflow-hidden">
             {streamToolbar}
           </div>
+        )}
+
+        {isMobile && showHistogramCallout && !histogramShown && (
+          <HistogramBanner onShowChart={toggleHistogram} onDismiss={dismissHistogramCallout} />
         )}
 
         {histogramShown && (

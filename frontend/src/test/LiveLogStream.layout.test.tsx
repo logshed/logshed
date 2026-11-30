@@ -349,6 +349,36 @@ describe('Console empty states', () => {
       expect(screen.getByTestId('volume-histogram')).toBeInTheDocument();
     });
 
+    it('on a phone, shows the notice as a band above the log list instead of over the first row', async () => {
+      window.matchMedia = vi.fn().mockImplementation((query) => ({
+        matches: query.includes('767px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+      vi.spyOn(logsApi, 'fetchLogHistogram').mockResolvedValue({
+        range_from: '2026-03-28T11:00:00+00:00',
+        range_to: '2026-03-28T12:00:00+00:00',
+        bucket_seconds: 1800,
+        buckets: [],
+      });
+      renderStream();
+      const notice = await screen.findByTestId('histogram-callout');
+      const firstRow = await screen.findByText('Nginx upstream connection timeout');
+      // In the page flow before the list, not floating (fixed) in a portal on top of it
+      expect(notice).not.toHaveClass('fixed');
+      expect(notice.parentElement).not.toBe(document.body);
+      expect(notice.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      fireEvent.click(within(notice).getByRole('button', { name: 'Show chart' }));
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+      expect(screen.getByTestId('volume-histogram')).toBeInTheDocument();
+    });
+
     it('dismisses the callout on Escape when no dialog is open', async () => {
       renderStream();
       expect(await screen.findByTestId('histogram-callout')).toBeInTheDocument();
