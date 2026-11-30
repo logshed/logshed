@@ -11,6 +11,7 @@ import app.services.system_metrics as metrics_mod
 import app.services.storage_metrics as storage_mod
 from app.core.migrations import get_connection, run_migrations
 from tests.db_helpers import open_db
+from tests.wait_helpers import wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -105,7 +106,7 @@ class TestSingleFlightRefresh:
 
         first = asyncio.create_task(metrics_mod._get_error_stats())
         second = asyncio.create_task(metrics_mod._get_error_stats())
-        await asyncio.sleep(0.02)
+        await wait_until(lambda: calls)
         first.cancel()
         gate.set()
 
