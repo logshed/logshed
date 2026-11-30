@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { getAuthStatus, loginAdmin, logoutAdmin, setupAdmin } from '../api/auth.ts';
 
 interface AuthContextType {
@@ -12,6 +12,33 @@ interface AuthContextType {
   refreshAuth: () => Promise<void>;
 }
 
+/**
+ * Delays before asking again when the status check gets no answer at all (a phone waking from
+ * sleep can fail its first requests for a few seconds). An HTTP answer, even an error, is final.
+ * Retries stop once the delays' total (15 s) has passed since the first attempt; coming back
+ * online or to the front asks at once without using up that time.
+ */
+export const AUTH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+const AUTH_RETRY_WINDOW_MS = AUTH_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0);
+
+/** Wait `ms`, or less if the browser comes back online or the page becomes visible. */
+function waitForRetry(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', done);
+      document.removeEventListener('visibilitychange', onVisible);
+      resolve();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') done();
+    };
+    const timer = setTimeout(done, ms);
+    window.addEventListener('online', done);
+    document.addEventListener('visibilitychange', onVisible);
+  });
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -20,23 +47,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Raised by each check and on unmount, so a check still waiting to retry stops
+  const checksRef = useRef({ generation: 0 });
+
   const refreshAuth = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      const status = await getAuthStatus();
-      setIsAuthenticated(status.authenticated);
-      setSetupRequired(status.setup_required);
-    } catch (err: any) {
-      console.error('Failed to fetch auth status', err);
-      setError(err.message || 'Failed to check authentication status.');
-    } finally {
-      setIsLoading(false);
+    const checks = checksRef.current;
+    const generation = ++checks.generation;
+    setIsLoading(true);
+    setError(null);
+    const deadline = Date.now() + AUTH_RETRY_WINDOW_MS;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const status = await getAuthStatus();
+        if (generation !== checks.generation) return;
+        setIsAuthenticated(status.authenticated);
+        setSetupRequired(status.setup_required);
+        setIsLoading(false);
+        return;
+      } catch (err: any) {
+        if (generation !== checks.generation) return;
+        // fetch rejects with a TypeError when no answer came (offline, or a connection the
+        // browser kept through sleep has gone): ask again, still showing "Loading LogShed..."
+        const remaining = deadline - Date.now();
+        if (err instanceof TypeError && remaining > 0) {
+          console.warn('Auth status check got no answer, retrying', err);
+          const delay = AUTH_RETRY_DELAYS_MS[Math.min(attempt, AUTH_RETRY_DELAYS_MS.length - 1)];
+          await waitForRetry(Math.min(delay, remaining));
+          if (generation !== checks.generation) return;
+          continue;
+        }
+        console.error('Failed to fetch auth status', err);
+        setError(err.message || 'Failed to check authentication status.');
+        setIsLoading(false);
+        return;
+      }
     }
   }, []);
 
   useEffect(() => {
     refreshAuth();
+    const checks = checksRef.current;
+    return () => {
+      checks.generation++;
+    };
   }, [refreshAuth]);
 
   useEffect(() => {
