@@ -742,27 +742,7 @@ class TestIngestTokenEdit:
 
 @pytest.mark.usefixtures("isolated_filters")
 class TestIngestBearerSchemeCase:
-    """The Bearer scheme name is case-insensitive (RFC 7235) on the ingest endpoint."""
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("scheme", ["bearer", "BEARER"])
-    async def test_scheme_in_any_case_is_accepted(self, client: AsyncClient, write_token: str, scheme: str):
-        resp = await client.post(
-            "/api/v1/ingest",
-            json=[{"message": "case test"}],
-            headers={"Authorization": f"{scheme} {write_token}", "X-Requested-With": "XMLHttpRequest"},
-        )
-        assert resp.status_code == 200, resp.text
-
-    @pytest.mark.asyncio
-    async def test_basic_scheme_is_refused(self, client: AsyncClient, write_token: str):
-        resp = await client.post(
-            "/api/v1/ingest",
-            json=[{"message": "case test"}],
-            headers={"Authorization": f"Basic {write_token}", "X-Requested-With": "XMLHttpRequest"},
-        )
-        assert resp.status_code == 401
-        assert resp.headers["WWW-Authenticate"] == "Bearer"
+    """A revoked ingest token is refused at once, whatever the case of its scheme name."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("scheme", ["Bearer", "bearer"])

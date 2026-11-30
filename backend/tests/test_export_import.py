@@ -581,3 +581,75 @@ class TestEveryInsertPathStoresTheWholeRule:
             "display_order": 3,
             "dropped_count": 0,
         }
+
+
+# Each import endpoint: its path, the payload key, the list path, rules breaking each create limit
+# followed by one rule at every limit, the errors expected, and a rule factory for the size limit.
+_IMPORT_LIMIT_CASES = {
+    "alert": (
+        "/api/alerts/rules/import",
+        "alert_rules",
+        "/api/alerts/rules",
+        [
+            {"name": "N" * 101, "rule_type": "threshold"},
+            {"name": "Long app", "filter_app": "a" * 101},
+            {"name": "Long pattern", "rule_type": "pattern", "match_pattern": "x" * 1001},
+            {"name": "N" * 100, "filter_app": "a" * 100, "match_pattern": "x" * 1000},
+        ],
+        [
+            "Item #1: name is longer than 100 characters.",
+            "Rule 'Long app': filter_app is longer than 100 characters.",
+            "Rule 'Long pattern': match_pattern is longer than 1000 characters.",
+        ],
+        lambda i: {"name": f"Rule {i}"},
+    ),
+    "drop": (
+        "/api/drop-rules/import",
+        "drop_rules",
+        "/api/drop-rules",
+        [
+            {"name": "N" * 101, "message_pattern": "one"},
+            {"source_pattern": ",".join(c * 50 for c in "abcdef"), "message_pattern": "two"},
+            {"app_pattern": ",".join(c * 50 for c in "abcdef"), "message_pattern": "three"},
+            {"message_pattern": "m" * 1001},
+            {"name": "N" * 100, "app_pattern": "cron", "message_pattern": "m" * 1000},
+        ],
+        [
+            "Item #1: name is longer than 100 characters.",
+            "Item #2: source_pattern is longer than 255 characters.",
+            "Item #3: app_pattern is longer than 255 characters.",
+            "Item #4: message_pattern is longer than 1000 characters.",
+        ],
+        lambda i: {"app_pattern": f"app-{i}", "message_pattern": "x"},
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(_IMPORT_LIMIT_CASES))
+class TestImportLimits:
+    """Both rule imports apply the limits creating a rule applies, and refuse files of more than 500 rules."""
+
+    @pytest.mark.asyncio
+    async def test_import_applies_the_create_limits(self, client: AsyncClient, auth_headers: dict, kind: str):
+        path, key, list_path, rules, errors, _ = _IMPORT_LIMIT_CASES[kind]
+        res = await client.post(path, json={key: rules}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["errors"] == errors
+        assert body["imported"] == 1
+        names = [r["name"] for r in (await client.get(list_path, headers=auth_headers)).json()]
+        assert names == ["N" * 100]
+
+    @pytest.mark.asyncio
+    async def test_import_of_more_than_500_rules_is_refused(self, client: AsyncClient, auth_headers: dict, kind: str):
+        path, key, list_path, _, _, make_rule = _IMPORT_LIMIT_CASES[kind]
+        rules = [make_rule(i) for i in range(501)]
+        res = await client.post(path, json={key: rules}, headers=auth_headers)
+        assert res.status_code == 422
+        assert "500" in res.json()["detail"]
+        assert (await client.get(list_path, headers=auth_headers)).json() == []
+
+        res = await client.post(path, json={key: rules[:500]}, headers=auth_headers)
+        assert res.status_code == 200
+        assert res.json()["imported"] == 500
+        assert len((await client.get(list_path, headers=auth_headers)).json()) == 500

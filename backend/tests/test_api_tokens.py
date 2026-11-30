@@ -816,3 +816,55 @@ class TestBackgroundLastUsedTask:
             await asyncio.sleep(0)
         assert task not in deps._background_tasks
         assert "db exploded" in caplog.text
+
+
+# Each Bearer-protected entry point reads the header with parse_bearer_token (tested in test_deps.py):
+# its path, a request that needs only its scope, that scope, and the headers it refuses (MCP also
+# takes a token with no scheme, for clients that cannot add one).
+_MCP_INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "pytest", "version": "1"}},
+}
+_BEARER_ENTRY_POINTS = {
+    "logs": ("GET", "/api/v1/logs", None, ["logs:read"], ["Basic {token}", "{token}"]),
+    "maintenance": ("GET", "/api/v1/maintenance/status", None, ["maintenance:read"], ["Basic {token}", "{token}"]),
+    "ingest": ("POST", "/api/v1/ingest", [{"message": "scheme test"}], ["logs:write"], ["Basic {token}", "{token}"]),
+    "mcp": ("POST", "/api/v1/mcp", _MCP_INIT, ["logs:read"], ["Basic {token}"]),
+}
+
+
+@pytest.mark.parametrize("entry", list(_BEARER_ENTRY_POINTS))
+class TestBearerSchemeCase:
+    """The Bearer scheme name is case-insensitive (RFC 7235), and other schemes are refused, at every entry point."""
+
+    @pytest_asyncio.fixture
+    async def send(self, client: AsyncClient, auth_headers: dict, entry: str):
+        from app.api.mcp import stop_mcp_session_manager
+
+        method, path, body, scopes, _ = _BEARER_ENTRY_POINTS[entry]
+        if entry == "mcp":
+            assert (await client.post("/api/settings", json={"enable_mcp": True}, headers=auth_headers)).status_code == 200
+        res = await client.post("/api/tokens", json={"name": "Scheme", "scopes": scopes}, headers=auth_headers)
+        raw = res.json()["raw_token"]
+
+        async def _send(authorization: str):
+            headers = {"Authorization": authorization.format(token=raw), "Accept": "application/json, text/event-stream"}
+            return await client.request(method, path, json=body, headers=headers)
+
+        yield _send
+        await stop_mcp_session_manager()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("scheme", ["bearer", "BEARER"])
+    async def test_scheme_in_any_case_is_accepted(self, send, scheme: str):
+        res = await send(f"{scheme} {{token}}")
+        assert res.status_code == 200, res.text
+
+    @pytest.mark.asyncio
+    async def test_other_schemes_are_refused(self, send, entry: str):
+        for authorization in _BEARER_ENTRY_POINTS[entry][4]:
+            res = await send(authorization)
+            assert res.status_code == 401, authorization
+            assert res.headers["WWW-Authenticate"] == "Bearer"
