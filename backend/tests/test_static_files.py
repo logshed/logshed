@@ -167,3 +167,11 @@ async def test_path_traversal_is_still_rejected(client: AsyncClient, static_dir:
     (static_dir.parent / "secret.txt").write_text("not for the web")
     res = await client.get("/..%2fsecret.txt")
     assert res.status_code == 404
+
+
+def test_the_spa_fallback_is_not_listed_in_the_api_schema(static_dir: Path, monkeypatch):
+    """The catch-all route that serves index.html is not an API operation (no "Serve Spa" in /docs)."""
+    monkeypatch.setattr(main_mod, "STATIC_DIR", static_dir)
+    schema = main_mod.create_app.uncached().openapi()
+    assert not [path for path in schema["paths"] if "full_path" in path]
+    assert schema["paths"]  # the API itself is still listed

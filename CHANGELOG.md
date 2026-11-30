@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
 
+### Fixed
+- **API docs**: `/docs` and `/redoc` no longer list a "Serve Spa" `GET /{full_path}` operation; it is the route that serves the web interface, not part of the API.
+
 ### Security
 - **Updated dependencies**, including Apprise 2.3 with its fix for GHSA-rmjg-h4cf-m74j.
 

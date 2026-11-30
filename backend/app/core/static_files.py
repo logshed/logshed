@@ -131,7 +131,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
         app.mount("/assets", HashedAssets(directory=str(assets_dir)), name="assets")
     static_root = static_dir.resolve()
 
-    @app.get("/{full_path:path}")
+    @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str, request: Request):
         if full_path.startswith("api") or full_path.startswith("mcp"):
             raise HTTPException(status_code=404, detail="Not Found")
