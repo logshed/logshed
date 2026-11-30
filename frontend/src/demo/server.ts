@@ -72,8 +72,9 @@ let settings: Record<string, unknown> = {
   ai_base_url: null,
   ai_system_prompt: '',
   ai_providers_config: {},
-  retention_days: 30,
-  max_retention_days: 365,
+  // A new install's: 14 days, and a slider up to 30 (no MAX_RETENTION_DAYS)
+  retention_days: 14,
+  max_retention_days: 30,
   internal_log_level: 'INFO',
   check_for_updates: false,
   maintenance_until: null,
@@ -531,7 +532,8 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     };
   }],
   ['GET', /^\/api\/maintenance\/prune\/preview$/, (_m, q) => ({
-    retention_days: Number(q.get('retention_days') || settings.retention_days), cutoff: new Date(Date.now() - 30 * 86400_000).toISOString(),
+    retention_days: Number(q.get('retention_days') || settings.retention_days),
+    cutoff: new Date(Date.now() - Number(q.get('retention_days') || settings.retention_days) * 86400_000).toISOString(),
     logs: 0, history_alerts: 0, history_on_demand: 0, history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0,
     last_cleanup_at: new Date(Date.now() - 5 * 3600_000).toISOString(), next_cleanup_at: new Date(Date.now() + 19 * 3600_000).toISOString(),
   })],

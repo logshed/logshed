@@ -39,9 +39,10 @@ function calledPaths(): Array<[string, string]> {
 describe('browser demo routes', () => {
   let hasRoute: (method: string, path: string) => boolean;
   let escapeRegExp: (text: string) => string;
+  let handle: (method: string, url: URL, body: null) => unknown;
   beforeAll(async () => {
     vi.useFakeTimers();
-    ({ hasRoute, escapeRegExp } = await import('../demo/server.ts'));
+    ({ hasRoute, escapeRegExp, handle } = await import('../demo/server.ts'));
   });
   afterAll(() => {
     vi.useRealTimers();
@@ -54,6 +55,19 @@ describe('browser demo routes', () => {
   it('answers every method and path the web UI calls', () => {
     const missing = calledPaths().filter(([m, p]) => !hasRoute(m, p)).map(([m, p]) => `${m} ${p}`);
     expect(missing).toEqual([]);
+  });
+
+  it('shows the retention a new install has, not a raised MAX_RETENTION_DAYS', () => {
+    const settings = handle('GET', new URL('https://demo.test/api/settings'), null) as Record<string, unknown>;
+    expect(settings.retention_days).toBe(14);
+    expect(settings.max_retention_days).toBe(30);
+    expect(settings.retention_overridden ?? false).toBe(false);
+  });
+
+  it('puts the cleanup preview cutoff at the retention asked about', () => {
+    const preview = handle('GET', new URL('https://demo.test/api/maintenance/prune/preview?retention_days=7'), null) as { cutoff: string };
+    const daysBack = (Date.now() - new Date(preview.cutoff).getTime()) / 86400_000;
+    expect(daysBack).toBeCloseTo(7, 3);
   });
 
   it('matches a route base literally, whatever characters it holds', () => {
