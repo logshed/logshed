@@ -27,6 +27,7 @@ from app.services.drop_filter import init_drop_filter
 from app.services.operation_guard import reset_operation_state
 from app.services.retention import compute_prune_preview, execute_prune, get_prune_schedule
 from tests.db_helpers import open_db
+from tests.wait_helpers import wait_until
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 
@@ -448,10 +449,7 @@ class TestPruneWorkerSchedule:
         worker = retention_mod.PruneWorker(db_path)
         task = asyncio.create_task(worker.run())
         try:
-            for _ in range(100):
-                if get_prune_schedule()["next_cleanup_at"]:
-                    break
-                await asyncio.sleep(0.05)
+            await wait_until(lambda: get_prune_schedule()["next_cleanup_at"])
             schedule = get_prune_schedule()
             assert schedule["last_cleanup_at"] is not None
             # Five minutes after the next UTC midnight (or today's, before 00:05 UTC)
