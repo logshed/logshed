@@ -213,7 +213,7 @@ def test_settings_cache_cost(tmp_path: Path, monkeypatch):
     print(
         "\nSettings cache:\n"
         f"  cached read : {_rate(count, hit_seconds)}\n"
-        f"  reload      : {reload_seconds / reloads * 1000:.2f} ms each (on the event loop when it happens there)"
+        f"  reload      : {reload_seconds / reloads * 1000:.2f} ms each (in a worker thread when the reader is on the event loop)"
     )
 
 

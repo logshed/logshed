@@ -30,7 +30,7 @@ from app.core.config import (
     get_internal_log_level,
     get_internal_log_level_name,
     resolve_all_system_settings,
-    invalidate_settings_cache,
+    refresh_settings_cache,
     get_cached_setting,
     parse_bool,
 )
@@ -94,7 +94,6 @@ def persist_retention_override(conn) -> bool:
         (max_days, now),
     )
     conn.commit()
-    invalidate_settings_cache()
     logger.info(f"Retention set to {max_days} days from MAX_RETENTION_DAYS.")
     return True
 
@@ -540,8 +539,8 @@ async def update_settings(
 
     await run_db_query(_save_settings)
 
-    # Invalidate in-memory cached system settings
-    invalidate_settings_cache()
+    # Reload the cached system settings in a thread, so what follows reads the saved values
+    await refresh_settings_cache()
 
     if req.internal_log_level is not None:
         try:

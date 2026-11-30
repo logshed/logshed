@@ -290,11 +290,11 @@ def run_mcp_stdio(db_path: str | None = None) -> None:
     """
     import os
 
-    from app.core.config import get_cached_setting, invalidate_settings_cache
+    from app.core.config import get_cached_setting, reset_settings_cache
 
     if db_path:
         os.environ["DB_PATH"] = db_path
-        invalidate_settings_cache()
+        reset_settings_cache()
 
     if not get_cached_setting("enable_mcp", False):
         print("Error: Model Context Protocol (MCP) is disabled in system settings.", file=sys.stderr)

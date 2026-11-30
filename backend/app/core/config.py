@@ -3,6 +3,7 @@ Application configuration for LogShed.
 Manages environment variables, filesystem paths, and defaults.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -584,63 +585,169 @@ def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
     }
 
 
+# The stored settings resolve_all_system_settings reads. None of them is a secret, so the
+# cache reads only unencrypted rows and never decrypts anything.
+RUNTIME_SETTING_KEYS = (
+    "ai_timeout",
+    "ai_thinking_level",
+    "app_url",
+    "allow_private_notification_targets",
+    "enable_docker",
+    "docker_exclude_containers",
+    "docker_source_alias",
+    "trusted_proxies",
+    "trust_docker_proxies",
+    "cookie_secure",
+    "syslog_max_tcp_connections",
+    "syslog_tcp_inactivity_timeout",
+    "enable_mcp",
+)
+
+# The settings cache. Readers on the event loop never open the database: when the values are
+# older than SETTINGS_CACHE_TTL they get them at once and one refresh starts in a worker
+# thread, also just after an invalidation. Readers in threads (and the CLI, which has no loop)
+# refresh directly. A read that fails keeps the last values read. Startup loads the cache in a
+# thread before anything reads it. Each invalidation starts a new generation, and a refresh
+# stores its result only if no invalidation happened while it read, so a refresh that read
+# before a save cannot put the old values back after it.
 _cached_db_settings: Optional[dict[str, str]] = None
 _cached_resolved_settings: Optional[dict[str, Any]] = None
 _cache_timestamp: float = 0.0
+_cache_generation = 0
 _cache_lock = threading.Lock()
+_refresh_running = False
+_background_refresh: Optional["asyncio.Future[None]"] = None  # the last one started, for tests
+_read_failure_logged = False
 SETTINGS_CACHE_TTL = 10.0
 
 
 def invalidate_settings_cache() -> None:
-    """Clear cached system settings, forcing reload on next access."""
-    global _cached_db_settings, _cached_resolved_settings, _cache_timestamp
+    """
+    Mark the cached settings stale. A reader in a thread reloads at once; a reader on the event loop
+    gets the previous values while a refresh runs in a worker thread (after a save on the loop,
+    await refresh_settings_cache() instead, so the saving request reads the new values).
+    """
+    global _cache_timestamp, _cache_generation
+    with _cache_lock:
+        _cache_timestamp = 0.0
+        _cache_generation += 1
+
+
+def reset_settings_cache() -> None:
+    """Forget the cached settings entirely (tests, and the CLI when it switches to another database)."""
+    global _cached_db_settings, _cached_resolved_settings, _cache_timestamp, _cache_generation, _read_failure_logged
     with _cache_lock:
         _cached_db_settings = None
         _cached_resolved_settings = None
         _cache_timestamp = 0.0
+        _cache_generation += 1
+        _read_failure_logged = False
 
 
-def _load_db_settings_sync() -> dict[str, str]:
+def _read_runtime_settings() -> dict[str, str]:
+    """The stored values of RUNTIME_SETTING_KEYS; raises when the database cannot be read."""
     db_p = get_db_path()
     if not db_p.exists():
         return {}
-    try:
-        conn = sqlite3.connect(f"file:{db_p}?mode=ro", uri=True, timeout=5.0)
-        conn.row_factory = sqlite3.Row
+    query = (
+        f"SELECT key, value FROM system_settings WHERE is_encrypted = 0 "
+        f"AND key IN ({', '.join('?' * len(RUNTIME_SETTING_KEYS))})"
+    )
+
+    def _read(conn: sqlite3.Connection) -> dict[str, str]:
         try:
-            return get_all_system_settings(conn)
+            return {key: value or "" for key, value in conn.execute(query, RUNTIME_SETTING_KEYS)}
         finally:
             conn.close()
+
+    try:
+        return _read(sqlite3.connect(f"file:{db_p}?mode=ro", uri=True, timeout=5.0))
+    except sqlite3.Error:
+        return _read(sqlite3.connect(db_p, timeout=5.0))
+
+
+def _refresh_settings_cache_sync() -> dict[str, Any]:
+    """Read the settings and store them, unless an invalidation came first; return what applies now."""
+    global _cached_db_settings, _cached_resolved_settings, _cache_timestamp, _read_failure_logged
+    with _cache_lock:
+        generation = _cache_generation
+    try:
+        db_settings: Optional[dict[str, str]] = _read_runtime_settings()
+    except Exception as e:
+        db_settings = None
+        if not _read_failure_logged:
+            _read_failure_logged = True
+            logger.warning(f"Could not read the settings from the database, keeping the last values read: {e}")
+    now = time.monotonic()
+    with _cache_lock:
+        if db_settings is not None:
+            _read_failure_logged = False
+        if generation != _cache_generation:
+            # Invalidated while this read ran: what it read may predate a save
+            if _cached_resolved_settings is not None:
+                return _cached_resolved_settings
+            # Nothing stored since: answer this caller without storing what it read
+            return resolve_all_system_settings(db_settings if db_settings is not None else _cached_db_settings or {})
+        if db_settings is not None:
+            _cached_db_settings = db_settings
+        _cached_resolved_settings = resolve_all_system_settings(_cached_db_settings or {})
+        _cache_timestamp = now
+        return _cached_resolved_settings
+
+
+async def refresh_settings_cache() -> None:
+    """Invalidate the settings cache and reload it in a worker thread (after a save on the event loop)."""
+    invalidate_settings_cache()
+    await asyncio.to_thread(_refresh_settings_cache_sync)
+
+
+def _background_refresh_job() -> None:
+    global _refresh_running
+    try:
+        _refresh_settings_cache_sync()
     except Exception:
-        try:
-            conn = sqlite3.connect(db_p, timeout=5.0)
-            conn.row_factory = sqlite3.Row
-            try:
-                return get_all_system_settings(conn)
-            finally:
-                conn.close()
-        except Exception:
-            return {}
+        logger.exception("Settings cache refresh failed")
+    finally:
+        with _cache_lock:
+            _refresh_running = False
+
+
+def _start_background_refresh(loop: asyncio.AbstractEventLoop) -> None:
+    """Start one refresh in a worker thread, unless one is already running."""
+    global _refresh_running, _background_refresh
+    with _cache_lock:
+        if _refresh_running:
+            return
+        _refresh_running = True
+    try:
+        _background_refresh = loop.run_in_executor(None, _background_refresh_job)
+    except Exception:
+        # For example the executor shutting down: let a later reader try again
+        with _cache_lock:
+            _refresh_running = False
 
 
 def get_cached_system_settings() -> dict[str, Any]:
     """
     Returns the cached dictionary of effective system settings.
-    Refreshes database settings and resolves settings if expired (TTL 10s)
-    or explicitly invalidated, returning the cached resolved dictionary.
+    Values older than SETTINGS_CACHE_TTL (10 s) are refreshed: in a worker thread when the caller
+    is on the event loop (it gets the cached values meanwhile), otherwise before returning.
     """
-    global _cached_db_settings, _cached_resolved_settings, _cache_timestamp
     now = time.monotonic()
     with _cache_lock:
-        if (
-            _cached_resolved_settings is None
-            or _cached_db_settings is None
-            or (now - _cache_timestamp) >= SETTINGS_CACHE_TTL
-        ):
-            _cached_db_settings = _load_db_settings_sync()
-            _cached_resolved_settings = resolve_all_system_settings(_cached_db_settings)
-            _cache_timestamp = now
-        return dict(_cached_resolved_settings)
+        cached = _cached_resolved_settings
+        fresh = cached is not None and (now - _cache_timestamp) < SETTINGS_CACHE_TTL
+    if fresh:
+        return dict(cached)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if cached is not None and loop is not None:
+        _start_background_refresh(loop)
+        return dict(cached)
+    # Nothing cached yet (before startup has loaded it), or not on the event loop
+    return dict(_refresh_settings_cache_sync())
 
 
 def get_cached_setting(key: str, default: Any = None) -> Any:

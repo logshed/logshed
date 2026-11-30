@@ -290,7 +290,6 @@ async def refresh_available_models(
             # different base URL, the key is used for this refresh only and Save stores both.
             if key_from_payload and not foreign_base_url:
                 from app.core.security import encrypt_value
-                from app.core.config import invalidate_settings_cache
                 enc = encrypt_value(api_key)
                 cur = conn.cursor()
                 cur.execute(
@@ -311,7 +310,6 @@ async def refresh_available_models(
                         (enc, now_iso),
                     )
                 conn.commit()
-                invalidate_settings_cache()
             return now_iso
 
         now_str = await run_db_query(_persist_refresh)

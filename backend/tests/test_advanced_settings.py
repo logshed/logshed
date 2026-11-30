@@ -19,6 +19,7 @@ from app.core import pipeline as pipeline_mod
 from app.core.pipeline import KeyedMultilineAssembler
 from app.core.config import (
     invalidate_settings_cache,
+    refresh_settings_cache,
     get_cached_setting,
     resolve_setting,
     resolve_all_system_settings,
@@ -367,6 +368,159 @@ class TestSettingsCache:
             assert mock_resolve.call_count == 2
             assert settings_3 == settings_1
 
+    def test_a_failed_read_keeps_the_last_values_and_warns_once(self, tmp_path: Path, caplog):
+        """A settings read that fails keeps the values read before, instead of env and defaults."""
+        import sqlite3
+        import app.core.config as config_mod
+
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('ai_timeout', '120.0', CURRENT_TIMESTAMP)"
+            )
+            conn.commit()
+        assert get_cached_setting("ai_timeout") == 120.0
+
+        def broken_connect(*args, **kwargs):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with (
+            patch.object(config_mod, "SETTINGS_CACHE_TTL", 0.0),
+            patch.object(config_mod.sqlite3, "connect", broken_connect),
+            caplog.at_level(logging.WARNING, logger="app.core.config"),
+        ):
+            assert get_cached_setting("ai_timeout") == 120.0
+            assert get_cached_setting("ai_timeout") == 120.0
+            # Also when the read that fails is the one after a save
+            invalidate_settings_cache()
+            assert get_cached_setting("ai_timeout") == 120.0
+        warnings =[r for r in caplog.records if r.name == "app.core.config" and r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "disk I/O error" in warnings[0].getMessage()
+
+    def test_encrypted_settings_are_not_read(self, tmp_path: Path):
+        """The cache holds no secrets: none of the settings it serves is stored encrypted."""
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at, is_encrypted) "
+                "VALUES ('ai_api_key_openai', 'not-a-real-ciphertext', CURRENT_TIMESTAMP, 1)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at, is_encrypted) "
+                "VALUES ('app_url', 'http://logshed.lan', CURRENT_TIMESTAMP, 0)"
+            )
+            conn.commit()
+        with patch("app.core.security.decrypt_value", side_effect=AssertionError("a secret was decrypted")) as decrypt:
+            assert get_cached_setting("app_url") == "http://logshed.lan"
+        decrypt.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_stale_read_on_the_event_loop_does_not_open_the_database(self, tmp_path: Path):
+        """On the event loop, stale values are served at once and refreshed in a worker thread."""
+        import asyncio
+        import sqlite3
+        import threading
+        import app.core.config as config_mod
+
+        db_file = tmp_path / "logs.db"
+        with open_db(db_file) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('ai_timeout', '120.0', CURRENT_TIMESTAMP)"
+            )
+            conn.commit()
+        assert get_cached_setting("ai_timeout") == 120.0
+        with open_db(db_file) as conn:
+            conn.execute("UPDATE system_settings SET value = '90.0' WHERE key = 'ai_timeout'")
+            conn.commit()
+
+        loop_thread = threading.get_ident()
+        opened_on: list[int] = []
+        real_connect = sqlite3.connect
+
+        def recording_connect(*args, **kwargs):
+            opened_on.append(threading.get_ident())
+            return real_connect(*args, **kwargs)
+
+        with (
+            patch.object(config_mod, "SETTINGS_CACHE_TTL", 0.0),
+            patch.object(config_mod.sqlite3, "connect", recording_connect),
+        ):
+            assert get_cached_setting("ai_timeout") == 120.0
+            for _ in range(200):
+                if get_cached_setting("ai_timeout") == 90.0:
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                pytest.fail("the refresh in the worker thread never stored the new value")
+            if config_mod._background_refresh is not None:
+                await asyncio.wrap_future(config_mod._background_refresh)
+        assert opened_on
+        assert loop_thread not in opened_on
+
+    @pytest.mark.asyncio
+    async def test_a_read_on_the_event_loop_right_after_an_invalidation_does_not_open_the_database(self, tmp_path: Path):
+        """Between a save's invalidation and its refresh, loop readers get the previous values."""
+        import asyncio
+        import sqlite3
+        import threading
+        import app.core.config as config_mod
+
+        assert get_cached_setting("ai_timeout") == 45.0
+        loop_thread = threading.get_ident()
+        opened_on: list[int] = []
+        real_connect = sqlite3.connect
+
+        def recording_connect(*args, **kwargs):
+            opened_on.append(threading.get_ident())
+            return real_connect(*args, **kwargs)
+
+        with patch.object(config_mod.sqlite3, "connect", recording_connect):
+            invalidate_settings_cache()
+            assert get_cached_setting("ai_timeout") == 45.0
+            if config_mod._background_refresh is not None:
+                await asyncio.wrap_future(config_mod._background_refresh)
+        assert loop_thread not in opened_on
+
+    @pytest.mark.asyncio
+    async def test_a_refresh_started_before_a_save_does_not_overwrite_it(self, tmp_path: Path):
+        """A background refresh that read the old values before a save does not store them after it."""
+        import asyncio
+        import threading
+        import app.core.config as config_mod
+
+        assert get_cached_setting("ai_timeout") == 45.0
+        release = threading.Event()
+        real_read = config_mod._read_runtime_settings
+        calls = {"n": 0}
+
+        def slow_first_read():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                release.wait(5)
+                return {"ai_timeout": "30.0"}
+            return real_read()
+
+        with (
+            patch.object(config_mod, "SETTINGS_CACHE_TTL", 0.0),
+            patch.object(config_mod, "_read_runtime_settings", slow_first_read),
+        ):
+            assert get_cached_setting("ai_timeout") == 45.0
+            stale_refresh = config_mod._background_refresh
+            assert stale_refresh is not None
+            with open_db(tmp_path / "logs.db") as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('ai_timeout', '120.0', CURRENT_TIMESTAMP)"
+                )
+                conn.commit()
+            await config_mod.refresh_settings_cache()
+            release.set()
+            await asyncio.wrap_future(stale_refresh)
+        assert get_cached_setting("ai_timeout") == 120.0
+
+    def test_the_cache_reads_every_setting_the_resolver_uses(self):
+        import app.core.config as config_mod
+
+        assert set(config_mod.RUNTIME_SETTING_KEYS) == set(resolve_all_system_settings({}))
+
     @pytest.mark.asyncio
     async def test_settings_includes_server_timezone(self, client: AsyncClient, auth_cookie: dict):
         """GET /api/settings includes container server_timezone, server_tz_name, and offset."""
@@ -689,7 +843,7 @@ class TestSubsystemIntegrations:
                 self.headers = {"x-forwarded-for": forwarded_for}
 
         # Case 1: Untrusted proxy -> uses direct client IP
-        invalidate_settings_cache()
+        await refresh_settings_cache()
         req1 = MockRequest(client_ip="198.51.100.5", forwarded_for="203.0.113.10")
         assert get_client_ip(req1) == "198.51.100.5"
 
@@ -700,7 +854,7 @@ class TestSubsystemIntegrations:
                 "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('trusted_proxies', '198.51.100.0/24', CURRENT_TIMESTAMP)"
             )
             conn.commit()
-        invalidate_settings_cache()
+        await refresh_settings_cache()
 
         req2 = MockRequest(client_ip="198.51.100.5", forwarded_for="203.0.113.10")
         assert get_client_ip(req2) == "203.0.113.10"

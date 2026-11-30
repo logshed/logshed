@@ -419,6 +419,10 @@ async def _start_services(db_path) -> None:
     except Exception as e:
         logger.warning(f"Could not save the MAX_RETENTION_DAYS retention override: {e}")
 
+    # Load the settings cache in a thread, so the first requests do not read it on the event loop
+    from app.core.config import refresh_settings_cache
+    await refresh_settings_cache()
+
     # Pre-seed Docker endpoints from DOCKER_ADDITIONAL_HOSTS if present
     try:
         import sqlite3
@@ -852,6 +856,10 @@ async def lifespan(app: FastAPI):
         raise
     try:
         logger.info(f"Setting up LogShed database at {db_path}...")
+        # Load the settings cache in a thread before anything reads it, so no request (even in
+        # recovery mode) reads it on the event loop; _start_services loads it again after migrations
+        from app.core.config import refresh_settings_cache
+        await refresh_settings_cache()
 
         try:
             plan, version, marker = await asyncio.to_thread(lifecycle.start_up_plan, db_path, _latest_schema())

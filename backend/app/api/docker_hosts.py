@@ -28,7 +28,7 @@ from app.collectors.docker_collector import (
 )
 from app.collectors.docker_pool import TLS_HOSTNAME_HINT, is_tls_hostname_mismatch
 from app.collectors.syslog import reload_active_alias_caches
-from app.core.config import invalidate_settings_cache
+from app.core.config import refresh_settings_cache
 from app.core.day_files import KIND_DOCKER
 from app.core.net_guard import is_blocked_docker_address, parse_ip
 from app.core.security import decrypt_value, encrypt_value
@@ -556,7 +556,7 @@ async def update_docker_endpoint(
 
     updated = await run_db_query(_update)
     if endpoint_id == 1:
-        invalidate_settings_cache()
+        await refresh_settings_cache()
     await reload_after_alias_rename(followed_box[0])
 
     from app.main import get_docker_pool
