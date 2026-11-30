@@ -1793,7 +1793,7 @@ class TestMCPStdio:
         from app.services.source_activity import us_to_iso
 
         db_path = tmp_path / "logs.db"
-        with sqlite3.connect(db_path) as conn:
+        with open_db(db_path, connect=sqlite3.connect) as conn:
             conn.execute("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.5', 'nas', CURRENT_TIMESTAMP)")
             # As the web process's SourceActivityWorker saves it (kind 1 is syslog)
             conn.execute("INSERT INTO source_last_seen (source_ip, source_kind, last_seen_us) VALUES ('10.0.0.5', 1, 3000000)")

@@ -136,3 +136,28 @@ def forget_histogram_counts():
     log_store.forget_histogram_counts()
     yield
     log_store.forget_histogram_counts()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """
+    Fail the run when something is still unclosed at the end. A leaked SQLite connection sits in a
+    reference cycle, so it is freed only when the garbage collector runs: during the run the
+    filters in pytest.ini make that an error in the test then running, and this catches the ones
+    still waiting at the end. Rerun with PYTHONTRACEMALLOC=12 to see where each was opened.
+    """
+    import gc
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        warnings.filterwarnings("ignore", message="Unclosed <MemoryObject", category=ResourceWarning)
+        gc.collect()
+    leaks = [w for w in caught if issubclass(w.category, ResourceWarning)]
+    if leaks:
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(f"{len(leaks)} unclosed at the end of the run:", red=True)
+            for w in leaks[:20]:
+                reporter.write_line(f"  {w.message}", red=True)
+        if session.exitstatus == 0:
+            session.exitstatus = 1

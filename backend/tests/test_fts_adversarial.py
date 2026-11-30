@@ -235,6 +235,8 @@ class TestAdversarialCrashRecovery:
             await worker1_task
         except (asyncio.CancelledError, Exception):
             pass
+        # Its connection is left open by the crash; close it so the test leaks nothing
+        worker1.close()
 
         # Inspect intermediate state
         conn = get_connection(db_path)

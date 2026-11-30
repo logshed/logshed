@@ -322,3 +322,31 @@ class TestParseBearerToken:
         from app.api.deps import parse_bearer_token
 
         assert parse_bearer_token(header) == ""
+
+
+def test_a_threads_cached_connections_are_closed_when_the_thread_ends(db_path: Path):
+    """
+    Worker threads end with their executor (each test's event loop, or a shutdown). The connections
+    they cached, to logs.db and to day files, are closed then rather than left for the garbage
+    collector, which warns about each one (ResourceWarning: unclosed database).
+    """
+    import gc
+    import warnings
+
+    from app.core import day_files
+    from app.services import day_store
+
+    def _cache_connections():
+        get_thread_connection(db_path)
+        day_store.connection(day_files.day_path(db_path, "2026-11-30"), create=True)
+        day_store._main_write_conn(db_path)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+            for future in [workers.submit(_cache_connections) for _ in range(4)]:
+                future.result()
+        gc.collect()
+
+    unclosed = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    assert unclosed == []

@@ -17,7 +17,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.core import pipeline as pipeline_mod
-from app.core.migrations import get_connection as _raw_get_connection, run_migrations
+from app.core.migrations import run_migrations
 from app.core.rate_limiter import login_rate_limiter
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
@@ -32,10 +32,8 @@ def _utc(**delta) -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(**delta)
 
 
-def _connection(path: Path) -> sqlite3.Connection:
-    conn = _raw_get_connection(path)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _connection(path: Path):
+    return open_db(path, row_factory=sqlite3.Row)
 
 
 @pytest.fixture(autouse=True)

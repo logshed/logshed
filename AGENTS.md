@@ -40,6 +40,7 @@ These are the project rules for any AI coding agent working in this repository (
 - **Low-cost Argon2id:** `hash_password()` uses minimal Argon2id cost parameters in tests. Production-cost hashes still verify, but tests must not assert the production cost parameters on hashes made by `hash_password()`.
 - **No real waiting:** Tests never sit out production timeouts or backoffs (SQLite `busy_timeout`, retry delays, batch windows). Worker delays are class attributes that tests lower (for example `QueueConsumer.RETRY_BACKOFF`, `DailyDigestWorker.CHECK_INTERVAL`); patch the value down or inject the condition. Check new slow tests with `--durations=20`.
 - **Lifespan tests:** a test that runs the app lifespan uses the `free_syslog_port` fixture and `ENABLE_DOCKER=false`, and stubs `DockerCollectorPool.start` when Docker hosts exist.
+- **Close what you open:** `pytest.ini` turns a `ResourceWarning` (an unclosed SQLite connection, file or socket) into an error, and `conftest.py` fails the run if one is still unclosed at the end. Open test databases with `open_db` (`tests/db_helpers.py`), and stop or close the workers a test creates. Run with `PYTHONTRACEMALLOC=12` to see where a leaked connection was opened.
 - **Async mocks:** Give `AsyncMock.side_effect` an async function, never a coroutine object such as `asyncio.sleep(10)` (it is never awaited and leaks a `RuntimeWarning` into unrelated tests).
 - **Timing margins:** CI runners are slower than a laptop. Give clock-based tests generous margins, or use a fake clock.
 

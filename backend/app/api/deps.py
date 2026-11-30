@@ -27,6 +27,7 @@ from app.core.api_tokens import (
 from app.core.config import get_db_path
 from app.core.security import SESSION_COOKIE_NAME, verify_session_token
 from app.core.session_epoch import bump_session_epoch, read_session_epoch  # noqa: F401 (used by the auth routes and the CLI)
+from app.core.thread_end import close_at_thread_end
 from app.core.utils import parse_iso_to_utc_datetime
 from app.services import day_store
 
@@ -94,6 +95,7 @@ def get_thread_connection(db_path: Path) -> sqlite3.Connection:
     """
     if not hasattr(_thread_local, "connections"):
         _thread_local.connections = {}
+        close_at_thread_end(_thread_local, _close_cached_connections)
 
     resolved_key = _resolved_db_path(db_path)
     generation = _connection_generation
@@ -125,21 +127,37 @@ def get_thread_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _close_cached_connections(state: dict) -> None:
+    """Close the connections cached in one thread's attributes on _thread_local."""
+    for conn, _ in list(state.get("connections", {}).values()):
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def close_thread_local_connections() -> None:
     """
     Close all cached SQLite connections on the calling thread and clear the dictionary.
     Useful for test fixtures, thread teardown, and process shutdown.
     """
     if hasattr(_thread_local, "connections"):
-        for conn, _ in list(_thread_local.connections.values()):
-            try:
-                conn.close()
-            except Exception:
-                pass
+        _close_cached_connections(_thread_local.__dict__)
         _thread_local.connections.clear()
     day_store.close_thread_connections()
 
 
+# The SQLite connection caches, and what retires each. An operation that replaces or rewrites a
+# database file while LogShed runs (as vacuum does) must reach every one of them:
+# - this module's _thread_local.connections (logs.db, per thread): _connection_generation, bumped
+#   here; each thread closes its own at its next use.
+# - day_store's _local.connections (day files, per thread): day_store._generation, bumped by
+#   day_store.forget_connections() (called here); old ones are set aside, then closed later.
+# - day_store's _local.main (logs.db for catalogue writes, per thread, keyed by inode too, so a
+#   replaced file gets a new one): the same day_store._generation.
+# - QueueConsumer._conn (one shared connection): QueueConsumer.pause_writes() closes it.
+# - core/config.py opens a short-lived connection per settings load and keeps none.
+# Every per-thread cache is also closed when its thread ends (app.core.thread_end).
 def reset_all_db_connections() -> None:
     """
     Retire every cached SQLite connection: the calling thread's are closed now, and every other

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from app.core import day_files
+from app.core.thread_end import close_at_thread_end
 from app.core.day_files import RAW_SQL, iso_sql, iso_to_us
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,16 @@ def close_thread_connections() -> None:
     for _at, conn in getattr(_local, "retired", ()):
         _close(conn)
     _local.retired = []
+
+
+def _close_thread_state(state: dict) -> None:
+    """Close every connection in one thread's attributes on _local (the thread is ending)."""
+    for conn in state.get("connections", {}).values():
+        _close(conn)
+    for _at, conn in state.get("retired", ()):
+        _close(conn)
+    for conn in state.get("main", {}).values():
+        _close(conn)
 
 
 def _sweep(keep: str, now: float) -> None:
@@ -163,6 +174,7 @@ def connection(path: Path, create: bool = False) -> Optional[sqlite3.Connection]
         cache = _local.connections = {}
         _local.used = {}
         _local.generation = _generation
+        close_at_thread_end(_local, _close_thread_state)
     key = str(path)
     _sweep(key, now)
     _local.used[key] = now
@@ -352,6 +364,7 @@ def _main_write_conn(db_path: Path) -> sqlite3.Connection:
                     conn.close()
         cache = _local.main = {}
         _local.main_generation = _generation
+        close_at_thread_end(_local, _close_thread_state)
     # By inode too: a logs.db replaced at the same path (a restore) gets a new connection
     key = (str(db_path), os.stat(db_path).st_ino)
     conn = cache.get(key)

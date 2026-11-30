@@ -299,7 +299,10 @@ class TestChunkedBatchInsertsWithReturningID:
         total_records = 1200
         batch = [_make_entry(i, message="chunked_insert_test") for i in range(total_records)]
 
-        consumer._insert_batch(batch)
+        try:
+            consumer._insert_batch(batch)
+        finally:
+            consumer._close_conn()
 
         # 1. Verify every entry in memory now has a valid integer id
         for i, entry in enumerate(batch):
