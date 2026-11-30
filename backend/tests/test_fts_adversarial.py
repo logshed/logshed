@@ -21,6 +21,7 @@ from app.core.sse import sse_manager
 from app.services.fts_indexer import FTSIndexWorker, index_pending_batch, index_pending_logs
 from app.services.retention import execute_prune
 from tests.db_helpers import count_logs, fts_matches, open_db
+from tests.wait_helpers import wait_until
 
 
 def _make_entry(i: int, message: str = "adversarial log", timestamp: str | None = None) -> dict:
@@ -579,15 +580,11 @@ class TestAdversarialSearchWakeupAndConcurrency:
                 assert resp.status_code == 200
 
             # Worker was signaled by the search; wait for background indexing to complete
-            last_id_after = 0
-            for _ in range(50):
-                conn = get_connection(db_path)
-                last_id_after = conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
-                conn.close()
-                if last_id_after >= 1:
-                    break
-                await asyncio.sleep(0.02)
-            assert last_id_after >= 1
+            def indexed_up_to() -> int:
+                with open_db(db_path) as conn:
+                    return conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
+
+            await wait_until(lambda: indexed_up_to() >= 1)
         finally:
             await worker.stop()
             worker_task.cancel()
