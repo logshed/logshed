@@ -42,6 +42,7 @@ from app.services.operation_guard import (
     run_exclusive,
 )
 from app.services.retention import InsufficientDiskSpaceError
+from tests.wait_helpers import stays_true, wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -207,14 +208,9 @@ class TestOperationContention:
         worker = retention_mod.PruneWorker(tmp_path / "logs.db")
         with operation_guard("vacuum"):
             task = asyncio.create_task(worker.run())
-            await asyncio.sleep(0.3)
-            assert calls == []
+            await stays_true(lambda: calls == [], 0.3)
 
-        for _ in range(100):
-            if calls:
-                break
-            await asyncio.sleep(0.02)
-        assert len(calls) >= 1
+        await wait_until(lambda: calls)
 
         await worker.stop()
         await asyncio.wait_for(task, timeout=2.0)
