@@ -78,6 +78,17 @@ def fast_passphrase_kdf():
 
 
 @pytest.fixture(autouse=True)
+def reset_lifecycle():
+    """Start each test with LogShed ready. The start-up state is process-wide and only the lifespan's
+    upgrade path resets it, so a test that left it upgrading or in recovery would make every later
+    request answer 503."""
+    from app.core import lifecycle
+    lifecycle.set_retry_handler(None)
+    lifecycle.reset()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def reset_source_activity():
     """Start each test with no source seen: the map is process-wide and every stored batch adds to it."""
     from app.services import source_activity

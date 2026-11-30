@@ -104,7 +104,7 @@ async def _search(client: AsyncClient, term: str) -> list[dict]:
     deadline = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < deadline:
         res = await client.get("/api/logs", params={"query": term})
-        assert res.status_code == 200
+        assert res.status_code == 200, res.text
         logs = res.json()["logs"]
         if logs:
             return logs
@@ -146,12 +146,13 @@ class TestLogJourney:
         client, port, stream = running_app
         term = "journeytcpbravo"
         _, writer = await asyncio.open_connection("127.0.0.1", port)
-        writer.write(f"<14>Jan 15 10:00:01 router01 dnsmasq[7]: {term} lease renewed\n".encode())
-        await writer.drain()
-
-        logs = await _search(client, term)
-        writer.close()
-        await writer.wait_closed()
+        try:
+            writer.write(f"<14>Jan 15 10:00:01 router01 dnsmasq[7]: {term} lease renewed\n".encode())
+            await writer.drain()
+            logs = await _search(client, term)
+        finally:
+            writer.close()
+            await writer.wait_closed()
         assert [log["app_name"] for log in logs] == ["dnsmasq"]
         assert logs[0]["message"] == f"{term} lease renewed"
         streamed = await _streamed(stream, term)
