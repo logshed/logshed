@@ -375,7 +375,7 @@ class TestAlertEvaluatorEngine:
             {"id": 2, "app_name": "app", "message": "error 2", "timestamp": (now + timedelta(seconds=1)).isoformat()},
         ]
         await evaluator.evaluate_batch(batch_1)
-        await asyncio.sleep(0.05)  # Yield for any spawned tasks
+        await evaluator.stop()
         assert len(sent_notifications) == 0
 
         # Batch 2: 3rd log within window -> meets threshold of 3 -> fires alert!
@@ -383,7 +383,7 @@ class TestAlertEvaluatorEngine:
             {"id": 3, "app_name": "app", "message": "error 3", "timestamp": (now + timedelta(seconds=2)).isoformat()},
         ]
         await evaluator.evaluate_batch(batch_2)
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
         assert len(sent_notifications) == 1
         assert "Spike Alert" in sent_notifications[0]["title"]
 
@@ -433,14 +433,14 @@ class TestAlertEvaluatorEngine:
             {"id": 1, "app_name": "notifier", "message": "Failed to dispatch notification", "timestamp": now, SKIP_ALERT_RULES_KEY: True},
             {"id": 2, "app_name": "ai_engine", "message": "AI analysis request failed", "timestamp": now, SKIP_ALERT_RULES_KEY: True},
         ])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert sent_notifications == []
         assert all(len(window) == 0 for window in evaluator._windows.values())
 
         await evaluator.evaluate_batch([
             {"id": 3, "app_name": "retention", "message": "PruneWorker failed to connect", "timestamp": now},
         ])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
         assert len(sent_notifications) == 1
         assert "Any Failure" in sent_notifications[0]
 
@@ -475,17 +475,17 @@ class TestAlertEvaluatorEngine:
 
         # Event 1: should fire
         await evaluator.evaluate_batch([{"id": 1, "message": "alert 1", "timestamp": datetime.now(timezone.utc).isoformat()}])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert sent_count == 1
 
         # Event 2 immediately after: should be suppressed by cooldown!
         await evaluator.evaluate_batch([{"id": 2, "message": "alert 2", "timestamp": datetime.now(timezone.utc).isoformat()}])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert sent_count == 1  # Still 1, suppressed!
 
         # Event 3: also suppressed
         await evaluator.evaluate_batch([{"id": 3, "message": "alert 3", "timestamp": datetime.now(timezone.utc).isoformat()}])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert sent_count == 1
 
     @pytest.mark.asyncio
@@ -785,7 +785,7 @@ class TestQueueConsumerAlertIntegration:
         await queue.join()
         await consumer.stop()
         await consumer_task
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         assert len(sent_alerts) == 1
         assert "Pipeline Alert" in sent_alerts[0]["title"]
@@ -821,7 +821,7 @@ class TestQueueConsumerAlertIntegration:
         await evaluator.evaluate_batch([{"id": 1, "message": "event 1", "timestamp": t0.isoformat()}])
         # Log 2 arrived out of order (5s earlier than log 1)
         await evaluator.evaluate_batch([{"id": 2, "message": "event 2", "timestamp": (t0 - timedelta(seconds=5)).isoformat()}])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         # Threshold of 2 is met within 10s window (5s apart)
         assert len(sent) == 1
 
@@ -859,7 +859,7 @@ class TestQueueConsumerAlertIntegration:
             {"id": 1, "message": "burst 1", "timestamp": now.isoformat()},
             {"id": 2, "message": "burst 2", "timestamp": (now + timedelta(seconds=1)).isoformat()},
         ])
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert len(sent) == 1
 
         # Now send 50 logs while in cooldown
@@ -868,7 +868,7 @@ class TestQueueConsumerAlertIntegration:
             for i in range(3, 53)
         ]
         await evaluator.evaluate_batch(suppressed_batch)
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         # Still only 1 notification sent
         assert len(sent) == 1
 
@@ -1027,7 +1027,7 @@ class TestQueueConsumerAlertIntegration:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await evaluator.evaluate_batch([log_entry])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         # Notification still sent despite AI failure!
         assert len(sent_payloads) == 1
@@ -1097,7 +1097,7 @@ class TestQueueConsumerAlertIntegration:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await evaluator.evaluate_batch([log_entry])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         # AI analysis was not called
         assert not ai_called
@@ -1181,7 +1181,7 @@ class TestQueueConsumerAlertIntegration:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await evaluator.evaluate_batch([log_entry])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         # Primary failed, fallback succeeded!
         assert attempted_models == ["gemini-3.7-flash", "gemini-2.5-flash"]
@@ -1260,7 +1260,7 @@ class TestQueueConsumerAlertIntegration:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await evaluator.evaluate_batch([log_entry])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         # Both models were attempted
         assert attempted_models == ["gemini-3.8-flash", "gemini-3.7-flash"]
@@ -1339,7 +1339,7 @@ class TestQueueConsumerAlertIntegration:
         }
 
         await evaluator.evaluate_batch([log_entry])
-        await asyncio.sleep(0.1)
+        await evaluator.stop()
 
         assert len(dispatched) == 1
         title = dispatched[0]["title"]
@@ -1575,7 +1575,7 @@ class TestQueueConsumerAlertIntegration:
             for i in range(40)
         ]
         await evaluator.evaluate_batch(batch1)
-        await asyncio.sleep(0.05)
+        await evaluator.stop()
         assert len(notifications) == 0
 
         # 2. Send 15 more logs (bringing total in window to 55 >= 50). Should fire!
@@ -1590,7 +1590,6 @@ class TestQueueConsumerAlertIntegration:
             for i in range(15)
         ]
         await evaluator.evaluate_batch(batch2)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         assert len(notifications) == 1
@@ -1683,7 +1682,6 @@ class TestQueueConsumerAlertIntegration:
             for i in range(12)
         ]
         await evaluator.evaluate_batch(batch)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         assert captured_prompt is not None
@@ -1749,7 +1747,6 @@ class TestQueueConsumerAlertIntegration:
             for i in range(12)
         ]
         await evaluator.evaluate_batch(batch)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         assert len(notifications) == 1
@@ -1807,7 +1804,6 @@ class TestQueueConsumerAlertIntegration:
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
         ])
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         assert captured_prompt is not None
@@ -1871,7 +1867,6 @@ class TestGlobalMaintenanceWindow:
             }
         ]
         await evaluator.evaluate_batch(batch)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         # Notification should NOT have been sent
@@ -1934,7 +1929,6 @@ class TestGlobalMaintenanceWindow:
             }
         ]
         await evaluator.evaluate_batch(batch)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         # Notification SHOULD have been sent
@@ -2002,7 +1996,6 @@ class TestGlobalMaintenanceWindow:
             }
         ]
         await evaluator.evaluate_batch(batch)
-        await asyncio.sleep(0.1)
         await evaluator.stop()
 
         # Notification should NOT have been sent because recurring schedule is active
