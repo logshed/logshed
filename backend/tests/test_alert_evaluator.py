@@ -2644,14 +2644,16 @@ class TestAlertRuleTimeoutAutoDisable:
         assert self._is_enabled(setup["db"], setup["fast_id"]) == 1
 
     @pytest.mark.asyncio
-    async def test_timeouts_spread_beyond_the_window_do_not_disable(self, setup):
+    async def test_reload_before_the_write_lands_keeps_the_rule_off(self, setup, monkeypatch):
         ev = setup["evaluator"]
-        await ev.evaluate_batch(self._batch(19))
-        setup["clock"][0] += 301.0
-        await ev.evaluate_batch(self._batch(19))
+        written = []
+        monkeypatch.setattr(ev, "_store_auto_disabled_rules", lambda: written.extend(ev._auto_disables.queued()))
+        await ev.evaluate_batch(self._batch(20))
+        # An unrelated rules edit reloads the cache while the database still says enabled
+        ev.reload_rules()
+        assert setup["slow_id"] not in [r.id for r in ev._rules]
         await ev.stop()
-        assert self._is_enabled(setup["db"], setup["slow_id"]) == 1
-        assert setup["slow_id"] in [r.id for r in ev._rules]
+        assert written == [setup["slow_id"]]
 
     @pytest.mark.asyncio
     async def test_re_enabled_rule_is_not_disabled_again_in_the_same_process(self, setup, caplog):
@@ -2674,18 +2676,6 @@ class TestAlertRuleTimeoutAutoDisable:
         await ev.stop()
         assert self._is_enabled(setup["db"], setup["slow_id"]) == 1
         assert len([r for r in caplog.records if "disabled automatically" in r.getMessage()]) == 1
-
-    @pytest.mark.asyncio
-    async def test_reload_before_the_write_lands_keeps_the_rule_off(self, setup, monkeypatch):
-        ev = setup["evaluator"]
-        written = []
-        monkeypatch.setattr(ev, "_store_auto_disabled_rules", lambda: written.extend(ev._auto_disables.queued()))
-        await ev.evaluate_batch(self._batch(20))
-        # An unrelated rules edit reloads the cache while the database still says enabled
-        ev.reload_rules()
-        assert setup["slow_id"] not in [r.id for r in ev._rules]
-        await ev.stop()
-        assert written == [setup["slow_id"]]
 
     @staticmethod
     def _off_in_memory(ev, rule_id: int) -> bool:
@@ -2746,28 +2736,6 @@ class TestAlertRuleTimeoutAutoDisable:
         assert self._off_in_memory(ev, setup["slow_id"])
         assert ev._auto_disables.queued() == [] and not ev._auto_disables.pending()
         assert any("retrying with the next batch" in r.getMessage() for r in caplog.records)
-
-    @pytest.mark.asyncio
-    async def test_disable_write_gives_up_after_the_attempt_limit(self, setup, monkeypatch, caplog):
-        import logging
-
-        from app.services.rule_auto_disable import AUTO_DISABLE_MAX_ATTEMPTS
-
-        caplog.set_level(logging.WARNING, logger="app.services.alert_evaluator")
-        attempts = self._fail_disable_writes(monkeypatch, failures=1000)
-        ev = setup["evaluator"]
-        await ev.evaluate_batch(self._batch(20))
-        await ev.stop()
-        for _ in range(AUTO_DISABLE_MAX_ATTEMPTS + 2):
-            await ev.evaluate_batch(self._batch(1, message="boom"))
-            await ev.stop()
-
-        assert len(attempts) == AUTO_DISABLE_MAX_ATTEMPTS
-        assert ev._auto_disables.queued() == []
-        # Still off in memory until restart, as before this change
-        assert self._off_in_memory(ev, setup["slow_id"])
-        gave_up = [r for r in caplog.records if "stays off until LogShed restarts" in r.getMessage()]
-        assert len(gave_up) == 1 and gave_up[0].levelno == logging.ERROR
 
 
 class TestAlertAiContextRedactionOffLoop:

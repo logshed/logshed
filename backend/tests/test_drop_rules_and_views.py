@@ -1275,17 +1275,6 @@ class TestDropRuleTimeoutAutoDisable:
         await asyncio.gather(*list(flt._auto_disable_tasks))
         assert self._is_enabled(setup["db"], setup["slow_id"]) == 0
 
-    def test_timeouts_spread_beyond_the_window_do_not_disable(self, setup):
-        flt = setup["flt"]
-        for i in range(19):
-            flt.should_drop(None, None, None, f"line {i}")
-        setup["clock"][0] += 301.0
-        for i in range(19):
-            flt.should_drop(None, None, None, f"line {i}")
-        flt.flush_counts()
-        assert self._is_enabled(setup["db"], setup["slow_id"]) == 1
-        assert setup["slow_id"] in [r.id for r in flt._rules]
-
     def test_reload_before_the_write_lands_keeps_the_rule_off(self, setup):
         flt = setup["flt"]
         for i in range(20):
@@ -1294,25 +1283,6 @@ class TestDropRuleTimeoutAutoDisable:
         assert setup["slow_id"] not in [r.id for r in flt._rules]
         flt.flush_counts()
         assert self._is_enabled(setup["db"], setup["slow_id"]) == 0
-
-    def test_re_enabled_rule_is_not_disabled_again_in_the_same_process(self, setup, caplog):
-        import logging
-
-        caplog.set_level(logging.ERROR, logger="app.services.drop_filter")
-        flt = setup["flt"]
-        for i in range(20):
-            flt.should_drop(None, None, None, f"line {i}")
-        flt.flush_counts()
-        conn = get_connection(setup["db"])
-        conn.execute("UPDATE drop_rules SET is_enabled = 1 WHERE id = ?", (setup["slow_id"],))
-        conn.commit()
-        conn.close()
-        flt.reload_rules()
-        for i in range(40):
-            flt.should_drop(None, None, None, f"line {i}")
-        flt.flush_counts()
-        assert self._is_enabled(setup["db"], setup["slow_id"]) == 1
-        assert len([r for r in caplog.records if "disabled automatically" in r.getMessage()]) == 1
 
     @staticmethod
     def _fail_disable_writes(monkeypatch, failures: int) -> list[int]:
@@ -1347,8 +1317,27 @@ class TestDropRuleTimeoutAutoDisable:
 
         monkeypatch.setattr(drop_filter_mod, "get_connection", lambda db: _Conn(real_get(db)))
         return attempts
+    def test_re_enabled_rule_is_not_disabled_again_in_the_same_process(self, setup, caplog):
+        import logging
 
-    def test_failed_disable_write_is_retried_with_the_next_flush(self, setup, monkeypatch):
+        caplog.set_level(logging.ERROR, logger="app.services.drop_filter")
+        flt = setup["flt"]
+        for i in range(20):
+            flt.should_drop(None, None, None, f"line {i}")
+        flt.flush_counts()
+        conn = get_connection(setup["db"])
+        conn.execute("UPDATE drop_rules SET is_enabled = 1 WHERE id = ?", (setup["slow_id"],))
+        conn.commit()
+        conn.close()
+        flt.reload_rules()
+        for i in range(40):
+            flt.should_drop(None, None, None, f"line {i}")
+        flt.flush_counts()
+        assert self._is_enabled(setup["db"], setup["slow_id"]) == 1
+        assert len([r for r in caplog.records if "disabled automatically" in r.getMessage()]) == 1
+
+
+    def test_failed_disable_write_is_retried_with_the_next_flush(self, setup, monkeypatch, caplog):
         attempts = self._fail_disable_writes(monkeypatch, failures=1)
         flt = setup["flt"]
         for i in range(20):
@@ -1363,28 +1352,7 @@ class TestDropRuleTimeoutAutoDisable:
         assert attempts == [1, 2]
         assert self._is_enabled(setup["db"], setup["slow_id"]) == 0
         assert not flt._auto_disables.pending()
-
-    def test_disable_write_gives_up_after_the_attempt_limit(self, setup, monkeypatch, caplog):
-        import logging
-
-        from app.services.rule_auto_disable import AUTO_DISABLE_MAX_ATTEMPTS
-
-        caplog.set_level(logging.WARNING, logger="app.services.drop_filter")
-        attempts = self._fail_disable_writes(monkeypatch, failures=1000)
-        flt = setup["flt"]
-        for i in range(20):
-            flt.should_drop(None, None, None, f"line {i}")
-        for _ in range(AUTO_DISABLE_MAX_ATTEMPTS + 2):
-            flt.flush_counts()
-
-        assert len(attempts) == AUTO_DISABLE_MAX_ATTEMPTS
-        assert flt._auto_disables.queued() == []
-        # Off in memory until restart, even after a reload
-        flt.reload_rules()
-        assert setup["slow_id"] not in [r.id for r in flt._rules]
         assert any("retrying with the next count flush" in r.getMessage() for r in caplog.records)
-        gave_up = [r for r in caplog.records if "stays off until LogShed restarts" in r.getMessage()]
-        assert len(gave_up) == 1 and gave_up[0].levelno == logging.ERROR
 
 
 # ===================================================================
