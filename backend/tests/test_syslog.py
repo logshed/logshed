@@ -101,6 +101,52 @@ class TestSyslogParsing:
         assert result["hostname"] == "srv01"
         assert result["message"] == "Clean message text"
 
+    @pytest.mark.parametrize("time_field, expected", [
+        ("14:07:38", "2026-11-29T14:07:38+00:00"),
+        ("14:07:38.123", "2026-11-29T14:07:38.123000+00:00"),
+        ("14:07:38Z", "2026-11-29T14:07:38+00:00"),
+        ("14:07:38.5+01:00", "2026-11-29T13:07:38.500000+00:00"),
+        ("09:07:38-05:00", "2026-11-29T14:07:38+00:00"),
+    ])
+    def test_rfc5424_space_between_date_and_time(self, time_field, expected):
+        """A sender writing a space instead of T keeps its host and app; the time is not taken as the host."""
+        raw = f"<14>1 2026-11-29 {time_field} omada-controller6test Omada 123 - - Device was adopted".encode()
+        arrival_now = datetime.datetime(2026, 11, 29, 14, 7, 40, tzinfo=datetime.timezone.utc)
+        result = parse_syslog_message(raw, "10.0.0.1", now=arrival_now, local_tz=datetime.timezone.utc)
+
+        assert result["timestamp"] == expected
+        assert result["hostname"] == "omada-controller6test"
+        assert result["app_name"] == "Omada"
+        assert result["message"] == "Device was adopted"
+
+    def test_rfc5424_space_form_without_zone_reads_server_local_time(self):
+        """No zone: the joined timestamp goes through the same local-or-UTC choice as the T form."""
+        raw = b"<14>1 2026-11-29 14:07:38 omada-controller6test Omada 123 - - Device was adopted"
+        arrival_now = datetime.datetime(2026, 11, 29, 19, 7, 40, tzinfo=datetime.timezone.utc)
+        result = parse_syslog_message(raw, "10.0.0.1", now=arrival_now, local_tz=ZoneInfo("America/New_York"))
+
+        assert result["timestamp"] == "2026-11-29T19:07:38+00:00"
+        assert result["hostname"] == "omada-controller6test"
+
+    def test_rfc5424_bare_date_before_a_host_is_unchanged(self):
+        """A date-only timestamp followed by a host name (not a time) parses as before."""
+        raw = b"<14>1 2026-11-29 srv01 myapp 123 - - Started"
+        arrival_now = datetime.datetime(2026, 11, 29, 14, 7, 40, tzinfo=datetime.timezone.utc)
+        result = parse_syslog_message(raw, "10.0.0.1", now=arrival_now, local_tz=datetime.timezone.utc)
+
+        assert result["timestamp"] == "2026-11-29T00:00:00+00:00"
+        assert result["hostname"] == "srv01"
+        assert result["app_name"] == "myapp"
+        assert result["message"] == "Started"
+
+    def test_rfc5424_nil_timestamp_keeps_fields(self):
+        raw = b"<14>1 - srv01 myapp 123 - - Started"
+        result = parse_syslog_message(raw, "10.0.0.1", local_tz=datetime.timezone.utc)
+
+        assert result["hostname"] == "srv01"
+        assert result["app_name"] == "myapp"
+        assert result["message"] == "Started"
+
     def test_rfc3164_sets_hostname(self):
         """RFC 3164 messages should extract and set result['hostname']."""
         raw = b"<14>Jan  5 10:30:00 webserver01 nginx[123]: Request processed"
