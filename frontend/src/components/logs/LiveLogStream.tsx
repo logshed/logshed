@@ -390,7 +390,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const hiddenPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersToRef = useRef<string | undefined>(filters.to);
   filtersToRef.current = filters.to;
-  const { catchUpLiveLogs } = buffer;
+  const { catchUpLiveLogs, startCatchUpPeriod } = buffer;
   const catchUpLiveLogsRef = useRef(catchUpLiveLogs);
   catchUpLiveLogsRef.current = catchUpLiveLogs;
 
@@ -414,6 +414,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           // Set the ref now, not at the next render: on iOS the overdue timer of a locked page can run
           // just before the page turns visible, and the visibility handler must see the pause to resume
           streamPausedForHiddenRef.current = true;
+          startCatchUpPeriod();
           setStreamPausedForHidden(true);
         }
       }, SSE_HIDDEN_PAUSE_MS);
@@ -433,6 +434,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     };
     const onPageHide = () => {
       clearHiddenTimer();
+      startCatchUpPeriod();
       if (streamRetryTimerRef.current !== null) {
         clearTimeout(streamRetryTimerRef.current);
         streamRetryTimerRef.current = null;
@@ -463,7 +465,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
     };
-  }, [catchUpLiveLogs]);
+  }, [catchUpLiveLogs, startCatchUpPeriod]);
 
   useEffect(() => {
     if (eventSourceRef.current) {

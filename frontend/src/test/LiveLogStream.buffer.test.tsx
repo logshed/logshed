@@ -614,6 +614,59 @@ describe('Console buffer and live rows', () => {
       }
     });
 
+    it('catches up afresh after the next pause when an earlier catch-up never finished', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        let hung: (() => void) | null = null;
+        const ret = await scrollBackHideAndReturn(() => {
+          // A request on a dead connection that never answers
+          vi.spyOn(logsApi, 'fetchLogs').mockImplementation(() => new Promise((resolve) => {
+            hung = () => resolve({ logs: [missedLog(501), ...sampleLogs], total: sampleLogs.length + 1, limit: 500, offset: 0 });
+          }));
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(MockEventSource.instances.length).toBe(ret.streamsWhileHidden);
+
+        // Hidden again past the pause, then back: this return fetches for itself and reconnects
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SSE_HIDDEN_PAUSE_MS + 500);
+        });
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+          logs: [missedLog(602), missedLog(601), ...sampleLogs],
+          total: sampleLogs.length + 2,
+          limit: 500,
+          offset: 0,
+        });
+        fetchSpy.mockClear();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await waitFor(() => expect(MockEventSource.instances.length).toBe(ret.streamsWhileHidden + 1));
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(screen.getByText(/2 new logs at top/)).toBeInTheDocument());
+
+        // The old request answering late adds nothing: its rows belong to a pause already caught up
+        await act(async () => {
+          hung!();
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(screen.getByText(/2 new logs at top/)).toBeInTheDocument();
+        expect(screen.queryByText('Missed while hidden 501')).toBeNull();
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
     it('counts them and reloads when auto-scroll resumes, when too many arrived to join the list', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {

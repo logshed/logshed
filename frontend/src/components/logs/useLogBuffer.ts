@@ -416,7 +416,9 @@ export function useLogBuffer({
    * listed. If none does, joining them would leave a gap, so they are only counted and the list
    * reloads once auto-scroll resumes. Resolves when done, so the stream can reconnect after it.
    */
+  const catchUpPeriodRef = useRef<number>(0);
   const runCatchUp = useCallback(async () => {
+    const period = catchUpPeriodRef.current;
     if (isAutoScrollRef.current || logsRef.current.length === 0) {
       await loadInitialLogs();
       return;
@@ -452,6 +454,8 @@ export function useLogBuffer({
       if (reqId === fetchRequestIdRef.current) console.error('Failed to catch up on live logs', err);
       return;
     }
+    // A later pause has started its own catch-up: these rows are its to add
+    if (period !== catchUpPeriodRef.current) return;
     if (!joined) {
       reloadOnResumeRef.current = true;
       setMissedLogsCount((prev) => prev + missed.length);
@@ -463,8 +467,13 @@ export function useLogBuffer({
 
   // One catch-up at a time: a back-forward cache restore and the tab turning visible can both ask at
   // once, and two runs would each add the missed logs, listing and counting them twice. A request made
-  // while one runs shares its result.
+  // while one runs shares its result, but only within one pause: a run still going from an earlier pause
+  // (a request that never answers) is left behind, and adds nothing if it ends.
   const catchUpRunningRef = useRef<Promise<void> | null>(null);
+  const startCatchUpPeriod = useCallback(() => {
+    catchUpPeriodRef.current += 1;
+    catchUpRunningRef.current = null;
+  }, []);
   const catchUpLiveLogs = useCallback((): Promise<void> => {
     if (catchUpRunningRef.current) return catchUpRunningRef.current;
     const run = runCatchUp().finally(() => {
@@ -664,6 +673,7 @@ export function useLogBuffer({
     resumingToTopRef,
     loadInitialLogs,
     catchUpLiveLogs,
+    startCatchUpPeriod,
     loadMoreLogs,
     applyFiltersNow,
     queueLiveLog,
