@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>LogShed is a self-hosted log server for homelabs: syslog and Docker logs from every host in one small container, with a live console, full-text search, alerts through Apprise, a REST API, an MCP server and a Home Assistant integration. It is open source (MIT) and maintained on GitHub. Questions and bug reports: https://github.com/logshed/logshed/issues</Profile>
+  <Icon>https://raw.githubusercontent.com/logshed/logshed/main/assets/logshed-logo.png</Icon>
+  <WebPage>https://logshed.dev</WebPage>
+</CommunityApplications>

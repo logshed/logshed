@@ -13,7 +13,7 @@ body:
     attributes:
       label: LogShed Version
       description: What version or container image tag are you running? (Shown in Settings > Application)
-      placeholder: "e.g. v1.4.0, latest"
+      placeholder: "e.g. v1.4.1, latest"
     validations:
       required: true
 

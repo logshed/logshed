@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <Container version="2">
-  <Name>logshed</Name>
+  <Name>LogShed</Name>
   <Repository>ghcr.io/logshed/logshed:latest</Repository>
   <Registry>https://github.com/logshed/logshed/pkgs/container/logshed</Registry>
   <Network>bridge</Network>
@@ -10,9 +10,9 @@
   <Support>https://github.com/logshed/logshed/issues</Support>
   <Project>https://github.com/logshed/logshed</Project>
   <Overview>LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search, and alerts to 100+ services through Apprise. It also has maintenance windows, a REST API, an MCP server for AI assistants and a Home Assistant integration. AI diagnosis is optional and stays off until you add a provider.</Overview>
-  <Category>Tools: System: Status: Network:Management</Category>
+  <Category>Tools:System Network:Management</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <TemplateURL/>
+  <TemplateURL>https://raw.githubusercontent.com/logshed/logshed/main/unraid-template.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/logshed/logshed/main/assets/logshed-logo.png</Icon>
   <ExtraParams/>
   <PostArgs/>
@@ -20,7 +20,7 @@
   <DateInstalled/>
   <DonateText/>
   <DonateLink/>
-  <Requires/>
+  <Requires>Map /data to a pool path such as /mnt/cache/appdata/logshed, not /mnt/user: SQLite needs file locking and shared memory that Unraid user shares do not provide.</Requires>
   <Config Name="Web UI &amp; REST API" Target="8080" Default="8080" Mode="tcp" Description="Web UI and REST API port." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="Syslog Ingestion (UDP)" Target="1514" Default="1514" Mode="udp" Description="Syslog UDP ingestion port (RFC 3164 and RFC 5424)." Type="Port" Display="always" Required="true" Mask="false">1514</Config>
   <Config Name="Syslog Ingestion (TCP)" Target="1514" Default="1514" Mode="tcp" Description="Syslog TCP ingestion port." Type="Port" Display="always" Required="true" Mask="false">1514</Config>

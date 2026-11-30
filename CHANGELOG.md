@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.5.0] - Unreleased
 
+## [1.4.1] - 2026-11-30
+
+### Changed
+
+- **Reverse proxy docs: iPhone refreshes that hang after a lock.** The reverse proxy notes in [Configuration](docs/CONFIGURATION.md) say to turn off HTTP/3 for LogShed's host and send `Alt-Svc: clear` if reloading LogShed on an iPhone hangs after it has been locked.
+
+### Fixed
+
+- **Syslog from senders that put a space between date and time.** An RFC 5424 line such as `<14>1 2026-11-29 14:07:38 omada-controller Omada ...` (as an Omada controller sends) no longer gets the time of day as its host, a timestamp of midnight and the host as its app. Logs already stored keep the fields they were given.
+- **Phones asked to sign in again after waking.** When a phone wakes and reloads LogShed, its first requests can fail for a few seconds without reaching the server. LogShed showed the sign-in form at the first failure although the session was still valid; it now keeps showing "Loading LogShed..." and asks again for about 15 seconds, at once when the page comes back to the front or the phone back online.
+- **A Console live stream that died without an error now reconnects.** An iPhone that locked while connected over HTTP/3 could keep the stream looking open after unlocking, with no new logs and no "disconnected" note. The server's 15-second ping is now an event the page sees, and after 40 seconds with nothing at all the Console fetches the logs it missed and connects again.
+- **The Console's live stream resumes after unlocking an iPhone.** When a phone had been locked for a while, the Console could show no new logs after unlocking until the page was refreshed: the stream had been paused as the page came back and was never resumed, so the 40-second check above never ran.
+
 ## [1.4.0] - 2026-11-30
 
 ### Upgrade Notes
@@ -326,7 +339,8 @@ Read these before updating from 1.2.x. The first start migrates the database to 
 - Native multi-architecture container images (`linux/amd64` and `linux/arm64`).
 - Unraid Community Applications template (`unraid-template.xml`) with cache-pool POSIX locking recommendations.
 
-[1.5.0]: https://github.com/logshed/logshed/compare/v1.4.0...HEAD
+[1.5.0]: https://github.com/logshed/logshed/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/logshed/logshed/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/logshed/logshed/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/logshed/logshed/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/logshed/logshed/compare/v1.2.1...v1.3.0

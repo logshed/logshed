@@ -226,7 +226,9 @@ async def stream_logs(
                     # is checked here, once per ping.
                     if await request.is_disconnected():
                         break
-                    yield ": ping\n\n"
+                    # An event, not a comment, so the page sees it and can tell a quiet stream
+                    # from a dead one (an event without a data line would not reach the page)
+                    yield "event: ping\ndata:\n\n"
                 except (asyncio.CancelledError, GeneratorExit):
                     break
         finally:

@@ -175,7 +175,8 @@ export function storageHistory(currentLogs: number): StorageMetricsSnapshot[] {
   const out: StorageMetricsSnapshot[] = [];
   const hours = 30 * 24;
   for (let h = hours; h >= 0; h--) {
-    const growth = Math.min(1, (hours - h) / (22 * 24));
+    // Grows for the default 14 days of retention, then stays level
+    const growth = Math.min(1, (hours - h) / (14 * 24));
     const count = Math.round(currentLogs * (0.35 + 0.65 * growth) * (0.995 + Math.random() * 0.01));
     out.push({
       recorded_at: ago(h * 60), db_size_bytes: count * 640, disk_free_bytes: 412e9 - ((hours - h) / 24) * 0.6e9,

@@ -52,6 +52,8 @@ _RE_TAG_PID_COLON = re.compile(r"^([^:\s\[]+?)(?:\[\d+\])?:\s*(.*)", re.DOTALL)
 _RE_TAG_PID_SPACE = re.compile(r"^([^:\s\[]+)\[\d+\]\s+(.*)", re.DOTALL)
 _RE_BRACKETED_TAG = re.compile(r"^\[([^\]]+)\]:?\s*(.*)", re.DOTALL)
 _RE_TAG_SPACE = re.compile(r"^([^:\s]+)\s+(.*)", re.DOTALL)
+_RE_BARE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_RE_TIME_OF_DAY = re.compile(r"\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
 _RE_RFC3164_TIMESTAMP = re.compile(r"^([A-Z][a-z]{2})\s+(\d+)\s+(\d{2}):(\d{2}):(\d{2})\s+")
 _ISO_TIMESTAMP = r"(\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s+(?:UTC|GMT|CET|EET|WET|MSK|[A-Z]{1,2}[SD]T)(?:[+-]\d{1,4})?|Z|[+-]\d{2}:?\d{2})?)"
 _RE_BRACKETED_ISO_TIMESTAMP = re.compile(r"^\[" + _ISO_TIMESTAMP + r"\]\s*")
@@ -289,6 +291,15 @@ def _parse_rfc5424(result: dict[str, Any], content: str, now: datetime.datetime,
     content = content[2:]  # skip "1 "
     # TIMESTAMP SP HOSTNAME SP APP-NAME SP PROCID SP MSGID SP STRUCTURED-DATA [SP MSG]
     header_parts = content.split(" ", 5)
+    # Some senders write a space where RFC 3339 has "T" ("2026-11-29 14:07:38"): read the date
+    # and time as one timestamp, or the time would become the host and every field shift by one
+    if (
+        len(header_parts) == 6
+        and _RE_BARE_DATE.fullmatch(header_parts[0])
+        and _RE_TIME_OF_DAY.fullmatch(header_parts[1])
+    ):
+        date_str, time_str, rest = content.split(" ", 2)
+        header_parts = [f"{date_str}T{time_str}", *rest.split(" ", 4)]
     if len(header_parts) < 6:
         # Not enough fields for valid 5424 - treat as unparsed
         return content, False

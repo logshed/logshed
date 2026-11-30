@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { AuthProvider, useAuth } from '../context/AuthContext.tsx';
+import { AuthProvider, useAuth, AUTH_RETRY_DELAYS_MS } from '../context/AuthContext.tsx';
 import { SetupModal } from '../components/auth/SetupModal.tsx';
 import { LoginForm } from '../components/auth/LoginForm.tsx';
 import { apiFetch, apiFetchBlob, toApiError, ApiError } from '../api/client.ts';
@@ -181,12 +181,131 @@ describe('Sign-in lifecycle (AuthProvider)', () => {
   });
 
   it('a failed status check shows its error on the sign-in screen', async () => {
-    stubFetch({ 'GET /api/auth/status': { status: 503, body: { detail: 'Database is starting up.' } } });
+    const fetchMock = stubFetch({ 'GET /api/auth/status': { status: 503, body: { detail: 'Database is starting up.' } } });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     renderApp();
 
     expect(await screen.findByText('Database is starting up.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sign In to Console/i })).toBeInTheDocument();
+    // An HTTP answer is final: no retry
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('status check with no answer (a phone waking from sleep)', () => {
+    /** fetch rejects as a browser does with no answer, `failures` times, then says signed in. */
+    function stubNetworkFailures(failures: number) {
+      let calls = 0;
+      const fetchMock = vi.fn(async () => {
+        calls++;
+        if (calls <= failures) throw new TypeError('Load failed');
+        // A plain answer object: a real Response body needs event loop turns that fake timers do not run
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, setup_required: false }) } as Response;
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    /** Run fake time forward and let React render what it set. */
+    async function advance(ms: number) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    it('asks again after a second and opens the console, never showing the sign-in form', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = stubNetworkFailures(1);
+        renderApp();
+        await advance(0);
+        expect(screen.getByText('Loading')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Sign In to Console/i })).not.toBeInTheDocument();
+
+        await advance(AUTH_RETRY_DELAYS_MS[0]);
+        expect(screen.getByText('Console')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('asks again at once when the page becomes visible', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = stubNetworkFailures(1);
+        renderApp();
+        await advance(0);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        document.dispatchEvent(new Event('visibilitychange'));
+        await advance(0);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Console')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('asks at once on coming back online without using up the retry time', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = stubNetworkFailures(5);
+        renderApp();
+        await advance(0);
+        // A flapping network: four online events in a row, each asking again at once, so five
+        // attempts have failed within a second, as many as the scheduled retries make in 15 s
+        for (let i = 0; i < 4; i++) {
+          window.dispatchEvent(new Event('online'));
+          await advance(0);
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(5);
+        expect(screen.getByText('Loading')).toBeInTheDocument();
+
+        // The retry time is not used up: the next scheduled attempt answers
+        await advance(AUTH_RETRY_DELAYS_MS[3]);
+        expect(fetchMock).toHaveBeenCalledTimes(6);
+        expect(screen.getByText('Console')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops retrying once the page is gone', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = stubNetworkFailures(Infinity);
+        const { unmount } = renderApp();
+        await advance(0);
+        unmount();
+        await advance(20_000);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows the sign-in form with the error once every retry has failed', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = stubNetworkFailures(Infinity);
+        renderApp();
+        const total = AUTH_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
+        await advance(total - 1);
+        expect(screen.getByText('Loading')).toBeInTheDocument();
+
+        await advance(1);
+        expect(screen.getByText('Load failed')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Sign In to Console/i })).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledTimes(AUTH_RETRY_DELAYS_MS.length + 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
 

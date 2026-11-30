@@ -1,7 +1,7 @@
 // The live stream, its connection, history pages and alert-link focus.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { LiveLogStream, SSE_HIDDEN_PAUSE_MS } from '../components/logs/LiveLogStream.tsx';
+import { LiveLogStream, SSE_HIDDEN_PAUSE_MS, STREAM_SILENCE_RECONNECT_MS } from '../components/logs/LiveLogStream.tsx';
 import { parseFocusLogIdFromUrl } from '../utils/filters.ts';
 import * as savedViewsApi from '../api/savedViews.ts';
 import * as settingsApi from '../api/settings.ts';
@@ -618,6 +618,171 @@ describe('LiveLogStream loading, connection and selection', () => {
       // After the missed logs are fetched
       await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(countBeforeReturn));
       expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialFetches);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
+  // These turn fake timers on before the stream starts, so its silence check runs on them
+  it('reconnects a stream that has sent nothing for 40s while visible, after fetching the logs it missed', async () => {
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const firstEs = MockEventSource.instances[0];
+      const closeSpy = vi.spyOn(firstEs, 'close');
+      const initialFetches = fetchSpy.mock.calls.length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STREAM_SILENCE_RECONNECT_MS - 6000);
+      });
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(MockEventSource.instances.length).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(closeSpy).toHaveBeenCalled();
+      await waitFor(() => expect(MockEventSource.instances.length).toBe(2));
+      expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialFetches);
+      expect(screen.queryByText('Live stream disconnected')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a quiet stream open while the server pings it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      const es = MockEventSource.instances[0];
+      const closeSpy = vi.spyOn(es, 'close');
+
+      for (let i = 0; i < 8; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        act(() => es.emit('ping', ''));
+      }
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(MockEventSource.instances.length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a stream open while logs arrive, without pings', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      const es = MockEventSource.instances[0];
+      const closeSpy = vi.spyOn(es, 'close');
+
+      for (let i = 0; i < 8; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        act(() => es.emit('log', { ...sampleLogs[0], id: 9000 + i }));
+      }
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(MockEventSource.instances.length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a stream the browser is already reconnecting to the browser', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      const es = MockEventSource.instances[0];
+      const closeSpy = vi.spyOn(es, 'close');
+      es.readyState = 0;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STREAM_SILENCE_RECONNECT_MS + 20_000);
+      });
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(MockEventSource.instances.length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still reconnects a silent stream when fetching the missed logs fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      fetchSpy.mockRejectedValue(new TypeError('Load failed'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STREAM_SILENCE_RECONNECT_MS + 5000);
+      });
+      await waitFor(() => expect(MockEventSource.instances.length).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a silent stream in a hidden tab to the hidden-tab pause', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderStream();
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+      const closeSpy = vi.spyOn(MockEventSource.instances[0], 'close');
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      // No visibilitychange event, so the hidden pause is not armed and only the silence check could act
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STREAM_SILENCE_RECONNECT_MS + 20_000);
+      });
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(MockEventSource.instances.length).toBe(1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
+  it('resumes the stream when a frozen tab fires its pause and becomes visible before React renders', async () => {
+    // iOS freezes a locked page's timers; on unlock the overdue pause can run while the page still
+    // counts as hidden, and the page turns visible before React renders the pause
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    renderStream();
+    await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const firstEs = MockEventSource.instances[0];
+    const closeSpy = vi.spyOn(firstEs, 'close');
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const countBeforeUnlock = MockEventSource.instances.length;
+      const fetchesBeforeUnlock = fetchSpy.mock.calls.length;
+      // The overdue timer and the visibility change in one turn, with no render between them
+      act(() => {
+        vi.advanceTimersByTime(SSE_HIDDEN_PAUSE_MS);
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(closeSpy).toHaveBeenCalled();
+      // The missed logs are fetched, then a new stream opens
+      await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(countBeforeUnlock));
+      expect(fetchSpy.mock.calls.length).toBeGreaterThan(fetchesBeforeUnlock);
+      // Resumed once, not twice
+      expect(MockEventSource.instances.length).toBe(countBeforeUnlock + 1);
     } finally {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
       vi.useRealTimers();
