@@ -12,6 +12,7 @@ from app.collectors.docker_pool import DockerCollectorPool
 from app.core.migrations import MIGRATIONS, run_migrations
 from app.core.pipeline import KeyedMultilineAssembler
 from tests.db_helpers import open_db
+from tests.wait_helpers import wait_until
 
 
 @pytest.fixture
@@ -86,8 +87,7 @@ class TestDockerCollectorPool:
 
         with patch.object(DockerTailer, "run", side_effect=run_mock_self, autospec=True):
             await pool.start()
-            # Give supervisor time to cycle
-            await asyncio.sleep(0.1)
+            await wait_until(lambda: ep2_crashed and {1, 2} <= set(pool.get_tailers()))
 
             assert 1 in pool.get_tailers()
             assert 2 in pool.get_tailers()
