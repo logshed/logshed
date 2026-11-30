@@ -10,7 +10,6 @@ FTSIndexWorker and DockerTailer (reconnecting, and settings changed while runnin
 import asyncio
 import datetime
 import logging
-import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,14 +22,7 @@ from app.core.pipeline import KeyedMultilineAssembler
 from app.services.daily_digest import DailyDigestWorker, compute_daily_digest_rollup, format_bytes
 from app.services.fts_indexer import FTSIndexWorker
 from app.services.storage_metrics import StorageMetricsWorker
-
-
-async def _wait_until(condition, timeout: float = 2.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        await asyncio.sleep(0.005)
+from tests.wait_helpers import stays_true, wait_until
 
 
 async def _stopped_within(task: asyncio.Task, seconds: float = 1.0) -> None:
@@ -132,7 +124,7 @@ class TestDailyDigestWorkerLoop:
         with patch.object(worker, "_should_run_scheduled", side_effect=lambda: checks.append(1) or False), \
                 patch("app.services.daily_digest.run_daily_digest", new_callable=AsyncMock) as run_digest:
             task = asyncio.create_task(worker.run())
-            await _wait_until(lambda: len(checks) >= 3)
+            await wait_until(lambda: len(checks) >= 3)
             await worker.stop()
             await _stopped_within(task)
         run_digest.assert_not_awaited()
@@ -151,7 +143,7 @@ class TestDailyDigestWorkerLoop:
         with patch.object(worker, "_should_run_scheduled", side_effect=_check), \
                 patch("app.services.daily_digest.run_daily_digest", new_callable=AsyncMock) as run_digest:
             task = asyncio.create_task(worker.run())
-            await _wait_until(lambda: run_digest.await_count >= 1)
+            await wait_until(lambda: run_digest.await_count >= 1)
             await worker.stop()
             await _stopped_within(task)
 
@@ -220,7 +212,7 @@ class TestStorageMetricsWorkerLoop:
             conn.close()
             return count
 
-        await _wait_until(lambda: _rows() >= 2)
+        await wait_until(lambda: _rows() >= 2)
         await worker.stop()
         await _stopped_within(task)
 
@@ -237,7 +229,7 @@ class TestStorageMetricsWorkerLoop:
         worker = StorageMetricsWorker(db_file)
         with patch("app.services.storage_metrics.record_metrics", side_effect=_record):
             task = asyncio.create_task(worker.run())
-            await _wait_until(lambda: len(calls) >= 2)
+            await wait_until(lambda: len(calls) >= 2)
             await worker.stop()
             await _stopped_within(task)
 
@@ -248,7 +240,7 @@ class TestStorageMetricsWorkerLoop:
         worker = StorageMetricsWorker(db_file)
         with patch("app.services.storage_metrics.record_metrics", return_value={}) as record:
             task = asyncio.create_task(worker.run())
-            await _wait_until(lambda: record.call_count == 1)
+            await wait_until(lambda: record.call_count == 1)
             await worker.stop()
             await _stopped_within(task, 0.5)
         assert record.call_count == 1
@@ -303,7 +295,7 @@ class TestFtsIndexWorkerLoop:
 
         worker._index_pending_chunk = _flaky
         task = asyncio.create_task(worker.run())
-        await _wait_until(lambda: _matches(db_file, "indexloopalpha") == 2)
+        await wait_until(lambda: _matches(db_file, "indexloopalpha") == 2)
         await worker.stop()
         await _stopped_within(task)
 
@@ -316,11 +308,10 @@ class TestFtsIndexWorkerLoop:
         await worker.pause_indexing()
         _insert_logs(db_file, ["pausedbravo entry"])
         worker.notify_new_logs()
-        await asyncio.sleep(0.05)
-        assert _matches(db_file, "pausedbravo") == 0
+        await stays_true(lambda: _matches(db_file, "pausedbravo") == 0, 0.05)
 
         worker.resume_indexing()
-        await _wait_until(lambda: _matches(db_file, "pausedbravo") == 1)
+        await wait_until(lambda: _matches(db_file, "pausedbravo") == 1)
         await worker.stop()
         await _stopped_within(task)
 
@@ -431,8 +422,7 @@ class TestDockerTailerReconnect:
         monkeypatch.setattr(tailer, "_watch_events", _watch)
 
         task = asyncio.create_task(tailer.run())
-        await asyncio.sleep(0.02)
-        assert not connected.is_set()
+        await stays_true(lambda: not connected.is_set(), 0.02)
 
         await tailer.update_settings(enable_docker=True)
         await asyncio.wait_for(connected.wait(), timeout=2)
