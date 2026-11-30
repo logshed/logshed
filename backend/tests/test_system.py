@@ -280,11 +280,9 @@ class TestRetentionAndPruneWorker:
         worker = PruneWorker(db_file)
         task = asyncio.create_task(worker.run())
 
-        await asyncio.sleep(0.1)
+        await wait_until(lambda: not [r for r in stored_logs(db_file) if r["message"] == "old log pruned by worker"])
         await worker.stop()
         await task
-
-        assert not [r for r in stored_logs(db_file) if r["message"] == "old log pruned by worker"]
 
     def test_prune_retains_freelist_for_reuse(self, tmp_path: Path):
         db_file = tmp_path / "logs.db"
@@ -387,8 +385,11 @@ class TestRetentionAndPruneWorker:
         worker = StorageMetricsWorker(db_file)
         task = asyncio.create_task(worker.run())
 
-        # Allow worker to run its initial sample
-        await asyncio.sleep(0.05)
+        def samples() -> int:
+            with open_db(db_file) as conn:
+                return conn.execute("SELECT COUNT(*) FROM storage_metrics").fetchone()[0]
+
+        await wait_until(lambda: samples() >= 1)
 
         with open_db(db_file) as conn:
             initial_count = conn.execute("SELECT COUNT(*) FROM storage_metrics").fetchone()[0]
