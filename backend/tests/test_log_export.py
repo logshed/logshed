@@ -8,6 +8,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
@@ -269,8 +270,10 @@ class TestStreamStops:
 class TestSlowClient:
     @pytest.mark.asyncio
     async def test_time_spent_sending_does_not_count_against_the_limit(self, tmp_path, monkeypatch):
-        import asyncio
-
+        # The limit's clock moves only when the test says so: no real waiting, and a slow runner's
+        # own query time cannot count
+        clock = [1000.0]
+        monkeypatch.setattr(log_export, "time", SimpleNamespace(monotonic=lambda: clock[0]))
         monkeypatch.setattr(log_export, "EXPORT_PAGE_SIZE", 2)
         monkeypatch.setattr(log_export, "SEARCH_TIME_LIMIT_SECONDS", 0.3)
         store_logs(tmp_path / "logs.db", *(entry(i) for i in range(7)))
@@ -290,7 +293,7 @@ class TestSlowClient:
         async for chunk in response.body_iterator:
             chunks.append(chunk)
             # A slow connection: 4 pages x 0.15 s is twice the limit
-            await asyncio.sleep(0.15)
+            clock[0] += 0.15
         assert len(read_ndjson("".join(chunks))) == 7
         assert at_start == [False, False, False, False]  # the first page and three more
 
