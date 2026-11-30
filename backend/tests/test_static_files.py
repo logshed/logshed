@@ -22,10 +22,10 @@ def vary(res) -> set[str]:
     return {name.strip().lower() for name in res.headers.get("vary", "").split(",") if name.strip()}
 
 
-@pytest.fixture
-def static_dir(tmp_path: Path) -> Path:
+@pytest.fixture(scope="module")
+def static_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A built frontend with Brotli and gzip copies, as frontend/vite.config.ts writes them."""
-    root = tmp_path / "static"
+    root = tmp_path_factory.mktemp("frontend") / "static"
     (root / "assets").mkdir(parents=True)
     (root / "assets" / ASSET).write_bytes(ASSET_BODY)
     (root / "assets" / (ASSET + ".br")).write_bytes(ASSET_BR)
@@ -37,15 +37,26 @@ def static_dir(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("data")
+    run_migrations(path / "logs.db")
+    return path
+
+
+@pytest.fixture(scope="module")
+def static_app(static_dir: Path):
+    """One app for the module, since no test changes the database or the app; it reads STATIC_DIR as it is built."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(main_mod, "STATIC_DIR", static_dir)
+        return main_mod.create_app.uncached()
+
+
 @pytest_asyncio.fixture
-async def client(static_dir: Path, tmp_path: Path, monkeypatch):
-    db_file = tmp_path / "logs.db"
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("DB_PATH", str(db_file))
-    run_migrations(db_file)
-    monkeypatch.setattr(main_mod, "STATIC_DIR", static_dir)
-    app = main_mod.create_app.uncached()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+async def client(static_app, data_dir: Path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("DB_PATH", str(data_dir / "logs.db"))
+    async with AsyncClient(transport=ASGITransport(app=static_app), base_url="http://test") as ac:
         yield ac
 
 
@@ -164,14 +175,17 @@ async def test_api_responses_are_not_compressed_or_cached(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_path_traversal_is_still_rejected(client: AsyncClient, static_dir: Path):
-    (static_dir.parent / "secret.txt").write_text("not for the web")
-    res = await client.get("/..%2fsecret.txt")
+    secret = static_dir.parent / "secret.txt"
+    secret.write_text("not for the web")
+    try:
+        res = await client.get("/..%2fsecret.txt")
+    finally:
+        secret.unlink()
     assert res.status_code == 404
 
 
-def test_the_spa_fallback_is_not_listed_in_the_api_schema(static_dir: Path, monkeypatch):
+def test_the_spa_fallback_is_not_listed_in_the_api_schema(static_app):
     """The catch-all route that serves index.html is not an API operation (no "Serve Spa" in /docs)."""
-    monkeypatch.setattr(main_mod, "STATIC_DIR", static_dir)
-    schema = main_mod.create_app.uncached().openapi()
+    schema = static_app.openapi()
     assert not [path for path in schema["paths"] if "full_path" in path]
     assert schema["paths"]  # the API itself is still listed

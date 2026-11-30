@@ -170,7 +170,8 @@ class TestBackupWithDayFiles:
             assert source == path and top == 200
             with open_db(db) as conn:
                 log_store.delete(conn, LogFilter(query="m1"), 100, lambda: None)
-            with closing(sqlite3.connect(path)) as other:
+            # timeout=0: the busy answer comes at once instead of after the default 5 s wait
+            with closing(sqlite3.connect(path, timeout=0)) as other:
                 assert other.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 1  # busy: not backfilled
             assert _sha(path.read_bytes()) == before
         with closing(sqlite3.connect(path)) as other:

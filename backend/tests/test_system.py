@@ -42,7 +42,7 @@ from app.services.storage_metrics import (
     sample_storage_metrics,
 )
 from tests.db_helpers import open_db, stored_logs
-from tests.wait_helpers import stays_true
+from tests.wait_helpers import stays_true, wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -456,7 +456,11 @@ class TestRetentionAndPruneWorker:
         assert not worker._running
 
     @pytest.mark.asyncio
-    async def test_supervise_worker_restarts_on_error(self):
+    async def test_supervise_worker_restarts_on_error(self, monkeypatch):
+        import app.main as main_mod
+
+        # The first restart waits the initial backoff (1 s in production)
+        monkeypatch.setattr(main_mod, "_WORKER_INITIAL_BACKOFF_SECONDS", 0.01)
         attempts = 0
 
         async def failing_worker():
@@ -467,8 +471,7 @@ class TestRetentionAndPruneWorker:
             await asyncio.sleep(0.5)
 
         task = asyncio.create_task(_supervise_worker(failing_worker, "TestWorker"))
-        await asyncio.sleep(1.2)
-        assert attempts >= 2
+        await wait_until(lambda: attempts >= 2)
         task.cancel()
         try:
             await task
