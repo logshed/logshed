@@ -2,13 +2,20 @@
 Pytest configuration and global fixtures for LogShed backend test suite.
 """
 
+import atexit
 import ipaddress
+import os
+import shutil
 import socket
+import sqlite3
+import tempfile
+from contextlib import closing
 from pathlib import Path
 
 import _socket
 import pytest
 from argon2 import PasswordHasher
+import app.core.migrations as migrations_mod
 import app.main as main_mod
 from app.core import security
 from app.core.config import get_cors_origins, reset_settings_cache
@@ -34,6 +41,57 @@ def _cached_create_app():
 
 _cached_create_app.uncached = _uncached_create_app
 main_mod.create_app = _cached_create_app
+
+# Most tests start from a new, fully migrated database: about 2,000 run_migrations calls a run at 9 ms
+# each, where copying a migrated file takes under 1 ms. So a plain run_migrations(path) on a file that
+# does not exist yet copies a template migrated once per run. Anything else runs the real migrations: other
+# arguments, an existing file, or steps, step needs or the connection patched by the test (patch.dict
+# changes MIGRATION_NEEDS in place, so it is compared by value). The first step seeds the Docker endpoint
+# from four variables, so there is a template per value of them. Copies share one instance_id, which
+# nothing compares between databases. run_migrations.uncached(path) always runs the migrations.
+# Swapped in before test modules run `from app.core.migrations import run_migrations`.
+_real_run_migrations = migrations_mod.run_migrations
+_REAL_MIGRATIONS = migrations_mod.MIGRATIONS
+_REAL_MIGRATION_STEPS = list(_REAL_MIGRATIONS)
+_REAL_MIGRATION_NEEDS = dict(migrations_mod.MIGRATION_NEEDS)
+_REAL_GET_CONNECTION = migrations_mod.get_connection
+_MIGRATION_ENV = ("ENABLE_DOCKER", "DOCKER_SOURCE_ALIAS", "DOCKER_EXCLUDE_CONTAINERS", "DOCKER_HOST")
+_migrated_templates: dict[tuple, Path] = {}
+_template_dir = Path(tempfile.mkdtemp(prefix="logshed-migrated-"))
+atexit.register(shutil.rmtree, _template_dir, True)
+
+
+def _migrations_unpatched() -> bool:
+    return (
+        migrations_mod.MIGRATIONS is _REAL_MIGRATIONS
+        and list(_REAL_MIGRATIONS) == _REAL_MIGRATION_STEPS
+        and migrations_mod.MIGRATION_NEEDS == _REAL_MIGRATION_NEEDS
+        and migrations_mod.get_connection is _REAL_GET_CONNECTION
+    )
+
+
+def _migrated_template() -> Path:
+    key = tuple(os.environ.get(name) for name in _MIGRATION_ENV)
+    template = _migrated_templates.get(key)
+    if template is None:
+        template = _template_dir / f"logs-{len(_migrated_templates)}.db"
+        _real_run_migrations(template)
+        with closing(sqlite3.connect(template)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        _migrated_templates[key] = template
+    return template
+
+
+def _run_migrations(db_path, *args, **kwargs):
+    path = Path(db_path)
+    if args or kwargs or path.exists() or not _migrations_unpatched():
+        return _real_run_migrations(db_path, *args, **kwargs)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_migrated_template(), path)
+
+
+_run_migrations.uncached = _real_run_migrations
+migrations_mod.run_migrations = _run_migrations
 
 
 @pytest.fixture(autouse=True)
