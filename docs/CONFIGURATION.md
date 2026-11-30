@@ -223,6 +223,8 @@ Login attempts are limited to 5 failures per client address per minute (IPv6 cli
 
 **Behind a reverse proxy:** LogShed sends the web interface's files already compressed (Brotli or gzip, whichever the browser accepts) and lets browsers keep the versioned files under `/assets/` for a year, so the proxy does not need to compress them. API responses are not compressed. If your proxy compresses responses, it should leave the live streams (`text/event-stream`) alone; LogShed sends `X-Accel-Buffering: no` on them so nginx does not buffer them. The Console's live stream must reach the browser as it is sent: it gets a ping every 15 seconds, and a stream that brings nothing for 40 seconds is taken as dead, so behind a proxy that holds it back the Console reloads its list and reconnects about every 40 seconds.
 
+**iPhone refreshes that hang after a lock:** if reloading LogShed on an iPhone hangs for seconds to a minute after the phone has been locked, turn off HTTP/3 (QUIC) for LogShed's host in the proxy. iOS drops an HTTP/3 connection silently when the phone locks, and the browser goes on trying it after unlock; over HTTP/2 the phone reconnects at once. Also have the host send `Alt-Svc: clear` (in NPMplus, `add_header Alt-Svc 'clear' always;` in the host's Advanced tab), or phones that were offered HTTP/3 keep using it until the proxy's offer expires (its `Alt-Svc` `ma`, a day on NPMplus). Some proxies, NPMplus among them, still answer HTTP/3 on port 443 for every host while any one host has it on.
+
 ---
 
 ## Advanced

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.4.1] - Unreleased
 
+### Changed
+
+- **Reverse proxy docs: iPhone refreshes that hang after a lock.** The reverse proxy notes in [Configuration](docs/CONFIGURATION.md) say to turn off HTTP/3 for LogShed's host and send `Alt-Svc: clear` if reloading LogShed on an iPhone hangs after it has been locked.
+
 ### Fixed
 
 - **Syslog from senders that put a space between date and time.** An RFC 5424 line such as `<14>1 2026-11-29 14:07:38 omada-controller Omada ...` (as an Omada controller sends) no longer gets the time of day as its host, a timestamp of midnight and the host as its app. Logs already stored keep the fields they were given.
