@@ -56,7 +56,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ notice }) => {
             <LogShedLogo className="w-7 h-7 text-accent-600" />
           </div>
           <h1 className="text-xl font-bold text-fg-strong tracking-[-0.02em]">LogShed</h1>
-          <p className="text-xs text-fg-muted mt-1">Single-Process Log Aggregator & Ops Console</p>
+          <p className="text-xs text-fg-muted mt-1">All your homelab logs. One container.</p>
         </div>
 
         {notice && <div className="mb-4">{notice}</div>}

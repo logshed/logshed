@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`/redoc` opens Swagger UI.** The ReDoc page is gone: `/redoc` now redirects to `/docs`, which documents the same API and can also send requests. Update any bookmark.
 
 ### Changed
+- **The sign-in page says what LogShed is for**: "All your homelab logs. One container.", as on logshed.dev, instead of "Single-Process Log Aggregator & Ops Console".
 - **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
 
 ### Fixed
