@@ -35,6 +35,7 @@ import { Card, CardHeader, SECTION_TITLE_CLASS } from '../common/Card.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { Field, LABEL_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { Modal } from '../common/Modal.tsx';
+import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 import { TableHead } from '../common/Table.tsx';
 
 const DEFAULT_PRESET_ID = 'ai_mcp';
@@ -208,6 +209,20 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
     !scopeGrants(tokenToEdit.scopes, 'maintenance:write');
   const canSaveEdit =
     !isSavingEdit && editTrimmedName !== '' && editScopes.length > 0 && (editNameChanged || editScopesChanged);
+
+  const generateUnsaved = useUnsavedChangesPrompt(
+    isGenerateModalOpen &&
+      (newTokenName !== '' || selectedPresetId !== DEFAULT_PRESET_ID || expiresDays !== 90),
+    () => setIsGenerateModalOpen(false),
+    isGenerateModalOpen,
+  );
+  // Choosing another preset that grants the same scopes is not a change
+  const editUnsaved = useUnsavedChangesPrompt(
+    !!tokenToEdit &&
+      (editTrimmedName !== tokenToEdit.name || !sameScopeSet(editScopes, collapseScopes(tokenToEdit.scopes))),
+    () => setTokenToEdit(null),
+    tokenToEdit !== null,
+  );
 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -443,7 +458,7 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
         testId="generate-token-modal"
         title="Generate API Token"
         icon={<Key />}
-        onClose={() => setIsGenerateModalOpen(false)}
+        onClose={generateUnsaved.requestClose}
         maxWidth="max-w-md"
       >
         <form onSubmit={handleGenerateSubmit} className="space-y-4">
@@ -483,7 +498,7 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
           </Field>
 
           <div className="flex items-center justify-end gap-2 pt-2">
-            <Button onClick={() => setIsGenerateModalOpen(false)}>Cancel</Button>
+            <Button onClick={generateUnsaved.requestClose}>Cancel</Button>
             <Button
               type="submit"
               variant="primary"
@@ -493,6 +508,8 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
             </Button>
           </div>
         </form>
+
+        {generateUnsaved.prompt}
       </Modal>
 
       {/* Edit Token Modal (name and scopes) */}
@@ -501,7 +518,7 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
         testId="edit-token-modal"
         title="Edit API token"
         icon={<Edit2 />}
-        onClose={() => setTokenToEdit(null)}
+        onClose={editUnsaved.requestClose}
         maxWidth="max-w-md"
       >
         {tokenToEdit && (
@@ -574,13 +591,15 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
             )}
 
             <div className="flex items-center justify-end gap-2 pt-2">
-              <Button onClick={() => setTokenToEdit(null)}>Cancel</Button>
+              <Button onClick={editUnsaved.requestClose}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={!canSaveEdit}>
                 {isSavingEdit ? 'Saving...' : 'Save'}
               </Button>
             </div>
           </form>
         )}
+
+        {editUnsaved.prompt}
       </Modal>
 
       {/* One-Time Raw Token Modal: the token cannot be shown again, so only Done or the close button end it */}

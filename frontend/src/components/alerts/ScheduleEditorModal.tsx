@@ -7,6 +7,7 @@ import type { ScheduleFields } from './useMaintenance.ts';
 import { DropEveryErrorConfirm, dropsEveryError, MaintenanceScope, MaintenanceScopeFields } from './MaintenanceScopeFields.tsx';
 import { buttonClass } from '../common/Button.tsx';
 import { CHECKBOX_CLASS, controlClass, LABEL_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
 export interface ScheduleEditorModalProps {
   /** The schedule to edit, or null to add one. */
@@ -42,6 +43,20 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
   });
   const [confirmingDrop, setConfirmingDrop] = useState<boolean>(false);
 
+  const currentFields = JSON.stringify([
+    scheduleFormName,
+    scheduleFormRecurrence,
+    scheduleFormStartTime,
+    scheduleFormDuration,
+    scheduleFormDayOfWeek,
+    scheduleFormDayOfMonth,
+    scheduleFormEnabled,
+    scheduleScope,
+  ]);
+  // The dialog is mounted only while open, so its first values are the ones it opened with
+  const [openingFields] = useState<string>(currentFields);
+  const unsaved = useUnsavedChangesPrompt(currentFields !== openingFields, onClose);
+
   const handleSaveSchedule = async (e?: React.FormEvent, confirmed = false) => {
     if (e) e.preventDefault();
     if (dropsEveryError(scheduleScope) && !confirmed) {
@@ -67,7 +82,7 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
   return (
     <Modal
       isOpen
-      onClose={onClose}
+      onClose={unsaved.requestClose}
       title={scheduleToEdit ? 'Edit Maintenance Schedule' : 'Add Maintenance Schedule'}
       maxWidth="max-w-md"
     >
@@ -233,7 +248,7 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
         <div className="pt-3 border-t border-line flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={unsaved.requestClose}
             className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-fg-soft hover:text-fg-max bg-raised transition cursor-pointer"
           >
             Cancel
@@ -261,6 +276,8 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
           void handleSaveSchedule(undefined, true);
         }}
       />
+
+      {unsaved.prompt}
     </Modal>
   );
 };

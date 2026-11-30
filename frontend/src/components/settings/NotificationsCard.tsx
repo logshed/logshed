@@ -20,6 +20,7 @@ import {
   testNotificationTarget,
 } from '../../api/notifications.ts';
 import { Modal } from '../common/Modal.tsx';
+import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { DailyDigestCard } from './DailyDigestCard.tsx';
 import { FeedbackBanner, type Feedback } from './FeedbackBanner.tsx';
@@ -113,6 +114,15 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
     setTestResult(null);
     setIsModalOpen(true);
   };
+
+  const unsaved = useUnsavedChangesPrompt(
+    isModalOpen &&
+      (formName !== (channelToEdit?.name ?? '') ||
+        formUrl !== (channelToEdit?.url ?? '') ||
+        formEnabled !== (channelToEdit?.is_enabled ?? true)),
+    () => setIsModalOpen(false),
+    isModalOpen,
+  );
 
   const handleToggleStatus = async (channel: NotificationChannel) => {
     try {
@@ -363,7 +373,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
       {/* Add / Edit Channel Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={unsaved.requestClose}
         title={channelToEdit ? 'Edit Notification Target' : 'Add Notification Target'}
         maxWidth="max-w-xl"
       >
@@ -468,7 +478,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
             </Button>
 
             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <Button onClick={() => setIsModalOpen(false)}>Cancel</Button>
+              <Button onClick={unsaved.requestClose}>Cancel</Button>
               <Button
                 type="submit"
                 variant="primary"
@@ -480,6 +490,8 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
             </div>
           </div>
         </form>
+
+        {unsaved.prompt}
       </Modal>
 
       {/* Delete Confirmation Modal */}

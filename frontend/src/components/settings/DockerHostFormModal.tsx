@@ -6,6 +6,7 @@ import { Modal } from '../common/Modal.tsx';
 import { HOST_ALIAS_MAX_LENGTH, NAME_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, REQUIRED_MARK, TextArea, TextField } from '../common/Field.tsx';
+import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
 export interface DockerHostFormModalProps {
   /** The host to edit, or null to add one. */
@@ -49,7 +50,23 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  const handleCloseModal = onClose;
+  const currentFields = JSON.stringify([
+    name,
+    url,
+    sourceAlias,
+    excludeContainers,
+    enabled,
+    tlsEnabled,
+    verifyHostname,
+    caCert,
+    clientCert,
+    clientKey,
+    clearClientKey,
+  ]);
+  // The dialog is mounted only while open, so its first values are the ones it opened with
+  const [openingFields] = useState<string>(currentFields);
+  const unsaved = useUnsavedChangesPrompt(currentFields !== openingFields, onClose);
+  const handleCloseModal = unsaved.requestClose;
 
   const slugifyAlias = (val: string): string => {
     return val
@@ -349,6 +366,8 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
           </div>
         </div>
       </form>
+
+      {unsaved.prompt}
     </Modal>
   );
 };

@@ -4,6 +4,7 @@ import { saveAlias } from '../../api/aliases.ts';
 import { Modal } from '../common/Modal.tsx';
 import { Button } from '../common/Button.tsx';
 import { TextField } from '../common/Field.tsx';
+import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
 export interface HostAliasFormValues {
   ip: string;
@@ -33,6 +34,10 @@ export const HostAliasFormModal: React.FC<HostAliasFormModalProps> = ({ initial,
   const [notes, setNotes] = useState(initial.notes ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const unsaved = useUnsavedChangesPrompt(
+    ip !== initial.ip || alias !== (initial.alias ?? '') || notes !== (initial.notes ?? ''),
+    onClose,
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +55,7 @@ export const HostAliasFormModal: React.FC<HostAliasFormModalProps> = ({ initial,
   };
 
   return (
-    <Modal isOpen onClose={onClose} title={editing ? `Edit Host Alias - ${initial.ip}` : 'Add Host Alias'} maxWidth="max-w-md">
+    <Modal isOpen onClose={unsaved.requestClose} title={editing ? `Edit Host Alias - ${initial.ip}` : 'Add Host Alias'} maxWidth="max-w-md">
       <form onSubmit={handleSave} className="space-y-4">
         {error && (
           <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
@@ -90,7 +95,7 @@ export const HostAliasFormModal: React.FC<HostAliasFormModalProps> = ({ initial,
         />
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-line-subtle">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={unsaved.requestClose}>Cancel</Button>
           <Button
             type="submit"
             variant="primary"
@@ -101,6 +106,8 @@ export const HostAliasFormModal: React.FC<HostAliasFormModalProps> = ({ initial,
           </Button>
         </div>
       </form>
+
+      {unsaved.prompt}
     </Modal>
   );
 };
