@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
 
 ### Fixed
-- **Quick Filters have room on phones.** On a phone with a filter set, the Quick Filters chips shared a line with Filters, the match count, Reset and the stream controls, and shrank to a faded sliver that looked disabled. They now have a row of their own under that line.
+- **Quick Filters have room on phones.** On a phone with a filter set, the Quick Filters chips shared a line with Filters, the match count, Reset and the stream controls, and shrank to a faded sliver that looked disabled. The count and Reset now go on a row of their own while filters are set, with a pill for each active filter that removes just that one, so the chips keep their room and stay where they are.
 - **Phone log rows no longer split words.** The message in a phone row broke anywhere, so `203.0.113.77` could show as `203.0.1` and `13.77` on two lines. It now breaks at spaces and splits only a word longer than the line.
 - **The "New: Log volume chart" notice no longer covers the first log on a phone.** It floated over the top of the log list, so tapping the first log hit the notice until it was closed. On phones it is now a slim band above the list.
 - **Missed logs no longer show twice after going back to the Console.** Returning to a Console page from the browser's back-forward cache, scrolled back after its stream had paused in the background, could fetch the missed logs twice and list and count them twice in the "new logs at top" banner. They are now fetched once.

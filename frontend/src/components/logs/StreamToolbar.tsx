@@ -65,7 +65,7 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
 }) => (
   <div className="relative flex-1 min-w-0 flex items-center overflow-hidden">
     <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-8 scrollbar-none [&::-webkit-scrollbar]:hidden max-w-full">
-      {/* On phones the row is named for screen readers instead, to leave its width to the chips */}
+      {/* Left out on phones, where the Filters button before the chips does the labelling */}
       {showLabel && <span className="text-fg-muted font-medium text-[11px] shrink-0">Quick Filters:</span>}
       {/* Pinned saved views first: a click applies the view, as the Views menu does, and a
           click on the active view clears its filters again, like a host or app chip */}
@@ -180,9 +180,9 @@ export const HistogramBanner: React.FC<{ onShowChart: () => void; onDismiss: () 
 );
 
 /**
- * Stream controls, after the quick filters on desktop (a band under the search bar). On phones the
- * controls sit on the search bar's second line, next to Filters, and the quick filters have a row of
- * their own under it, so neither is squeezed.
+ * Quick filter chips and stream controls: a band under the search bar on desktop, and on phones the
+ * search bar's second line after Filters. The phone line holds no count or Reset (the search bar puts
+ * them on a row of their own while filters are set), so the chips keep their room and never move.
  */
 export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   isMobile,
@@ -249,8 +249,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
 
   return (
   <>
-    {/* Left: the quick filters; on phones they have a row of their own (QuickFilterChips) */}
-    {!isMobile && <QuickFilterChips {...chipProps} />}
+    {/* Left: the quick filters (on phones without their label, which Filters before them stands for) */}
+    <QuickFilterChips showLabel={!isMobile} {...chipProps} />
 
     {/* Right: Stream State Controls */}
     <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">

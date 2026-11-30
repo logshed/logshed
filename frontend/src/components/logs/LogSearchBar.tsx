@@ -221,6 +221,30 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
 
   const hasActiveFilters = activeFilterCount > 0;
 
+  // One pill per active filter for the phone filter row, each removing only its own filter
+  const filterPills: { key: string; label: string; mono?: boolean; remove: () => void }[] = [];
+  if (active.query) filterPills.push({ key: 'q', label: `"${(filters.query ?? '').trim()}"`, mono: true, remove: () => onFilterChange({ ...filters, query: '' }) });
+  if (active.severity && filters.severity_max !== undefined && filters.severity_max !== null) {
+    filterPills.push({ key: 'sev', label: compactMoreSevereLabel(filters.severity_max), remove: () => onFilterChange({ ...filters, severity_max: undefined }) });
+  }
+  if (active.time) {
+    const preset = timeOptions('Custom range').find((o) => o.value === timePreset);
+    filterPills.push({
+      key: 'time',
+      label: preset && timePreset !== 'custom' ? preset.label : 'Custom range',
+      remove: () => {
+        setCustomTimeRequested(false);
+        onFilterChange({ ...filters, from: undefined, to: undefined });
+      },
+    });
+  }
+  for (const host of activeSources) {
+    filterPills.push({ key: `h:${host}`, label: host, mono: true, remove: () => onFilterChange(withHosts(filters, activeSources.filter((h) => h !== host))) });
+  }
+  for (const app of activeApps) {
+    filterPills.push({ key: `a:${app}`, label: app, mono: true, remove: () => onFilterChange(withApps(filters, activeApps.filter((a) => a !== app))) });
+  }
+
   const handleTimePresetChange = useCallback((preset: string) => {
     if (preset === 'custom') {
       setCustomTimeRequested(true);
@@ -370,8 +394,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             )}
           </button>
 
-          {/* Capped or Matched Count Indicator */}
-          {hasActiveFilters && totalCount !== undefined && totalCount !== null && (
+          {/* Capped or Matched Count Indicator (on the phone toolbar, in the filter row below instead) */}
+          {!mobileToolbar && hasActiveFilters && totalCount !== undefined && totalCount !== null && (
             <span
               className="text-fg-muted font-mono text-[11px] shrink-0"
               data-testid="search-bar-total-count"
@@ -382,7 +406,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           )}
 
           {/* Conditional Prominent Reset Button with Active Filter Count Indicator */}
-          {hasActiveFilters && (
+          {!mobileToolbar && hasActiveFilters && (
             <button
               onClick={handleResetFilters}
               title="Reset all active filters"
@@ -400,6 +424,52 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           )}
           {mobileToolbar && <div className="md:hidden flex-1 min-w-0 flex items-center gap-2">{mobileToolbar}</div>}
         </div>
+
+        {/* Phones with the toolbar: while filters are set, a row of their own under it with the count,
+            one pill per filter (a tap removes that filter) and Reset, so the chips above never move */}
+        {mobileToolbar && hasActiveFilters && (
+          <div
+            data-testid="search-bar-filter-row"
+            className="md:hidden -mx-2.5 -mb-2.5 px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2"
+          >
+            {totalCount !== undefined && totalCount !== null && (
+              <span
+                className="text-fg-muted font-mono text-[11px] shrink-0"
+                data-testid="search-bar-total-count"
+                title={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}
+              >
+                {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
+              </span>
+            )}
+            <div className="relative flex-1 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-6 scrollbar-none [&::-webkit-scrollbar]:hidden">
+                {filterPills.map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    data-testid="active-filter-pill"
+                    onClick={pill.remove}
+                    aria-label={`Remove filter ${pill.label}`}
+                    className={`inline-flex items-center gap-1 pl-2 pr-1 h-6.5 rounded text-[11px] border bg-accent-950 text-accent-300 border-accent-700 shrink-0 cursor-pointer ${pill.mono ? 'font-mono' : ''}`}
+                  >
+                    <span className="max-w-32 truncate">{pill.label}</span>
+                    <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+              <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-linear-to-r from-transparent to-surface" />
+            </div>
+            <button
+              onClick={handleResetFilters}
+              title="Reset all active filters"
+              className="bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2 h-6.5 rounded-sm flex items-center gap-1.5 transition font-medium cursor-pointer shrink-0 text-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
+              <span>Reset</span>
+              <span className="sr-only">{` ${activeFilterCount} active filters`}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Second Row: Desktop Cohesive Filter Dimension Row (hidden on mobile) */}

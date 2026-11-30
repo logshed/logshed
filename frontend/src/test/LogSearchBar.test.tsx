@@ -568,12 +568,12 @@ describe('LogSearchBar phone layout', () => {
 });
 
 describe('LogSearchBar phone toolbar slot', () => {
-  const renderBar = async (mobileToolbar?: ReactNode) => {
+  const renderBar = async (mobileToolbar?: ReactNode, filters: LogFilterParams = { query: 'disk' }, onFilterChange = vi.fn()) => {
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([]);
     await renderSettled(
       <LogSearchBar
-        filters={{ query: 'disk' }}
-        onFilterChange={vi.fn()}
+        filters={filters}
+        onFilterChange={onFilterChange}
         onSearch={vi.fn()}
         onReset={vi.fn()}
         totalCount={110}
@@ -582,17 +582,63 @@ describe('LogSearchBar phone toolbar slot', () => {
     );
   };
 
-  it('shows the toolbar on the Filters line, with icon-only Filters and Reset buttons', async () => {
+  it('shows the toolbar on the Filters line, and the count, filters and Reset on a row under it', async () => {
     await renderBar(<button type="button">Scroll</button>);
     const line = screen.getByTestId('search-bar-mobile-line');
     expect(line).toContainElement(screen.getByRole('button', { name: 'Scroll' }));
     expect(line).toContainElement(screen.getByTitle('Open filters drawer'));
-    // Icons only: the words are still read, not shown
+    // An icon only: the word is still read, not shown
     expect(within(screen.getByTitle('Open filters drawer')).getByText('Filters').className).toBe('sr-only');
+    // The count and Reset are not on the line, so the toolbar there keeps its room
+    const row = screen.getByTestId('search-bar-filter-row');
     const reset = screen.getByTitle('Reset all active filters');
-    expect(within(reset).getByText('Reset').className).toContain('sr-only md:not-sr-only');
-    // The count stays visible next to the buttons
-    expect(within(line).getByTestId('search-bar-total-count')).toHaveTextContent('110 logs');
+    expect(line).not.toContainElement(reset);
+    expect(row).toContainElement(reset);
+    expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
+    expect(within(row).getByTestId('search-bar-total-count')).toHaveTextContent('110 logs');
+    expect(within(row).getByRole('button', { name: 'Remove filter "disk"' })).toBeInTheDocument();
+  });
+
+  it('shows no filter row while nothing is filtering', async () => {
+    await renderBar(<button type="button">Scroll</button>, {});
+    expect(screen.queryByTestId('search-bar-filter-row')).toBeNull();
+    expect(screen.queryByTitle('Reset all active filters')).toBeNull();
+  });
+
+  it('gives each active filter a pill that removes only that filter', async () => {
+    const onFilterChange = vi.fn();
+    const filters: LogFilterParams = {
+      query: 'disk',
+      severity_max: 3,
+      from: '24h',
+      sources: ['host-a', 'host-b'],
+      source: 'host-a,host-b',
+      apps: ['nginx'],
+      app_name: 'nginx',
+    };
+    await renderBar(<button type="button">Scroll</button>, filters, onFilterChange);
+    const pills = screen.getAllByTestId('active-filter-pill');
+    expect(pills.map((p) => p.getAttribute('aria-label'))).toEqual([
+      'Remove filter "disk"',
+      'Remove filter Error+ (0-3)',
+      'Remove filter Last 24h',
+      'Remove filter host-a',
+      'Remove filter host-b',
+      'Remove filter nginx',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter host-a' }));
+    expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'disk', severity_max: 3, from: '24h', sources: ['host-b'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Error+ (0-3)' }));
+    expect(onFilterChange.mock.lastCall![0].severity_max).toBeUndefined();
+    expect(onFilterChange.mock.lastCall![0].query).toBe('disk');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Last 24h' }));
+    expect(onFilterChange.mock.lastCall![0].from).toBeUndefined();
+    expect(onFilterChange.mock.lastCall![0].sources).toEqual(['host-a', 'host-b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter "disk"' }));
+    expect(onFilterChange.mock.lastCall![0].query).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter nginx' }));
+    expect(onFilterChange.mock.lastCall![0].apps).toEqual([]);
+    expect(onFilterChange.mock.lastCall![0].sources).toEqual(['host-a', 'host-b']);
   });
 
   it('keeps the labelled buttons when no toolbar is passed', async () => {
@@ -720,12 +766,12 @@ describe('LogSearchBar filter controls name what they show', () => {
     expect(screen.getByRole('button', { name: spacedName('Reset', '3', 'active filters') })).toHaveTextContent('Reset 3');
   });
 
-  it('keeps the count in the names when the phone toolbar shows icons only', async () => {
+  it('keeps the count in the names when the phone toolbar shows Filters as an icon', async () => {
     await renderBar({ query: 'x' }, <button type="button">Scroll</button>);
     expect(screen.getByRole('button', { name: spacedName('Filters', '1', 'active') })).toBeInTheDocument();
     const reset = screen.getByRole('button', { name: spacedName('Reset', '1', 'active filters') });
-    // Out of sight on phones but still read, so the name starts with the word shown from md up
-    expect(within(reset).getByText('Reset').className).toContain('sr-only md:not-sr-only');
+    // The phone filter row has room for the word
+    expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
   });
 
   it('names the Filters button without a count when nothing is filtering', async () => {

@@ -103,7 +103,7 @@ describe('Console layout and time display', () => {
     expect(screen.queryByTitle(/Clear screen buffer/i)).toBeNull();
   });
 
-  it('on a phone, puts the stream controls on the Filters line and the quick filters on a row of their own', async () => {
+  it('on a phone, puts the quick filters and stream controls on the Filters line, with no filter row while nothing filters', async () => {
     window.matchMedia = vi.fn().mockImplementation((query) => ({
       matches: query.includes('767px'),
       media: query,
@@ -125,14 +125,16 @@ describe('Console layout and time display', () => {
     expect(line).toContainElement(screen.getByTitle('Auto-scroll is on: click to pause'));
     expect(screen.getAllByTitle('Auto-scroll is on: click to pause')).toHaveLength(1);
     expect(screen.queryByText('Quick Filters:')).toBeNull();
-    // The chips no longer share the line, where Reset and the match count squeezed them to a sliver
-    const row = await screen.findByRole('group', { name: 'Quick filters' });
-    const hostChips = within(row).getAllByTestId('quick-filter-host');
-    expect(hostChips.length).toBeGreaterThan(0);
-    for (const chip of screen.getAllByTestId('quick-filter-host')) {
-      expect(line).not.toContainElement(chip);
-      expect(row).toContainElement(chip);
-    }
+    const hostChips = await screen.findAllByTestId('quick-filter-host');
+    for (const chip of hostChips) expect(line).toContainElement(chip);
+    expect(screen.queryByTestId('search-bar-filter-row')).toBeNull();
+
+    // A chip sets a filter: the count and Reset get a row of their own, and the chips stay on the line
+    fireEvent.click(hostChips[0]);
+    const row = await screen.findByTestId('search-bar-filter-row');
+    expect(row).toContainElement(screen.getByTitle('Reset all active filters'));
+    expect(line).not.toContainElement(screen.getByTitle('Reset all active filters'));
+    for (const chip of screen.getAllByTestId('quick-filter-host')) expect(line).toContainElement(chip);
   });
 
   it('on a desktop, keeps the quick filters in their own band under the search bar', async () => {
