@@ -149,7 +149,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
           ...prev,
           {
             id: -res.message.id,
-            role: 'user',
+            role: 'user' as const,
             content: question,
             tokens_used: 0,
             model: res.model_used,

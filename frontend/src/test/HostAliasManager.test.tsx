@@ -4,21 +4,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { HostAliasManager } from '../components/aliases/HostAliasManager.tsx';
 import * as aliasesApi from '../api/aliases.ts';
 import { AliasContext, AliasContextValue } from '../context/AliasContext.tsx';
+import { makeHostAlias } from './apiFixtures.ts';
 
 describe('HostAliasManager Component', () => {
   const mockAliases = [
-    {
+    makeHostAlias({
       ip: '192.168.1.1',
       alias: 'router.local',
       notes: 'Main router',
       created_at: '2026-09-01T10:00:00Z',
-    },
-    {
+    }),
+    makeHostAlias({
       ip: '192.168.1.50',
       alias: 'proxmox-01',
       notes: null,
       created_at: '2026-09-02T11:00:00Z',
-    },
+    }),
   ];
 
   const renderWithContext = (
@@ -61,12 +62,12 @@ describe('HostAliasManager Component', () => {
 
   it('calls bumpAliasVersion when a host alias is saved', async () => {
     const bumpAliasVersion = vi.fn();
-    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue({
+    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({
       ip: '10.0.0.1',
       alias: 'gateway',
       notes: null,
       created_at: '2026-09-23T12:00:00Z',
-    });
+    }));
 
     renderWithContext(<HostAliasManager />, { bumpAliasVersion });
 
@@ -195,8 +196,8 @@ describe('HostAliasManager View logs action', () => {
     vi.restoreAllMocks();
     window.history.pushState(null, '', '/settings/sources');
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
-      { ip: '192.168.1.1', alias: 'router.local', notes: 'Main router', created_at: '2026-09-01T10:00:00Z' },
-      { ip: '192.168.1.50', alias: 'proxmox 01', notes: null, created_at: '2026-09-02T11:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.1', alias: 'router.local', notes: 'Main router', created_at: '2026-09-01T10:00:00Z' }),
+      makeHostAlias({ ip: '192.168.1.50', alias: 'proxmox 01', notes: null, created_at: '2026-09-02T11:00:00Z' }),
     ]);
   });
 

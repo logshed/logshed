@@ -4,6 +4,7 @@ import { HostAliasManager } from '../components/aliases/HostAliasManager.tsx';
 import * as aliasesApi from '../api/aliases.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { HostAlias, SelfReportedHosts } from '../types.ts';
+import { makeHostAlias } from './apiFixtures.ts';
 
 const ALIASES: HostAlias[] = [
   { ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null },
@@ -48,9 +49,9 @@ describe('Self-reported hosts on Settings -> Sources', () => {
   });
 
   it('Make it the alias saves the reported name for the address and reloads the list', async () => {
-    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue({
+    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({
       ip: '172.17.0.4', alias: 'hp-m404', created_at: '2026-11-15T12:00:00Z',
-    });
+    }));
     const bump = vi.fn();
     renderManager(bump);
 

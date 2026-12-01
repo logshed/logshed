@@ -2,13 +2,15 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { StorageCard } from '../components/storage/StorageCard.tsx';
 import { StorageMetricsResponse } from '../types.ts';
+import { makeStorageMetricsResponse } from './apiFixtures.ts';
 
 describe('StorageCard Component', () => {
   it('renders mock storage metrics with correct calculations', () => {
-    const mockMetrics: StorageMetricsResponse = {
+    const mockMetrics: StorageMetricsResponse = makeStorageMetricsResponse({
       db_size_bytes: 18247000000,      // 16.99 GB
       disk_free_bytes: 450000000000,    // 419.1 GB free
       disk_total_bytes: 1000000000000,  // 931.32 GB total
+      total_logs_count: 26000000,
       history: [
         {
           recorded_at: '2026-08-29T12:00:00Z',
@@ -18,7 +20,7 @@ describe('StorageCard Component', () => {
           total_logs_count: 26000000,
         },
       ],
-    };
+    });
 
     render(<StorageCard metrics={mockMetrics} />);
 
@@ -37,7 +39,7 @@ describe('StorageCard Component', () => {
 
 describe('StorageCard helper text contrast', () => {
   it('uses brighter 11px text for the caption lines', () => {
-    const metrics: StorageMetricsResponse = {
+    const metrics: StorageMetricsResponse = makeStorageMetricsResponse({
       db_size_bytes: 1024,
       disk_free_bytes: 2048,
       disk_total_bytes: 4096,
@@ -50,7 +52,7 @@ describe('StorageCard helper text contrast', () => {
           total_logs_count: 10,
         },
       ],
-    };
+    });
     render(<StorageCard metrics={metrics} />);
     for (const caption of [screen.getByText('logs.db + WAL + SHM'), screen.getByText('Indexed in FTS5')]) {
       expect(caption.className).toContain('text-fg-muted');

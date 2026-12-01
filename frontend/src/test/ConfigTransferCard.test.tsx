@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConfigTransferCard, describeSectionPlan } from '../components/settings/ConfigTransferCard.tsx';
 import * as configApi from '../api/config.ts';
 import { stubDownloads } from './downloadStubs.ts';
+import { makeConfigPlanItem } from './apiFixtures.ts';
 
 const plainFile = { format: 'logshed-config', version: 1, logshed_version: '1.4.0', sections: { alert_rules: [] } };
 const secretFile = { ...plainFile, secrets: { kdf: 'scrypt' } };
@@ -14,8 +15,8 @@ const preview: configApi.ConfigImportPreview = {
   exported_at: '2026-11-16T10:00:00+00:00',
   sections: [
     { name: 'alert_rules', add: 1, replace: 1, unchanged: 0, skip: 0, notes: [], items: [
-      { label: 'Disk errors', action: 'replace' },
-      { label: 'Fan', action: 'add', note: "Its target 'Ops' will not be on this server, so it is imported turned off." },
+      makeConfigPlanItem({ label: 'Disk errors', action: 'replace' }),
+      makeConfigPlanItem({ label: 'Fan', action: 'add', note: "Its target 'Ops' will not be on this server, so it is imported turned off." }),
     ] },
     { name: 'saved_views', add: 2, replace: 0, unchanged: 0, skip: 0, notes: [], items: [] },
     { name: 'drop_rules', add: 0, replace: 0, unchanged: 3, skip: 0, notes: [], items: [] },

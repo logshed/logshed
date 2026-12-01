@@ -3,15 +3,16 @@ import { render, screen } from '@testing-library/react';
 import { AlertHistoryTab } from '../components/alerts/tabs/AlertHistoryTab.tsx';
 import * as settingsApi from '../api/settings.ts';
 import { AlertHistoryItem } from '../types.ts';
+import { makeAlertHistoryItem } from './apiFixtures.ts';
 
-const item: AlertHistoryItem = {
+const item: AlertHistoryItem = makeAlertHistoryItem({
   id: 1,
   rule_id: 3,
   rule_name: 'Disk errors',
   trigger_count: 2,
   ai_enrichment: false,
   triggered_at: '2026-10-13T10:00:00Z',
-};
+});
 
 describe('AlertHistoryTab time zone', () => {
   afterEach(() => vi.restoreAllMocks());

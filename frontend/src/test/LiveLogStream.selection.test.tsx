@@ -14,6 +14,7 @@ import * as notificationsApi from '../api/notifications.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
+import { makeDockerEndpoint, makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -747,7 +748,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
         <LiveLogStream onDiagnoseAi={vi.fn()} />
       </AliasContext.Provider>
     );
-  const endpoint: DockerEndpoint = {
+  const endpoint: DockerEndpoint = makeDockerEndpoint({
     id: 7,
     name: 'nas-docker',
     url: 'tcp://192.168.1.60:2375',
@@ -757,7 +758,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     exclude_containers: '',
     created_at: '2026-09-01T00:00:00Z',
     updated_at: '2026-09-01T00:00:00Z',
-  };
+  });
   const dockerLog: LogEntry = {
     id: 201,
     timestamp: '2026-09-03T14:31:00.000Z',
@@ -782,7 +783,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     MockEventSource.instances = [];
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs, dockerLog, goneDockerLog, unnamedLog, levelLog], total: 8, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs, dockerLog, goneDockerLog, unnamedLog, levelLog], total: 8, limit: 500, offset: 0 }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ sources: ['homelab-host'], apps: ['nginx'], host_to_apps: {}, app_to_hosts: {} } as any);
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([endpoint]);

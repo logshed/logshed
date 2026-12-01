@@ -6,6 +6,7 @@ import * as aiApi from '../api/ai.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardUtil from '../utils/clipboard.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeAiDiagnosisResponse, makeAiModelInfo, makeAiModelsResponse, makeAiPreviewResponse } from './apiFixtures.ts';
 
 const modelDropdown = (name: 'Primary Model' | 'AI Provider' | 'Add Fallback Model') =>
   screen.getByRole('button', { name: new RegExp(`^${name} `) });
@@ -38,7 +39,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     },
   ];
 
-  const samplePreview = {
+  const samplePreview = makeAiPreviewResponse({
     redacted_prompt:
       "### System Metadata\n- Host / Source: router\n- Container / Service: dnsmasq\n- Total Selected Logs: 2\n\n### Redacted Log Stream (Chronological)\n```\n[2026-09-04T08:00:00.000Z] [dnsmasq] query failed: upstream DNS server refused connection\n[2026-09-04T08:00:01.000Z] [dnsmasq] retrying upstream DNS server at 1.1.1.1:53\n```\n\nPlease review these logs and provide Summary, Root Cause, and Actionable Remediation.",
     estimated_tokens: 280,
@@ -49,12 +50,12 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     app_name: 'dnsmasq',
     system_prompt:
       'You are an expert systems engineer, site reliability engineer (SRE), and Linux/Docker administrator.\nReview the following redacted server/container logs and provide a structured diagnosis in Markdown format.\n\nYour response MUST include the following three sections with exact headers:\n## Summary\nA concise 1-2 sentence overview of the issue.\n\n## Root Cause\nA detailed explanation of why the event or failure occurred based on the log evidence.\n\n## Actionable Remediation\nStep-by-step commands, configuration fixes, or debugging steps to resolve the issue.',
-  };
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(samplePreview);
-    vi.spyOn(aiApi, 'diagnoseLogs').mockResolvedValue({
+    vi.spyOn(aiApi, 'diagnoseLogs').mockResolvedValue(makeAiDiagnosisResponse({
       summary: 'DNS server connection refused.',
       root_cause: 'Upstream 1.1.1.1 DNS is unreachable.',
       remediation: 'Check firewall routing and DNS configuration.',
@@ -64,24 +65,24 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       tokens_thoughts: 0,
       tokens_used: 330,
       audit_id: 12,
-    });
+    }));
     vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({
       audit_id: 12,
       messages: [],
       turn_count: 0,
       max_turns: 10,
     });
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true },
-        { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true },
-        { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true },
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true }),
       ],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
   });
 
   it('renders an editable textarea instead of read-only div with full prompt visibility', async () => {
@@ -522,10 +523,10 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('displays configured fallback models from preview in sequential order', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       ...samplePreview,
       fallback_models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-    });
+    }));
 
     render(
       <AiAnalysisModal
@@ -661,10 +662,10 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('swaps the first fallback with the primary model when its up arrow is clicked', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       ...samplePreview,
       fallback_models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-    });
+    }));
 
     render(
       <AiAnalysisModal
@@ -695,10 +696,10 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('filters out fallback models from primary model dropdown and prunes fallback if set as primary', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       ...samplePreview,
       fallback_models: ['gemini-2.5-flash'],
-    });
+    }));
 
     render(
       <AiAnalysisModal
@@ -800,11 +801,11 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('displays advisory banner and disables run button when AI is disabled in settings', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       ...samplePreview,
       ai_enabled: false,
       has_ai_api_key: true,
-    });
+    }));
     const onNavigateToSettings = vi.fn();
     const onClose = vi.fn();
 
@@ -836,11 +837,11 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('displays advisory banner and disables run button when API key is missing', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       ...samplePreview,
       ai_enabled: true,
       has_ai_api_key: false,
-    });
+    }));
 
     render(
       <AiAnalysisModal
@@ -904,8 +905,8 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   it('shows the missing key and model list notices in the interface font, not monospace', async () => {
     vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) =>
       provider === 'openai'
-        ? { provider: 'openai', models: [], has_api_key: false, cached_at: null, is_live: false }
-        : { provider: provider ?? 'gemini', models: [], has_api_key: true, cached_at: null, is_live: false, error: 'The provider did not answer.' }
+        ? makeAiModelsResponse({ provider: 'openai', models: [], has_api_key: false, cached_at: null, is_live: false })
+        : makeAiModelsResponse({ provider: provider ?? 'gemini', models: [], has_api_key: true, cached_at: null, is_live: false, error: 'The provider did not answer.' })
     );
     render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
     await screen.findByPlaceholderText('Redacted prompt...');
@@ -928,16 +929,16 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
         openrouter: { has_api_key: true, ai_api_key: '********', ai_model: 'openai/gpt-6-luna', ai_fallback_models: '', ai_base_url: null },
       },
     } as never);
-    vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => ({
+    vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
       provider: provider ?? 'gemini',
       models:
         provider === 'openrouter'
-          ? [{ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, prompt_price: 0.1, completion_price: 0.5 }]
-          : [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+          ? [makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, prompt_price: 0.1, completion_price: 0.5 })]
+          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    }));
+    })));
     render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
     await screen.findByPlaceholderText('Redacted prompt...');
     fireEvent.click(screen.getByRole('button', { name: /Model & Provider Settings/i }));
@@ -1002,7 +1003,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
           firstSignal = options?.signal;
           return firstPreview.promise;
         })
-        .mockResolvedValueOnce({ ...samplePreview, app_name: 'fresh-app' });
+        .mockResolvedValueOnce(makeAiPreviewResponse({ ...samplePreview, app_name: 'fresh-app' }));
 
       const { rerender } = render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
       await waitFor(() => expect(aiApi.previewAiPrompt).toHaveBeenCalledTimes(1));
@@ -1054,10 +1055,10 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     });
 
     it('sends follow-ups with the fallback order chosen for the diagnosis', async () => {
-      vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+      vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
         ...samplePreview,
         fallback_models: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
-      });
+      }));
       const followUpSpy = vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation(() => new Promise(() => {}));
 
       render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
@@ -1169,7 +1170,7 @@ describe('AiAnalysisModal model list from an earlier run', () => {
     },
   ];
   const logsB: LogEntry[] = [{ ...logsA[0], id: 2, message: 'second log line' }];
-  const preview = {
+  const preview = makeAiPreviewResponse({
     redacted_prompt: 'prompt body',
     estimated_tokens: 10,
     provider: 'gemini',
@@ -1178,14 +1179,14 @@ describe('AiAnalysisModal model list from an earlier run', () => {
     source_alias: 'router',
     app_name: 'dnsmasq',
     system_prompt: 'system',
-  };
-  const modelsFor = (id: string) => ({
+  });
+  const modelsFor = (id: string) => (makeAiModelsResponse({
     provider: 'gemini',
-    models: [{ id, name: id, supports_thinking: false }],
+    models: [makeAiModelInfo({ id, name: id, supports_thinking: false })],
     has_api_key: true,
     cached_at: null,
     is_live: true,
-  });
+  }));
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -1232,7 +1233,7 @@ describe('AiAnalysisModal masked-values badge', () => {
     },
   ];
 
-  const previewWith = (redacted_prompt: string) => ({
+  const previewWith = (redacted_prompt: string) => (makeAiPreviewResponse({
     redacted_prompt,
     estimated_tokens: 10,
     provider: 'gemini',
@@ -1241,17 +1242,17 @@ describe('AiAnalysisModal masked-values badge', () => {
     source_alias: 'router',
     app_name: 'app',
     system_prompt: 'sys',
-  });
+  }));
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
   });
 
   it('counts [REDACTED] in the server prompt, singular', async () => {
@@ -1304,13 +1305,13 @@ describe('AiAnalysisModal situational context limit', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
     vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
       redacted_prompt: 'prompt',
       estimated_tokens: 10,

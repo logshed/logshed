@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as aiApi from '../api/ai.ts';
 import { ApiError } from '../api/client.ts';
 import { AiDiagnosisResponse, AiDiagnosisStreamEvent } from '../types.ts';
+import { makeAiDiagnosisResponse } from './apiFixtures.ts';
 
 const encoder = new TextEncoder();
 
-const diagnosis: AiDiagnosisResponse = {
+const diagnosis: AiDiagnosisResponse = makeAiDiagnosisResponse({
   summary: 'DNS failure.',
   root_cause: 'Upstream unreachable.',
   remediation: 'Check port 53.',
@@ -15,7 +16,7 @@ const diagnosis: AiDiagnosisResponse = {
   tokens_thoughts: 0,
   tokens_used: 120,
   audit_id: 9,
-};
+});
 
 const frame = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 

@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AlertHistoryTab } from '../components/alerts/tabs/AlertHistoryTab.tsx';
 import type { AlertHistoryItem } from '../types.ts';
+import { makeAlertHistoryItem } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
   fetchSettings: vi.fn().mockResolvedValue({ server_timezone: 'UTC' }),
@@ -11,13 +12,13 @@ vi.mock('../api/settings.ts', () => ({
 const base = { channel_id: null, ai_enrichment: false, triggered_at: '2026-11-02T10:15:00Z' };
 
 const ITEMS: AlertHistoryItem[] = [
-  { ...base, id: 1, rule_id: 7, rule_name: 'Disk full', trigger_count: 1, sample_log: 'ERROR disk /data is full' },
-  { ...base, id: 2, rule_id: 8, rule_name: 'Auth failures', trigger_count: 12, ai_enrichment: true, ai_model: 'gpt-6.1-sol',
-    incident_summary: '## Summary\nBrute force from one address' },
-  { ...base, id: 3, rule_id: null, rule_name: 'Daily Digest', trigger_count: 4500, incident_summary: 'Quiet day' },
-  { ...base, id: 4, rule_id: null, rule_name: 'On-Demand Analysis', trigger_count: 1, ai_audit_id: 41,
-    source_alias: 'nas01', app_name: 'backupd', incident_summary: 'Snapshot job failed' },
-  { ...base, id: 5, rule_id: null, rule_name: 'On-Demand Analysis', trigger_count: 3, ai_audit_id: 42, app_name: 'nginx' },
+  makeAlertHistoryItem({ ...base, id: 1, rule_id: 7, rule_name: 'Disk full', trigger_count: 1, sample_log: 'ERROR disk /data is full' }),
+  makeAlertHistoryItem({ ...base, id: 2, rule_id: 8, rule_name: 'Auth failures', trigger_count: 12, ai_enrichment: true, ai_model: 'gpt-6.1-sol',
+    incident_summary: '## Summary\nBrute force from one address' }),
+  makeAlertHistoryItem({ ...base, id: 3, rule_id: null, rule_name: 'Daily Digest', trigger_count: 4500, incident_summary: 'Quiet day' }),
+  makeAlertHistoryItem({ ...base, id: 4, rule_id: null, rule_name: 'On-Demand Analysis', trigger_count: 1, ai_audit_id: 41,
+    source_alias: 'nas01', app_name: 'backupd', incident_summary: 'Snapshot job failed' }),
+  makeAlertHistoryItem({ ...base, id: 5, rule_id: null, rule_name: 'On-Demand Analysis', trigger_count: 3, ai_audit_id: 42, app_name: 'nginx' }),
   { ...base, id: 6, rule_id: null, rule_name: 'Maintenance Window', trigger_count: 0, maintenance_session_id: 'abc',
     maintenance_type: 'silence_alerts', maintenance_target_app: 'plex' } as AlertHistoryItem,
 ];

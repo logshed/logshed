@@ -8,6 +8,7 @@ import { ApiTokensTab } from '../components/settings/ApiTokensTab.tsx';
 import * as notifApi from '../api/notifications.ts';
 import * as tokensApi from '../api/tokens.ts';
 import type { ApiToken, MaintenanceSchedule } from '../types.ts';
+import { makeMaintenanceSchedule } from './apiFixtures.ts';
 
 // Form dialogs ask before Escape, X or Cancel throws away what was typed, as the alert rule dialog does
 
@@ -15,7 +16,7 @@ const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, 
 const unsavedPrompt = () => screen.queryByRole('dialog', { name: 'Unsaved Changes' });
 
 describe('Maintenance schedule dialog', () => {
-  const schedule: MaintenanceSchedule = {
+  const schedule: MaintenanceSchedule = makeMaintenanceSchedule({
     id: 'sched-3',
     name: 'Nightly backup',
     recurrence: 'daily',
@@ -27,7 +28,7 @@ describe('Maintenance schedule dialog', () => {
     log_handling: 'silence_alerts',
     target_host: null,
     target_app: null,
-  };
+  });
 
   const renderEditor = (scheduleToEdit: MaintenanceSchedule | null = null) => {
     const onClose = vi.fn();

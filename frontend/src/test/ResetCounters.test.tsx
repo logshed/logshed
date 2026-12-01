@@ -6,13 +6,14 @@ import { AlertRuleModal } from '../components/alerts/AlertRuleModal.tsx';
 import * as dropRulesApi from '../api/dropRules.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { AlertRule, DropRule } from '../types.ts';
+import { makeAlertRule, makeDropRule, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
   fetchSettings: vi.fn().mockResolvedValue({ server_timezone: 'UTC' }),
   getCachedServerTimezone: () => 'UTC',
 }));
 
-const dropRule = (id: number, dropped_count: number): DropRule => ({
+const dropRule = (id: number, dropped_count: number): DropRule => (makeDropRule({
   id,
   name: `Drop ${id}`,
   source_pattern: null,
@@ -23,9 +24,9 @@ const dropRule = (id: number, dropped_count: number): DropRule => ({
   severity_threshold: null,
   dropped_count,
   created_at: '2026-11-18T10:00:00Z',
-});
+}));
 
-const alertRule = (id: number, trigger_count: number): AlertRule => ({
+const alertRule = (id: number, trigger_count: number): AlertRule => (makeAlertRule({
   id,
   name: `Alert ${id}`,
   rule_type: 'threshold',
@@ -42,7 +43,7 @@ const alertRule = (id: number, trigger_count: number): AlertRule => ({
   last_triggered_at: trigger_count ? '2026-11-18T09:00:00Z' : null,
   suppress_until: null,
   created_at: '2026-11-18T08:00:00Z',
-});
+}));
 
 function renderAlertTab(rules: AlertRule[], onResetAllCounters = vi.fn().mockResolvedValue(undefined)) {
   render(
@@ -50,7 +51,7 @@ function renderAlertTab(rules: AlertRule[], onResetAllCounters = vi.fn().mockRes
       rules={rules}
       channels={[]}
       isMaintenanceActiveNow={false}
-      maintenance={{ active: false, until: null }}
+      maintenance={makeMaintenanceWindowResponse()}
       onClearMaintenance={vi.fn()}
       onNavigateToMaintenance={vi.fn()}
       onOpenPresetsModal={vi.fn()}

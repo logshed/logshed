@@ -4,6 +4,7 @@ import { App, pathToTab, tabToPath } from '../App.tsx';
 import * as settingsApi from '../api/settings.ts';
 import * as aiApi from '../api/ai.ts';
 import * as systemApi from '../api/system.ts';
+import { makeAiModelInfo, makeAiModelsResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -44,7 +45,7 @@ describe('URL Routing and History API Synchronization', () => {
       ingest_rate: 0.0,
     });
 
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -54,17 +55,17 @@ describe('URL Routing and History API Synchronization', () => {
       max_retention_days: 30,
       retention_overridden: false,
       has_ai_api_key: true,
-    });
+    }));
 
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true },
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
       ],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
   });
 
   afterEach(() => {
@@ -216,11 +217,11 @@ describe('URL Routing and History API Synchronization', () => {
     });
 
     it('sets document.title with version bracketed for prerelease versions', async () => {
-      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
         current_version: '1.2.0-beta.1',
         latest_version: '1.2.0-beta.1',
         update_available: false,
-      });
+      }));
 
       render(<App />);
 
@@ -230,11 +231,11 @@ describe('URL Routing and History API Synchronization', () => {
     });
 
     it('retains clean LogShed title for stable versions without hyphen', async () => {
-      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
         current_version: '1.2.0',
         latest_version: '1.2.0',
         update_available: false,
-      });
+      }));
 
       render(<App />);
 
@@ -251,11 +252,11 @@ describe('URL Routing and History API Synchronization', () => {
 
     it('keeps the title the page was loaded with', async () => {
       document.title = 'LogShed - DEMO';
-      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+      vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
         current_version: '1.2.0',
         latest_version: '1.2.0',
         update_available: false,
-      });
+      }));
 
       render(<App />);
 

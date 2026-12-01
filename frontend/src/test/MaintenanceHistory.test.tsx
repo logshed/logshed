@@ -8,8 +8,9 @@ import {
   maintenanceSummary,
 } from '../utils/maintenanceHistory.ts';
 import { AlertHistoryItem } from '../types.ts';
+import { makeAlertHistoryItem } from './apiFixtures.ts';
 
-const baseItem: AlertHistoryItem = {
+const baseItem: AlertHistoryItem = makeAlertHistoryItem({
   id: 7,
   rule_id: null,
   rule_name: 'Maintenance Window',
@@ -25,7 +26,7 @@ const baseItem: AlertHistoryItem = {
   maintenance_target_app: 'batch',
   maintenance_target_host: null,
   maintenance_dropped_count: 12,
-};
+});
 
 describe('maintenance history helpers', () => {
   it('detects maintenance rows by session id', () => {

@@ -4,6 +4,7 @@ import * as settingsApi from '../api/settings.ts';
 import { LOG_FILES_SHOWN, LogFilesCard } from '../components/storage/LogFilesCard.tsx';
 import { dbSplitLabel } from '../components/storage/StorageCard.tsx';
 import { LogFileItem, StorageMetricsResponse } from '../types.ts';
+import { makeStorageMetricsResponse } from './apiFixtures.ts';
 
 function dayFile(day: string, state = 'sealed', logs = 1000): LogFileItem {
   return {
@@ -153,7 +154,7 @@ describe('LogFilesCard', () => {
 });
 
 describe('dbSplitLabel', () => {
-  const base: StorageMetricsResponse = { db_size_bytes: 0, disk_free_bytes: 0, disk_total_bytes: 0, history: [] };
+  const base: StorageMetricsResponse = makeStorageMetricsResponse({ db_size_bytes: 0, disk_free_bytes: 0, disk_total_bytes: 0, history: [] });
 
   it('splits the database size into logs.db and the day files', () => {
     const metrics = { ...base, main_db_size_bytes: 18 * 1024 ** 2, day_files_size_bytes: 4 * 1024 ** 3, log_files: [...days(14), LEGACY] };

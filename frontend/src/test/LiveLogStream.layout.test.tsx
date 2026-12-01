@@ -8,6 +8,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as logsApi from '../api/logs.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { MockEventSource, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
+import { makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -187,7 +188,7 @@ describe('Console empty states', () => {
       expect(await screen.findByText('No logs match the current filters.')).toBeInTheDocument();
       expect(screen.queryByText('No logs yet')).toBeNull();
 
-      fetchSpy.mockResolvedValue({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 });
+      fetchSpy.mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
       fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
       await waitForRows();
       expect(window.location.search).toBe('');

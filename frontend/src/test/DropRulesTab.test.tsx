@@ -5,6 +5,7 @@ import * as dropRulesApi from '../api/dropRules.ts';
 import { DropRule } from '../types.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { chooseOption } from './selectDropdownHelpers.ts';
+import { makeDropPreset, makeDropRule } from './apiFixtures.ts';
 
 /** Add a typed pattern to the drop rule dialog's host or app dropdown, as a user does. */
 function addPattern(field: RegExp, searchPlaceholder: string, value: string) {
@@ -20,7 +21,7 @@ const addApp = (value: string) => addPattern(/Apps or Containers/, 'Search or ad
 
 describe('DropRulesTab Component', () => {
   const mockRules: DropRule[] = [
-    {
+    makeDropRule({
       id: 1,
       name: 'Drop DHCPACK',
       source_pattern: '192.168.1.*',
@@ -31,8 +32,8 @@ describe('DropRulesTab Component', () => {
       severity_threshold: 6,
       dropped_count: 42,
       created_at: '2026-09-18T10:00:00Z',
-    },
-    {
+    }),
+    makeDropRule({
       id: 2,
       name: 'Drop Probe Requests',
       source_pattern: null,
@@ -43,7 +44,7 @@ describe('DropRulesTab Component', () => {
       severity_threshold: null,
       dropped_count: 10,
       created_at: '2026-09-18T10:05:00Z',
-    },
+    }),
   ];
 
   beforeEach(() => {
@@ -210,7 +211,7 @@ describe('DropRulesTab Component', () => {
       matched: true,
       error: null,
     });
-    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue(makeDropRule({
       id: 3,
       name: 'Traefik Healthcheck',
       source_pattern: '10.0.0.*',
@@ -220,7 +221,7 @@ describe('DropRulesTab Component', () => {
       is_enabled: true,
       dropped_count: 0,
       created_at: '2026-09-18T10:10:00Z',
-    });
+    }));
 
     render(<DropRulesTab />);
 
@@ -270,7 +271,7 @@ describe('DropRulesTab Component', () => {
   });
 
   it('takes typed wildcard patterns for host and app', async () => {
-    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue(makeDropRule({
       id: 4,
       name: 'Router Timeout Rule',
       source_pattern: 'router*',
@@ -280,7 +281,7 @@ describe('DropRulesTab Component', () => {
       is_enabled: true,
       dropped_count: 0,
       created_at: '2026-09-18T10:15:00Z',
-    });
+    }));
 
     render(<DropRulesTab />);
 
@@ -322,7 +323,7 @@ describe('DropRulesTab Component', () => {
       matched: true,
       error: null,
     });
-    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue(makeDropRule({
       id: 5,
       name: 'Drop All PveDaemon',
       source_pattern: null,
@@ -332,7 +333,7 @@ describe('DropRulesTab Component', () => {
       is_enabled: true,
       dropped_count: 0,
       created_at: '2026-09-18T10:20:00Z',
-    });
+    }));
 
     render(<DropRulesTab />);
 
@@ -394,7 +395,7 @@ describe('DropRulesTab Component', () => {
       matched: true,
       error: null,
     });
-    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue(makeDropRule({
       id: 6,
       name: 'Drop Sshd Low Severity',
       source_pattern: null,
@@ -405,7 +406,7 @@ describe('DropRulesTab Component', () => {
       severity_threshold: 6,
       dropped_count: 0,
       created_at: '2026-09-18T10:25:00Z',
-    });
+    }));
 
     render(<DropRulesTab />);
 
@@ -467,7 +468,7 @@ describe('DropRulesTab Component', () => {
 
   it('displays Quick Drop Presets and installs a preset', async () => {
     const mockPresets = [
-      {
+      makeDropPreset({
         id: 'docker_healthcheck',
         name: 'Docker Healthcheck Noise',
         description: 'Filters repetitive container health checks.',
@@ -477,8 +478,8 @@ describe('DropRulesTab Component', () => {
         is_regex: true,
         severity_threshold: null,
         is_custom: false,
-      },
-      {
+      }),
+      makeDropPreset({
         id: 'custom_preset',
         name: 'Custom Noise Filter',
         description: 'Custom community preset.',
@@ -488,11 +489,11 @@ describe('DropRulesTab Component', () => {
         is_regex: false,
         severity_threshold: 7,
         is_custom: true,
-      },
+      }),
     ];
 
     vi.spyOn(dropRulesApi, 'fetchDropPresets').mockResolvedValue(mockPresets);
-    const installSpy = vi.spyOn(dropRulesApi, 'installDropPreset').mockResolvedValue({
+    const installSpy = vi.spyOn(dropRulesApi, 'installDropPreset').mockResolvedValue(makeDropRule({
       id: 3,
       source_pattern: null,
       app_pattern: null,
@@ -502,7 +503,7 @@ describe('DropRulesTab Component', () => {
       severity_threshold: null,
       dropped_count: 0,
       created_at: '2026-09-18T11:00:00Z',
-    });
+    }));
 
     render(<DropRulesTab />);
 

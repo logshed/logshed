@@ -4,13 +4,14 @@ import { AdvancedSettingsCard } from '../components/settings/AdvancedSettingsCar
 import * as settingsApi from '../api/settings.ts';
 import { SystemSettings } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeSettingsUpdateResponse, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
   updateSettings: vi.fn(),
   fetchSettings: vi.fn(),
 }));
 
-const mockBaseSettings: SystemSettings = {
+const mockBaseSettings: SystemSettings = makeSystemSettings({
   ai_provider: 'gemini',
   ai_model: 'gemini-3.7-flash',
   ai_fallback_models: '',
@@ -32,7 +33,7 @@ const mockBaseSettings: SystemSettings = {
   syslog_max_tcp_connections: 250,
   syslog_tcp_inactivity_timeout: 0.0,
   enable_mcp: true,
-};
+});
 
 describe('AdvancedSettingsCard Component', () => {
   beforeEach(() => {
@@ -57,9 +58,9 @@ describe('AdvancedSettingsCard Component', () => {
   it('detects dirty state when an input is edited, displaying floating save bar', async () => {
     const onSaved = vi.fn();
     const onDirty = vi.fn();
-    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce({
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({
       status: 'ok',
-    });
+    }));
 
     render(
       <AdvancedSettingsCard
@@ -102,7 +103,7 @@ describe('AdvancedSettingsCard Component', () => {
 
   it('offers the thinking levels and saves only the chosen level', async () => {
     const onSaved = vi.fn();
-    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce({ status: 'ok' });
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={onSaved} />);
 
@@ -118,7 +119,7 @@ describe('AdvancedSettingsCard Component', () => {
 
   it('shows the low level when the server sends none', () => {
     const { ai_thinking_level: _omitted, ...withoutLevel } = mockBaseSettings;
-    render(<AdvancedSettingsCard settings={withoutLevel} onSettingsSaved={vi.fn()} />);
+    render(<AdvancedSettingsCard settings={withoutLevel as SystemSettings} onSettingsSaved={vi.fn()} />);
     expect(shownValue(screen.getByLabelText('Thinking Level'))).toBe('Low (default)');
     expect(screen.queryByLabelText(/Unsaved changes bar/i)).not.toBeInTheDocument();
   });
@@ -149,9 +150,9 @@ describe('AdvancedSettingsCard Component', () => {
 
   it('only sends modified fields when toggling proxy trust', async () => {
     const onSaved = vi.fn();
-    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce({
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({
       status: 'ok',
-    });
+    }));
 
     render(
       <AdvancedSettingsCard
@@ -177,7 +178,7 @@ describe('AdvancedSettingsCard Component', () => {
   it('exposes its save through saveTriggerRef, resolving true on success and false on failure', async () => {
     const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
     const onSaved = vi.fn();
-    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce({ status: 'ok' });
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(
       <AdvancedSettingsCard

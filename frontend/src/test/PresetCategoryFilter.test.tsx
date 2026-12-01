@@ -4,11 +4,12 @@ import { AlertPresetsModal } from '../components/alerts/AlertPresetsModal.tsx';
 import { DropPresetsModal } from '../components/alerts/DropPresetsModal.tsx';
 import { AlertPreset, DropPreset } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeAlertPreset, makeDropPreset } from './apiFixtures.ts';
 
-const alertPreset = (id: string, name: string, category?: string): AlertPreset => ({
+const alertPreset = (id: string, name: string, category?: string): AlertPreset => (makeAlertPreset({
   id,
   name,
-  category,
+  category: category ?? null,
   description: `${name} description`,
   rule_type: 'pattern',
   match_pattern: 'x',
@@ -16,16 +17,16 @@ const alertPreset = (id: string, name: string, category?: string): AlertPreset =
   window_seconds: 60,
   cooldown_seconds: 300,
   ai_enrichment: true,
-});
+}));
 
-const dropPreset = (id: string, name: string, category?: string): DropPreset => ({
+const dropPreset = (id: string, name: string, category?: string): DropPreset => (makeDropPreset({
   id,
   name,
-  category,
+  category: category ?? null,
   description: `${name} description`,
   message_pattern: 'x',
   is_regex: false,
-});
+}));
 
 const categoryField = () => screen.getByRole('button', { name: /^Category: / });
 const cardNames = (names: string[]) => names.filter((n) => screen.queryByText(n) !== null);

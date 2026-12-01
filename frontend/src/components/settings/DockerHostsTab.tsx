@@ -163,7 +163,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
     } catch (err: any) {
       setRowTestResults((prev) => ({
         ...prev,
-        [host.id]: { success: false, error: err.message || 'Test failed' },
+        [host.id]: { success: false, version: null, latency_ms: null, error: err.message || 'Test failed' },
       }));
     } finally {
       setTestingRowId(null);

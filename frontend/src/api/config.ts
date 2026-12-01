@@ -1,4 +1,6 @@
 import { apiFetch, apiFetchBlob } from './client.ts';
+import type { Narrow } from '../types.ts';
+import type * as G from './generated.ts';
 
 /** The parts of a configuration file, in the order an import applies them. */
 export type ConfigSection =
@@ -12,39 +14,13 @@ export type ConfigSection =
   | 'api_tokens'
   | 'settings';
 
-export interface ConfigPlanItem {
-  label: string;
-  action: 'add' | 'replace' | 'unchanged' | 'skip';
-  note?: string | null;
-}
+export type ConfigPlanItem = Narrow<G.PlanItemResponse, { action: 'add' | 'replace' | 'unchanged' | 'skip' }>;
 
-export interface ConfigSectionPreview {
-  name: ConfigSection;
-  add: number;
-  replace: number;
-  unchanged: number;
-  skip: number;
-  items: ConfigPlanItem[];
-  notes: string[];
-}
+export type ConfigSectionPreview = Narrow<G.SectionPreview, { name: ConfigSection; items: ConfigPlanItem[] }>;
 
-export interface ConfigImportPreview {
-  has_secrets: boolean;
-  secrets_read: boolean;
-  logshed_version?: string | null;
-  exported_at?: string | null;
-  sections: ConfigSectionPreview[];
-}
+export type ConfigImportPreview = Narrow<G.ConfigImportPreviewResponse, { sections: ConfigSectionPreview[] }>;
 
-export interface ConfigSectionResult {
-  name: ConfigSection;
-  added: number;
-  replaced: number;
-  unchanged: number;
-  skipped: number;
-  failed: { label: string; error: string }[];
-  notes: string[];
-}
+export type ConfigSectionResult = Narrow<G.SectionResult, { name: ConfigSection }>;
 
 /**
  * The whole configuration as a JSON file. With includeSecrets they are encrypted with the password,

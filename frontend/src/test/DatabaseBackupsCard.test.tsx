@@ -10,6 +10,7 @@ import {
   expiryLabel,
 } from '../components/storage/DatabaseBackupsCard.tsx';
 import { BackupItem, BackupJob } from '../types.ts';
+import { makeBackupItem, makeBackupJob } from './apiFixtures.ts';
 
 const PRE: BackupItem = {
   filename: 'logshed-backup-pre-v3-to-v4-20261113T080000Z.tar.gz',
@@ -24,7 +25,7 @@ const PRE: BackupItem = {
   expires_at: '2026-12-13T08:00:00+00:00',
   days_until_expiry: 30,
 };
-const MANUAL: BackupItem = {
+const MANUAL: BackupItem = makeBackupItem({
   filename: 'logshed-backup-manual-1.4.0-20261101T120000Z.tar.gz',
   kind: 'manual',
   schema_version: null,
@@ -35,8 +36,8 @@ const MANUAL: BackupItem = {
   created_at: '2026-11-01T12:00:00+00:00',
   expires_at: '2026-12-01T12:00:00+00:00',
   days_until_expiry: 1,
-};
-const IDLE: BackupJob = { state: 'idle', done: 0, total: 0 };
+});
+const IDLE: BackupJob = makeBackupJob({ state: 'idle', done: 0, total: 0 });
 
 function renderCard(props: Partial<React.ComponentProps<typeof DatabaseBackupsCard>> = {}) {
   const onSave = vi.fn().mockResolvedValue(undefined);
@@ -115,7 +116,7 @@ describe('DatabaseBackupsCard', () => {
   it('creates a backup, shows its progress and lists it when done', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fresh = { ...MANUAL, filename: 'logshed-backup-manual-1.4.0-20261113T090000Z.tar.gz', days_until_expiry: 30 };
-    const create = vi.spyOn(backupsApi, 'createBackup').mockResolvedValue({ state: 'running', stage: 'copying', done: 0, total: 0 });
+    const create = vi.spyOn(backupsApi, 'createBackup').mockResolvedValue(makeBackupJob({ state: 'running', stage: 'copying', done: 0, total: 0 }));
     const job = vi.spyOn(backupsApi, 'fetchBackupJob');
     const { onChanged } = renderCard();
     await screen.findByText('2 backups, 310 MB');
@@ -125,14 +126,14 @@ describe('DatabaseBackupsCard', () => {
     expect(await screen.findByText('Copying the database...')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Backing up...' })).toBeDisabled();
 
-    job.mockResolvedValueOnce({ state: 'running', stage: 'compressing', done: 50 * 1024 * 1024, total: 200 * 1024 * 1024 });
+    job.mockResolvedValueOnce(makeBackupJob({ state: 'running', stage: 'compressing', done: 50 * 1024 * 1024, total: 200 * 1024 * 1024 }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(BACKUP_POLL_MS);
     });
     expect(screen.getByText('Compressing: 50 MB of 200 MB (25%)')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Backup progress' })).toHaveAttribute('aria-valuenow', '25');
 
-    job.mockResolvedValueOnce({ state: 'done', done: 0, total: 0, filename: fresh.filename, size_bytes: 12 * 1024 * 1024 });
+    job.mockResolvedValueOnce(makeBackupJob({ state: 'done', done: 0, total: 0, filename: fresh.filename, size_bytes: 12 * 1024 * 1024 }));
     vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [fresh, PRE, MANUAL], total_size_bytes: 322 * 1024 * 1024 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(BACKUP_POLL_MS);
@@ -154,8 +155,8 @@ describe('DatabaseBackupsCard', () => {
   it('shows a backup that failed while running', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(backupsApi, 'fetchBackupJob')
-      .mockResolvedValueOnce({ state: 'running', stage: 'copying', done: 0, total: 0 })
-      .mockResolvedValue({ state: 'failed', done: 0, total: 0, error: 'The backup failed: disk I/O error' });
+      .mockResolvedValueOnce(makeBackupJob({ state: 'running', stage: 'copying', done: 0, total: 0 }))
+      .mockResolvedValue(makeBackupJob({ state: 'failed', done: 0, total: 0, error: 'The backup failed: disk I/O error' }));
     renderCard();
     expect(await screen.findByText('Copying the database...')).toBeInTheDocument();
     await act(async () => {

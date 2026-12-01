@@ -36,6 +36,23 @@ const scheduleScope = (scope: MaintenanceScope) => ({
   target_host: targetOrNull(scope.targetHost),
 });
 
+/** The state before the server's has loaded, or when it cannot be read: no maintenance. */
+export const NO_MAINTENANCE: MaintenanceWindowResponse = {
+  active: false,
+  until: null,
+  reason: null,
+  schedule_name: null,
+  on_demand_until: null,
+  schedules: [],
+  server_time: null,
+  server_timezone: null,
+  remaining_seconds: 0,
+  active_sessions_count: 0,
+  sessions: [],
+  log_handling: 'silence_alerts',
+  silences_all_alerts: false,
+};
+
 /** Tells the Navbar and any other listener about the new maintenance state. */
 const announce = (res: MaintenanceWindowResponse) =>
   window.dispatchEvent(new CustomEvent('maintenance-updated', { detail: res }));
@@ -55,11 +72,7 @@ export function useMaintenance({
   onFeedback: (feedback: Feedback) => void;
   onHistoryChanged: () => void;
 }) {
-  const [maintenance, setMaintenance] = useState<MaintenanceWindowResponse>({
-    active: false,
-    until: null,
-    schedules: [],
-  });
+  const [maintenance, setMaintenance] = useState<MaintenanceWindowResponse>(NO_MAINTENANCE);
   const [customUntil, setCustomUntil] = useState<string>('');
   // The mode and targets of the next session started here
   const [scope, setScope] = useState<MaintenanceScope>(EMPTY_MAINTENANCE_SCOPE);
@@ -237,8 +250,8 @@ export function useMaintenance({
               recurrence: fields.recurrence,
               start_time: fields.startTime,
               duration_minutes: Number(fields.durationMinutes) || 60,
-              day_of_week: fields.recurrence === 'weekly' ? fields.dayOfWeek : undefined,
-              day_of_month: fields.recurrence === 'monthly' ? fields.dayOfMonth : undefined,
+              day_of_week: fields.recurrence === 'weekly' ? fields.dayOfWeek : null,
+              day_of_month: fields.recurrence === 'monthly' ? fields.dayOfMonth : null,
               enabled: fields.enabled,
               ...scheduleScope(fields.scope),
             }
@@ -251,9 +264,12 @@ export function useMaintenance({
         recurrence: fields.recurrence,
         start_time: fields.startTime,
         duration_minutes: Number(fields.durationMinutes) || 60,
-        day_of_week: fields.recurrence === 'weekly' ? fields.dayOfWeek : undefined,
-        day_of_month: fields.recurrence === 'monthly' ? fields.dayOfMonth : undefined,
+        day_of_week: fields.recurrence === 'weekly' ? fields.dayOfWeek : null,
+        day_of_month: fields.recurrence === 'monthly' ? fields.dayOfMonth : null,
         enabled: fields.enabled,
+        // The server works these out when it saves the list
+        is_active: null,
+        next_run: null,
         ...scheduleScope(fields.scope),
       };
       updatedList = [...currentList, newSched];

@@ -53,7 +53,7 @@ import { AlertRulesTab } from './tabs/AlertRulesTab.tsx';
 import { DropRulesTab } from './tabs/DropRulesTab.tsx';
 import { AlertHistoryTab } from './tabs/AlertHistoryTab.tsx';
 import { MaintenanceWindowTab } from './tabs/MaintenanceWindowTab.tsx';
-import { useMaintenance } from './useMaintenance.ts';
+import { NO_MAINTENANCE, useMaintenance } from './useMaintenance.ts';
 import { useAlertHistory } from './useAlertHistory.ts';
 
 import { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath } from './alertRoutes.ts';
@@ -199,7 +199,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         fetchAlertHistory(50, 0),
         fetchLogFacets().catch(() => ({ sources: [], apps: [], host_to_apps: {}, app_to_hosts: {} })),
         fetchDropRules().catch(() => []),
-        fetchMaintenanceWindow().catch(() => ({ active: false, until: null, schedules: [] })),
+        fetchMaintenanceWindow().catch(() => NO_MAINTENANCE),
         fetchSettings().catch(() => null),
       ]);
       setRules(rulesData);

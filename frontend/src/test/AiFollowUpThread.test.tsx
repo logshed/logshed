@@ -5,6 +5,7 @@ import { IncidentHistoryDetail } from '../components/alerts/IncidentHistoryDetai
 import * as aiApi from '../api/ai.ts';
 import { ApiError } from '../api/client.ts';
 import { AiConversationMessage, AiFollowUpResponse, AiFollowUpStreamEvent, AlertHistoryItem } from '../types.ts';
+import { makeAlertHistoryItem } from './apiFixtures.ts';
 
 const userMessage = (id: number, content: string): AiConversationMessage => ({
   id,
@@ -318,7 +319,7 @@ describe('sendAiFollowUp stream parsing', () => {
 });
 
 describe('IncidentHistoryDetail follow-up discussion', () => {
-  const baseItem: AlertHistoryItem = {
+  const baseItem: AlertHistoryItem = makeAlertHistoryItem({
     id: 3,
     rule_id: null,
     rule_name: 'On-Demand Analysis',
@@ -330,7 +331,7 @@ describe('IncidentHistoryDetail follow-up discussion', () => {
     ai_model: 'gemini-3.7-flash',
     ai_audit_id: 42,
     triggered_at: '2026-10-06T14:38:53Z',
-  };
+  });
 
   beforeEach(() => {
     vi.restoreAllMocks();

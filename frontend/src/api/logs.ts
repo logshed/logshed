@@ -6,32 +6,16 @@ import {
   LogDeleteParams,
   LogDeleteResponse,
   LogDeletePreviewResponse,
+  Narrow,
 } from '../types.ts';
+import type * as G from './generated.ts';
 
-export interface LogListResult {
-  logs: LogEntry[];
-  total: number;
-  limit: number;
-  offset: number;
-  total_capped?: boolean;
-}
+export type LogListResult = Narrow<G.LogListResponse, { logs: LogEntry[] }>;
 
 /** One bar of the volume histogram: its span (UTC ISO times) and its logs by severity group. */
-export interface LogHistogramBucket {
-  start: string;
-  end: string;
-  error: number;
-  warning: number;
-  info: number;
-  debug: number;
-}
+export type LogHistogramBucket = G.LogHistogramBucket;
 
-export interface LogHistogram {
-  range_from: string;
-  range_to: string;
-  bucket_seconds: number;
-  buckets: LogHistogramBucket[];
-}
+export type LogHistogram = G.LogHistogramResponse;
 
 export async function fetchLogs(
   params: LogFilterParams = {},

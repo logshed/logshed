@@ -4,6 +4,7 @@ import { LogDetailModal } from '../components/logs/LogDetailModal.tsx';
 import { LogEntry } from '../types.ts';
 import * as logsApi from '../api/logs.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
+import { makeDockerEndpoint, makeLogContextResponse } from './apiFixtures.ts';
 
 // Matches the element whose whole text is `text`, even when it is split over child elements
 const fullText = (text: string) => (_: string, el: Element | null) =>
@@ -186,10 +187,10 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
   });
 
   it('loads surrounding context and calls fetchLogContext with same_app=false by default', async () => {
-    const fetchSpy = vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({
       target_id: sampleLog.id,
       logs: contextLogs,
-    });
+    }));
 
     render(
       <LogDetailModal
@@ -214,10 +215,10 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
   });
 
   it('toggling "Same App Only" reloads context with same_app=true', async () => {
-    const fetchSpy = vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({
       target_id: sampleLog.id,
       logs: contextLogs.filter((l) => l.app_name === 'pveproxy'),
-    });
+    }));
 
     render(
       <LogDetailModal
@@ -248,10 +249,10 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
   });
 
   it('renders "Inspect Target + Context (N logs)" and transfers logs to AI analysis', async () => {
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({
       target_id: sampleLog.id,
       logs: contextLogs,
-    });
+    }));
 
     const handleInspectWithContext = vi.fn();
     const handleClose = vi.fn();
@@ -305,10 +306,10 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       },
     ];
 
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({
       target_id: sampleLog.id,
       logs: mixedHostLogs,
-    });
+    }));
 
     const handleInspectWithContext = vi.fn();
 
@@ -541,7 +542,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       raw: 'Container started',
     };
     const mockEndpoints = [
-      {
+      makeDockerEndpoint({
         id: 2,
         name: 'Unraid Docker',
         url: 'tcp://192.168.1.50:2375',
@@ -556,7 +557,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
         updated_at: '2026-10-12T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
+      }),
     ];
 
     const handleEditDocker = vi.fn();
@@ -717,7 +718,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       raw: 'done',
     };
     const mockEndpoints = [
-      {
+      makeDockerEndpoint({
         id: 2,
         name: 'Unraid Docker',
         url: 'tcp://192.168.1.50:2375',
@@ -732,7 +733,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
         updated_at: '2026-10-12T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
+      }),
     ];
 
     render(
@@ -760,7 +761,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       source_alias: 'unraid',
     };
     const mockEndpoints = [
-      {
+      makeDockerEndpoint({
         id: 2,
         name: 'Unraid Docker',
         url: 'tcp://192.168.1.50:2375',
@@ -775,7 +776,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
         updated_at: '2026-10-12T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
+      }),
     ];
 
     render(
@@ -861,7 +862,7 @@ describe('LogDetailModal context handling', () => {
           resolveFirst = resolve;
         });
       }
-      return Promise.resolve({ target_id: 2, logs: [mk(2), { ...mk(77), message: 'context for two' }] });
+      return Promise.resolve(makeLogContextResponse({ target_id: 2, logs: [mk(2), { ...mk(77), message: 'context for two' }] }));
     });
     const { rerender } = render(
       <LogDetailModal log={mk(1)} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />
@@ -936,7 +937,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
   });
 
   it('hides "Inspect Target + Context" when AI is off', async () => {
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({ target_id: log.id, logs: ctx });
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: log.id, logs: ctx }));
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} aiEnabled={false} />);
     fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
     await screen.findByText('token received');
@@ -944,7 +945,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
   });
 
   it('shows "Inspect Target + Context" when AI is on', async () => {
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({ target_id: log.id, logs: ctx });
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: log.id, logs: ctx }));
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} aiEnabled={true} />);
     fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
     expect(await screen.findByRole('button', { name: /Inspect Target \+ Context \(2 logs\)/i })).toBeInTheDocument();
@@ -1035,7 +1036,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
   });
 
   it('shows each context row app name, truncated with the full name as a tooltip', async () => {
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({ target_id: log.id, logs: ctx });
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: log.id, logs: ctx }));
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
     await screen.findByText('token received');
@@ -1048,7 +1049,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
   it('lists surrounding context newest first, like the log stream', async () => {
     const older = { ...log, id: 498, message: 'older line' };
     const newer = { ...log, id: 501, message: 'newer line' };
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({ target_id: log.id, logs: [older, log, newer] });
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: log.id, logs: [older, log, newer] }));
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
     await screen.findByText('newer line');
@@ -1057,7 +1058,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
   });
 
   it('hides the context app column when "Same App Only" is checked', async () => {
-    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue({ target_id: log.id, logs: [log] });
+    vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: log.id, logs: [log] }));
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
     await waitFor(() => expect(screen.getAllByTestId('context-app-name').length).toBe(1));

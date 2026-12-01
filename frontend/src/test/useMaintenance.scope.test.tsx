@@ -4,13 +4,14 @@ import * as alertsApi from '../api/alerts.ts';
 import { useMaintenance } from '../components/alerts/useMaintenance.ts';
 import { EMPTY_MAINTENANCE_SCOPE } from '../components/alerts/MaintenanceScopeFields.tsx';
 import type { MaintenanceWindowResponse } from '../types.ts';
+import { makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
-const STARTED: MaintenanceWindowResponse = { active: true, until: '2030-01-01T00:00:00Z', schedules: [] };
+const STARTED: MaintenanceWindowResponse = makeMaintenanceWindowResponse({ active: true, until: '2030-01-01T00:00:00Z', schedules: [] });
 
 describe('useMaintenance mode and targets', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null, schedules: [] });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, schedules: [] }));
   });
 
   const setup = () =>

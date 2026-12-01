@@ -4,8 +4,9 @@ import { AlertTestModal } from '../components/alerts/AlertTestModal.tsx';
 import * as alertsApi from '../api/alerts.ts';
 import { AlertRule } from '../types.ts';
 import { chooseOption, optionLabels } from './selectDropdownHelpers.ts';
+import { makeAlertRule, makeAlertTestResponse } from './apiFixtures.ts';
 
-const mockRule: AlertRule = {
+const mockRule: AlertRule = makeAlertRule({
   id: 1,
   name: 'SSH Brute-Force Detection',
   rule_type: 'threshold',
@@ -22,7 +23,7 @@ const mockRule: AlertRule = {
   last_triggered_at: null,
   suppress_until: null,
   created_at: '2026-09-18T09:00:00Z',
-};
+});
 
 describe('AlertTestModal Component', () => {
   const onClose = vi.fn();
@@ -45,10 +46,10 @@ describe('AlertTestModal Component', () => {
   });
 
   it('renders test modal and runs pattern test successfully with extracted IP', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({
       matched: true,
       extracted_ip: '10.0.0.15',
-    });
+    }));
 
     render(
       <AlertTestModal
@@ -79,9 +80,9 @@ describe('AlertTestModal Component', () => {
   });
 
   it('handles negative pattern match gracefully', async () => {
-    vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({
+    vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({
       matched: false,
-    });
+    }));
 
     render(
       <AlertTestModal
@@ -116,9 +117,9 @@ describe('AlertTestModal Component', () => {
   });
 
   it('sends the rule filters, not the sample values, and shows not matched', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockImplementation(async (req) => ({
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockImplementation(async (req) => (makeAlertTestResponse({
       matched: req.filter_app === req.sample_app,
-    }));
+    })));
     const rule: AlertRule = { ...mockRule, filter_app: 'nginx', filter_severity: 3 };
 
     render(<AlertTestModal isOpen={true} rule={rule} availableApps={['nginx', 'sshd']} onClose={onClose} />);
@@ -142,7 +143,7 @@ describe('AlertTestModal Component', () => {
   });
 
   it('sends a sample app typed in the list that no log has used yet', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({ matched: true });
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({ matched: true }));
 
     render(<AlertTestModal isOpen={true} rule={mockRule} availableApps={['nginx']} onClose={onClose} />);
 
@@ -159,7 +160,7 @@ describe('AlertTestModal Component', () => {
   });
 
   it('sends null filters when the rule has none', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({ matched: true });
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({ matched: true }));
     const rule: AlertRule = { ...mockRule, filter_app: null, filter_severity: null };
 
     render(<AlertTestModal isOpen={true} rule={rule} availableApps={[]} onClose={onClose} />);
@@ -173,7 +174,7 @@ describe('AlertTestModal Component', () => {
   });
 
   it('starts the sample host at the rule\'s first named host and sends both', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({ matched: true });
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({ matched: true }));
     const rule: AlertRule = { ...mockRule, filter_host: 'nas, router' };
 
     render(<AlertTestModal isOpen={true} rule={rule} availableApps={[]} onClose={onClose} />);
@@ -193,7 +194,7 @@ describe('AlertTestModal Component', () => {
   });
 
   it('sends the rule\'s regex choice', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({ matched: true });
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({ matched: true }));
     render(<AlertTestModal isOpen={true} rule={{ ...mockRule, is_regex: false }} availableApps={[]} onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Run Test' }));
     await waitFor(() => expect(testSpy).toHaveBeenCalledWith(expect.objectContaining({ is_regex: false })));

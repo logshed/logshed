@@ -5,6 +5,7 @@ import { NotificationsCard } from '../components/settings/NotificationsCard.tsx'
 import * as notifApi from '../api/notifications.ts';
 import type { SystemSettings } from '../types.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
+import { makeDailyDigestRunResponse } from './apiFixtures.ts';
 
 vi.mock('../api/notifications.ts', () => ({
   fetchNotificationChannels: vi.fn(),
@@ -231,7 +232,7 @@ describe('NotificationsCard Component', () => {
         updated_at: '2026-09-18T12:00:00Z',
       },
     ]);
-    vi.mocked(notifApi.sendDailyDigest).mockResolvedValueOnce({
+    vi.mocked(notifApi.sendDailyDigest).mockResolvedValueOnce(makeDailyDigestRunResponse({
       status: 'ok',
       total_logs: 1250,
       error_count: 5,
@@ -241,7 +242,7 @@ describe('NotificationsCard Component', () => {
       channel_id: 1,
       notification_sent: true,
       triggered_at: '2026-09-28T12:00:00Z',
-    });
+    }));
     const onDigestChange = vi.fn();
 
     render(
@@ -296,7 +297,7 @@ describe('NotificationsCard Component', () => {
 
   it('warns that the digest was saved but not delivered when notification_sent is false', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValue([discordChannel]);
-    vi.mocked(notifApi.sendDailyDigest).mockResolvedValueOnce({
+    vi.mocked(notifApi.sendDailyDigest).mockResolvedValueOnce(makeDailyDigestRunResponse({
       status: 'ok',
       total_logs: 10,
       error_count: 0,
@@ -306,7 +307,7 @@ describe('NotificationsCard Component', () => {
       channel_id: 1,
       notification_sent: false,
       triggered_at: '2026-09-28T12:00:00Z',
-    });
+    }));
 
     render(<DigestHarness settings={{ daily_digest_enabled: true, daily_digest_channel_id: 1 } as SystemSettings} />);
     // Wait for the channels: the message names the channel only once the list has loaded

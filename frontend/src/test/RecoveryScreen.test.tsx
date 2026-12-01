@@ -9,6 +9,7 @@ import { StartupGate } from '../components/recovery/StartupGate.tsx';
 import { upgradeProgressText } from '../components/recovery/upgradeProgress.ts';
 import { HealthResponse, RecoveryDetails } from '../types.ts';
 import * as reloadModule from '../utils/reloadPage.ts';
+import { makeRecoveryDetails } from './apiFixtures.ts';
 
 const FAILED: HealthResponse = {
   status: 'migration_failed',
@@ -189,7 +190,7 @@ describe('StartupGate and RecoveryScreen', () => {
   it('follows the upgrade when another tab already retried it', async () => {
     const health = vi.spyOn(systemApi, 'fetchHealth').mockResolvedValueOnce(FAILED);
     health.mockResolvedValue({ status: 'upgrading', upgrade: { stage: 'migrate', done: 0, total: 1, from_schema: 3, target_schema: 4, from_release: '1.3.x', target_release: '1.4.0' } });
-    vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue({ status: 'upgrading', backup_available: false });
+    vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue(makeRecoveryDetails({ status: 'upgrading', backup_available: false }));
     renderGate();
     expect(await screen.findByText('Upgrading the database from LogShed 1.3.x to LogShed 1.4.0 (step 1 of 1)')).toBeInTheDocument();
     expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
@@ -198,7 +199,7 @@ describe('StartupGate and RecoveryScreen', () => {
   it('opens LogShed when another tab already retried and the upgrade has finished', async () => {
     const health = vi.spyOn(systemApi, 'fetchHealth').mockResolvedValueOnce(FAILED);
     health.mockResolvedValue({ status: 'ok' });
-    vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue({ status: 'ok', backup_available: false });
+    vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue(makeRecoveryDetails({ status: 'ok', backup_available: false }));
     renderGate();
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });

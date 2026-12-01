@@ -5,6 +5,7 @@ import { AlertRuleModal } from '../components/alerts/AlertRuleModal.tsx';
 import * as alertsApi from '../api/alerts.ts';
 import { AlertRule, NotificationChannel } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeAlertRule } from './apiFixtures.ts';
 
 const mockChannels: NotificationChannel[] = [
   {
@@ -17,7 +18,7 @@ const mockChannels: NotificationChannel[] = [
   },
 ];
 
-const mockRule: AlertRule = {
+const mockRule: AlertRule = makeAlertRule({
   id: 42,
   name: 'Database Timeout Spike',
   rule_type: 'threshold',
@@ -34,7 +35,7 @@ const mockRule: AlertRule = {
   last_triggered_at: null,
   suppress_until: null,
   created_at: '2026-09-18T09:00:00Z',
-};
+});
 
 describe('AlertRuleModal Component', () => {
   const onClose = vi.fn();

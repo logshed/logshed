@@ -6,8 +6,9 @@ import * as dropRulesApi from '../api/dropRules.ts';
 import * as aliasesApi from '../api/aliases.ts';
 import { DropRule } from '../types.ts';
 import { optionLabels } from './selectDropdownHelpers.ts';
+import { makeDropRule, makeHostAlias } from './apiFixtures.ts';
 
-const mockRule: DropRule = {
+const mockRule: DropRule = makeDropRule({
   id: 10,
   name: 'Drop Healthchecks',
   source_pattern: '10.0.0.*',
@@ -18,7 +19,7 @@ const mockRule: DropRule = {
   severity_threshold: null,
   dropped_count: 5,
   created_at: '2026-09-18T10:00:00Z',
-};
+});
 
 describe('CreateDropRuleModal Component', () => {
   const onClose = vi.fn();
@@ -427,7 +428,7 @@ describe('CreateDropRuleModal host aliases', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
-      { ip: '172.22.2.25', alias: 'nas', created_at: '2026-11-05T10:00:00Z' },
+      makeHostAlias({ ip: '172.22.2.25', alias: 'nas', created_at: '2026-11-05T10:00:00Z' }),
     ]);
   });
 

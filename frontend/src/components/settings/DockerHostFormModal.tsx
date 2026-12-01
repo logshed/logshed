@@ -115,6 +115,8 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
     } catch (err: any) {
       setModalTestResult({
         success: false,
+        version: null,
+        latency_ms: null,
         error: err.message || 'Connection test failed.',
       });
     } finally {

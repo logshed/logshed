@@ -9,6 +9,7 @@ These are the project rules for any AI coding agent working in this repository (
 - `backend/app/collectors`: syslog server and Docker log collectors.
 - `backend/app/mcp`: the MCP server.
 - `frontend/src/components`, `frontend/src/api` (typed API client), `frontend/src/utils`; tests in `frontend/src/test`.
+- `backend/tools/api_types.py` writes `frontend/src/api/generated.ts`, the API's request and response types, from the Pydantic models; `frontend/src/types.ts` gives them the names the frontend uses.
 - `docs/spec/`: the technical specification, indexed by `docs/SPEC.md`. Read only the modules your task touches.
 
 ## Commands
@@ -17,6 +18,7 @@ These are the project rules for any AI coding agent working in this repository (
 - Backend lint: `.venv/bin/ruff check backend` (rules in `ruff.toml`; CI runs it).
 - Frontend tests: `cd frontend && npm test`. Lint: `cd frontend && npm run lint` (ESLint with the React hooks rules; rules in `frontend/eslint.config.js`, and CI runs it). Build: `cd frontend && npm run build` (runs `tsc`, then bundles to `backend/app/static`).
 - `test_spa_serves_index_html_for_frontend_routes` needs the frontend built first.
+- After changing a Pydantic model the API sends or receives: `.venv/bin/python backend/tools/api_types.py`, then `npm run build`, which reports each place the frontend or the demo no longer fits. `test_api_types.py` fails while `generated.ts` is out of date, so a model cannot change without the frontend's types.
 - Timing benchmarks (excluded by default; compare figures before and after a change on the same machine): `.venv/bin/pytest backend/tests/ -m benchmark -s`.
 - End-to-end tests: `.venv/bin/pytest backend/tests/ -m e2e`. They cost money or build Docker images; read "Paid API Calls and Secrets" before running them.
 
@@ -55,6 +57,7 @@ These are the project rules for any AI coding agent working in this repository (
 - A test file that uses no DOM starts with `// @vitest-environment node`, which skips building a jsdom for it. `src/test/setup.ts` runs for every file, so it checks for `window` before using it.
 - No `act(...)` warnings on stderr: await the state updates a test causes.
 - Use fake timers (`vi.useFakeTimers()`, `vi.advanceTimersByTimeAsync`) instead of real waits for debounces, retries and redirect timers, and restore real timers in a `finally`.
+- Build the API objects a test mocks with the builders in `src/test/apiFixtures.ts` (`makeAlertRule({ name: 'x' })`): each returns every field the server sends, with the backend's defaults, so a changed model fails `tsc` once there instead of in every test. Give a test the values the server would send for its case (for example `ai_enabled: true` where it needs the AI settings).
 - Replace the `src/api/*` functions (`vi.spyOn` or `vi.mock`) rather than `fetch`; stub `fetch` only in tests of the API client or the sign-in flow.
 - Tests that download a file use `src/test/downloadStubs.ts`.
 

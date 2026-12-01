@@ -5,6 +5,7 @@ import { DockerHostFormModal } from '../components/settings/DockerHostFormModal.
 import { DeletedDockerHostNotice } from '../components/settings/DeletedDockerHostNotice.tsx';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import type { DockerEndpoint } from '../types.ts';
+import { makeDockerEndpoint, makeDockerEndpointTestResult } from './apiFixtures.ts';
 
 let isMobile = false;
 vi.mock('../utils/hooks.ts', async (importOriginal) => {
@@ -12,7 +13,7 @@ vi.mock('../utils/hooks.ts', async (importOriginal) => {
   return { ...actual, useMediaQuery: () => isMobile };
 });
 
-const host = (overrides: Partial<DockerEndpoint>): DockerEndpoint => ({
+const host = (overrides: Partial<DockerEndpoint>): DockerEndpoint => (makeDockerEndpoint({
   id: 9,
   name: 'Host',
   url: 'tcp://10.0.0.9:2375',
@@ -28,7 +29,7 @@ const host = (overrides: Partial<DockerEndpoint>): DockerEndpoint => ({
   is_connected: false,
   active_containers: 0,
   ...overrides,
-});
+}));
 
 const HOSTS: DockerEndpoint[] = [
   host({ id: 1, name: 'Primary Docker', url: 'unix:///var/run/docker.sock', source_alias: 'docker', is_connected: true, active_containers: 4 }),
@@ -102,7 +103,7 @@ describe('DockerHostsTab on a phone', () => {
   it('shows the result of a connection test on the card', async () => {
     const api = stubApi();
     api.test
-      .mockResolvedValueOnce({ success: true, version: '27.3.1', latency_ms: 12.4 })
+      .mockResolvedValueOnce(makeDockerEndpointTestResult({ success: true, version: '27.3.1', latency_ms: 12.4 }))
       .mockRejectedValueOnce(new Error('timed out'));
     render(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
@@ -122,7 +123,7 @@ describe('DockerHostsTab on a phone', () => {
 describe('DockerHostsTab desktop rows', () => {
   it('shows Reconnecting and Disabled states and the row test result', async () => {
     const api = stubApi();
-    api.test.mockResolvedValueOnce({ success: true, latency_ms: 7.6 }).mockResolvedValueOnce({ success: false, error: 'refused' });
+    api.test.mockResolvedValueOnce(makeDockerEndpointTestResult({ success: true, latency_ms: 7.6 })).mockResolvedValueOnce(makeDockerEndpointTestResult({ success: false, error: 'refused' }));
     render(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 

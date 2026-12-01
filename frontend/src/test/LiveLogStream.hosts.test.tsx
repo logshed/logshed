@@ -7,6 +7,7 @@ import * as aliasesApi from '../api/aliases.ts';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { LogEntry } from '../types.ts';
 import { renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
+import { makeDockerEndpoint, makeHostAlias, makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -16,8 +17,8 @@ describe('Console host names and aliases', () => {
   it('deduplicates aliased hosts and never shows the raw IP when an alias is set', async () => {
     // 172.22.2.4 -> NPM and 192.168.1.50 -> homelab-host
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
-      { ip: '172.22.2.4', alias: 'NPM', notes: null, created_at: '2026-09-01T00:00:00Z' },
-      { ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '172.22.2.4', alias: 'NPM', notes: null, created_at: '2026-09-01T00:00:00Z' }),
+      makeHostAlias({ ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ]);
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
@@ -43,7 +44,7 @@ describe('Console host names and aliases', () => {
 
   it('re-fetches aliases and updates displayed log rows when aliasVersion changes', async () => {
     let currentAliases = [
-      { ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
     vi.spyOn(aliasesApi, 'fetchAliases').mockImplementation(async () => currentAliases);
 
@@ -58,7 +59,7 @@ describe('Console host names and aliases', () => {
 
     // Alias updated to nas-primary
     currentAliases = [
-      { ip: '192.168.1.50', alias: 'nas-primary', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'nas-primary', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
 
     // Increment aliasVersion
@@ -85,15 +86,15 @@ describe('Console host names and aliases', () => {
       raw: 'Vaultwarden ready',
     };
 
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce(makeLogListResult({
       logs: [dockerLog],
       total: 1,
       limit: 500,
       offset: 0,
-    });
+    }));
 
     let currentDockerEndpoints = [
-      {
+      makeDockerEndpoint({
         id: 1,
         name: 'Primary Docker',
         url: 'unix:///var/run/docker.sock',
@@ -105,7 +106,7 @@ describe('Console host names and aliases', () => {
         updated_at: '2026-09-01T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
+      }),
     ];
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockImplementation(async () => currentDockerEndpoints);
 
@@ -165,20 +166,20 @@ describe('Console host names and aliases', () => {
       raw: 'Media scan complete',
     };
 
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce(makeLogListResult({
       logs: [dockerLog, syslogLog],
       total: 2,
       limit: 500,
       offset: 0,
-    });
+    }));
 
     let currentAliases = [
-      { ip: '192.168.1.50', alias: 'host-a', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'host-a', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
     vi.spyOn(aliasesApi, 'fetchAliases').mockImplementation(async () => currentAliases);
 
     let currentDockerEndpoints = [
-      {
+      makeDockerEndpoint({
         id: 1,
         name: 'Primary Docker',
         url: 'unix:///var/run/docker.sock',
@@ -190,8 +191,8 @@ describe('Console host names and aliases', () => {
         updated_at: '2026-09-01T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
-      {
+      }),
+      makeDockerEndpoint({
         id: 2,
         name: 'Remote Docker A',
         url: 'tcp://192.168.1.50:2375',
@@ -203,7 +204,7 @@ describe('Console host names and aliases', () => {
         updated_at: '2026-09-01T00:00:00Z',
         is_connected: true,
         active_containers: 3,
-      },
+      }),
     ];
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockImplementation(async () => currentDockerEndpoints);
 
@@ -237,7 +238,7 @@ describe('Console host names and aliases', () => {
 
     // 2. Update ONLY Syslog alias to host-a-new
     currentAliases = [
-      { ip: '192.168.1.50', alias: 'host-a-new', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'host-a-new', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
 
     act(() => {
@@ -280,19 +281,19 @@ describe('Console host names and aliases', () => {
       raw: 'Plex running',
     };
 
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce(makeLogListResult({
       logs: [dockerLog, syslogLog],
       total: 2,
       limit: 500,
       offset: 0,
-    });
+    }));
 
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
-      { ip: '192.168.1.50', alias: 'host-a', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'host-a', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ]);
 
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([
-      {
+      makeDockerEndpoint({
         id: 1,
         name: 'Primary Docker',
         url: 'unix:///var/run/docker.sock',
@@ -304,8 +305,8 @@ describe('Console host names and aliases', () => {
         updated_at: '2026-09-01T00:00:00Z',
         is_connected: true,
         active_containers: 5,
-      },
-      {
+      }),
+      makeDockerEndpoint({
         id: 2,
         name: 'Remote Docker A',
         url: 'tcp://192.168.1.50:2375',
@@ -317,7 +318,7 @@ describe('Console host names and aliases', () => {
         updated_at: '2026-09-01T00:00:00Z',
         is_connected: true,
         active_containers: 3,
-      },
+      }),
     ]);
 
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />, { aliasVersion: 3 });
@@ -334,7 +335,7 @@ describe('Console host names and aliases', () => {
 
   it('reverts displayed log rows to raw IP when an alias is deleted and aliasVersion changes', async () => {
     let currentAliases = [
-      { ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
     vi.spyOn(aliasesApi, 'fetchAliases').mockImplementation(async () => currentAliases);
 
@@ -362,7 +363,7 @@ describe('Console host names and aliases', () => {
 
   it('updates quick filters and host dropdown options without ghost alias when aliasVersion changes', async () => {
     let currentAliases = [
-      { ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'homelab-host', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
     vi.spyOn(aliasesApi, 'fetchAliases').mockImplementation(async () => currentAliases);
 
@@ -377,7 +378,7 @@ describe('Console host names and aliases', () => {
 
     // Alias updated to nas-primary
     currentAliases = [
-      { ip: '192.168.1.50', alias: 'nas-primary', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '192.168.1.50', alias: 'nas-primary', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ];
 
     // Increment aliasVersion
@@ -417,13 +418,13 @@ describe('Console host names and aliases', () => {
     };
 
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
-      { ip: '127.0.0.1', alias: 'Local', notes: null, created_at: '2026-09-01T00:00:00Z' },
+      makeHostAlias({ ip: '127.0.0.1', alias: 'Local', notes: null, created_at: '2026-09-01T00:00:00Z' }),
     ]);
 
     // The history page arrives after the alias list, as it usually does
     vi.spyOn(logsApi, 'fetchLogs').mockImplementationOnce(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      return { logs: [internalLog], total: 1, limit: 500, offset: 0 };
+      return makeLogListResult({ logs: [internalLog], total: 1, limit: 500, offset: 0 });
     });
 
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
@@ -455,7 +456,7 @@ describe('Console host names and aliases', () => {
     vi.spyOn(aliasesApi, 'fetchAliases').mockImplementationOnce(
       () => new Promise((resolve) => { releaseAliases = resolve; })
     );
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce({ logs: [syslogLog], total: 1, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValueOnce(makeLogListResult({ logs: [syslogLog], total: 1, limit: 500, offset: 0 }));
 
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
@@ -466,7 +467,7 @@ describe('Console host names and aliases', () => {
     expect(within(row()).getByText('nas-raw-hostname')).toBeInTheDocument();
 
     await act(async () => {
-      releaseAliases([{ ip: '192.168.1.20', alias: 'NAS', notes: null, created_at: '2026-09-01T00:00:00Z' }]);
+      releaseAliases([makeHostAlias({ ip: '192.168.1.20', alias: 'NAS', notes: null, created_at: '2026-09-01T00:00:00Z' })]);
     });
 
     await waitFor(() => {

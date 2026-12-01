@@ -1,15 +1,11 @@
 import { apiFetch } from './client.ts';
 import { SystemSettings } from '../types.ts';
+import type * as G from './generated.ts';
 
 /** Sent by the server in place of a stored secret; sending it back unchanged keeps the stored value. */
 export const MASKED_SECRET = '********';
 
-export interface SettingsResponseData extends SystemSettings {
-  has_ai_api_key: boolean;
-  server_timezone?: string | null;
-  server_tz_name?: string;
-  server_tz_offset_minutes?: number;
-}
+export type SettingsResponseData = SystemSettings;
 
 let cachedSettings: SettingsResponseData | null = null;
 let settingsPromise: Promise<SettingsResponseData> | null = null;
@@ -40,12 +36,7 @@ export async function fetchSettings(forceRefresh = false): Promise<SettingsRespo
   return settingsPromise;
 }
 
-export interface UpdateSettingsResponse {
-  status: string;
-  /** True when a stored AI API key was dropped because its provider's base URL changed. */
-  ai_api_key_cleared?: boolean;
-  ai_api_key_cleared_providers?: string[];
-}
+export type UpdateSettingsResponse = G.SettingsUpdateResponse;
 
 export async function updateSettings(settings: Partial<SystemSettings>): Promise<UpdateSettingsResponse> {
   cachedSettings = null;

@@ -6,6 +6,7 @@ import * as logsApi from '../api/logs.ts';
 import { SSE_HIDDEN_PAUSE_MS } from '../components/logs/LiveLogStream.tsx';
 import { LogEntry } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, setupStreamMocks } from './liveLogStreamSetup.tsx';
+import { makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -44,12 +45,12 @@ describe('Console buffer and live rows', () => {
     const mockHistory = () =>
       vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params: any) => {
         const offset = params.offset ?? 0;
-        return {
+        return makeLogListResult({
           logs: Array.from({ length: 500 }, (_, i) => makeLog(100000 - offset - i, 'History')),
           total: 100000,
           limit: 500,
           offset,
-        };
+        });
       });
 
     const setupScroller = () => {
@@ -147,12 +148,12 @@ describe('Console buffer and live rows', () => {
       // Large pages so the 20,000-row scrollback buffer fills in a few loads
       const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params: any) => {
         const offset = params.offset ?? 0;
-        return {
+        return makeLogListResult({
           logs: Array.from({ length: 5000 }, (_, i) => makeLog(100000 - offset - i, 'History')),
           total: 100000,
           limit: 500,
           offset,
-        };
+        });
       });
       renderStream();
       // Auto-scroll is on at first, so the first page is cut to the newest 3,000 rows
@@ -528,12 +529,12 @@ describe('Console buffer and live rows', () => {
         const ret = await scrollBackHideAndReturn(
           () => {
             // The server's newest page: one log missed while hidden, then the two held ones, then the list
-            vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+            vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
               logs: [missedLog(303), missedLog(302), missedLog(301), ...sampleLogs],
               total: sampleLogs.length + 3,
               limit: 500,
               offset: 0,
-            });
+            }));
           },
           async () => {
             const es = MockEventSource.instances[MockEventSource.instances.length - 1];
@@ -563,12 +564,12 @@ describe('Console buffer and live rows', () => {
         renderStream();
         await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
         const ret = await scrollBackHideAndReturn(() => {
-          vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+          vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
             logs: [missedLog(203), missedLog(202), missedLog(201), ...sampleLogs],
             total: sampleLogs.length + 3,
             limit: 500,
             offset: 0,
-          });
+          }));
         });
         await waitFor(() => expect(screen.getByText(/3 new logs at top/)).toBeInTheDocument());
         const rows = document.querySelectorAll('.log-row');
@@ -594,12 +595,12 @@ describe('Console buffer and live rows', () => {
         // The newest page arrives only after both events, as a real request would
         const pending: Array<() => void> = [];
         await scrollBackHideAndReturn(() => {
-          const page = {
+          const page = makeLogListResult({
             logs: [missedLog(403), missedLog(402), missedLog(401), ...sampleLogs],
             total: sampleLogs.length + 3,
             limit: 500,
             offset: 0,
-          };
+          });
           fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(
             () => new Promise((resolve) => pending.push(() => resolve(page))),
           );
@@ -643,7 +644,7 @@ describe('Console buffer and live rows', () => {
         const ret = await scrollBackHideAndReturn(() => {
           // A request on a dead connection that never answers
           vi.spyOn(logsApi, 'fetchLogs').mockImplementation(() => new Promise((resolve) => {
-            hung = () => resolve({ logs: [missedLog(501), ...sampleLogs], total: sampleLogs.length + 1, limit: 500, offset: 0 });
+            hung = () => resolve(makeLogListResult({ logs: [missedLog(501), ...sampleLogs], total: sampleLogs.length + 1, limit: 500, offset: 0 }));
           }));
         });
         await act(async () => {
@@ -659,12 +660,12 @@ describe('Console buffer and live rows', () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(SSE_HIDDEN_PAUSE_MS + 500);
         });
-        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
           logs: [missedLog(602), missedLog(601), ...sampleLogs],
           total: sampleLogs.length + 2,
           limit: 500,
           offset: 0,
-        });
+        }));
         fetchSpy.mockClear();
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
         await act(async () => {
@@ -697,12 +698,12 @@ describe('Console buffer and live rows', () => {
           // Every page is newer than the list: no page meets a listed row
           fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params: any) => {
             const offset = params.offset ?? 0;
-            return {
+            return makeLogListResult({
               logs: Array.from({ length: 500 }, (_, i) => missedLog(100000 - offset - i)),
               total: 100000,
               limit: 500,
               offset,
-            };
+            });
           });
           fetchSpy.mockClear();
         });

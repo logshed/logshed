@@ -1,8 +1,9 @@
 // The fake backend: answers the app's /api requests from in-memory data, in the browser.
 import type {
   LogEntry, LogFacetsResponse, AiDiagnosisRequest, AiDiagnosisResponse, AiConversationMessage,
-  AiDiagnosisStreamEvent, AiFollowUpStreamEvent, AlertRule, MaintenanceSchedule,
+  AiDiagnosisStreamEvent, AiFollowUpStreamEvent, AlertRule, MaintenanceSchedule, SystemSettings,
 } from '../types.ts';
+import type * as G from '../api/generated.ts';
 import { matchesSearchQuery } from '../utils/searchQuery.ts';
 import { makeHistory, makeLog } from './generator.ts';
 import * as store from './store.ts';
@@ -62,7 +63,7 @@ function messageMatcher(pattern: string, isRegex: boolean, wildcards: boolean): 
 const conversations = new Map<number, AiConversationMessage[]>();
 let nextAuditId = 1;
 let nextMessageId = 1;
-let settings: Record<string, unknown> = {
+let settings: SystemSettings = {
   ai_enabled: true,
   ai_provider: 'gemini',
   ai_model: 'gemini-flash-latest',
@@ -75,16 +76,33 @@ let settings: Record<string, unknown> = {
   // A new install's: 14 days, and a slider up to 30 (no MAX_RETENTION_DAYS)
   retention_days: 14,
   max_retention_days: 30,
+  retention_overridden: false,
+  backup_before_migration: true,
+  backup_before_migration_overridden: false,
   internal_log_level: 'INFO',
   check_for_updates: false,
   maintenance_until: null,
   ai_timeout: 60,
+  ai_thinking_level: 'low',
   app_url: 'https://demo.logshed.dev',
+  allow_private_notification_targets: true,
   enable_docker: true,
+  docker_exclude_containers: '',
   docker_source_alias: 'docker-vm',
+  trusted_proxies: '',
+  trust_docker_proxies: false,
+  cookie_secure: false,
+  syslog_max_tcp_connections: 250,
+  syslog_tcp_inactivity_timeout: 0,
+  enable_mcp: false,
+  daily_digest_enabled: false,
+  daily_digest_channel_id: null,
+  daily_digest_schedule_time: '09:00',
+  daily_digest_last_run: null,
   server_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   server_tz_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
   server_tz_offset_minutes: -new Date().getTimezoneOffset(),
+  syslog_port: 1514,
 };
 
 /** Add one new log line every 0.3 to 1.2 seconds and hand it to the open live streams. */
@@ -193,7 +211,11 @@ function facets(): LogFacetsResponse {
     apps: Object.keys(appToHosts).sort(),
     host_to_apps: asLists(hostToApps),
     app_to_hosts: asLists(appToHosts),
+    source_app_mapping: asLists(hostToApps),
     truncated: false,
+    limit: 500,
+    former_docker_aliases: [],
+    self_reported_sources: {},
   };
 }
 
@@ -213,7 +235,7 @@ function selectedLogs(ids: number[]): LogEntry[] {
   return logs.filter((l) => set.has(l.id));
 }
 
-function startConversation(result: AiDiagnosisResponse, req: AiDiagnosisRequest): AiDiagnosisResponse {
+function startConversation(result: Omit<AiDiagnosisResponse, 'audit_id'>, req: AiDiagnosisRequest): AiDiagnosisResponse {
   const auditId = nextAuditId++;
   const now = new Date().toISOString();
   conversations.set(auditId, [{
@@ -231,6 +253,11 @@ function diagnose(body: Body): AiDiagnosisResponse {
 }
 
 const nowIso = () => new Date().toISOString();
+
+/** A model in the demo's model list: no description, prices or thinking. */
+const demoModel = (id: string, name: string): G.AiModelInfo => ({
+  id, name, description: null, supports_thinking: false, is_deprecated: false, context_length: null, prompt_price: null, completion_price: null,
+});
 function found<T>(item: T | undefined): T {
   if (item === undefined) throw new DemoHttpError(404, 'Not found');
   return item;
@@ -298,10 +325,10 @@ function checkAlerts(log: LogEntry) {
     if (rule.last_triggered_at && Date.parse(log.timestamp) - Date.parse(rule.last_triggered_at) < rule.cooldown_seconds * 1000) continue;
     rule.trigger_count += 1;
     rule.last_triggered_at = log.timestamp;
-    const item = store.history.add({
+    const item = store.history.add(store.historyItem({
       rule_id: rule.id, rule_name: rule.name, channel_id: rule.channel_id, trigger_count: 1, sample_log: log.message,
       sample_log_id: log.id, ai_enrichment: false, triggered_at: log.timestamp, source_alias: log.source_alias, app_name: log.app_name,
-    });
+    }));
     // Newest first
     store.history.items.pop();
     store.history.items.unshift(item);
@@ -316,11 +343,11 @@ store.seedHistory(logs, (summary) => {
 const storage = store.storageHistory(logs.length * 40);
 
 const ROUTES: Array<[string, RegExp, Handler]> = [
-  ['GET', /^\/api\/auth\/status$/, () => ({ setup_required: false, authenticated: true })],
+  ['GET', /^\/api\/auth\/status$/, () => ({ setup_required: false, authenticated: true }) satisfies G.AuthStatusResponse],
   ['POST', /^\/api\/auth\/(login|logout|setup)$/, () => ({ status: 'ok' })],
   ['POST', /^\/api\/auth\/password$/, () => { throw notInDemo('Changing the password'); }],
-  ['GET', /^\/api\/health$/, () => ({ status: 'ok', db: 'ok', queue_depth: 0, dropped_logs: 0, udp_receive_errors: 0, ingest_rate: 1.4, loop_lag_ms: 0.4, loop_lag_p95_ms: 1.1, loop_lag_max_ms: 2.3 })],
-  ['GET', /^\/api\/system\/version$/, () => ({ current_version: DEMO_VERSION, latest_version: DEMO_VERSION, update_available: false, check_enabled: false })],
+  ['GET', /^\/api\/health$/, () => ({ status: 'ok', db: 'ok', queue_depth: 0, dropped_logs: 0, udp_receive_errors: 0, ingest_rate: 1.4, loop_lag_ms: 0.4, loop_lag_p95_ms: 1.1, loop_lag_max_ms: 2.3 }) satisfies G.HealthResponse],
+  ['GET', /^\/api\/system\/version$/, () => ({ current_version: DEMO_VERSION, latest_version: DEMO_VERSION, update_available: false, check_enabled: false, checked_at: null, repo_deprecated: false }) satisfies G.VersionResponse],
   ['GET', /^\/api\/settings$/, () => settings],
   ['POST', /^\/api\/settings$/, (_m, _q, body) => { settings = { ...settings, ...(body || {}), ai_api_key: '********' }; return { status: 'ok' }; }],
   ['GET', /^\/api\/logs$/, (_m, q) => {
@@ -329,7 +356,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const offset = Number(q.get('offset') || 0);
     const found: LogEntry[] = [];
     for (let i = logs.length - 1; i >= 0; i--) if (match(logs[i])) found.push(logs[i]);
-    return { logs: found.slice(offset, offset + limit), total: found.length, limit, offset, total_capped: false };
+    return { logs: found.slice(offset, offset + limit), total: found.length, limit, offset, total_capped: false } satisfies G.LogListResponse;
   }],
   ['GET', /^\/api\/logs\/facets$/, () => facets()],
   ['GET', /^\/api\/logs\/histogram$/, (_m, q) => demoHistogram(q)],
@@ -338,13 +365,13 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/logs\/delete(\/preview)?$/, () => { throw notInDemo('Deleting logs'); }],
   ['POST', /^\/api\/logs\/export$/, () => { throw notInDemo('Downloading logs'); }],
   ['GET', /^\/api\/ai\/models$/, () => ({
-    provider: settings.ai_provider, has_api_key: true, is_live: false, cached_at: null,
+    provider: settings.ai_provider, has_api_key: true, is_live: false, cached_at: null, error: null,
     models: [
-      { id: 'gemini-flash-latest', name: 'Gemini Flash (latest)' },
-      { id: 'gemini-flash-lite-latest', name: 'Gemini Flash-Lite (latest)' },
-      { id: 'gemini-pro-latest', name: 'Gemini Pro (latest)' },
+      demoModel('gemini-flash-latest', 'Gemini Flash (latest)'),
+      demoModel('gemini-flash-lite-latest', 'Gemini Flash-Lite (latest)'),
+      demoModel('gemini-pro-latest', 'Gemini Pro (latest)'),
     ],
-  })],
+  }) satisfies G.AiModelsResponse],
   ['POST', /^\/api\/ai\/models\/refresh$/, () => { throw notInDemo('Refreshing the model list'); }],
   ['POST', /^\/api\/ai\/preview$/, (_m, _q, body) => {
     const chosen = selectedLogs((body?.log_ids as number[]) || []);
@@ -356,12 +383,12 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       log_count: chosen.length, source_alias: chosen[0]?.source_alias || '', app_name: chosen[0]?.app_name || '',
       system_prompt: 'You are a homelab systems expert. Explain what went wrong, the likely root cause and how to fix it.',
       ai_enabled: true, has_ai_api_key: true,
-    };
+    } satisfies G.AiPreviewResponse;
   }],
   ['POST', /^\/api\/ai\/diagnose$/, (_m, _q, body) => diagnose(body)],
   ['GET', /^\/api\/ai\/audit\/(\d+)\/messages$/, (m) => {
     const messages = conversations.get(Number(m[1])) || [];
-    return { audit_id: Number(m[1]), messages, turn_count: Math.floor(messages.length / 2), max_turns: 10 };
+    return { audit_id: Number(m[1]), messages, turn_count: Math.floor(messages.length / 2), max_turns: 10 } satisfies G.AiConversationHistoryResponse;
   }],
   ['POST', /^\/api\/ai\/audit\/(\d+)\/follow-up$/, () => { throw notInDemo('A follow-up without streaming'); }],
   ['DELETE', /^\/api\/ai\/audit\/(\d+)\/messages$/, (m) => { conversations.set(Number(m[1]), (conversations.get(Number(m[1])) || []).slice(0, 1)); return { status: 'ok' }; }],
@@ -389,9 +416,9 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   }],
   ['POST', /^\/api\/alerts\/test$/, (_m, _q, b) => {
     try {
-      return { matched: new RegExp(String(b?.match_pattern || ''), 'i').test(String(b?.sample_log || b?.test_message || '')), extracted_ip: null, error: null };
+      return { matched: new RegExp(String(b?.match_pattern || ''), 'i').test(String(b?.sample_log || b?.test_message || '')), extracted_ip: null, error: null } satisfies G.AlertTestResponse;
     } catch (e) {
-      return { matched: false, error: String((e as Error).message) };
+      return { matched: false, extracted_ip: null, error: String((e as Error).message) } satisfies G.AlertTestResponse;
     }
   }],
   ['POST', /^\/api\/alerts\/preview$/, (_m, _q, b) => {
@@ -411,7 +438,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const items = store.history.items.filter((h) => !ruleId || h.rule_id === Number(ruleId));
     const limit = Number(q.get('limit') || 50);
     const offset = Number(q.get('offset') || 0);
-    return { items: items.slice(offset, offset + limit), total: items.length, limit, offset };
+    return { items: items.slice(offset, offset + limit), total: items.length, limit, offset } satisfies G.AlertHistoryListResponse;
   }],
   ['GET', /^\/api\/alerts\/history\/(\d+)$/, (m) => found(store.history.get(Number(m[1])))],
   ['DELETE', /^\/api\/alerts\/history\/(\d+)$/, (m) => { store.history.remove(Number(m[1])); return { status: 'ok' }; }],
@@ -462,9 +489,9 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const pattern = String(b?.message_pattern || '');
     const sample = String(b?.sample_message || b?.test_message || b?.message || '');
     try {
-      return { matched: b?.is_regex ? new RegExp(pattern).test(sample) : sample.toLowerCase().includes(pattern.toLowerCase()), error: null };
+      return { matched: b?.is_regex ? new RegExp(pattern).test(sample) : sample.toLowerCase().includes(pattern.toLowerCase()), error: null } satisfies G.DropRuleTestResponse;
     } catch (e) {
-      return { matched: false, error: String((e as Error).message) };
+      return { matched: false, error: String((e as Error).message) } satisfies G.DropRuleTestResponse;
     }
   }],
   ['POST', /^\/api\/drop-rules\/preview$/, (_m, _q, b) => {
@@ -491,7 +518,8 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   // Last seen a few seconds ago, worked out per request so the demo's times stay current
   ['GET', /^\/api\/docker\/hosts$/, () => store.dockerHosts.items.map((h) => ({ ...h, last_seen: h.is_connected ? secondsAgo(2) : null }))],
   ...crud('/api/docker/hosts', store.dockerHosts, (b) => ({
-    name: '', url: '', source_alias: '', enabled: true, tls_enabled: false, exclude_containers: '', ...b,
+    name: '', url: '', source_alias: '', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false,
+    verify_hostname: true, exclude_containers: '', ...b,
     created_at: nowIso(), updated_at: nowIso(), is_connected: false, active_containers: 0, last_error: 'The demo cannot connect to Docker hosts.', last_activity: null, latency_ms: null,
   })),
   ['POST', /^\/api\/docker\/hosts\/test$/, () => { throw notInDemo('Testing a Docker connection'); }],
@@ -501,10 +529,10 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const hosts = [['docker-vm', 41_200], ['opnsense', 18_950], ['pve-node1', 7_400], ['truenas', 5_120], ['pihole', 3_870]];
     const apps = [['filterlog', 16_300], ['nginx', 12_800], ['traefik', 9_950], ['pvedaemon', 4_200], ['smartd', 1_150]];
     const row = ([name, count]: (string | number)[]) => ({ name: String(name), count: Number(count) });
-    return { as_of: new Date(now - 2 * 60_000).toISOString(), since, total: 81_430, hosts: hosts.map(row), apps: apps.map(row) };
+    return { as_of: new Date(now - 2 * 60_000).toISOString(), since, total: 81_430, hosts: hosts.map(row), apps: apps.map(row) } satisfies G.TopSourcesResponse;
   }],
   // The demo's devices all have aliases, so none is shown by a name it reported itself
-  ['GET', /^\/api\/aliases\/self-reported$/, () => ({ hosts: [], truncated: false, limit: 200 })],
+  ['GET', /^\/api\/aliases\/self-reported$/, () => ({ hosts: [], truncated: false, limit: 200 }) satisfies G.SelfReportedHostsResponse],
   ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({ ...a, last_seen: secondsAgo(3 + i * 11) }))],
   ['POST', /^\/api\/aliases$/, (_m, _q, b) => {
     const entry = { ip: String(b?.ip || ''), alias: String(b?.alias || ''), notes: (b?.notes as string) ?? null, created_at: nowIso() };
@@ -528,25 +556,33 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const dayBytes = logFiles.reduce((sum, f) => sum + f.size_bytes, 0);
     return {
       db_size_bytes: dayBytes + 24e6, main_db_size_bytes: 24e6, day_files_size_bytes: dayBytes, log_files: logFiles,
-      retention_days: days, disk_free_bytes: 394e9, disk_total_bytes: 1e12, total_logs_count: count, history: storage,
-    };
+      retention_days: days, disk_free_bytes: 394e9, disk_total_bytes: 1e12, total_logs_count: count, backups_size_bytes: 0,
+      backups_count: 0, history: storage,
+    } satisfies G.StorageOverviewResponse;
   }],
   ['GET', /^\/api\/maintenance\/prune\/preview$/, (_m, q) => ({
     retention_days: Number(q.get('retention_days') || settings.retention_days),
     cutoff: new Date(Date.now() - Number(q.get('retention_days') || settings.retention_days) * 86400_000).toISOString(),
     logs: 0, history_alerts: 0, history_on_demand: 0, history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0,
     last_cleanup_at: new Date(Date.now() - 5 * 3600_000).toISOString(), next_cleanup_at: new Date(Date.now() + 19 * 3600_000).toISOString(),
-  })],
+  }) satisfies G.PrunePreviewResponse],
   ['POST', /^\/api\/(maintenance\/prune|system\/vacuum)$/, () => { throw notInDemo('Database maintenance'); }],
   // No archives: a download link would leave the demo for a file it cannot serve
-  ['GET', /^\/api\/system\/backups$/, () => ({ backups: [], total_size_bytes: 0 })],
-  ['GET', /^\/api\/system\/backups\/current$/, () => ({ state: 'idle', done: 0, total: 0 })],
+  ['GET', /^\/api\/system\/backups$/, () => ({ backups: [], total_size_bytes: 0 }) satisfies G.BackupListResponse],
+  ['GET', /^\/api\/system\/backups\/current$/, () => ({
+    state: 'idle', stage: null, done: 0, total: 0, filename: null, size_bytes: null, error: null, started_at: null, finished_at: null,
+  }) satisfies G.BackupJobResponse],
   ['POST', /^\/api\/system\/backups$/, () => { throw notInDemo('Database backups'); }],
   ['DELETE', /^\/api\/system\/backups\/.+$/, () => { throw notInDemo('Database backups'); }],
   ['POST', /^\/api\/config\/export$/, () => { throw notInDemo('Configuration export'); }],
   ['POST', /^\/api\/config\/import\/preview$/, () => { throw notInDemo('Configuration import'); }],
   ['POST', /^\/api\/config\/import$/, () => { throw notInDemo('Configuration import'); }],
-  ['GET', /^\/api\/system\/recovery$/, () => ({ status: 'ready', backup_available: false })],
+  ['GET', /^\/api\/system\/recovery$/, () => ({
+    status: 'ready', app_version: DEMO_VERSION, stage: null, from_schema: null, target_schema: null, current_schema: null,
+    from_release: null, target_release: null, current_release: null, failed_at: null, error: null, backup_filename: null,
+    backup_available: false, disk_free_bytes: null, disk_total_bytes: null, database_size_bytes: null, backup_needed_bytes: null,
+    backup_floor_bytes: null, server_timezone: settings.server_timezone,
+  }) satisfies G.RecoveryResponse],
 ];
 
 /** Whether the demo answers this method and path (used by the drift test). */

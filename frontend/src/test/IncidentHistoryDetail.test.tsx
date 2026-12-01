@@ -7,10 +7,11 @@ import * as settingsApi from '../api/settings.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { buildFullEnvelope } from '../utils/aiPrompt.ts';
 import { setBrowserTimeZone } from './browserTimeZone.ts';
+import { makeAlertHistoryItem } from './apiFixtures.ts';
 
 describe('IncidentHistoryDetail Component', () => {
   it('renders daily digest and hides link to LogShed from history view', () => {
-    const digestItem: AlertHistoryItem = {
+    const digestItem: AlertHistoryItem = makeAlertHistoryItem({
       id: 1,
       rule_id: null,
       rule_name: 'Daily Digest',
@@ -32,7 +33,7 @@ describe('IncidentHistoryDetail Component', () => {
       ai_model: null,
       ai_audit_id: null,
       triggered_at: '2026-10-06T14:38:53Z',
-    };
+    });
 
     render(<IncidentHistoryDetail item={digestItem} channelName="Homelab Discord" />);
 
@@ -51,7 +52,7 @@ describe('IncidentHistoryDetail Component', () => {
   });
 
   it('renders standard alert rule summary without modifying markdown links', () => {
-    const alertItem: AlertHistoryItem = {
+    const alertItem: AlertHistoryItem = makeAlertHistoryItem({
       id: 2,
       rule_id: 5,
       rule_name: 'Database Connection Failures',
@@ -63,7 +64,7 @@ describe('IncidentHistoryDetail Component', () => {
       ai_model: null,
       ai_audit_id: null,
       triggered_at: '2026-10-06T14:38:53Z',
-    };
+    });
 
     render(<IncidentHistoryDetail item={alertItem} channelName="Homelab Discord" />);
 
@@ -76,7 +77,7 @@ describe('IncidentHistoryDetail Component', () => {
 });
 
 describe('IncidentHistoryDetail "Inspect in Console"', () => {
-  const ruleAlert: AlertHistoryItem = {
+  const ruleAlert: AlertHistoryItem = makeAlertHistoryItem({
     id: 3,
     rule_id: 7,
     rule_name: 'Disk errors',
@@ -90,7 +91,7 @@ describe('IncidentHistoryDetail "Inspect in Console"', () => {
     triggered_at: '2026-10-13T10:00:00Z',
     source_alias: 'nas-01',
     app_name: 'kernel',
-  };
+  });
 
   const paramsOf = (el: HTMLElement) => new URL(el.getAttribute('href') || '', 'http://localhost').searchParams;
 
@@ -210,7 +211,7 @@ describe('IncidentHistoryDetail copy buttons', () => {
     vi.restoreAllMocks();
   });
 
-  const item: AlertHistoryItem = {
+  const item: AlertHistoryItem = makeAlertHistoryItem({
     id: 7,
     rule_id: 3,
     rule_name: 'Disk errors',
@@ -224,7 +225,7 @@ describe('IncidentHistoryDetail copy buttons', () => {
     triggered_at: '2026-10-06T14:38:53Z',
     prompt_sent: 'Analyse these logs',
     system_prompt: 'You are a log analyst.',
-  };
+  });
 
   it('copies the triggering log, and the prompt in the view that is shown', async () => {
     const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);

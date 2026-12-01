@@ -11,6 +11,7 @@ import * as tokensApi from '../api/tokens.ts';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeAiModelInfo, makeAiModelsResponse, makeSettingsUpdateResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
 
 const mockLogout = vi.fn();
 vi.mock('../context/AuthContext.tsx', () => ({
@@ -26,13 +27,14 @@ describe('SettingsPanel Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.history.pushState(null, '', '/settings');
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.1.0-beta.3',
       latest_version: '1.0.0',
       update_available: false,
       checked_at: 1700000000.0,
-    });
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    }));
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -40,28 +42,28 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true },
-        { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true },
-        { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true },
-        { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', supports_thinking: false },
-        { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', supports_thinking: false },
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', supports_thinking: false }),
+        makeAiModelInfo({ id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', supports_thinking: false }),
       ],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
     vi.spyOn(notifApi, 'fetchNotificationChannels').mockResolvedValue([]);
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
   });
 
   it('renders AI System Instructions card, allows editing and saving ai_system_prompt', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -129,7 +131,8 @@ describe('SettingsPanel Component', () => {
   });
 
   it('displays Reset to Default immediately on load when settings contain a custom system prompt', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -138,7 +141,7 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
     render(<SettingsPanel />);
 
@@ -176,8 +179,9 @@ describe('SettingsPanel Component', () => {
   });
 
   it('keeps Save button hidden on initial load with masked API key, activates on edit, and shows inline feedback on save', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -185,7 +189,7 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
     render(<SettingsPanel />);
 
@@ -259,9 +263,11 @@ describe('SettingsPanel Component', () => {
   });
 
   it('loads with OpenRouter saved as the provider: its key, model and fallbacks, and no error', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'openrouter',
       ai_model: 'openai/gpt-6-luna',
+      ai_fallback_models: 'google/gemini-3.7-flash',
       ai_api_key: '********',
       ai_base_url: null,
       retention_days: 14,
@@ -276,17 +282,17 @@ describe('SettingsPanel Component', () => {
           ai_base_url: null,
         },
       },
-    });
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    }));
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'openrouter',
       models: [
-        { id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, context_length: 1050000, prompt_price: 0.1, completion_price: 0.5 },
-        { id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true },
+        makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, context_length: 1050000, prompt_price: 0.1, completion_price: 0.5 }),
+        makeAiModelInfo({ id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
       ],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
     render(<SettingsPanel />);
 
     await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toBe('openai/gpt-6-luna [Reasoning]'));
@@ -298,33 +304,33 @@ describe('SettingsPanel Component', () => {
   });
 
   it('OpenRouter has no base URL field and shows each model with its price and context size', async () => {
-    vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => ({
+    vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
       provider: provider ?? 'gemini',
       models:
         provider === 'openrouter'
           ? [
-              {
+              makeAiModelInfo({
                 id: 'google/gemini-3.7-flash',
                 name: 'Google: Gemini 3.7 Flash',
                 supports_thinking: true,
                 context_length: 1048576,
                 prompt_price: 0.75,
                 completion_price: 3.75,
-              },
-              {
+              }),
+              makeAiModelInfo({
                 id: 'meta-llama/llama-4-scout:free',
                 name: 'Meta: Llama 4 Scout (free)',
                 supports_thinking: false,
                 context_length: 128000,
                 prompt_price: 0,
                 completion_price: 0,
-              },
+              }),
             ]
-          : [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    }));
+    })));
     render(<SettingsPanel />);
     await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toMatch(/gemini-3.7-flash/i));
 
@@ -345,7 +351,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('shows the AI notices and the encryption label in the interface font, not monospace', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'openrouter',
       ai_model: 'google/gemini-3.7-flash',
       ai_api_key: '',
@@ -354,7 +360,7 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: false,
-    });
+    }));
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
       provider: 'openrouter', models: [], has_api_key: false, cached_at: null, is_live: false,
       error: 'No API key configured for OpenRouter.',
@@ -397,7 +403,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders internal log severity dropdown, marks form dirty on change, and saves internal_log_level', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -424,7 +430,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders and updates fallback models setting', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -459,7 +465,8 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders configured fallback models with proper ordinal badges (1st, 2nd, 3rd)', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_fallback_models: 'gemini-2.5-flash, gemini-2.5-pro, gemini-1.5-flash',
@@ -468,7 +475,7 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
     render(<SettingsPanel />);
 
@@ -480,7 +487,8 @@ describe('SettingsPanel Component', () => {
   });
 
   it('swaps the first fallback with the primary model when its up arrow is clicked', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_fallback_models: 'gemini-2.5-flash, gemini-2.5-pro',
@@ -489,8 +497,8 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    }));
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -515,7 +523,8 @@ describe('SettingsPanel Component', () => {
   });
 
   it('filters out fallback models from primary model dropdown and auto-prunes fallback if selected as primary', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      ai_enabled: true,
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_fallback_models: 'gemini-2.5-flash',
@@ -524,7 +533,7 @@ describe('SettingsPanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
     render(<SettingsPanel />);
 
@@ -557,7 +566,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders sticky floating bar when dirty, and saves settings', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -761,13 +770,13 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders App update available notice in About section when newer GHCR version exists', async () => {
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.1.0-beta.3',
       latest_version: '1.2.0',
       update_available: true,
       check_enabled: true,
       checked_at: 1700000000.0,
-    });
+    }));
 
     render(<SettingsPanel initialSubTab="app" />);
 
@@ -803,13 +812,13 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders Update checks are disabled in About section when check_enabled is false', async () => {
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.1.0-beta.3',
       latest_version: '1.2.0',
       update_available: true,
       check_enabled: false,
       checked_at: 1700000000.0,
-    });
+    }));
 
     render(<SettingsPanel initialSubTab="app" />);
 
@@ -822,7 +831,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('allows toggling check_for_updates setting and saving it', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<SettingsPanel />);
 
@@ -935,7 +944,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('asks before leaving the API & MCP tab with an unsaved MCP switch', async () => {
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       render(<SettingsPanel initialSubTab="tokens" onDirtyChange={onDirtyChange} />);
       fireEvent.click(await screen.findByLabelText('Enable Model Context Protocol'));
@@ -999,7 +1008,7 @@ describe('SettingsPanel Component', () => {
 
   describe('AI Enablement Toggle and Section Visibility', () => {
     it('hides AI configuration fields and displays advisory notice when ai_enabled is false', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: false,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
@@ -1008,7 +1017,7 @@ describe('SettingsPanel Component', () => {
         retention_days: 14,
         max_retention_days: 30,
         has_ai_api_key: false,
-      });
+      }));
 
       render(<SettingsPanel />);
 
@@ -1031,7 +1040,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('toggles AI enablement, reveals fields when checked, and saves ai_enabled setting', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: false,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
@@ -1040,8 +1049,8 @@ describe('SettingsPanel Component', () => {
         retention_days: 14,
         max_retention_days: 30,
         has_ai_api_key: false,
-      });
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      }));
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
       render(<SettingsPanel />);
 
@@ -1076,7 +1085,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('allows editing daily digest settings and saving via the sticky Save Changes button', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
@@ -1088,7 +1097,7 @@ describe('SettingsPanel Component', () => {
         daily_digest_enabled: false,
         daily_digest_channel_id: null,
         daily_digest_schedule_time: '09:00',
-      });
+      }));
       vi.spyOn(notifApi, 'fetchNotificationChannels').mockResolvedValue([
         {
           id: 1,
@@ -1099,7 +1108,7 @@ describe('SettingsPanel Component', () => {
           updated_at: '2026-09-18T12:00:00Z',
         },
       ]);
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
       render(<SettingsPanel />);
 
@@ -1138,7 +1147,7 @@ describe('SettingsPanel Component', () => {
 
   describe('AI Provider State Preservation and Key Management', () => {
     it('shows empty API key and placeholder when switching to an unconfigured provider, and restores previous provider state when switching back', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
@@ -1163,25 +1172,25 @@ describe('SettingsPanel Component', () => {
             ai_base_url: null,
           },
         },
-      });
+      }));
 
       vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => {
         if (provider === 'openai') {
-          return {
+          return makeAiModelsResponse({
             provider: 'openai',
             models: [],
             has_api_key: false,
             cached_at: null,
             is_live: true,
-          };
+          });
         }
-        return {
+        return makeAiModelsResponse({
           provider: 'gemini',
-          models: [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+          models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
           has_api_key: true,
           cached_at: null,
           is_live: true,
-        };
+        });
       });
 
       render(<SettingsPanel />);
@@ -1218,7 +1227,7 @@ describe('SettingsPanel Component', () => {
     });
 
     describe('a save sends only what changed', () => {
-      const twoProviders: settingsApi.SettingsResponseData = {
+      const twoProviders: settingsApi.SettingsResponseData = makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
@@ -1231,21 +1240,21 @@ describe('SettingsPanel Component', () => {
           gemini: { has_api_key: true, ai_api_key: '********', ai_model: 'gemini-3.7-flash', ai_fallback_models: 'gemini-2.5-flash', ai_base_url: null },
           openai: { has_api_key: false, ai_api_key: '', ai_model: 'gpt-4o', ai_fallback_models: '', ai_base_url: null },
         },
-      };
+      });
 
       beforeEach(() => {
         vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviders);
-        vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => ({
+        vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
           provider: provider ?? 'gemini',
           models: [],
           has_api_key: provider === 'gemini',
           cached_at: null,
           is_live: true,
-        }));
+        })));
       });
 
       it('a provider switch sends the new provider with its fields, so the single stored values follow it', async () => {
-        const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+        const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
         render(<SettingsPanel />);
         await waitFor(() => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1264,7 +1273,7 @@ describe('SettingsPanel Component', () => {
       });
 
       it('an edit to a provider that is not selected goes in its own entry, with that field only', async () => {
-        const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+        const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
         render(<SettingsPanel />);
         await waitFor(() => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1283,8 +1292,9 @@ describe('SettingsPanel Component', () => {
     });
 
     it('clearing the API key and leaving the field only marks the form dirty; Save then clears the stored key', async () => {
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+        ai_enabled: true,
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
         ai_api_key: '********',
@@ -1292,7 +1302,7 @@ describe('SettingsPanel Component', () => {
         retention_days: 14,
         max_retention_days: 30,
         has_ai_api_key: true,
-      });
+      }));
 
       render(<SettingsPanel />);
 
@@ -1316,7 +1326,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('refreshes models with unsaved API key when Refresh Models button is clicked', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'openai',
         ai_model: 'gpt-4o',
@@ -1325,15 +1335,15 @@ describe('SettingsPanel Component', () => {
         retention_days: 14,
         max_retention_days: 30,
         has_ai_api_key: false,
-      });
+      }));
 
-      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
         provider: 'openai',
         models: [],
         has_api_key: false,
         cached_at: null,
         is_live: true,
-      });
+      }));
 
       render(<SettingsPanel />);
 
@@ -1354,7 +1364,7 @@ describe('SettingsPanel Component', () => {
   });
 
   describe('dirty tracking and save handling', () => {
-    const keylessCompatSettings = {
+    const keylessCompatSettings = makeSystemSettings({
       ai_enabled: true,
       ai_provider: 'openai_compatible' as const,
       ai_model: 'llama3.2',
@@ -1373,9 +1383,9 @@ describe('SettingsPanel Component', () => {
           ai_base_url: 'http://ollama.lan:11434/v1',
         },
       },
-    };
+    });
 
-    const twoProviderSettings = {
+    const twoProviderSettings = makeSystemSettings({
       ai_enabled: true,
       ai_provider: 'gemini' as const,
       ai_model: 'gemini-3.7-flash',
@@ -1401,16 +1411,16 @@ describe('SettingsPanel Component', () => {
           ai_base_url: null,
         },
       },
-    };
+    });
 
     beforeEach(() => {
-      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
         provider: 'openai_compatible',
         models: [],
         has_api_key: true,
         cached_at: null,
         is_live: true,
-      });
+      }));
     });
 
     it('a keyless OpenAI-compatible provider loads clean (no save bar, no unload prompt)', async () => {
@@ -1431,7 +1441,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('an OpenAI-compatible provider with a stored key loads clean, and typing a new key makes it dirty', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ...keylessCompatSettings,
         ai_api_key: '********',
         ai_providers_config: {
@@ -1440,7 +1450,7 @@ describe('SettingsPanel Component', () => {
             ai_api_key: '********',
           },
         },
-      });
+      }));
       render(<SettingsPanel />);
 
       await waitFor(() => {
@@ -1503,7 +1513,7 @@ describe('SettingsPanel Component', () => {
 
     it('emptying the base URL saves an empty string instead of null', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       render(<SettingsPanel />);
 
       await waitFor(() => {
@@ -1543,7 +1553,7 @@ describe('SettingsPanel Component', () => {
 
     it('clearing the API key and leaving the field is a pending change that keeps other edits', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       render(<SettingsPanel />);
 
       await waitFor(() => {
@@ -1570,13 +1580,13 @@ describe('SettingsPanel Component', () => {
 
     it('editing a non-active provider counts as an unsaved change', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
-      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+      vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
         provider: 'gemini',
         models: [],
         has_api_key: true,
         cached_at: null,
         is_live: true,
-      });
+      }));
       render(<SettingsPanel />);
 
       await waitFor(() => {
@@ -1626,7 +1636,7 @@ describe('SettingsPanel Component', () => {
   });
 
   describe('App tab edits survive other sub-tabs', () => {
-    const mcpSettings = {
+    const mcpSettings = makeSystemSettings({
       ai_enabled: true,
       ai_provider: 'gemini' as const,
       ai_model: 'gemini-3.7-flash',
@@ -1637,11 +1647,11 @@ describe('SettingsPanel Component', () => {
       max_retention_days: 30,
       has_ai_api_key: true,
       enable_mcp: false,
-    };
+    });
 
     it('keeps reporting dirty on other sub-tabs and keeps the edit after a save made there', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(mcpSettings);
-      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       render(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
@@ -1665,7 +1675,7 @@ describe('SettingsPanel Component', () => {
       expect(event.defaultPrevented).toBe(true);
 
       // A save made on this tab must not wipe the App tab edit
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ ...mcpSettings, enable_mcp: true });
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ ...mcpSettings, enable_mcp: true }));
       fireEvent.click(screen.getByLabelText('Enable Model Context Protocol'));
       fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
       await waitFor(() => {
@@ -1682,7 +1692,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('Advanced edits are reported as dirty and saved through saveTriggerRef', async () => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ...mcpSettings,
         ai_timeout: 45,
         ai_thinking_level: 'low',
@@ -1690,8 +1700,8 @@ describe('SettingsPanel Component', () => {
         trusted_proxies: '',
         syslog_max_tcp_connections: 250,
         syslog_tcp_inactivity_timeout: 0,
-      });
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      }));
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       const saveTriggerRef = { current: null } as React.MutableRefObject<(() => Promise<boolean>) | null>;
       render(<SettingsPanel onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />);

@@ -106,36 +106,56 @@ export const tokens = new Collection<ApiToken>([
   { id: 2, name: 'Claude (MCP)', token_prefix: 'lsk_b72c', scopes: ['logs:read', 'system:read', 'alerts:read'], created_at: ago(14 * DAY), expires_at: ago(-76 * DAY), last_used_at: ago(3 * 60), created_by: 'admin' },
 ]);
 
-export const dockerHosts = new Collection<DockerEndpoint>([
-  { id: 1, name: 'docker-vm', url: 'tcp://docker-proxy:2375', source_alias: 'docker-vm', enabled: true, tls_enabled: false, verify_hostname: true, exclude_containers: 'logshed', created_at: ago(40 * DAY), updated_at: ago(40 * DAY), is_connected: true, active_containers: 9, last_error: null, last_activity: ago(0), latency_ms: 3 },
+// Last seen is worked out per request
+export const dockerHosts = new Collection<Omit<DockerEndpoint, 'last_seen'>>([
+  { id: 1, name: 'docker-vm', url: 'tcp://docker-proxy:2375', source_alias: 'docker-vm', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: 'logshed', created_at: ago(40 * DAY), updated_at: ago(40 * DAY), is_connected: true, active_containers: 9, last_error: null, last_activity: ago(0), latency_ms: 3 },
 ]);
 
 const hostNotes: Record<string, string> = {
   'pve-node1': 'Proxmox, rack shelf 1', 'pve-node2': 'Proxmox, runs the backups', truenas: 'NAS, pool tank (4 x 8 TB RAIDZ1)',
   opnsense: 'Router and firewall', 'core-switch': '24-port managed switch', homeassistant: 'HA OS on a NUC', ups: 'APC 1500VA via NUT',
 };
-export let aliases: HostAlias[] = DEMO_HOSTS
+// Last seen is worked out per request
+type StoredAlias = Omit<HostAlias, 'last_seen'>;
+export let aliases: StoredAlias[] = DEMO_HOSTS
   .filter((h) => h.alias !== 'docker-vm')
   .map((h) => ({ ip: h.ip, alias: h.alias, notes: hostNotes[h.alias] ?? null, created_at: ago(40 * DAY) }));
-export function setAliases(next: HostAlias[]) { aliases = next; }
+export function setAliases(next: StoredAlias[]) { aliases = next; }
 
 export const schedules: MaintenanceSchedule[] = [
-  { id: 'sched-1', name: 'Sunday updates', enabled: true, recurrence: 'weekly', day_of_week: 6, start_time: '03:00', duration_minutes: 60, is_active: false },
+  {
+    id: 'sched-1', name: 'Sunday updates', enabled: true, recurrence: 'weekly', day_of_week: 6, day_of_month: null, start_time: '03:00',
+    duration_minutes: 60, is_active: false, next_run: null, log_handling: 'silence_alerts', target_app: null, target_host: null,
+  },
 ];
 export const sessions: MaintenanceSessionDetail[] = [];
 
 export const history = new Collection<AlertHistoryItem>([]);
+
+/** A history entry with the fields the server sends empty for a plain alert. */
+export function historyItem(
+  fields: Pick<AlertHistoryItem, 'rule_id' | 'rule_name' | 'channel_id' | 'trigger_count' | 'triggered_at'> & Partial<AlertHistoryItem>,
+): Omit<AlertHistoryItem, 'id'> {
+  return {
+    sample_log: null, sample_log_id: null, incident_summary: null, ai_enrichment: false, ai_model: null, ai_audit_id: null,
+    tokens_in: null, tokens_out: null, tokens_thoughts: null, tokens_used: null, prompt_sent: null, system_prompt: null,
+    response_text: null, source_alias: null, app_name: null, user_context: null, maintenance_session_id: null,
+    maintenance_type: null, maintenance_started_at: null, maintenance_ended_at: null, maintenance_end_reason: null,
+    maintenance_trigger: null, maintenance_target_app: null, maintenance_target_host: null, maintenance_dropped_count: null,
+    ...fields,
+  };
+}
 
 /** Alert history for the incidents already in the log backfill, and counts on their rules. */
 export function seedHistory(logs: LogEntry[], recordAnalysis: (summary: string) => number) {
   const fired = (rule: AlertRule, log: LogEntry, extra: Partial<AlertHistoryItem> = {}) => {
     rule.trigger_count += 1;
     rule.last_triggered_at = log.timestamp;
-    history.add({
+    history.add(historyItem({
       rule_id: rule.id, rule_name: rule.name, channel_id: rule.channel_id, trigger_count: 1,
       sample_log: log.message, sample_log_id: log.id, ai_enrichment: false, triggered_at: log.timestamp,
       source_alias: log.source_alias, app_name: log.app_name, ...extra,
-    });
+    }));
   };
   for (const log of logs) {
     for (const rule of alertRules.items) {

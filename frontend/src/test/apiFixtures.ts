@@ -1,0 +1,188 @@
+// Complete API objects for tests. Each builder returns every field the server sends, with neutral
+// values (null, empty, zero, false), plus the fields a test passes. A field the backend adds,
+// renames or retypes then fails `tsc` here once, rather than in each test that mocks a response.
+import type {
+  AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
+  AlertRule, AlertTestResponse, LogContextResponse, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, DailyDigestRunResponse, DockerEndpoint,
+  DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
+  MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
+  UpgradeStatus, VersionInfo,
+} from '../types.ts';
+import type { UpdateSettingsResponse as SettingsUpdateResponse } from '../api/settings.ts';
+import type { LogListResult } from '../api/logs.ts';
+import type { ConfigPlanItem } from '../api/config.ts';
+
+export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateResponse> = {}): SettingsUpdateResponse => ({
+  status: 'ok', detail: null, ai_api_key_cleared: false, ai_api_key_cleared_providers: [],
+  ...fields,
+});
+
+export const makeAiModelInfo = (fields: Partial<AiModelInfo> = {}): AiModelInfo => ({
+  id: '', name: '', description: null, supports_thinking: false, is_deprecated: false, context_length: null, prompt_price: null, completion_price: null,
+  ...fields,
+});
+
+export const makeAlertHistoryItem = (fields: Partial<AlertHistoryItem> = {}): AlertHistoryItem => ({
+  id: 1, rule_id: null, rule_name: '', channel_id: null, trigger_count: 1, sample_log: null, sample_log_id: null, incident_summary: null, ai_enrichment: false, ai_model: null, ai_audit_id: null, triggered_at: '', tokens_in: null, tokens_out: null, tokens_thoughts: null, tokens_used: null, prompt_sent: null, system_prompt: null, response_text: null, source_alias: null, app_name: null, user_context: null, maintenance_session_id: null, maintenance_type: null, maintenance_started_at: null, maintenance_ended_at: null, maintenance_end_reason: null, maintenance_trigger: null, maintenance_target_app: null, maintenance_target_host: null, maintenance_dropped_count: null,
+  ...fields,
+});
+
+export const makeDropRule = (fields: Partial<DropRule> = {}): DropRule => ({
+  id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '',
+  ...fields,
+});
+
+export const makeAiPreviewResponse = (fields: Partial<AiPreviewResponse> = {}): AiPreviewResponse => ({
+  redacted_prompt: '', estimated_tokens: 0, provider: '', model: '', fallback_models: [], log_count: 0, source_alias: '', app_name: '', system_prompt: '', ai_enabled: true, has_ai_api_key: true,
+  ...fields,
+});
+
+export const makeDockerEndpoint = (fields: Partial<DockerEndpoint> = {}): DockerEndpoint => ({
+  id: 1, name: '', url: '', source_alias: '', enabled: false, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: '', created_at: '', updated_at: '', is_connected: false, active_containers: 0, last_error: null, last_activity: null, latency_ms: null, last_seen: null,
+  ...fields,
+});
+
+export const makeHostAlias = (fields: Partial<HostAlias> = {}): HostAlias => ({
+  ip: '', alias: '', notes: null, created_at: '', last_seen: null,
+  ...fields,
+});
+
+export const makeMaintenanceSchedule = (fields: Partial<MaintenanceSchedule> = {}): MaintenanceSchedule => ({
+  id: '', name: '', enabled: true, recurrence: 'weekly', start_time: '02:00', duration_minutes: 60, day_of_week: 0, day_of_month: 1, is_active: false, next_run: null, log_handling: 'silence_alerts', target_app: null, target_host: null,
+  ...fields,
+});
+
+export const makeVersionInfo = (fields: Partial<VersionInfo> = {}): VersionInfo => ({
+  current_version: '', latest_version: null, update_available: false, check_enabled: true, checked_at: null, repo_deprecated: false,
+  ...fields,
+});
+
+export const makeMaintenanceWindowResponse = (fields: Partial<MaintenanceWindowResponse> = {}): MaintenanceWindowResponse => ({
+  active: false, until: null, reason: null, schedule_name: null, on_demand_until: null, schedules: [], server_time: null, server_timezone: null, remaining_seconds: 0, active_sessions_count: 0, sessions: [], log_handling: 'silence_alerts', silences_all_alerts: false,
+  ...fields,
+});
+
+export const makeDockerEndpointTestResult = (fields: Partial<DockerEndpointTestResult> = {}): DockerEndpointTestResult => ({
+  success: false, version: null, latency_ms: null, error: null,
+  ...fields,
+});
+
+export const makeAlertRule = (fields: Partial<AlertRule> = {}): AlertRule => ({
+  id: 1, name: '', rule_type: 'threshold', channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, trigger_count: 0, display_order: 0, last_triggered_at: null, suppress_until: null, created_at: '',
+  ...fields,
+});
+
+export const makeAlertTestResponse = (fields: Partial<AlertTestResponse> = {}): AlertTestResponse => ({
+  matched: false, extracted_ip: null, error: null,
+  ...fields,
+});
+
+export const makeStorageMetricsResponse = (fields: Partial<StorageMetricsResponse> = {}): StorageMetricsResponse => ({
+  db_size_bytes: 0, disk_free_bytes: 0, disk_total_bytes: 0, total_logs_count: 0, main_db_size_bytes: 0, day_files_size_bytes: 0, log_files: [], retention_days: null, backups_size_bytes: 0, backups_count: 0, history: [],
+  ...fields,
+});
+
+export const makeAlertPreset = (fields: Partial<AlertPreset> = {}): AlertPreset => ({
+  id: '', name: '', category: null, description: '', rule_type: 'threshold', filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: true, is_custom: false,
+  ...fields,
+});
+
+export const makeAlertHistoryResponse = (fields: Partial<AlertHistoryResponse> = {}): AlertHistoryResponse => ({
+  items: [], total: 0, limit: 0, offset: 0,
+  ...fields,
+});
+
+export const makeAiModelsResponse = (fields: Partial<AiModelsResponse> = {}): AiModelsResponse => ({
+  provider: '', models: [], has_api_key: true, cached_at: null, is_live: true, error: null,
+  ...fields,
+});
+
+export const makeSystemSettings = (fields: Partial<SystemSettings> = {}): SystemSettings => ({
+  ai_enabled: false, ai_provider: 'gemini', ai_model: 'gemini-3.7-flash', ai_fallback_models: '', ai_api_key: '', ai_base_url: null, ai_system_prompt: '', ai_providers_config: {}, retention_days: 14, max_retention_days: 30, retention_overridden: false, backup_before_migration: true, backup_before_migration_overridden: false, has_ai_api_key: false, internal_log_level: 'WARNING', check_for_updates: true, maintenance_until: null, ai_timeout: 45.0, ai_thinking_level: 'low', app_url: '', allow_private_notification_targets: true, enable_docker: true, docker_exclude_containers: '', docker_source_alias: 'docker', trusted_proxies: '', trust_docker_proxies: false, cookie_secure: false, syslog_max_tcp_connections: 250, syslog_tcp_inactivity_timeout: 0.0, enable_mcp: false, daily_digest_enabled: false, daily_digest_channel_id: null, daily_digest_schedule_time: '09:00', daily_digest_last_run: null, server_timezone: 'UTC', server_tz_name: 'UTC', server_tz_offset_minutes: 0, syslog_port: 1514,
+  ...fields,
+});
+
+export const makeMaintenanceSessionDetail = (fields: Partial<MaintenanceSessionDetail> = {}): MaintenanceSessionDetail => ({
+  session_id: '', reason: null, log_handling: 'silence_alerts', target_app: null, target_host: null, initiated_by: '', expires_at: '',
+  ...fields,
+});
+
+export const makeLogFacetsResponse = (fields: Partial<LogFacetsResponse> = {}): LogFacetsResponse => ({
+  sources: [], apps: [], host_to_apps: {}, app_to_hosts: {}, source_app_mapping: {}, truncated: false, limit: 0, former_docker_aliases: [], self_reported_sources: {},
+  ...fields,
+});
+
+export const makeApiToken = (fields: Partial<ApiToken> = {}): ApiToken => ({
+  id: 1, name: '', token_prefix: '', scopes: [], created_at: '', expires_at: null, last_used_at: null, created_by: 'admin',
+  ...fields,
+});
+
+export const makeRecoveryDetails = (fields: Partial<RecoveryDetails> = {}): RecoveryDetails => ({
+  status: 'ready', app_version: null, stage: null, from_schema: null, target_schema: null, current_schema: null, from_release: null, target_release: null, current_release: null, failed_at: null, error: null, backup_filename: null, backup_available: false, disk_free_bytes: null, disk_total_bytes: null, database_size_bytes: null, backup_needed_bytes: null, backup_floor_bytes: null, server_timezone: null,
+  ...fields,
+});
+
+export const makePrunePreview = (fields: Partial<PrunePreview> = {}): PrunePreview => ({
+  retention_days: 0, cutoff: '', logs: 0, history_alerts: 0, history_on_demand: 0, history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0, last_cleanup_at: null, next_cleanup_at: null,
+  ...fields,
+});
+
+export const makeDropPreset = (fields: Partial<DropPreset> = {}): DropPreset => ({
+  id: '', name: '', category: null, description: '', source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, severity_threshold: null, is_custom: false,
+  ...fields,
+});
+
+export const makeDailyDigestRunResponse = (fields: Partial<DailyDigestRunResponse> = {}): DailyDigestRunResponse => ({
+  status: 'ok', history_id: null, total_logs: 0, error_count: 0, top_errors: [], top_services: [], storage_delta: '0 B', channel_id: null, notification_sent: false, triggered_at: null,
+  ...fields,
+});
+
+export const makeAiDiagnosisResponse = (fields: Partial<AiDiagnosisResponse> = {}): AiDiagnosisResponse => ({
+  summary: '', root_cause: '', remediation: '', model_used: '', fallback_used: false, fallback_attempts: [], tokens_in: 0, tokens_out: 0, tokens_thoughts: 0, tokens_used: 0, audit_id: null,
+  ...fields,
+});
+
+export const makeBackupJob = (fields: Partial<BackupJob> = {}): BackupJob => ({
+  state: 'idle', stage: null, done: 0, total: 0, filename: null, size_bytes: null, error: null, started_at: null, finished_at: null,
+  ...fields,
+});
+
+export const makeBackupItem = (fields: Partial<BackupItem> = {}): BackupItem => ({
+  filename: '', kind: 'manual', schema_version: null, target_schema: null, from_release: null, release: null, logs_included: true, size_bytes: 0, created_at: '', expires_at: '', days_until_expiry: 0,
+  ...fields,
+});
+
+export const makeApiTokenCreateResponse = (fields: Partial<ApiTokenCreateResponse> = {}): ApiTokenCreateResponse => ({
+  token: makeApiToken(), raw_token: '',
+  ...fields,
+});
+
+export const makeLogEntry = (fields: Partial<LogEntry> = {}): LogEntry => ({
+  id: 1, timestamp: '', received_at: '', source_ip: '', source_alias: '', app_name: '', facility: 1, severity: 6, message: '',
+  ...fields,
+});
+
+export const makeUpgradeStatus = (fields: Partial<UpgradeStatus> = {}): UpgradeStatus => ({
+  stage: 'backup', from_schema: 0, target_schema: 0,
+  ...fields,
+});
+
+export const makeHealthResponse = (fields: Partial<HealthResponse> = {}): HealthResponse => ({
+  status: 'ok',
+  ...fields,
+});
+
+export const makeLogListResult = (fields: Partial<LogListResult> = {}): LogListResult => ({
+  logs: [], total: 0, limit: 100, offset: 0, total_capped: false,
+  ...fields,
+});
+
+export const makeLogContextResponse = (fields: Partial<LogContextResponse> = {}): LogContextResponse => ({
+  target_id: 1, logs: [], target_log: null, before_logs: [], after_logs: [],
+  ...fields,
+});
+
+export const makeConfigPlanItem = (fields: Partial<ConfigPlanItem> = {}): ConfigPlanItem => ({
+  label: '', action: 'add', note: null,
+  ...fields,
+});

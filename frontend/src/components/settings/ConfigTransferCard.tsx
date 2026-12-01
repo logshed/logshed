@@ -160,7 +160,10 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
       if (doc.secrets) {
         setStep({ kind: 'password' });
       } else {
-        setStep({ kind: 'preview', preview: { has_secrets: false, secrets_read: false, sections: [] } });
+        setStep({
+          kind: 'preview',
+          preview: { has_secrets: false, secrets_read: false, logshed_version: null, exported_at: null, sections: [] },
+        });
         void loadPreview(doc, '');
       }
     };

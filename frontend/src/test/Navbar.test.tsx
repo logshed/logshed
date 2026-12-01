@@ -10,6 +10,7 @@ import {
 import * as systemApi from '../api/system.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { useNearLimit } from '../utils/nearLimit.ts';
+import { makeMaintenanceSchedule, makeMaintenanceWindowResponse, makeVersionInfo } from './apiFixtures.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -185,13 +186,13 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.1.0-beta.3',
       latest_version: '1.2.0',
       update_available: true,
       check_enabled: true,
       checked_at: 1700000000.0,
-    });
+    }));
 
     render(
       <Navbar
@@ -217,13 +218,13 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.3.1',
       latest_version: '1.4.0',
       update_available: true,
       check_enabled: true,
       checked_at: 1700000000.0,
-    });
+    }));
 
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
 
@@ -248,13 +249,13 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchVersion').mockResolvedValue(makeVersionInfo({
       current_version: '1.1.0-beta.3',
       latest_version: '1.2.0',
       update_available: true,
       check_enabled: false,
       checked_at: 1700000000.0,
-    });
+    }));
 
     render(
       <Navbar
@@ -314,11 +315,11 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       on_demand_until: '2026-09-26T14:30:00Z',
-    });
+    }));
 
     render(
       <Navbar
@@ -342,11 +343,11 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       on_demand_until: '2026-09-26T14:30:00Z',
-    });
+    }));
     const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow');
     const onTabChange = vi.fn();
 
@@ -375,10 +376,10 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
-    });
+    }));
 
     render(
       <Navbar
@@ -402,7 +403,7 @@ describe('Navbar Component', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       active_sessions_count: 3,
@@ -418,7 +419,7 @@ describe('Navbar Component', () => {
           expires_at: '2026-09-26T14:30:00Z',
         },
       ],
-    });
+    }));
 
     render(
       <Navbar
@@ -434,7 +435,7 @@ describe('Navbar Component', () => {
 
   it('correctly constructs maintenance banner text via getMaintenanceBannerText', () => {
     // Single session via API
-    const singleApi = getMaintenanceBannerText({
+    const singleApi = getMaintenanceBannerText(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       active_sessions_count: 1,
@@ -450,17 +451,17 @@ describe('Navbar Component', () => {
           expires_at: '2026-09-26T14:30:00Z',
         },
       ],
-    });
+    }));
     expect(singleApi).toContain('Maintenance active (API: Home Assistant) - alerts silenced until');
 
     // Multiple sessions
-    const multi = getMaintenanceBannerText({
+    const multi = getMaintenanceBannerText(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       active_sessions_count: 2,
       log_handling: 'drop_errors',
       sessions: [],
-    });
+    }));
     expect(multi).toContain('Maintenance active (2 sessions) - errors filtered until');
   });
 
@@ -469,17 +470,17 @@ describe('Navbar Component', () => {
       session_id: 's-1', initiated_by: 'web_ui', reason: null, log_handling: 'drop_errors',
       target_app: 'restic', target_host: 'nas', expires_at: '2026-09-26T14:30:00Z',
     };
-    const text = getMaintenanceBannerText({
+    const text = getMaintenanceBannerText(makeMaintenanceWindowResponse({
       active: true, until: '2026-09-26T14:30:00Z', active_sessions_count: 1, log_handling: 'drop_errors',
       silences_all_alerts: false, sessions: [session],
-      schedules: [{ id: 'a', name: 'Router', enabled: true, recurrence: 'daily', start_time: '02:00', duration_minutes: 60, is_active: true, target_host: 'router' }],
-    });
+      schedules: [makeMaintenanceSchedule({ id: 'a', name: 'Router', enabled: true, recurrence: 'daily', start_time: '02:00', duration_minutes: 60, is_active: true, target_host: 'router' })],
+    }));
     expect(text).toMatch(/^Maintenance on host nas, app restic; host router - errors filtered, its alerts held back until/);
 
-    const everything = getMaintenanceBannerText({
+    const everything = getMaintenanceBannerText(makeMaintenanceWindowResponse({
       active: true, until: '2026-09-26T14:30:00Z', active_sessions_count: 1, log_handling: 'silence_alerts',
       silences_all_alerts: true, sessions: [session],
-    });
+    }));
     expect(everything).toContain('- alerts silenced until');
   });
 });
@@ -495,12 +496,12 @@ describe('Navbar maintenance and health handling', () => {
 
   it('shows a Scheduled window link instead of Manage for schedule-only windows', async () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(okHealth);
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       schedule_name: 'Nightly',
       sessions: [],
-    });
+    }));
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
     await waitFor(() => {
       expect(screen.getByText(/Maintenance window active/i)).toBeInTheDocument();
@@ -552,7 +553,7 @@ describe('Navbar maintenance and health handling', () => {
 
   it('shows a degraded indicator when the health check throws', async () => {
     vi.spyOn(systemApi, 'fetchHealth').mockRejectedValue(new Error('Service Unavailable'));
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
     expect(await screen.findByTestId('health-degraded')).toBeInTheDocument();
   });
@@ -604,7 +605,7 @@ describe('Navbar UDP lost figure', () => {
 describe('Navbar event loop lag', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
   const healthWithLag = (p95: number) => ({
@@ -706,7 +707,7 @@ describe('Navbar event loop lag', () => {
 describe('Navbar full queue warning', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
   const health = (queueDepth: number, droppedLogs: number, p95 = 5) => ({

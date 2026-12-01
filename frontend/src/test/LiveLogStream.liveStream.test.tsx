@@ -15,6 +15,7 @@ import { chooseOption, toolbarSelect } from './selectDropdownHelpers.ts';
 import { announceNearLimit } from '../utils/nearLimit.ts';
 import { SKIPPED_NOTE_MS } from '../components/logs/useSkippedNote.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
+import { makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -256,9 +257,9 @@ describe('Console live stream and history pages', () => {
 
     const fetchLogsSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params: any) => {
       if (!params.offset || params.offset === 0) {
-        return { logs: batch1, total: 750, limit: 500, offset: 0 };
+        return makeLogListResult({ logs: batch1, total: 750, limit: 500, offset: 0 });
       }
-      return { logs: batch2, total: 750, limit: 500, offset: 500 };
+      return makeLogListResult({ logs: batch2, total: 750, limit: 500, offset: 500 });
     });
 
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
@@ -311,12 +312,12 @@ describe('Console live stream and history pages', () => {
 
   it('filters incoming SSE logs client-side when an active search query is applied', async () => {
     // Start with search filter applied
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
       logs: [sampleLogs[0]], // only the nginx timeout log initially
       total: 1,
       limit: 500,
       offset: 0,
-    });
+    }));
 
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
@@ -475,12 +476,12 @@ describe('LiveLogStream loading, connection and selection', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })) as any;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
       logs: [...sampleLogs],
       total: sampleLogs.length,
       limit: 500,
       offset: 0,
-    });
+    }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
@@ -827,7 +828,7 @@ describe('Focus on the log an alert link points at', () => {
     virtualizerControl.headOnly = false;
     virtualizerControl.scrollToIndex = vi.fn();
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
@@ -882,8 +883,8 @@ describe('Focus on the log an alert link points at', () => {
     const trigger: LogEntry = { ...sampleLogs[1], id: 4321, message: 'the line that fired the alert' };
     vi.mocked(logsApi.fetchLogs).mockImplementation(async (params: any) =>
       params.offset === 0
-        ? { logs: newerPage, total: 501, limit: 500, offset: 0 }
-        : { logs: [trigger], total: 501, limit: 500, offset: 500 }
+        ? makeLogListResult({ logs: newerPage, total: 501, limit: 500, offset: 0 })
+        : makeLogListResult({ logs: [trigger], total: 501, limit: 500, offset: 500 })
     );
     virtualizerControl.edgeRows = 3;
     window.history.replaceState(null, '', `/?${range}&focus=4321`);

@@ -84,6 +84,7 @@ ehthumbs.db
 tmp/
 temp/
 
-# Backend tests (not needed inside production runtime image)
+# Backend tests and tools (not needed inside production runtime image)
 backend/tests/
+backend/tools/
 

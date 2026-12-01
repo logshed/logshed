@@ -11,9 +11,10 @@ import type { SettingsResponseData } from '../api/settings.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { ApiError } from '../api/client.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
+import { makeAlertHistoryItem, makeAlertHistoryResponse, makeAlertPreset, makeAlertRule, makeAlertTestResponse, makeDropRule, makeMaintenanceSchedule, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 const mockRules: AlertRule[] = [
-  {
+  makeAlertRule({
     id: 1,
     name: 'SSH Brute-Force Detection',
     rule_type: 'threshold',
@@ -30,11 +31,11 @@ const mockRules: AlertRule[] = [
     last_triggered_at: '2026-09-18T10:00:00Z',
     suppress_until: null,
     created_at: '2026-09-18T09:00:00Z',
-  },
+  }),
 ];
 
 const mockPresets = [
-  {
+  makeAlertPreset({
     id: 'ssh_bruteforce',
     name: 'SSH Brute-Force Detection',
     description: 'Detects repeated failed SSH authentication attempts from offending IP addresses.',
@@ -47,8 +48,8 @@ const mockPresets = [
     cooldown_seconds: 300,
     ai_enrichment: true,
     is_custom: false,
-  },
-  {
+  }),
+  makeAlertPreset({
     id: 'oom_killer',
     name: 'Kernel Out-Of-Memory (OOM) Kill',
     description: 'Detects Linux kernel out-of-memory killer invocations.',
@@ -61,12 +62,12 @@ const mockPresets = [
     cooldown_seconds: 300,
     ai_enrichment: true,
     is_custom: true,
-  },
+  }),
 ];
 
-const mockHistory = {
+const mockHistory = makeAlertHistoryResponse({
   items: [
-    {
+    makeAlertHistoryItem({
       id: 10,
       rule_id: 1,
       rule_name: 'SSH Brute-Force Detection',
@@ -76,12 +77,12 @@ const mockHistory = {
       incident_summary: 'Brute-force attack from host 192.168.1.100 against root.',
       ai_enrichment: true,
       triggered_at: '2026-09-18T10:00:00Z',
-    },
+    }),
   ],
   total: 1,
   limit: 50,
   offset: 0,
-};
+});
 
 const mockChannels = [
   {
@@ -95,7 +96,7 @@ const mockChannels = [
 ];
 
 const mockDropRules = [
-  {
+  makeDropRule({
     id: 1,
     source_pattern: '192.168.1.*',
     app_pattern: null,
@@ -104,8 +105,8 @@ const mockDropRules = [
     is_enabled: true,
     dropped_count: 15,
     created_at: '2026-09-18T10:00:00Z',
-  },
-  {
+  }),
+  makeDropRule({
     id: 2,
     source_pattern: null,
     app_pattern: null,
@@ -114,7 +115,7 @@ const mockDropRules = [
     is_enabled: false,
     dropped_count: 0,
     created_at: '2026-09-18T10:05:00Z',
-  },
+  }),
 ];
 
 describe('AlertsPanel Component', () => {
@@ -126,7 +127,7 @@ describe('AlertsPanel Component', () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
     vi.spyOn(notificationsApi, 'fetchNotificationChannels').mockResolvedValue(mockChannels);
     vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue(mockDropRules);
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
   it('renders Rules & History heading, subtitle with drop rules, and enabled drop rules tab count', async () => {
@@ -251,7 +252,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('opens create modal and submits a new alert rule', async () => {
-    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue({
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue(makeAlertRule({
       id: 2,
       name: 'Nginx 502 Bad Gateway',
       rule_type: 'threshold',
@@ -266,7 +267,7 @@ describe('AlertsPanel Component', () => {
       is_enabled: true,
       trigger_count: 0,
       created_at: '2026-09-18T11:00:00Z',
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -292,7 +293,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('installs a 1-click quick rule preset', async () => {
-    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue({
+    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue(makeAlertRule({
       id: 3,
       name: 'Kernel Out-Of-Memory (OOM) Kill',
       rule_type: 'pattern',
@@ -307,7 +308,7 @@ describe('AlertsPanel Component', () => {
       is_enabled: true,
       trigger_count: 0,
       created_at: '2026-09-18T12:00:00Z',
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -335,7 +336,7 @@ describe('AlertsPanel Component', () => {
   it('renders failed status badge for failed AI analysis and shows Test Rule button', async () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue({
       items: [
-        {
+        makeAlertHistoryItem({
           id: 11,
           rule_id: 1,
           rule_name: 'SSH Brute-Force Detection',
@@ -345,7 +346,7 @@ describe('AlertsPanel Component', () => {
           incident_summary: 'AI analysis failed: Gemini API error 504 DEADLINE_EXCEEDED',
           ai_enrichment: true,
           triggered_at: '2026-09-18T10:05:00Z',
-        },
+        }),
       ],
       total: 1,
       limit: 50,
@@ -383,7 +384,7 @@ describe('AlertsPanel Component', () => {
   it('renders Complete badge when AI diagnosis describes a system failure without AI engine error', async () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue({
       items: [
-        {
+        makeAlertHistoryItem({
           id: 12,
           rule_id: 1,
           rule_name: 'Kernel Hardware Watchdog',
@@ -394,7 +395,7 @@ describe('AlertsPanel Component', () => {
           ai_enrichment: true,
           ai_model: 'gemini-2.5-flash',
           triggered_at: '2026-09-18T10:10:00Z',
-        },
+        }),
       ],
       total: 1,
       limit: 50,
@@ -456,10 +457,10 @@ describe('AlertsPanel Component', () => {
   });
 
   it('opens test modal with FlaskConical icon and allows running test', async () => {
-    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue({
+    const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({
       matched: true,
       extracted_ip: '192.168.1.100',
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -530,12 +531,12 @@ describe('AlertsPanel Component', () => {
   });
 
   it('opens the incident a notification link names, even when it is not on the first page', async () => {
-    const linked = {
+    const linked = makeAlertHistoryItem({
       ...mockHistory.items[0],
       id: 77,
       rule_name: 'Disk Full',
       sample_log: 'No space left on device',
-    };
+    });
     const fetchItem = vi.spyOn(alertsApi, 'fetchAlertHistoryItem').mockResolvedValue(linked);
     window.history.pushState(null, '', '/rules/history?id=77');
     render(<AlertsPanel />);
@@ -603,7 +604,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('installs alert preset from presets modal with target channel', async () => {
-    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue({
+    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue(makeAlertRule({
       id: 3,
       name: 'Kernel Out-Of-Memory (OOM) Kill',
       rule_type: 'pattern',
@@ -620,7 +621,7 @@ describe('AlertsPanel Component', () => {
       last_triggered_at: null,
       suppress_until: null,
       created_at: '2026-09-18T12:00:00Z',
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -672,7 +673,7 @@ describe('AlertsPanel Component', () => {
 
   it('highlights inactive or missing notification channel on rules without extra pill', async () => {
     const rulesWithBadChannel: AlertRule[] = [
-      {
+      makeAlertRule({
         id: 99,
         name: 'Orphan Channel Rule',
         rule_type: 'threshold',
@@ -689,8 +690,8 @@ describe('AlertsPanel Component', () => {
         last_triggered_at: null,
         suppress_until: null,
         created_at: '2026-09-18T09:00:00Z',
-      },
-      {
+      }),
+      makeAlertRule({
         id: 100,
         name: 'All Channels Rule',
         rule_type: 'threshold',
@@ -707,7 +708,7 @@ describe('AlertsPanel Component', () => {
         last_triggered_at: null,
         suppress_until: null,
         created_at: '2026-09-18T09:00:00Z',
-      },
+      }),
     ];
 
     const channelsWithDisabled = [
@@ -851,7 +852,7 @@ describe('AlertsPanel Component', () => {
     const until = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     const maintenanceSpy = vi
       .mocked(alertsApi.fetchMaintenanceWindow)
-      .mockResolvedValue({ active: true, until, schedules: [] });
+      .mockResolvedValue(makeMaintenanceWindowResponse({ active: true, until, schedules: [] }));
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<AlertsPanel />);
@@ -870,13 +871,13 @@ describe('AlertsPanel Component', () => {
     const until = new Date(Date.now() + 60 * 1000).toISOString();
     const maintenanceSpy = vi
       .mocked(alertsApi.fetchMaintenanceWindow)
-      .mockResolvedValue({ active: true, until, schedules: [] });
+      .mockResolvedValue(makeMaintenanceWindowResponse({ active: true, until, schedules: [] }));
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<AlertsPanel />);
       await screen.findAllByText('Active');
       const calls = maintenanceSpy.mock.calls.length;
-      maintenanceSpy.mockResolvedValue({ active: false, until: null, schedules: [] });
+      maintenanceSpy.mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, schedules: [] }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(61000);
       });
@@ -916,7 +917,7 @@ describe('AlertsPanel Component', () => {
   it('renders combined History table with on-demand and alert badges and opens details', async () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue({
       items: [
-        {
+        makeAlertHistoryItem({
           id: 1,
           rule_id: null,
           rule_name: 'On-Demand Analysis',
@@ -933,8 +934,8 @@ describe('AlertsPanel Component', () => {
           tokens_used: 1250,
           tokens_in: 900,
           tokens_out: 350,
-        },
-        {
+        }),
+        makeAlertHistoryItem({
           id: 2,
           rule_id: 1,
           rule_name: 'SSH Brute-Force Detection',
@@ -947,8 +948,8 @@ describe('AlertsPanel Component', () => {
           ai_audit_id: 102,
           triggered_at: '2026-09-25T14:00:00Z',
           tokens_used: 800,
-        },
-        {
+        }),
+        makeAlertHistoryItem({
           id: 3,
           rule_id: 2,
           rule_name: 'Nginx Error Spike',
@@ -958,7 +959,7 @@ describe('AlertsPanel Component', () => {
           incident_summary: null,
           ai_enrichment: false,
           triggered_at: '2026-09-25T13:00:00Z',
-        },
+        }),
       ],
       total: 3,
       limit: 50,
@@ -1015,13 +1016,13 @@ describe('AlertsPanel Component', () => {
   });
 
   it('renders active maintenance banner on the main rules tab and switches to maintenance sub-tab via Manage Maintenance button', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T15:00:00Z',
       schedule_name: null,
       on_demand_until: '2026-09-26T15:00:00Z',
       schedules: [],
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -1042,18 +1043,18 @@ describe('AlertsPanel Component', () => {
   });
 
   it('clears on-demand maintenance directly from the main rules tab banner', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T15:00:00Z',
       schedule_name: null,
       on_demand_until: '2026-09-26T15:00:00Z',
       schedules: [],
-    });
-    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue({
+    }));
+    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
       schedules: [],
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -1078,12 +1079,12 @@ describe('AlertsPanel Component', () => {
   });
 
   it('switches to maintenance sub-tab and renders on-demand controls and presets', async () => {
-    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue({
+    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T12:00:00Z',
       on_demand_until: '2026-09-26T12:00:00Z',
       schedules: [],
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -1108,12 +1109,12 @@ describe('AlertsPanel Component', () => {
   });
 
   it('submits custom datetime for on-demand maintenance on the maintenance sub-tab', async () => {
-    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue({
+    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T18:00:00Z',
       on_demand_until: '2026-09-26T18:00:00Z',
       schedules: [],
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -1140,12 +1141,12 @@ describe('AlertsPanel Component', () => {
     // The runner is in UTC; the server is four hours behind it in September
     vi.spyOn(settingsApi, 'getCachedServerTimezone').mockReturnValue('America/New_York');
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'America/New_York' } as SettingsResponseData);
-    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue({
+    const setMaintSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T22:00:00Z',
       on_demand_until: '2026-09-26T22:00:00Z',
       schedules: [],
-    });
+    }));
 
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
@@ -1166,10 +1167,10 @@ describe('AlertsPanel Component', () => {
   });
 
   it('saves the weekday chosen for a weekly schedule', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null, schedules: [] });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, schedules: [] }));
     const updateSchedulesSpy = vi
       .spyOn(alertsApi, 'updateMaintenanceSchedules')
-      .mockResolvedValue({ active: false, until: null, schedules: [] });
+      .mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, schedules: [] }));
 
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
@@ -1190,7 +1191,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('manages recurring maintenance schedules (add, toggle, delete)', async () => {
-    const mockSched = {
+    const mockSched = makeMaintenanceSchedule({
       id: 'sched_1',
       name: 'Sunday System Backup',
       recurrence: 'weekly' as const,
@@ -1199,19 +1200,19 @@ describe('AlertsPanel Component', () => {
       day_of_week: 0,
       enabled: true,
       is_active: false,
-    };
+    });
 
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
       schedules: [mockSched],
-    });
+    }));
 
-    const updateSchedulesSpy = vi.spyOn(alertsApi, 'updateMaintenanceSchedules').mockResolvedValue({
+    const updateSchedulesSpy = vi.spyOn(alertsApi, 'updateMaintenanceSchedules').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
-      schedules: [{ ...mockSched, enabled: false }],
-    });
+      schedules: [makeMaintenanceSchedule({ ...mockSched, enabled: false })],
+    }));
 
     render(<AlertsPanel />);
 
@@ -1246,21 +1247,21 @@ describe('AlertsPanel Component', () => {
     const dailyBtn = screen.getByRole('button', { name: 'Daily' });
     fireEvent.click(dailyBtn);
 
-    updateSchedulesSpy.mockResolvedValueOnce({
+    updateSchedulesSpy.mockResolvedValueOnce(makeMaintenanceWindowResponse({
       active: false,
       until: null,
       schedules: [
         mockSched,
-        {
+        makeMaintenanceSchedule({
           id: 'sched_2',
           name: 'Daily Patching',
           recurrence: 'daily',
           start_time: '02:00',
           duration_minutes: 60,
           enabled: true,
-        },
+        }),
       ],
-    });
+    }));
 
     const saveBtn = screen.getByRole('button', { name: 'Create Schedule' });
     fireEvent.click(saveBtn);
@@ -1275,11 +1276,11 @@ describe('AlertsPanel Component', () => {
 
     expect(screen.getByRole('heading', { name: 'Delete Maintenance Schedule' })).toBeInTheDocument();
 
-    updateSchedulesSpy.mockResolvedValueOnce({
+    updateSchedulesSpy.mockResolvedValueOnce(makeMaintenanceWindowResponse({
       active: false,
       until: null,
       schedules: [],
-    });
+    }));
 
     const confirmDeleteBtn = screen.getByRole('button', { name: 'Delete Schedule' });
     fireEvent.click(confirmDeleteBtn);
@@ -1290,7 +1291,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('renders maintenance schedules with non-horizontal scrolling card layout on mobile viewports', async () => {
-    const mockSched = {
+    const mockSched = makeMaintenanceSchedule({
       id: 'sched_mobile',
       name: 'Mobile Backup Window',
       recurrence: 'daily' as const,
@@ -1298,13 +1299,13 @@ describe('AlertsPanel Component', () => {
       duration_minutes: 30,
       enabled: true,
       is_active: false,
-    };
+    });
 
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
       schedules: [mockSched],
-    });
+    }));
 
     render(<AlertsPanel />);
 
@@ -1514,7 +1515,7 @@ describe('AlertsPanel maintenance end-time presets', () => {
   });
 
   it('labels the presets as an end time from now and shows no +1h buttons while no window is active', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
 
@@ -1526,12 +1527,12 @@ describe('AlertsPanel maintenance end-time presets', () => {
   });
 
   it('sets the preset end time from now', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
-    const setSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
+    const setSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: '2099-01-01T00:00:00Z',
       on_demand_until: '2099-01-01T00:00:00Z',
-    });
+    }));
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
     const before = Date.now();
@@ -1589,14 +1590,14 @@ describe('AlertsPanel hand-offs', () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
     vi.spyOn(notificationsApi, 'fetchNotificationChannels').mockResolvedValue(mockChannels);
     vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue(mockDropRules);
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ sources: [], apps: ['nginx', 'sshd'], host_to_apps: {}, app_to_hosts: {} } as any);
   });
 
   it('opens the Console from the incident with the loaded rule window', async () => {
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue({
       ...mockHistory,
-      items: [{ ...mockHistory.items[0], source_alias: 'bastion', app_name: 'sshd' }],
+      items: [makeAlertHistoryItem({ ...mockHistory.items[0], source_alias: 'bastion', app_name: 'sshd' })],
     });
     render(<AlertsPanel />);
     await screen.findByText('SSH Brute-Force Detection');
@@ -1625,7 +1626,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
   });
 
   it('edits a schedule in place from its current values', async () => {
-    const sched = {
+    const sched = makeMaintenanceSchedule({
       id: 'sched_1',
       name: 'Sunday System Backup',
       recurrence: 'weekly' as const,
@@ -1634,13 +1635,13 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
       day_of_week: 0,
       enabled: true,
       is_active: false,
-    };
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null, schedules: [sched] });
-    const updateSpy = vi.spyOn(alertsApi, 'updateMaintenanceSchedules').mockResolvedValue({
+    });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, schedules: [sched] }));
+    const updateSpy = vi.spyOn(alertsApi, 'updateMaintenanceSchedules').mockResolvedValue(makeMaintenanceWindowResponse({
       active: false,
       until: null,
-      schedules: [{ ...sched, name: 'Monthly Backup', recurrence: 'monthly', day_of_month: 15 }],
-    });
+      schedules: [makeMaintenanceSchedule({ ...sched, name: 'Monthly Backup', recurrence: 'monthly', day_of_month: 15 })],
+    }));
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
 
@@ -1661,7 +1662,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
           name: 'Monthly Backup',
           recurrence: 'monthly',
           day_of_month: 15,
-          day_of_week: undefined,
+          day_of_week: null,
           start_time: '02:00',
           duration_minutes: 60,
         }),
@@ -1693,7 +1694,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
   });
 
   it('clears all history after the question is confirmed', async () => {
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({ active: false, until: null });
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
     const clearSpy = vi.spyOn(alertsApi, 'clearAlertHistory').mockResolvedValue({ status: 'ok' } as any);
     window.history.pushState(null, '', '/rules/history');
     render(<AlertsPanel />);

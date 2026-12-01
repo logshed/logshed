@@ -147,7 +147,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     loadMaintenance();
 
     const onMaintenanceUpdated = (e: Event) => {
-      const customEvent = e as CustomEvent<{ active: boolean; until: string | null }>;
+      const customEvent = e as CustomEvent<MaintenanceWindowResponse>;
       if (customEvent.detail) {
         setMaintenance(customEvent.detail);
       } else {

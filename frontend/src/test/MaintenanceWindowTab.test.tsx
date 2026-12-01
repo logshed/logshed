@@ -6,6 +6,7 @@ import { copyToClipboard } from '../utils/clipboard.ts';
 import { EMPTY_MAINTENANCE_SCOPE } from '../components/alerts/MaintenanceScopeFields.tsx';
 import { ScheduleEditorModal } from '../components/alerts/ScheduleEditorModal.tsx';
 import { chooseOption } from './selectDropdownHelpers.ts';
+import { makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
   fetchSettings: vi.fn().mockResolvedValue({ server_timezone: 'UTC' }),
@@ -16,7 +17,7 @@ vi.mock('../utils/clipboard.ts', () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
-const schedule = (overrides: Partial<MaintenanceSchedule>): MaintenanceSchedule => ({
+const schedule = (overrides: Partial<MaintenanceSchedule>): MaintenanceSchedule => (makeMaintenanceSchedule({
   id: 'sched',
   name: 'Schedule',
   enabled: true,
@@ -24,7 +25,7 @@ const schedule = (overrides: Partial<MaintenanceSchedule>): MaintenanceSchedule 
   start_time: '02:00',
   duration_minutes: 30,
   ...overrides,
-});
+}));
 
 const SCHEDULES: MaintenanceSchedule[] = [
   schedule({ id: 's1', name: 'Nightly backup', next_run: '2026-11-03T02:00:00Z' }),
@@ -32,17 +33,19 @@ const SCHEDULES: MaintenanceSchedule[] = [
   schedule({ id: 's3', name: 'Paused scrub', recurrence: 'monthly', day_of_month: 15, enabled: false, next_run: '2026-11-15T02:00:00Z' }),
 ];
 
-const MAINTENANCE: MaintenanceWindowResponse = {
+const MAINTENANCE: MaintenanceWindowResponse = makeMaintenanceWindowResponse({
   active: true,
   until: '2026-11-02T12:00:00Z',
+  // The second session has no target, so the server says every alert is held back
+  silences_all_alerts: true,
   schedules: SCHEDULES,
   sessions: [
     { session_id: 'aaaa1111bbbb', reason: 'Nightly backup', log_handling: 'drop_errors', target_app: 'restic',
       target_host: 'nas01', initiated_by: 'api', expires_at: '2026-11-02T12:00:00Z' },
-    { session_id: 'cccc2222dddd', reason: null, log_handling: 'silence_alerts', initiated_by: 'ui',
-      expires_at: '2026-11-02T11:00:00Z' },
+    makeMaintenanceSessionDetail({ session_id: 'cccc2222dddd', reason: null, log_handling: 'silence_alerts', initiated_by: 'ui',
+      expires_at: '2026-11-02T11:00:00Z' }),
   ],
-};
+});
 
 function renderTab(overrides: Partial<React.ComponentProps<typeof MaintenanceWindowTab>> = {}) {
   const handlers = {
@@ -156,7 +159,7 @@ describe('MaintenanceWindowTab', () => {
   });
 
   it('shows the empty schedule state with a create button', () => {
-    renderTab({ maintenance: { active: false, until: null, schedules: [], sessions: [] } });
+    renderTab({ maintenance: makeMaintenanceWindowResponse({ active: false, until: null, schedules: [], sessions: [] }) });
     expect(screen.queryByText(/Active Concurrent Sessions/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Create First Schedule/ }));
     expect(screen.getByRole('dialog', { name: 'Add Maintenance Schedule' })).toBeInTheDocument();

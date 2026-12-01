@@ -13,6 +13,7 @@ import { AliasContext, AliasContextValue } from '../context/AliasContext.tsx';
 
 
 import { virtualizerControl } from './liveLogStreamVirtualizer.ts';
+import { makeLogFacetsResponse, makeLogListResult } from './apiFixtures.ts';
 
 export { virtualizerControl };
 
@@ -148,13 +149,13 @@ export function setupConsoleMocks() {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })) as any;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
       logs: [...sampleLogs],
       total: sampleLogs.length,
       limit: 500,
       offset: 0,
-    });
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    }));
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx', 'postgres', 'docker', 'filterlog'],
       host_to_apps: {
@@ -167,7 +168,7 @@ export function setupConsoleMocks() {
         postgres: ['homelab-host'],
         filterlog: ['opnsense-router'],
       },
-    });
+    }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
   });
 }
@@ -197,12 +198,12 @@ export function setupStreamMocks() {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })) as any;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
       logs: [...sampleLogs],
       total: sampleLogs.length,
       limit: 500,
       offset: 0,
-    });
+    }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
       sources: [],
       apps: [],
@@ -246,7 +247,7 @@ export function setupConsoleControlsMocks() {
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(settings as any);
 
   const mockLogs = (logs: LogEntry[]) =>
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs, total: logs.length, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs, total: logs.length, limit: 500, offset: 0 }));
 
   const waitForRows = () =>
     waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());

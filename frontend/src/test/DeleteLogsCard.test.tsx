@@ -4,6 +4,7 @@ import { DeleteLogsCard, PREVIEW_DEBOUNCE_MS } from '../components/storage/Delet
 import * as logsApi from '../api/logs.ts';
 import * as settingsApi from '../api/settings.ts';
 import { setBrowserTimeZone } from './browserTimeZone.ts';
+import { makeLogFacetsResponse } from './apiFixtures.ts';
 
 // Runs the preview debounce at once instead of waiting it out
 const passPreviewDebounce = () => act(() => vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS));
@@ -16,12 +17,12 @@ describe('DeleteLogsCard Component', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['server-1', 'server-2'],
       apps: ['nginx', 'postgres'],
       host_to_apps: {},
       app_to_hosts: {},
-    });
+    }));
   });
 
   it('renders card with None defaults and does not target all logs initially', async () => {

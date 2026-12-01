@@ -9,6 +9,7 @@ import { formatDate, formatMaintenanceTime } from '../utils/formatters.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as notifApi from '../api/notifications.ts';
 import { AlertHistoryItem, AlertRule, MaintenanceWindowResponse, PrunePreview } from '../types.ts';
+import { makeAlertHistoryItem, makeAlertRule, makePrunePreview, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 // UTC+14 all year, so 10:00 UTC is midnight of the next day there, whatever the runner's zone
 const SERVER_TZ = 'Pacific/Kiritimati';
@@ -24,21 +25,21 @@ describe('times shown in the server time zone', () => {
 
   it('incident detail shows the trigger time in the server time zone', async () => {
     mockServerTimezone();
-    const item: AlertHistoryItem = {
+    const item: AlertHistoryItem = makeAlertHistoryItem({
       id: 1,
       rule_id: 3,
       rule_name: 'Disk errors',
       trigger_count: 2,
       ai_enrichment: false,
       triggered_at: '2026-10-13T10:00:00Z',
-    };
+    });
     render(<IncidentHistoryDetail item={item} />);
     expect(await screen.findByText('2026-10-14 00:00:00')).toBeInTheDocument();
   });
 
   it('maintenance detail shows start and end in the server time zone', async () => {
     mockServerTimezone();
-    const item: AlertHistoryItem = {
+    const item: AlertHistoryItem = makeAlertHistoryItem({
       id: 2,
       rule_id: null,
       rule_name: 'Maintenance Window',
@@ -50,7 +51,7 @@ describe('times shown in the server time zone', () => {
       maintenance_started_at: '2026-10-13T10:00:00Z',
       maintenance_ended_at: '2026-10-13T11:00:00Z',
       maintenance_end_reason: 'expired',
-    };
+    });
     render(<IncidentHistoryDetail item={item} />);
     expect(await screen.findByText('2026-10-14 00:00:00')).toBeInTheDocument();
     expect(screen.getByText('2026-10-14 01:00:00')).toBeInTheDocument();
@@ -58,7 +59,7 @@ describe('times shown in the server time zone', () => {
 
   it('alert rules list shows the last triggered time in the server time zone', async () => {
     mockServerTimezone();
-    const rule: AlertRule = {
+    const rule: AlertRule = makeAlertRule({
       id: 1,
       name: 'Disk errors',
       rule_type: 'pattern',
@@ -70,13 +71,13 @@ describe('times shown in the server time zone', () => {
       trigger_count: 4,
       last_triggered_at: '2026-10-13T10:00:00Z',
       created_at: '2026-10-01T00:00:00Z',
-    };
+    });
     render(
       <AlertRulesTab
         rules={[rule]}
         channels={[]}
         isMaintenanceActiveNow={false}
-        maintenance={{ active: false, until: null }}
+        maintenance={makeMaintenanceWindowResponse()}
         onClearMaintenance={vi.fn()}
         onNavigateToMaintenance={vi.fn()}
         onOpenPresetsModal={vi.fn()}
@@ -99,7 +100,7 @@ describe('times shown in the server time zone', () => {
 
   it('prune preview shows the cut-off in the server time zone', async () => {
     mockServerTimezone();
-    const preview: PrunePreview = {
+    const preview: PrunePreview = makePrunePreview({
       retention_days: 7,
       cutoff: '2026-10-13T10:00:00Z',
       logs: 10,
@@ -111,7 +112,7 @@ describe('times shown in the server time zone', () => {
       metrics: 0,
       ai_audit: 0,
       total: 10,
-    };
+    });
     render(
       <PrunePreviewModal
         isOpen

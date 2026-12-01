@@ -108,7 +108,7 @@ export async function previewAiPrompt(
  * with an AiStreamError.
  */
 export async function diagnoseLogs(
-  req: AiDiagnosisRequest,
+  req: AiDiagnosisRequest & { onEvent?: (event: AiDiagnosisStreamEvent) => void },
   onEventCallback?: (event: AiDiagnosisStreamEvent) => void,
   options: AiRequestOptions = {},
 ): Promise<AiDiagnosisResponse> {

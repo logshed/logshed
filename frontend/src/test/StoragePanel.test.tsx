@@ -5,20 +5,21 @@ import * as settingsApi from '../api/settings.ts';
 import * as systemApi from '../api/system.ts';
 import * as logsApi from '../api/logs.ts';
 import * as backupsApi from '../api/backups.ts';
+import { makeBackupJob, makeLogFacetsResponse, makeSettingsUpdateResponse, makeStorageMetricsResponse, makeSystemSettings } from './apiFixtures.ts';
 
 describe('StoragePanel Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['host-1'],
       apps: ['app-1'],
       host_to_apps: {},
       app_to_hosts: {},
-    });
+    }));
     vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({
       matched_count: 0,
     });
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -26,18 +27,18 @@ describe('StoragePanel Component', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
-    vi.spyOn(systemApi, 'fetchStorageMetrics').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchStorageMetrics').mockResolvedValue(makeStorageMetricsResponse({
       db_size_bytes: 18247000000,
       disk_free_bytes: 450000000000,
       disk_total_bytes: 1000000000000,
       backups_size_bytes: 3 * 1024 ** 3,
       backups_count: 2,
       history: [],
-    });
+    }));
     vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [], total_size_bytes: 0 });
-    vi.spyOn(backupsApi, 'fetchBackupJob').mockResolvedValue({ state: 'idle', done: 0, total: 0 });
+    vi.spyOn(backupsApi, 'fetchBackupJob').mockResolvedValue(makeBackupJob({ state: 'idle', done: 0, total: 0 }));
   });
 
   it('shows backups as their own line and the backups card between retention and the trend chart', async () => {
@@ -50,7 +51,7 @@ describe('StoragePanel Component', () => {
   });
 
   it('lists the day files below the trend chart, above Targeted Log Deletion', async () => {
-    vi.spyOn(systemApi, 'fetchStorageMetrics').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchStorageMetrics').mockResolvedValue(makeStorageMetricsResponse({
       db_size_bytes: 3 * 1024 ** 3,
       main_db_size_bytes: 1024 ** 3,
       day_files_size_bytes: 2 * 1024 ** 3,
@@ -62,7 +63,7 @@ describe('StoragePanel Component', () => {
         { day: '2026-11-12', file_name: 'logs-2026-11-12-UTC.db', state: 'sealed', logs: 9, size_bytes: 1024 ** 3, expires_at: '2026-11-27T00:00:00+00:00' },
       ],
       history: [],
-    });
+    }));
     render(<StoragePanel />);
     const card = await screen.findByTestId('log-files-card');
     expect(screen.getByTestId('db-split-display')).toHaveTextContent('logs.db 1 GB + 2 day files 2 GB');
@@ -96,7 +97,7 @@ describe('StoragePanel Component', () => {
   });
 
   it('updates retention policy through RetentionSlider', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<StoragePanel />);
 

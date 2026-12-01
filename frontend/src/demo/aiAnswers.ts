@@ -3,7 +3,9 @@ import type { AiDiagnosisResponse, LogEntry } from '../types.ts';
 
 type Answer = Omit<AiDiagnosisResponse, 'model_used' | 'audit_id'> & { keywords: RegExp };
 
-const tokens = (inp: number, out: number) => ({ tokens_in: inp, tokens_out: out, tokens_thoughts: 0, tokens_used: inp + out });
+const tokens = (inp: number, out: number) => ({
+  tokens_in: inp, tokens_out: out, tokens_thoughts: 0, tokens_used: inp + out, fallback_used: false, fallback_attempts: [],
+});
 
 export const DIAGNOSES: Answer[] = [
   {
@@ -44,7 +46,7 @@ const GENERIC: Answer = {
   ...tokens(940, 120),
 };
 
-export function pickDiagnosis(chosen: LogEntry[]): Omit<AiDiagnosisResponse, 'model_used'> {
+export function pickDiagnosis(chosen: LogEntry[]): Omit<AiDiagnosisResponse, 'model_used' | 'audit_id'> {
   const text = chosen.map((l) => `${l.app_name} ${l.message}`).join('\n');
   const { keywords, ...answer } = DIAGNOSES.find((d) => d.keywords.test(text)) || GENERIC;
   void keywords;

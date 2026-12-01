@@ -12,6 +12,7 @@ import { LogEntry } from '../types.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { chooseOption, shownValue, toolbarSelect } from './selectDropdownHelpers.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
+import { makeLogListResult } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -31,12 +32,12 @@ describe('Console search and filters', () => {
     expect(screen.getByRole('button', { name: 'opnsense-router' })).toBeInTheDocument();
 
     // Mock fetchLogs to return only homelab-host logs when filtered
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
       logs: [sampleLogs[0]],
       total: 1,
       limit: 500,
       offset: 0,
-    });
+    }));
 
     // Click quick filter pill for homelab-host
     fireEvent.click(screen.getByRole('button', { name: 'homelab-host' }));
@@ -259,7 +260,7 @@ describe('Console search and filters', () => {
     expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument();
 
     await act(async () => {
-      resolvePending({ logs: [sampleLogs[0]], total: 1, limit: 500, offset: 0 });
+      resolvePending(makeLogListResult({ logs: [sampleLogs[0]], total: 1, limit: 500, offset: 0 }));
     });
 
     await waitFor(() => {
@@ -278,19 +279,19 @@ describe('Console search and filters', () => {
     const filteredLog = sampleLogs[0]; // nginx
     vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params) => {
       if (params?.sources && params.sources.includes('homelab-host')) {
-        return {
+        return makeLogListResult({
           logs: [filteredLog],
           total: 1,
           limit: 500,
           offset: 0,
-        };
+        });
       }
-      return {
+      return makeLogListResult({
         logs: [...sampleLogs],
         total: sampleLogs.length,
         limit: 500,
         offset: 0,
-      };
+      });
     });
 
     // Click quick filter for homelab-host
@@ -331,23 +332,23 @@ describe('Console search and filters', () => {
         // Delayed filtered request
         return new Promise((resolve) => {
           slowResolve = () =>
-            resolve({
+            resolve(makeLogListResult({
               logs: [sampleLogs[0]],
               total: 1,
               limit: 500,
               offset: 0,
-            });
+            }));
         });
       }
       // Live / reset request
       return new Promise((resolve) => {
         fastResolve = () =>
-          resolve({
+          resolve(makeLogListResult({
             logs: [...sampleLogs],
             total: sampleLogs.length,
             limit: 500,
             offset: 0,
-          });
+          }));
       });
     });
 
@@ -455,7 +456,7 @@ describe('LiveLogStream capped host list and Today preset', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })) as any;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
   });
@@ -686,7 +687,7 @@ describe('Pinned saved views on the Quick Filters bar', () => {
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
@@ -783,7 +784,7 @@ describe('LiveLogStream passes the facets limit to the capped-list note', () => 
     MockEventSource.instances = [];
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
-    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 });
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);

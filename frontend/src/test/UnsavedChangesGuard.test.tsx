@@ -5,6 +5,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as aiApi from '../api/ai.ts';
 import * as systemApi from '../api/system.ts';
 import { chooseOption } from './selectDropdownHelpers.ts';
+import { makeAiModelInfo, makeAiModelsResponse, makeSettingsUpdateResponse, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -40,7 +41,7 @@ describe('UnsavedChangesGuard Integration', () => {
       ingest_rate: 0.0,
     });
 
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -49,17 +50,17 @@ describe('UnsavedChangesGuard Integration', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
+    }));
 
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true },
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
       ],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
   });
 
   it('triggers confirmation modal when navigating away with unsaved settings', async () => {
@@ -129,7 +130,7 @@ describe('UnsavedChangesGuard Integration', () => {
   });
 
   it('discards edits and navigates to target tab when "Discard & Leave" is clicked', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<App />);
 
@@ -165,7 +166,7 @@ describe('UnsavedChangesGuard Integration', () => {
   });
 
   it('saves changes and navigates to target tab when "Save & Continue" is clicked', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     render(<App />);
 
@@ -230,7 +231,7 @@ describe('UnsavedChangesGuard Integration', () => {
 
   describe('other sub-tabs and the Advanced tab', () => {
     beforeEach(() => {
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_provider: 'gemini',
         ai_model: 'gemini-3.7-flash',
         ai_api_key: '********',
@@ -245,7 +246,7 @@ describe('UnsavedChangesGuard Integration', () => {
         trusted_proxies: '',
         syslog_max_tcp_connections: 250,
         syslog_tcp_inactivity_timeout: 0,
-      });
+      }));
     });
 
     const openSettings = async () => {
@@ -273,7 +274,7 @@ describe('UnsavedChangesGuard Integration', () => {
     });
 
     it('asks before leaving Settings with unsaved Advanced edits, and Save & Continue saves them', async () => {
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       render(<App />);
       await openSettings();
 
@@ -342,7 +343,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
       dropped_logs: 0,
       ingest_rate: 0.0,
     });
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       ai_api_key: '********',
@@ -351,14 +352,14 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
       retention_days: 14,
       max_retention_days: 30,
       has_ai_api_key: true,
-    });
-    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+    }));
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [{ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
-    });
+    }));
   });
 
   /** Opens Settings, makes an unsaved edit, then follows a link such as "View logs" on a host alias. */
@@ -384,7 +385,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
   });
 
   it('Save & Continue opens the link with its filters', async () => {
-    vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     await followLinkWithUnsavedEdits('/?source=nas&app=nginx');
     fireEvent.click(screen.getByRole('button', { name: /Save & Continue/i }));
     await waitFor(() => expect(screen.getByTestId('live-log-stream')).toBeInTheDocument());

@@ -6,6 +6,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { ApiToken } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
+import { makeApiToken, makeApiTokenCreateResponse, makeSettingsUpdateResponse } from './apiFixtures.ts';
 
 const mockTokens: ApiToken[] = [
   {
@@ -83,7 +84,7 @@ describe('ApiTokensTab Component', () => {
   it('generates a new token and displays the one-time raw token modal', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
     const createSpy = vi.spyOn(tokensApi, 'createApiToken').mockResolvedValue({
-      token: {
+      token: makeApiToken({
         id: 3,
         name: 'Cursor MCP',
         token_prefix: 'ls_live_9999...0000',
@@ -91,7 +92,7 @@ describe('ApiTokensTab Component', () => {
         created_at: '2026-10-09T12:00:00Z',
         expires_at: '2027-01-07T10:00:00Z',
         last_used_at: null,
-      },
+      }),
       raw_token: 'ls_live_9999888877776666555544443333222211110000',
     });
 
@@ -146,7 +147,7 @@ describe('ApiTokensTab Component', () => {
   it('keeps the one-time token dialog open on Esc, and names and traps focus in each token dialog', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
     vi.spyOn(tokensApi, 'createApiToken').mockResolvedValue({
-      token: {
+      token: makeApiToken({
         id: 3,
         name: 'Cursor MCP',
         token_prefix: 'ls_live_9999...0000',
@@ -154,7 +155,7 @@ describe('ApiTokensTab Component', () => {
         created_at: '2026-10-09T12:00:00Z',
         expires_at: null,
         last_used_at: null,
-      },
+      }),
       raw_token: 'ls_live_raw_secret',
     });
     render(<ApiTokensTab />);
@@ -266,7 +267,7 @@ describe('ApiTokensTab Component', () => {
   it('offers a read-only AI assistant preset by default and a separate preset with maintenance:write', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
     const createSpy = vi.spyOn(tokensApi, 'createApiToken').mockResolvedValue({
-      token: {
+      token: makeApiToken({
         id: 4,
         name: 'Deploy Agent',
         token_prefix: 'ls_live_1111...2222',
@@ -274,7 +275,7 @@ describe('ApiTokensTab Component', () => {
         created_at: '2026-10-09T12:00:00Z',
         expires_at: null,
         last_used_at: null,
-      },
+      }),
       raw_token: 'ls_live_1111222233334444555566667777888899990000',
     });
 
@@ -392,7 +393,7 @@ describe('ApiTokensTab Component', () => {
 
   it('the MCP switch waits for Save Changes, then calls updateSettings and onSettingsSaved', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     const onSaved = vi.fn();
 
     render(
@@ -424,7 +425,7 @@ describe('ApiTokensTab Component', () => {
 
   it('Discard puts the MCP switch back and saves nothing', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({ status: 'ok' });
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     const onDirtyChange = vi.fn();
     render(<ApiTokensTab settings={{ enable_mcp: true }} onDirtyChange={onDirtyChange} />);
 
@@ -549,8 +550,8 @@ describe('ApiTokensTab Component', () => {
   });
 
   describe('custom scope picker in the generate modal', () => {
-    const createdToken = {
-      token: {
+    const createdToken = makeApiTokenCreateResponse({
+      token: makeApiToken({
         id: 9,
         name: 'Picker',
         token_prefix: 'ls_live_9999...9999',
@@ -558,9 +559,9 @@ describe('ApiTokensTab Component', () => {
         created_at: '2026-10-09T12:00:00Z',
         expires_at: null,
         last_used_at: null,
-      },
+      }),
       raw_token: 'ls_live_9999999999999999999999999999999999999999',
-    };
+    });
 
     // Opens the generate modal on Custom with nothing ticked
     const openEmptyCustomPicker = async () => {

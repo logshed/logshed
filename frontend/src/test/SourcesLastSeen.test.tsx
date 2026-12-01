@@ -8,6 +8,7 @@ import * as settingsApi from '../api/settings.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { formatAgo } from '../utils/formatters.ts';
 import { DockerEndpoint, HostAlias } from '../types.ts';
+import { makeDockerEndpoint } from './apiFixtures.ts';
 
 const NOW = new Date('2026-11-15T12:00:00Z');
 
@@ -91,12 +92,12 @@ describe('Last seen on Settings -> Sources', () => {
 
   it('shows each Docker host row when its containers last sent a log', async () => {
     const hosts: DockerEndpoint[] = [
-      {
+      makeDockerEndpoint({
         id: 1, name: 'Primary Docker', url: 'unix:///var/run/docker.sock', source_alias: 'docker',
         enabled: true, tls_enabled: false, exclude_containers: '', created_at: '2026-10-10T10:00:00Z',
         updated_at: '2026-10-10T10:00:00Z', is_connected: true, active_containers: 4,
         last_seen: '2026-11-15T09:00:00Z',
-      },
+      }),
     ];
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(hosts);
     render(<DockerHostsTab />);

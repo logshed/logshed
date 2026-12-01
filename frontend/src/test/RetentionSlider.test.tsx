@@ -5,6 +5,7 @@ import { describeNextCleanup } from '../components/storage/PrunePreviewModal.tsx
 import { formatBytes } from '../utils/formatters.ts';
 import * as systemApi from '../api/system.ts';
 import { ApiError } from '../api/client.ts';
+import { makePrunePreview } from './apiFixtures.ts';
 
 describe('RetentionSlider Component', () => {
   beforeEach(() => {
@@ -83,10 +84,10 @@ describe('RetentionSlider Component', () => {
   });
 
   it('disables save button when unchanged and enables it when modified', async () => {
-    vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue({
+    vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue(makePrunePreview({
       retention_days: 7, cutoff: '2026-09-20T12:00:00+00:00', logs: 0, history_alerts: 0, history_on_demand: 0,
       history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0,
-    });
+    }));
     const onSaveMock = vi.fn().mockResolvedValue(undefined);
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 

@@ -3,9 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DockerHostsTab } from '../components/settings/DockerHostsTab.tsx';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DockerEndpoint } from '../types.ts';
+import { makeDockerEndpoint, makeDockerEndpointTestResult } from './apiFixtures.ts';
 
 const mockEndpoints: DockerEndpoint[] = [
-  {
+  makeDockerEndpoint({
     id: 1,
     name: 'Primary Docker',
     url: 'unix:///var/run/docker.sock',
@@ -21,8 +22,8 @@ const mockEndpoints: DockerEndpoint[] = [
     is_connected: true,
     active_containers: 4,
     latency_ms: 1.5,
-  },
-  {
+  }),
+  makeDockerEndpoint({
     id: 2,
     name: 'Remote Worker',
     url: 'tcp://192.168.1.50:2375',
@@ -38,7 +39,7 @@ const mockEndpoints: DockerEndpoint[] = [
     is_connected: false,
     active_containers: 0,
     last_error: 'Connection refused',
-  },
+  }),
 ];
 
 describe('DockerHostsTab Component', () => {
@@ -94,7 +95,7 @@ describe('DockerHostsTab Component', () => {
 
   it('opens add modal and creates a new endpoint', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(mockEndpoints);
-    const createSpy = vi.spyOn(dockerHostsApi, 'createDockerEndpoint').mockResolvedValue({
+    const createSpy = vi.spyOn(dockerHostsApi, 'createDockerEndpoint').mockResolvedValue(makeDockerEndpoint({
       id: 3,
       name: 'Mini PC',
       url: 'tcp://192.168.1.60:2375',
@@ -104,7 +105,7 @@ describe('DockerHostsTab Component', () => {
       exclude_containers: '',
       created_at: '2026-10-11T12:00:00Z',
       updated_at: '2026-10-11T12:00:00Z',
-    });
+    }));
 
     render(<DockerHostsTab />);
 
@@ -141,11 +142,11 @@ describe('DockerHostsTab Component', () => {
 
   it('tests connection from within add modal', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
-    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue({
+    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
       success: true,
       version: '27.3.1',
       latency_ms: 12.4,
-    });
+    }));
 
     render(<DockerHostsTab />);
 
@@ -200,7 +201,7 @@ describe('DockerHostsTab Component', () => {
   });
 });
 
-const tlsEndpoint: DockerEndpoint = {
+const tlsEndpoint: DockerEndpoint = makeDockerEndpoint({
   id: 3,
   name: 'TLS Worker',
   url: 'tcp://192.168.1.70:2376',
@@ -215,7 +216,7 @@ const tlsEndpoint: DockerEndpoint = {
   updated_at: '2026-10-10T12:00:00Z',
   is_connected: true,
   active_containers: 1,
-};
+});
 
 const openEditFor = async (hostName: string) => {
   await waitFor(() => {
@@ -257,10 +258,10 @@ describe('DockerHostsTab TLS credential handling', () => {
 
   it('tells the backend not to use stored secrets when the stored key is marked for removal', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([tlsEndpoint]);
-    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue({
+    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
       success: false,
       error: 'TLS error',
-    });
+    }));
 
     render(<DockerHostsTab />);
     await openEditFor('TLS Worker');
@@ -277,10 +278,10 @@ describe('DockerHostsTab TLS credential handling', () => {
 
   it('tells the backend not to use stored secrets when a stored certificate was cleared', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([tlsEndpoint]);
-    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue({
+    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
       success: false,
       error: 'TLS error',
-    });
+    }));
 
     render(<DockerHostsTab />);
     await openEditFor('TLS Worker');
@@ -295,11 +296,11 @@ describe('DockerHostsTab TLS credential handling', () => {
 
   it('keeps using stored secrets when the TLS fields are unchanged', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([tlsEndpoint]);
-    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue({
+    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
       success: true,
       version: '27.3.1',
       latency_ms: 3,
-    });
+    }));
 
     render(<DockerHostsTab />);
     await openEditFor('TLS Worker');
@@ -319,11 +320,11 @@ describe('DockerHostsTab TLS host name verification', () => {
 
   it('defaults to verifying the host name and sends the toggle on create and test', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
-    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue({
+    const testSpy = vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
       success: true,
       version: '27.3.1',
       latency_ms: 2,
-    });
+    }));
     const createSpy = vi.spyOn(dockerHostsApi, 'createDockerEndpoint').mockResolvedValue({
       ...tlsEndpoint,
       id: 9,
