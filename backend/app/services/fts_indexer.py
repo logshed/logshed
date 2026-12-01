@@ -91,8 +91,7 @@ def index_pending_logs(db_path: Union[str, Path], batch_size: int = 5000) -> int
         conn.close()
 
 
-def _has_legacy_logs(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logs'").fetchone() is not None
+_has_legacy_logs = day_store.has_legacy_table
 
 
 def index_pending_chunk(conn: sqlite3.Connection, batch_size: int) -> int:

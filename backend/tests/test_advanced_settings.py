@@ -122,7 +122,7 @@ class TestThreeTierResolution:
         assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 45.0
         assert resolve_setting(db_settings, "app_url", "APP_URL", "", str) == ""
         assert resolve_setting(db_settings, "allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, lambda v: v.lower() in ("true", "1", "yes")) is True
-        assert resolve_setting(db_settings, "docker_source_alias", "DOCKER_SOURCE_ALIAS", "docker", str) == "docker"
+        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == ""
         assert resolve_setting(db_settings, "cookie_secure", "COOKIE_SECURE", False, lambda v: v.lower() in ("true", "1", "yes")) is False
 
     def test_tier_2_env_overrides_defaults(self, monkeypatch: pytest.MonkeyPatch):
@@ -130,27 +130,27 @@ class TestThreeTierResolution:
         monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60.0")
         monkeypatch.setenv("APP_URL", "https://logshed.example.com")
         monkeypatch.setenv("ALLOW_PRIVATE_NOTIFICATION_TARGETS", "false")
-        monkeypatch.setenv("DOCKER_SOURCE_ALIAS", "dockernode")
+        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
         monkeypatch.setenv("COOKIE_SECURE", "true")
 
         db_settings: dict[str, str] = {}
         assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 60.0
         assert resolve_setting(db_settings, "app_url", "APP_URL", "", str) == "https://logshed.example.com"
         assert resolve_setting(db_settings, "allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, lambda v: v.lower() in ("true", "1", "yes")) is False
-        assert resolve_setting(db_settings, "docker_source_alias", "DOCKER_SOURCE_ALIAS", "docker", str) == "dockernode"
+        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == "10.0.0.1"
         assert resolve_setting(db_settings, "cookie_secure", "COOKIE_SECURE", False, lambda v: v.lower() in ("true", "1", "yes")) is True
 
     def test_tier_1_db_overrides_env_and_defaults(self, monkeypatch: pytest.MonkeyPatch):
         """Database settings take absolute precedence over environment variables."""
         monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60.0")
-        monkeypatch.setenv("DOCKER_SOURCE_ALIAS", "from_env")
+        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
 
         db_settings = {
             "ai_timeout": "90.0",
-            "docker_source_alias": "from_db",
+            "trusted_proxies": "10.0.0.2",
         }
         assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 90.0
-        assert resolve_setting(db_settings, "docker_source_alias", "DOCKER_SOURCE_ALIAS", "docker", str) == "from_db"
+        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == "10.0.0.2"
 
     def test_silent_legacy_aliases(self, monkeypatch: pytest.MonkeyPatch):
         """Legacy aliases resolve when the primary variable is absent."""

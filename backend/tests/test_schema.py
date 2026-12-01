@@ -1677,3 +1677,51 @@ class TestLocalDockerHostSettingsMoveToItsRow:
         self._old(p, 4, monkeypatch, {"docker_source_alias": "docker"})
         _row, stored = self._after(p)
         assert "former_docker_aliases" not in stored
+
+    def test_no_legacy_table_adds_no_former_alias(self, tmp_path: Path, monkeypatch):
+        p = tmp_path / "old.db"
+        self._old(p, 4, monkeypatch, {"docker_source_alias": "old-docker"})
+        with open_db(p) as conn:
+            conn.execute("DROP TABLE IF EXISTS logs_fts")
+            conn.execute("DROP TABLE logs")
+        _row, stored = self._after(p)
+        assert "former_docker_aliases" not in stored and "docker_source_alias" not in stored
+
+    def test_a_damaged_former_list_or_switch_and_no_row_one(self, tmp_path: Path, monkeypatch):
+        p = tmp_path / "old.db"
+        self._old(p, 4, monkeypatch, {
+            "enable_docker": "maybe", "docker_source_alias": "old-docker", "former_docker_aliases": '{"a": 1}',
+        })
+        row, stored = self._after(p)
+        # An unreadable switch counted as on, so the row stays as it was
+        assert row == (1, "nas-docker", "cadvisor")
+        assert stored["former_docker_aliases"] == '["old-docker"]'
+
+        q = tmp_path / "no-row.db"
+        self._old(q, 4, monkeypatch, {"enable_docker": "0", "docker_source_alias": "old-docker"})
+        with open_db(q) as conn:
+            conn.execute("DELETE FROM docker_endpoints")
+        run_migrations(q)
+        with open_db(q) as conn:
+            stored = dict(conn.execute("SELECT key, value FROM system_settings").fetchall())
+            assert conn.execute("SELECT count(*) FROM docker_endpoints").fetchone()[0] == 0
+        assert not set(self.KEYS) & set(stored) and "former_docker_aliases" not in stored
+
+
+def test_the_docker_variables_fill_host_one_on_a_new_database_only(tmp_path: Path, monkeypatch):
+    p = tmp_path / "new.db"
+    monkeypatch.setenv("ENABLE_DOCKER", "false")
+    monkeypatch.setenv("DOCKER_SOURCE_ALIAS", "nas-docker")
+    monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "cadvisor")
+    run_migrations.uncached(p)
+    monkeypatch.setenv("ENABLE_DOCKER", "true")
+    monkeypatch.setenv("DOCKER_SOURCE_ALIAS", "other")
+    monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "")
+    run_migrations(p)
+    with open_db(p) as conn:
+        row = conn.execute("SELECT enabled, source_alias, exclude_containers FROM docker_endpoints WHERE id = 1").fetchone()
+        copies = conn.execute(
+            "SELECT count(*) FROM system_settings WHERE key IN ('enable_docker', 'docker_source_alias', 'docker_exclude_containers')"
+        ).fetchone()[0]
+    assert tuple(row) == (0, "nas-docker", "cadvisor")
+    assert copies == 0

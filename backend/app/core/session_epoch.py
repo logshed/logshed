@@ -1,8 +1,8 @@
 """
 The session epoch: every session token carries the epoch it was issued under, and a token under an
 older epoch is refused. Logout, a password change, reset-admin and a restore raise the stored epoch,
-which ends every session issued before. Plain SQL on a connection, so the CLI can use it without the
-web app.
+which ends every session issued before. Functions on a connection, which the CLI passes as the web
+app does.
 """
 
 import sqlite3

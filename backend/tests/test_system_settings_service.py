@@ -1,5 +1,7 @@
 """The settings service: the writes every module makes to system_settings."""
 
+import ast
+import re
 from pathlib import Path
 
 from app.core.migrations import run_migrations
@@ -54,3 +56,21 @@ def test_delete_and_clear_if(tmp_path: Path):
     rows = _rows(db)
     assert rows["daily_digest_channel_id"] == ("", 0)
     assert "a_key" not in rows and rows["b_key"] == ("y", 0)
+
+
+APP_DIR = Path(__file__).resolve().parents[1] / "app"
+_SETTINGS_WRITE = re.compile(r"\b(INTO|UPDATE|DELETE\s+FROM)\s+system_settings\b", re.IGNORECASE)
+
+
+def test_only_the_service_and_the_migrations_write_settings():
+    """A write elsewhere could skip the settings cache reload that save_settings makes after its commit."""
+    allowed = {"services/system_settings.py", "core/migrations.py"}
+    offenders = []
+    for path in sorted(APP_DIR.rglob("*.py")):
+        rel = path.relative_to(APP_DIR).as_posix()
+        if rel in allowed:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and _SETTINGS_WRITE.search(node.value):
+                offenders.append(f"{rel}: {node.value.strip()[:60]!r}")
+    assert offenders == []
