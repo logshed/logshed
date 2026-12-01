@@ -197,10 +197,8 @@ describe('Console selection and the log drawer', () => {
     // Click "Select All"
     fireEvent.click(selectAllBtn);
 
-    // All 4 logs in sampleLogs should be selected
-    await waitFor(() => {
-      expect(screen.getByText('4 logs selected')).toBeInTheDocument();
-    });
+    // All 4 logs in sampleLogs are selected at once, from the list as rendered
+    expect(screen.getByText('4 logs selected')).toBeInTheDocument();
 
     // Deselect All button should now be available in toolbar and floating action bar
     const deselectAllBtns = screen.getAllByRole('button', { name: /^Deselect All$/i });
@@ -228,10 +226,7 @@ describe('Console selection and the log drawer', () => {
 
     // Click table header toggle to select all
     fireEvent.click(headerToggle);
-
-    await waitFor(() => {
-      expect(screen.getByText('4 logs selected')).toBeInTheDocument();
-    });
+    expect(screen.getByText('4 logs selected')).toBeInTheDocument();
 
     // Now button aria-label should be "Toggle deselect all in table"
     const headerDeselectToggle = screen.getByRole('button', { name: 'Toggle deselect all in table' });
@@ -255,16 +250,13 @@ describe('Console selection and the log drawer', () => {
     // Select all logs
     const selectAllBtn = screen.getByRole('button', { name: /^select all$/i });
     fireEvent.click(selectAllBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/selected/i)).toBeInTheDocument();
-    });
+    expect(screen.getByText('4 logs selected')).toBeInTheDocument();
 
     // Re-render with incremented clearSelectionSignal
     rerender(<LiveLogStream onDiagnoseAi={vi.fn()} clearSelectionSignal={1} />);
 
     await waitFor(() => {
-      expect(screen.queryByText(/selected/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/logs? selected/)).not.toBeInTheDocument();
     });
   });
 

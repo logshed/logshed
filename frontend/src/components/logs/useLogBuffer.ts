@@ -78,7 +78,9 @@ export function useLogBuffer({
   const historicalOffsetRef = useRef<number>(0);
   const isLoadingMoreRef = useRef<boolean>(false);
 
-  useEffect(() => {
+  // A layout effect, so the ref holds the rows before they can be seen: Select All and Shift-click
+  // read it, and a passive effect can still be pending when the first click arrives
+  useLayoutEffect(() => {
     logsRef.current = logs;
   }, [logs, logsRef]);
 
