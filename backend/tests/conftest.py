@@ -142,7 +142,7 @@ def fast_passphrase_kdf():
 # DNS. A notification URL's host (discord.com and the like) resolves to a public address. Names that do not
 # resolve on a real network either, single labels and reserved or local suffixes, still fail. IP literals and
 # localhost go to the real resolver, which answers them without a network. A test that needs other answers
-# patches _socket.getaddrinfo or socket.getaddrinfo; either replaces this one.
+# patches _socket.getaddrinfo or socket.getaddrinfo; either replaces this one. End-to-end tests keep the real resolver.
 _PUBLIC_TEST_ADDRESS = "93.184.216.34"
 _UNRESOLVABLE_SUFFIXES = (".invalid", ".test", ".example", ".localdomain", ".lan", ".local", ".internal", ".home.arpa")
 
@@ -167,7 +167,10 @@ def _offline_getaddrinfo(real):
 
 
 @pytest.fixture(autouse=True)
-def offline_dns(monkeypatch):
+def offline_dns(request, monkeypatch):
+    # End-to-end tests (-m e2e) call the real services, so they keep the real resolver
+    if request.node.get_closest_marker("e2e"):
+        return
     monkeypatch.setattr(_socket, "getaddrinfo", _offline_getaddrinfo(_socket.getaddrinfo))
 
 
