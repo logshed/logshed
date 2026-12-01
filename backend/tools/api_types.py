@@ -41,13 +41,24 @@ class UnsupportedSchema(Exception):
 
 def openapi_schema() -> dict[str, Any]:
     """The schema FastAPI serves at /openapi.json, built without starting the server."""
-    sys.path.insert(0, str(REPO_ROOT / "backend"))
-    with tempfile.TemporaryDirectory() as data_dir:
-        os.environ.setdefault("DATA_DIR", data_dir)
-        from app.main import create_app
+    backend = str(REPO_ROOT / "backend")
+    added_path = backend not in sys.path
+    if added_path:
+        sys.path.insert(0, backend)
+    old_data_dir = os.environ.get("DATA_DIR")
+    try:
+        with tempfile.TemporaryDirectory() as data_dir:
+            if old_data_dir is None:
+                os.environ["DATA_DIR"] = data_dir
+            from app.main import create_app
 
-        create = getattr(create_app, "uncached", create_app)  # the tests cache create_app
-        return create().openapi()
+            create = getattr(create_app, "uncached", create_app)  # the tests cache create_app
+            return create().openapi()
+    finally:
+        if old_data_dir is None:
+            os.environ.pop("DATA_DIR", None)
+        if added_path:
+            sys.path.remove(backend)
 
 
 def _refs(node: Any, found: set[str]) -> set[str]:

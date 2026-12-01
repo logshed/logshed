@@ -1,5 +1,6 @@
-// Complete API objects for tests. Each builder returns every field the server sends, with neutral
-// values (null, empty, zero, false), plus the fields a test passes. A field the backend adds,
+// Complete API objects for tests. Each builder returns every field the server sends, with the
+// backend model's default where it has one and a neutral value (null, empty, zero, false) where it
+// has none, plus the fields a test passes. A field the backend adds,
 // renames or retypes then fails `tsc` here once, rather than in each test that mocks a response.
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,

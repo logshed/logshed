@@ -61,8 +61,8 @@ export type LogFileItem = G.LogFileItem;
 export type StorageMetricsResponse = G.StorageOverviewResponse;
 
 /** Where a database upgrade is (status "upgrading") or where it stopped (status "migration_failed"). */
-// backup, migrate or starting while upgrading; backup or migration after a failure
-export type UpgradeStatus = Narrow<G.UpgradeStatus, { stage: 'backup' | 'migrate' | 'starting' | 'migration' }>;
+// backup, migrate or starting while upgrading; backup or migration after a failure; empty before a stage is known
+export type UpgradeStatus = Narrow<G.UpgradeStatus, { stage: 'backup' | 'migrate' | 'starting' | 'migration' | '' }>;
 
 export type HealthResponse = Narrow<G.HealthResponse, { upgrade?: UpgradeStatus | null }>;
 
