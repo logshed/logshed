@@ -173,7 +173,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     fetchSettings()
       .then((s) => {
         if (s.server_timezone) setServerTimezone(s.server_timezone);
-        setAiEnabled(s.ai_enabled ?? Boolean(s.has_ai_api_key));
+        setAiEnabled(s.ai_enabled);
         // The alert rule dialog's AI enrichment needs a usable provider, as on the Rules page
         setAiConfigured(Boolean(s.ai_enabled && (s.has_ai_api_key || !providerNeedsApiKey(s.ai_provider))));
         if (s.syslog_port) setSyslogPort(s.syslog_port);

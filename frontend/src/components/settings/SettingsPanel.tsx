@@ -23,7 +23,7 @@ import { DockerHostsTab } from './DockerHostsTab.tsx';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { useFlash } from '../../utils/hooks.ts';
-import { useAiProviderConfig, settingsAiEnabled } from './useAiProviderConfig.ts';
+import { useAiProviderConfig } from './useAiProviderConfig.ts';
 import { AiProviderCard } from './AiProviderCard.tsx';
 import { StickySaveBar } from './StickySaveBar.tsx';
 import { AboutCard } from './AboutCard.tsx';
@@ -244,7 +244,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       applySettingsResponse(settRes);
 
       // Load models for provider if enabled
-      if (settingsAiEnabled(settRes)) {
+      if (settRes.ai_enabled) {
         ai.loadModels(settRes.ai_provider);
       }
     } catch (err: any) {
@@ -332,7 +332,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     appForm.reset();
     ai.resetModelPickers();
 
-    if (settingsAiEnabled(settings) && ai.aiProvider !== settings.ai_provider) {
+    if (settings.ai_enabled && ai.aiProvider !== settings.ai_provider) {
       ai.loadModels(settings.ai_provider);
     }
   };
@@ -366,7 +366,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       applySettingsResponse(settRes);
 
       // Refresh model list with newly saved configuration if AI is enabled
-      if (settingsAiEnabled(settRes)) {
+      if (settRes.ai_enabled) {
         ai.loadModels(settRes.ai_provider);
       }
 

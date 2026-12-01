@@ -58,10 +58,6 @@ export const buildProviderStates = (
   return { configs, activeProvider };
 };
 
-/** Whether AI is on in a settings response (older servers have no ai_enabled: a stored key means on). */
-export const settingsAiEnabled = (settRes: SettingsResponseData): boolean =>
-  settRes.ai_enabled !== undefined ? settRes.ai_enabled : Boolean(settRes.has_ai_api_key);
-
 /**
  * The AI provider form on Settings > Application: the provider, its key, base URL, primary and
  * fallback models (kept per provider while the user switches between them), the model list
@@ -118,7 +114,7 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
 
   const isDirty = Boolean(
     settings &&
-    (aiEnabled !== settingsAiEnabled(settings) ||
+    (aiEnabled !== settings.ai_enabled ||
       aiProvider !== settings.ai_provider ||
       providersDirty ||
       normalizePrompt(aiSystemPrompt) !== normalizePrompt(settings.ai_system_prompt || DEFAULT_SYSTEM_PROMPT))
@@ -133,7 +129,7 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
     setProviderConfigs(initialConfigs);
 
     const curActive = initialConfigs[activeP];
-    setAiEnabled(settingsAiEnabled(settRes));
+    setAiEnabled(settRes.ai_enabled);
     setAiProvider(activeP);
     setAiModel(curActive.model);
     setAiFallbackModels(curActive.fallbackModels);
@@ -302,7 +298,7 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
   const buildChangedPayload = (): Record<string, unknown> => {
     if (!settings || !baselineProviders) return {};
     const out: Record<string, unknown> = {};
-    if (aiEnabled !== settingsAiEnabled(settings)) out.ai_enabled = aiEnabled;
+    if (aiEnabled !== settings.ai_enabled) out.ai_enabled = aiEnabled;
     if (normalizePrompt(aiSystemPrompt) !== normalizePrompt(settings.ai_system_prompt || DEFAULT_SYSTEM_PROMPT)) {
       out.ai_system_prompt = aiSystemPrompt;
     }

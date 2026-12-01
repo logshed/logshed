@@ -598,8 +598,8 @@ describe('Console selection, AI and drawer controls', () => {
     });
 
     it('shows row AI buttons, the actions column and "Run Analysis" when AI is on', async () => {
-      // No ai_enabled field: a stored API key turns AI on, the same rule as Settings
-      mockSettings({ has_ai_api_key: true });
+      // AI on, with a key stored
+      mockSettings({ ai_enabled: true, has_ai_api_key: true });
       const onDiagnoseAi = vi.fn();
       renderStream({ onDiagnoseAi });
       await waitForRows();
