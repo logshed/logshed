@@ -143,10 +143,10 @@ async def set_maintenance_window(
 ) -> MaintenanceWindowResponse:
     """
     Start a maintenance session from the web UI, or end every session.
-    Pass { "until": "<ISO 8601 datetime>" } to start one, with optional log_handling, target_app
-    and target_host (a session with a target holds back only its target's alerts), or
+    Pass { "until": "<ISO 8601 datetime>" } to start one, with optional target_app and
+    target_host (a session with a target holds back only its target's alerts), or
     { "until": null } to terminate all active on-demand and API maintenance sessions.
-    The web UI may drop errors from every source (after its confirmation); MCP may not.
+    `log_handling` is accepted for compatibility and always applied as `silence_alerts`.
     """
     now_dt = datetime.datetime.now(datetime.timezone.utc)
     now_iso = now_dt.isoformat()

@@ -85,7 +85,7 @@ async def enable_maintenance_window(
 ) -> ExternalMaintenanceEnableResponse:
     """
     Start an on-demand maintenance session.
-    Silences alert rules and optionally filters incoming errors for the specified duration.
+    Silences alert rules for the specified duration.
     """
     initiated_by = (
         f"api_token: {auth.get('name', 'token')}"

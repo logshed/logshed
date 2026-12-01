@@ -178,9 +178,11 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
           </dl>
         </div>
         <p className="text-fg-muted text-[11px]">
-          {item.maintenance_target_app || item.maintenance_target_host
-            ? 'Logs were stored normally during this window. Since LogShed 1.4.0, logs from its target count towards no alert rule while it runs; other alerts are sent.'
-            : 'Logs were stored normally during this window. Only alert notifications were silenced.'}
+          {item.maintenance_type === 'drop_errors'
+            ? 'This pre-1.5.0 window silenced alerts and dropped error logs while it ran.'
+            : item.maintenance_target_app || item.maintenance_target_host
+              ? 'Logs were stored normally during this window. Since LogShed 1.4.0, logs from its target count towards no alert rule while it runs; other alerts are sent.'
+              : 'Logs were stored normally during this window. Only alert notifications were silenced.'}
         </p>
       </div>
     );

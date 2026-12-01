@@ -50,7 +50,7 @@ export const SCOPE_CATALOG: ScopeCategory[] = [
       { scope: 'maintenance:read', description: 'Read the status of maintenance windows.' },
       {
         scope: 'maintenance:write',
-        description: 'Start and end maintenance windows, which silence alerts or drop error logs.',
+        description: 'Start and end maintenance windows to silence alerts.',
       },
     ],
   },

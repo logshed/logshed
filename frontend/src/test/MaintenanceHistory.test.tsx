@@ -44,9 +44,9 @@ describe('maintenance history helpers', () => {
     ).toBe('Ended early');
   });
 
-  it('summarizes scope without dropped count even for legacy drop_errors rows', () => {
+  it('summarizes scope without dropped count and marks legacy drop_errors rows', () => {
     expect(maintenanceSummary({ ...baseItem, maintenance_type: 'drop_errors' })).toBe(
-      'Silence alerts - app batch - in progress'
+      'Drop errors (legacy) - app batch - in progress'
     );
     expect(
       maintenanceSummary({
@@ -61,16 +61,18 @@ describe('maintenance history helpers', () => {
 });
 
 describe('IncidentHistoryDetail maintenance variant', () => {
-  it('shows trigger, type and targets without dropped count', () => {
+  it('shows trigger, legacy type and targets without dropped count or misleading storage note', () => {
     render(<IncidentHistoryDetail item={{ ...baseItem, maintenance_type: 'drop_errors' }} />);
     expect(screen.getByTestId('maintenance-detail')).toBeInTheDocument();
     expect(screen.getByText('Maintenance Window')).toBeInTheDocument();
     expect(screen.getAllByText('In progress').length).toBeGreaterThan(0);
     expect(screen.getByText('Deploy Bot')).toBeInTheDocument();
-    expect(screen.getByText('Silence alerts')).toBeInTheDocument();
+    expect(screen.getByText('Drop errors (legacy)')).toBeInTheDocument();
     expect(screen.getByText('batch')).toBeInTheDocument();
     expect(screen.getByText('All hosts')).toBeInTheDocument();
     expect(screen.queryByText('Logs dropped')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Logs were stored normally/)).not.toBeInTheDocument();
+    expect(screen.getByText(/pre-1\.5\.0 window silenced alerts and dropped error logs/)).toBeInTheDocument();
   });
 
   it('labels early termination and explains targeted silence', () => {

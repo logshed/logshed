@@ -397,7 +397,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
         <div className="p-5 space-y-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-fg-soft">1. Start Maintenance Window (Drop Errors mode):</span>
+              <span className="text-xs font-medium text-fg-soft">1. Start Maintenance Window:</span>
               <CopyButton
                 text={startSnippet}
                 label="Copy cURL"

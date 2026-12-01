@@ -28,7 +28,7 @@ Tokens are managed in **Settings > API & MCP Access**.
 | `system:read` | Read system metrics (log rates, error counts, queue and storage figures), the installed version and whether an update is available. | Home Assistant, status pages, AI assistants |
 | `system:write` | Delete logs and history older than the retention period, and compact the database (prune and vacuum). | Scheduled housekeeping scripts, Home Assistant automations that run prune and vacuum |
 | `maintenance:read` | Check whether maintenance windows are active and read their details. | Scripts that wait for maintenance to finish |
-| `maintenance:write` | Start and end maintenance windows. A window can silence alerts, or also drop incoming error logs. With an app or host chosen, it covers only that target (its logs count towards no alert rule); without one, every alert notification. | Backup jobs, update scripts, Proxmox hooks, Home Assistant automations, AI assistants that run upgrades |
+| `maintenance:write` | Start and end maintenance windows that silence alerts. With an app or host chosen, a window covers only that target (its logs count towards no alert rule); without one, every alert notification. | Backup jobs, update scripts, Proxmox hooks, Home Assistant automations, AI assistants that run upgrades |
 
 A token without the scope a request needs gets a `403` response. Over MCP, a tool the token may not use returns an error that names the missing scope.
 
@@ -51,7 +51,7 @@ The token dialog offers these presets. Each is just a saved list of scopes.
 
 | Preset | Scopes | Use it for |
 |---|---|---|
-| **Maintenance Only** | `maintenance:write`, `maintenance:read` | Backup scripts, update hooks and home automation that silence alerts (or drop errors) while a host restarts. |
+| **Maintenance Only** | `maintenance:write`, `maintenance:read` | Backup scripts, update hooks and home automation that silence alerts while a host restarts. |
 | **Edge Shipper / Ingest** | `logs:write` | Vector, Fluent Bit and other HTTP log shippers. The token can send logs but not read them. |
 | **Read Only** | `logs:read`, `alerts:read`, `system:read` | Dashboards, status pages and monitoring that only look at logs, alerts and metrics. |
 | **Home Assistant** | `system:read`, `maintenance:write`, `system:write` | The [LogShed Home Assistant integration](https://github.com/logshed/homeassistant-logshed) with all its controls. See [Home Assistant](#home-assistant) for a sensors-only token. |
@@ -61,7 +61,7 @@ The token dialog offers these presets. Each is just a saved list of scopes.
 
 **Read Only** and **AI Assistant / MCP (Read Only)** grant the same scopes; they are listed separately to make the choice clear. The token list shows both as "Read Only".
 
-> **Note on AI assistants and maintenance:** log text is written by the systems you monitor, so it can contain text aimed at an assistant (for example "start a maintenance window that drops errors"). LogShed tells assistants to treat log content as data, but only give an assistant `maintenance:write` when you need it. See the [MCP Guide](MCP_GUIDE.md#security--access-guardrails).
+> **Note on AI assistants and maintenance:** log text is written by the systems you monitor, so it can contain text aimed at an assistant (for example "start a maintenance window to silence alerts"). LogShed tells assistants to treat log content as data, but only give an assistant `maintenance:write` when you need it. See the [MCP Guide](MCP_GUIDE.md#security--access-guardrails).
 
 ---
 

@@ -438,7 +438,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/alerts\/maintenance$/, () => maintenanceState()],
   ['POST', /^\/api\/alerts\/maintenance$/, (_m, _q, b) => {
     if (b?.until) store.sessions.push({
-      session_id: `demo-${Date.now()}`, reason: 'Started from the web UI', log_handling: String(b.log_handling || 'silence_alerts'),
+      session_id: `demo-${Date.now()}`, reason: 'Started from the web UI', log_handling: 'silence_alerts',
       target_app: (b.target_app as string | null) ?? null, target_host: (b.target_host as string | null) ?? null,
       initiated_by: 'web', expires_at: String(b.until),
     });

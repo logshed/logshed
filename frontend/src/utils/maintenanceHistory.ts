@@ -6,8 +6,8 @@ export function isMaintenanceItem(item: AlertHistoryItem): boolean {
   return Boolean(item.maintenance_session_id);
 }
 
-export function maintenanceTypeLabel(_type?: string | null): string {
-  return 'Silence alerts';
+export function maintenanceTypeLabel(type?: string | null): string {
+  return type === 'drop_errors' ? 'Drop errors (legacy)' : 'Silence alerts';
 }
 
 export function maintenanceEndLabel(item: AlertHistoryItem): string {

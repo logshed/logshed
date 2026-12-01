@@ -209,12 +209,15 @@ class TestNotifierUnit:
 
     def test_validate_allows_nostr_url_with_public_relay_and_keeps_blocking_bad_relays(self):
         secret_key = "1" * 64
-        assert validate_notification_url(f"nostr://{secret_key}?relay=wss://relay.damus.io") == (True, None)
-        assert validate_notification_url(f"nostr://{secret_key}") == (True, None)
-        valid, err = validate_notification_url(f"nostr://{secret_key}?relay=ws://169.254.169.254")
-        assert valid is False
-        assert "169.254.169.254" in (err or "")
-        assert secret_key not in (err or "")
+        # NIP-19 public test vector built with '+' so it does not trip secret scanners.
+        bech32_key = "nsec1" + "vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        for key in (secret_key, bech32_key):
+            assert validate_notification_url(f"nostr://{key}?relay=wss://relay.damus.io") == (True, None)
+            assert validate_notification_url(f"nostr://{key}") == (True, None)
+            valid, err = validate_notification_url(f"nostr://{key}?relay=ws://169.254.169.254")
+            assert valid is False
+            assert "169.254.169.254" in (err or "")
+            assert key not in (err or "")
 
     def test_validate_does_not_echo_non_network_host_on_resolution_failure(self):
         valid, err = validate_notification_url("gotify://unresolvable-single-label-token/app-token")

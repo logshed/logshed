@@ -252,7 +252,7 @@ To safeguard tokens and credentials, the following features are managed exclusiv
 | **Host Aliases** | **Settings > Sources** | Map IP addresses (e.g. `192.168.1.1`) to friendly names (`router`). Applies dynamically to log streams. Each alias and Docker host shows when it last sent a log. |
 | **Alert Rules & Presets** | **Rules & History > Alert Rules** | Define threshold, pattern, or rate spike detection rules and link them to notification channels. |
 | **Ingestion Drop Rules** | **Rules & History > Drop Rules** | Filter repetitive log noise in memory before database insertion and indexing. |
-| **Maintenance Windows** | **Rules & History > Maintenance** | Set on-demand or recurring windows that silence notifications, or also drop error logs, from every source or one host or app, during planned downtime (see [Maintenance Windows](RULES_GUIDE.md#maintenance-windows)). |
+| **Maintenance Windows** | **Rules & History > Maintenance** | Set on-demand or recurring windows that silence notifications from every source or one host or app, during planned downtime (see [Maintenance Windows](RULES_GUIDE.md#maintenance-windows)). |
 | **API Tokens & MCP Access** | **Settings > API & MCP Access** | Generate scoped Bearer tokens, turn the Model Context Protocol (MCP) server on or off (with **Save Changes**), and inspect client configuration guides (Claude Desktop, Cursor, Antigravity). |
 | **Configuration Export & Import** | **Settings > Advanced** | Put every saved setting and every list in one JSON file, or bring one in from another LogShed server (see [Moving the Configuration to Another Server](#moving-the-configuration-to-another-server)). |
 
