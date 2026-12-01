@@ -106,6 +106,26 @@ describe('Console buffer and live rows', () => {
       expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ offset: 2400 }), expect.anything());
     });
 
+    it('resumes auto-scroll at the top within half a second of the page opening', async () => {
+      virtualizerControl.edgeRows = 20;
+      virtualizerControl.headOnly = true;
+      const fetchSpy = mockHistory();
+      renderStream();
+      await waitFor(() => expect(bufferCount()).toBe(500));
+      const scroller = setupScroller();
+      await loadPages(fetchSpy, scroller, 2);
+      expect(screen.getByText('Paused')).toBeInTheDocument();
+
+      // The page's clock starts at 0: no keyboard cursor move has scrolled the list yet
+      const now = vi.spyOn(performance, 'now').mockReturnValue(100);
+      try {
+        scroller.toTop();
+      } finally {
+        now.mockRestore();
+      }
+      expect(screen.getByText('Auto-Scroll ON')).toBeInTheDocument();
+    });
+
     it('does not trim scrolled-back history when live rows arrive while paused', async () => {
       virtualizerControl.edgeRows = 20;
       virtualizerControl.headOnly = true;

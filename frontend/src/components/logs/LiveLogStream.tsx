@@ -595,8 +595,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     }
   };
 
-  // When the cursor last scrolled the list: reaching the top that way (Home) keeps auto-scroll paused
-  const cursorScrollAtRef = useRef<number>(0);
+  // When the cursor last scrolled the list: reaching the top that way (Home) keeps auto-scroll paused.
+  // Never at first, not 0: the page's clock starts at 0, so 0 would count as just now.
+  const cursorScrollAtRef = useRef<number>(-Infinity);
 
   // Scroll detection to pause auto-scroll when scrolling down, and load more when near bottom
   const handleScroll = () => {
