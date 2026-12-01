@@ -1,5 +1,5 @@
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
@@ -77,6 +77,10 @@ function precompress(): Plugin {
   };
 }
 
+// Test files that set the browser's time zone (src/test/browserTimeZone.ts). Node ignores a TZ
+// change in a worker thread, so these run in processes of their own.
+const BROWSER_ZONE_TEST_FILES = ['src/test/IncidentHistoryDetail.test.tsx', 'src/test/DeleteLogsCard.test.tsx'];
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), copyDocsAssets(), precompress()],
@@ -97,11 +101,29 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    // Each file in its own VM context inside a few worker threads, instead of a new process and
-    // jsdom per file: about 2.5 times faster, still isolated. window.location cannot be replaced
-    // here, so tests spy on utils/reloadPage.ts instead.
-    pool: 'vmThreads',
     setupFiles: './src/test/setup.ts',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'vm',
+          // Each file in its own VM context inside a few worker threads, instead of a new process
+          // and jsdom per file. Files share their worker's process: process.env changes do not
+          // apply (TZ among them), and window.location cannot be replaced (tests spy on
+          // utils/reloadPage.ts instead).
+          pool: 'vmThreads',
+          exclude: [...configDefaults.exclude, ...BROWSER_ZONE_TEST_FILES],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'browser-zone',
+          pool: 'forks',
+          include: BROWSER_ZONE_TEST_FILES,
+        },
+      },
+    ],
     // Pre-bundle large many-module libraries once instead of importing ~1,500 icon modules per test file
     // (cuts collect time by ~70%). Adding react-dom and the testing libraries gained little and broke a test.
     deps: {

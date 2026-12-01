@@ -48,7 +48,10 @@ These are the project rules for any AI coding agent working in this repository (
 - **Timing margins:** CI runners are slower than a laptop. Give clock-based tests generous margins, or use a fake clock.
 
 ## Frontend Test Conventions
-- **Pool:** Vitest's `vmThreads` pool runs each file in its own VM context in a few worker threads (about 2.5 times faster than a process per file). `window.location` cannot be replaced there: spy on `reloadPage` (`src/utils/reloadPage.ts`) instead. Read a test that fails only in this pool as a test that depends on the pool, and fix the test.
+- **Pool:** Vitest's `vmThreads` pool runs each file in its own VM context in a few worker threads, rather than a process per file. The files share their worker's process, so:
+  - `window.location` cannot be replaced: spy on `reloadPage` (`src/utils/reloadPage.ts`) instead.
+  - Setting `process.env.TZ` does nothing in a worker thread. Set the browser's time zone with `setBrowserTimeZone` (`src/test/browserTimeZone.ts`), which fails if the zone did not change, and add the file to `BROWSER_ZONE_TEST_FILES` in `vite.config.ts`, which runs those files in the `forks` pool.
+  - Read a test that fails only in this pool as a test that depends on the pool, and fix the test.
 - A test file that uses no DOM starts with `// @vitest-environment node`, which skips building a jsdom for it. `src/test/setup.ts` runs for every file, so it checks for `window` before using it.
 - No `act(...)` warnings on stderr: await the state updates a test causes.
 - Use fake timers (`vi.useFakeTimers()`, `vi.advanceTimersByTimeAsync`) instead of real waits for debounces, retries and redirect timers, and restore real timers in a `finally`.

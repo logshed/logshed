@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DeleteLogsCard, PREVIEW_DEBOUNCE_MS } from '../components/storage/DeleteLogsCard.tsx';
 import * as logsApi from '../api/logs.ts';
 import * as settingsApi from '../api/settings.ts';
+import { setBrowserTimeZone } from './browserTimeZone.ts';
 
 // Runs the preview debounce at once instead of waiting it out
 const passPreviewDebounce = () => act(() => vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS));
@@ -142,8 +143,7 @@ describe('DeleteLogsCard Component', () => {
   });
 
   it('reads a custom range in the server time zone, not the browser one', async () => {
-    const originalTz = process.env.TZ;
-    process.env.TZ = 'America/New_York';
+    const restoreTimeZone = setBrowserTimeZone('America/New_York');
     vi.spyOn(settingsApi, 'getCachedServerTimezone').mockReturnValue('Pacific/Kiritimati');
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'Pacific/Kiritimati' } as any);
     const previewSpy = vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 3 });
@@ -182,7 +182,7 @@ describe('DeleteLogsCard Component', () => {
       expect(fromInput).toHaveAccessibleName('From (Pacific/Kiritimati)');
       expect(toInput).toHaveAccessibleName('To (Pacific/Kiritimati)');
     } finally {
-      process.env.TZ = originalTz;
+      restoreTimeZone();
     }
   });
 

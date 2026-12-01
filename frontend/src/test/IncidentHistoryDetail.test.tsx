@@ -6,6 +6,7 @@ import { parseFiltersFromUrl } from '../utils/filters.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { buildFullEnvelope } from '../utils/aiPrompt.ts';
+import { setBrowserTimeZone } from './browserTimeZone.ts';
 
 describe('IncidentHistoryDetail Component', () => {
   it('renders daily digest and hides link to LogShed from history view', () => {
@@ -165,8 +166,7 @@ describe('IncidentHistoryDetail "Inspect in Console"', () => {
   });
 
   it('uses UTC times that parseFiltersFromUrl reads, whatever the browser and server time zones', () => {
-    const originalTz = process.env.TZ;
-    process.env.TZ = 'America/New_York';
+    const restoreTimeZone = setBrowserTimeZone('America/New_York');
     vi.spyOn(settingsApi, 'getCachedServerTimezone').mockReturnValue('Pacific/Kiritimati');
     try {
       // Stored without a zone suffix: the backend writes UTC
@@ -176,7 +176,7 @@ describe('IncidentHistoryDetail "Inspect in Console"', () => {
       expect(filters.from).toBe('2026-10-13T23:29:00.000Z');
       expect(filters.to).toBe('2026-10-13T23:31:00.000Z');
     } finally {
-      process.env.TZ = originalTz;
+      restoreTimeZone();
     }
   });
 
