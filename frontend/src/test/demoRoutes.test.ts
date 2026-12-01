@@ -43,9 +43,10 @@ describe('browser demo routes', () => {
   let escapeRegExp: (text: string) => string;
   let handle: (method: string, url: URL, body: null) => unknown;
   let streamDiagnosis: typeof import('../demo/server.ts').streamDiagnosis;
+  let streamFollowUp: typeof import('../demo/server.ts').streamFollowUp;
   beforeAll(async () => {
     vi.useFakeTimers();
-    ({ hasRoute, escapeRegExp, handle, streamDiagnosis } = await import('../demo/server.ts'));
+    ({ hasRoute, escapeRegExp, handle, streamDiagnosis, streamFollowUp } = await import('../demo/server.ts'));
   });
   afterAll(() => {
     vi.useRealTimers();
@@ -66,6 +67,23 @@ describe('browser demo routes', () => {
     expect({ summary, root_cause, remediation }).toEqual({
       summary: result.summary, root_cause: result.root_cause, remediation: result.remediation,
     });
+  });
+
+  it('starts a follow-up thread empty, as a real server does, and clears it to empty', async () => {
+    const text = streamDiagnosis({ log_ids: [] }).text();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const auditId = JSON.parse((await text).trim().split('\n\n').at(-1)!.replace(/^data: /, '')).result.audit_id;
+    const thread = () => handle('GET', new URL(`https://demo.test/api/ai/audit/${auditId}/messages`), null) as { messages: unknown[]; turn_count: number };
+    expect(thread()).toMatchObject({ messages: [], turn_count: 0 });
+
+    const reply = streamFollowUp(auditId, { message: 'Why?' }).text();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await reply;
+    expect(thread()).toMatchObject({ turn_count: 1 });
+    expect(thread().messages.map((m) => (m as { role: string }).role)).toEqual(['user', 'assistant']);
+
+    handle('DELETE', new URL(`https://demo.test/api/ai/audit/${auditId}/messages`), null);
+    expect(thread()).toMatchObject({ messages: [], turn_count: 0 });
   });
 
   it('reads a believable number of paths from src/api', () => {

@@ -233,13 +233,10 @@ function selectedLogs(ids: number[]): LogEntry[] {
   return logs.filter((l) => set.has(l.id));
 }
 
+// A thread holds only the follow-up questions and replies, as on a real server: the diagnosis is shown above it
 function startConversation(result: Omit<AiDiagnosisResponse, 'audit_id'>, req: AiDiagnosisRequest): AiDiagnosisResponse {
   const auditId = nextAuditId++;
-  const now = new Date().toISOString();
-  conversations.set(auditId, [{
-    id: nextMessageId++, role: 'assistant', model: result.model_used, tokens_used: result.tokens_used, created_at: now,
-    content: `**Summary**\n${result.summary}\n\n**Root cause**\n${result.root_cause}\n\n**Remediation**\n${result.remediation}`,
-  }]);
+  conversations.set(auditId, []);
   void req;
   return { ...result, audit_id: auditId };
 }
@@ -333,9 +330,9 @@ function checkAlerts(log: LogEntry) {
   }
 }
 
-store.seedHistory(logs, (summary) => {
+store.seedHistory(logs, () => {
   const auditId = nextAuditId++;
-  conversations.set(auditId, [{ id: nextMessageId++, role: 'assistant', content: summary, tokens_used: 1808, model: 'gemini-flash-latest', created_at: nowIso() }]);
+  conversations.set(auditId, []);
   return auditId;
 });
 const storage = store.storageHistory(logs.length * 40);
@@ -389,7 +386,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     return { audit_id: Number(m[1]), messages, turn_count: Math.floor(messages.length / 2), max_turns: 10 } satisfies G.AiConversationHistoryResponse;
   }],
   ['POST', /^\/api\/ai\/audit\/(\d+)\/follow-up$/, () => { throw notInDemo('A follow-up without streaming'); }],
-  ['DELETE', /^\/api\/ai\/audit\/(\d+)\/messages$/, (m) => { conversations.set(Number(m[1]), (conversations.get(Number(m[1])) || []).slice(0, 1)); return { status: 'ok' }; }],
+  ['DELETE', /^\/api\/ai\/audit\/(\d+)\/messages$/, (m) => { conversations.set(Number(m[1]), []); return { status: 'ok' }; }],
   ...crud('/api/alerts/rules', store.alertRules, (b) => ({
     name: 'New rule', rule_type: 'pattern' as AlertRule['rule_type'], channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1,
     window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, ...b,
