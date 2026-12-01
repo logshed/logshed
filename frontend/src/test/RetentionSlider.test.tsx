@@ -2,7 +2,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RetentionSlider, sliderMarkLeft } from '../components/storage/RetentionSlider.tsx';
 import { describeNextCleanup } from '../components/storage/PrunePreviewModal.tsx';
-import { formatBytes } from '../utils/formatters.ts';
 import * as systemApi from '../api/system.ts';
 import { ApiError } from '../api/client.ts';
 import { makePrunePreview } from './apiFixtures.ts';
@@ -156,59 +155,11 @@ describe('RetentionSlider Component', () => {
     },
   };
 
-  it('previews and then purges expired logs and history with the Purge button', async () => {
-    const previewSpy = vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue({ ...dataPreview, retention_days: 14 });
-    const pruneSpy = vi.spyOn(systemApi, 'triggerManualPrune').mockResolvedValue(pruneResult);
-
-    const onPruneCompleted = vi.fn();
-    render(
-      <RetentionSlider
-        retentionDays={14}
-        onSaveRetention={vi.fn()}
-        onPruneCompleted={onPruneCompleted}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /Purge Expired Logs & History Now/i }));
-
-    await waitFor(() => {
-      expect(previewSpy).toHaveBeenCalledWith();
-      expect(screen.getByTestId('prune-preview-list')).toBeInTheDocument();
-    });
-    // Nothing is purged until the user confirms
-    expect(pruneSpy).not.toHaveBeenCalled();
-    const list = screen.getByTestId('prune-preview-list');
-    expect(list).toHaveTextContent('Logs');
-    expect(list).toHaveTextContent('1,200');
-    expect(list).toHaveTextContent('Maintenance windows');
-    expect(list).toHaveTextContent('AI audit records');
-
-    fireEvent.click(screen.getByRole('button', { name: /^Delete Now$/i }));
-
-    await waitFor(() => {
-      expect(pruneSpy).toHaveBeenCalled();
-      expect(onPruneCompleted).toHaveBeenCalled();
-      expect(screen.getByText('Prune Completed Successfully:')).toBeInTheDocument();
-      expect(screen.getByText('120')).toBeInTheDocument();
-      expect(screen.getByText('7')).toBeInTheDocument();
-    });
-  });
-
-  it('shows nothing to purge and no confirm button when no data is expired', async () => {
-    vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue(emptyPreview);
-    const pruneSpy = vi.spyOn(systemApi, 'triggerManualPrune').mockResolvedValue(pruneResult);
-
+  it('does not render standalone Purge Expired or Compact Database buttons', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Purge Expired Logs & History Now/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/there is nothing to purge right now/i)).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('button', { name: /Delete Now/i })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByText(/there is nothing to purge right now/i)).not.toBeInTheDocument();
-    expect(pruneSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Purge Expired Logs & History Now/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Compact Database/i })).not.toBeInTheDocument();
   });
 
   it('shows the preview modal when lowering retention and cancel saves nothing', async () => {
@@ -369,7 +320,7 @@ describe('RetentionSlider Component', () => {
     // Explanatory footnote caption
     expect(
       screen.getByText(
-        'Old logs and history are automatically cleaned up daily. Purging deletes them immediately and frees space for new logs.'
+        'Old logs and history are automatically cleaned up daily. Lowering retention lets you delete expired data immediately or wait for the next cleanup.'
       )
     ).toBeInTheDocument();
 
@@ -483,112 +434,6 @@ describe('RetentionSlider Component', () => {
     expect(
       screen.queryByText(/Extended retention/i)
     ).toBeNull();
-  });
-
-  it('renders Compact Database button and opens confirmation modal with details', () => {
-    render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
-
-    const compactBtn = screen.getByRole('button', { name: /Compact Database/i });
-    expect(compactBtn).toBeInTheDocument();
-
-    // Clicking Compact Database opens the modal
-    fireEvent.click(compactBtn);
-
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(
-      screen.getByText('The database will be repacked to return unused space to the host filesystem.')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('SQLite database writes will pause briefly during compaction (incoming logs will buffer in memory).')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Needs free disk space of about twice the current database size while it runs.')
-    ).toBeInTheDocument();
-
-    // Clicking Cancel closes modal without calling triggerVacuum
-    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
-    fireEvent.click(cancelBtn);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('executes vacuum on confirmation, shows progress, displays reclaimed space, and notifies callback', async () => {
-    const onVacuumMock = vi.fn();
-    const vacuumSpy = vi.spyOn(systemApi, 'triggerVacuum').mockImplementation(
-      () =>
-        new Promise((resolve) =>
-          setTimeout(
-            () =>
-              resolve({
-                status: 'ok',
-                previous_size_bytes: 1400000000,
-                new_size_bytes: 400000000,
-                reclaimed_bytes: 1000000000,
-                metrics: {
-                  recorded_at: '2026-09-28T00:00:00Z',
-                  db_size_bytes: 400000000,
-                  disk_free_bytes: 50000000000,
-                  disk_total_bytes: 100000000000,
-                  total_logs_count: 5000,
-                },
-              }),
-            50
-          )
-        )
-    );
-
-    render(
-      <RetentionSlider
-        retentionDays={14}
-        onSaveRetention={vi.fn()}
-        onVacuumCompleted={onVacuumMock}
-      />
-    );
-
-    // Open modal
-    const compactBtn = screen.getByRole('button', { name: /Compact Database/i });
-    fireEvent.click(compactBtn);
-
-    // Click Confirm button inside modal
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Compact/i });
-    fireEvent.click(confirmBtn);
-
-    // Modal closes and active progress state is shown
-    await waitFor(() => {
-      expect(
-        screen.getAllByText('Compacting database... Ingestion writes temporarily paused').length
-      ).toBeGreaterThanOrEqual(1);
-    });
-
-    // Wait for completion
-    await waitFor(() => {
-      expect(vacuumSpy).toHaveBeenCalledTimes(1);
-      expect(screen.getByText('Database Compaction Completed Successfully:')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText(formatBytes(1000000000))).toBeInTheDocument();
-    expect(onVacuumMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('displays error banner when compaction fails', async () => {
-    vi.spyOn(systemApi, 'triggerVacuum').mockRejectedValue(
-      new Error('Insufficient temporary disk headroom available for database compaction.')
-    );
-
-    render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
-
-    // Open modal
-    const compactBtn = screen.getByRole('button', { name: /Compact Database/i });
-    fireEvent.click(compactBtn);
-
-    // Confirm
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Compact/i });
-    fireEvent.click(confirmBtn);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText('Insufficient temporary disk headroom available for database compaction.')
-      ).toBeInTheDocument();
-    });
   });
 
   it('says the retention was saved when Save and Delete Now saves but the purge is busy (409)', async () => {

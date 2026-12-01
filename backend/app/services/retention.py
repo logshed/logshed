@@ -369,7 +369,7 @@ async def execute_prune_async(
     """
     Async wrapper executing prune on a thread. When the prune dropped the emptied legacy logs
     table, logs.db is compacted once (it holds only settings and history by then, so this takes
-    seconds) if the disk has room; otherwise the space comes back with Compact Database.
+    seconds) if the disk has room; otherwise the space can be reclaimed with POST /api/v1/system/vacuum.
     """
     result = await asyncio.to_thread(execute_prune, db_path, retention_days, index_pending)
     if result.get("legacy_dropped"):
@@ -378,7 +378,7 @@ async def execute_prune_async(
             result["metrics"] = vacuumed["metrics"]
             logger.info(f"Compacted logs.db after dropping the old logs table: {vacuumed['reclaimed_bytes']} bytes reclaimed.")
         except InsufficientDiskSpaceError as e:
-            logger.warning(f"logs.db was not compacted after dropping the old logs table, so the space comes back with Compact Database: {e}")
+            logger.warning(f"logs.db was not compacted after dropping the old logs table (reclaim later with POST /api/v1/system/vacuum): {e}")
         except Exception as e:
             logger.warning(f"Could not compact logs.db after dropping the old logs table: {e}")
     return result

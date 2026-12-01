@@ -73,7 +73,7 @@ LogShed gives you a central place for your homelab logs in a **single container*
 
 ## New in 1.4.0
 
-- **Logs in one file per day**: Logs take a little over half the disk space they did, retention deletes a whole day's file so the space comes back at once (no Compact needed), and searches and counts over many days are much faster.
+- **Logs in one file per day**: Logs take a little over half the disk space they did, retention deletes a whole day's file so the space comes back at once, and searches and counts over many days are much faster.
 - **Safer upgrades**: Every upgrade that changes the database backs it up first and shows its progress in the web interface. If it cannot finish, LogShed waits in recovery mode instead of exiting. Make, download and delete backups on the Storage page, and put one back with the `restore` command. (The backup made before the 1.4.0 upgrade leaves out the stored logs: to go back to 1.3.x with your logs, copy `/data` yourself first.)
 - **A Console for busy networks**: A log volume chart you can click to zoom in, logs downloaded as CSV or NDJSON, JSON logs shown as a tree, resizable columns, and a live view that keeps up during a log flood.
 - **Sharper alert rules and maintenance**: Limit an alert rule to some hosts, choose regex or plain text, check a rule against the last 24 hours before saving it, and start targeted or error-dropping maintenance from the web interface.
@@ -178,7 +178,7 @@ The [LogShed integration for Home Assistant](https://github.com/logshed/homeassi
 - **Sensors** for ingestion rate, error counts (1h, 24h, and by severity), database size, disk usage, alert state, and active maintenance.
 - **Source and server health** (integration 1.1.0 with LogShed 1.4.0): when the longest-silent configured source last sent a log, the newest backup, and whether LogShed is running, upgrading its database or waiting in recovery.
 - **Maintenance switch and actions** (`logshed.enable_maintenance` and `logshed.disable_maintenance`) so backup or update automations can silence alerts automatically.
-- **Database maintenance buttons** (Prune and Vacuum) and an **update entity** for new LogShed releases.
+- An **update entity** for new LogShed releases, and the **Prune** and **Vacuum** buttons (deprecated in integration 1.2.0 and off for new installs: LogShed 1.5.0 prunes and compacts on its own).
 
 Create a token using the **Home Assistant** preset in **Settings > API & MCP Access** to connect. Requires Home Assistant 2024.12.0+ and LogShed 1.3.0+.
 

@@ -67,7 +67,6 @@ export type PruneResponse = G.PruneResponse;
 
 export type PrunePreview = G.PrunePreviewResponse;
 
-export type VacuumResponse = G.VacuumResponse;
 
 export type AiPreviewRequest = G.AiPreviewRequest;
 

@@ -1574,12 +1574,32 @@ class TestHostAliases:
 # ===================================================================
 
 class TestDatabaseVacuum:
-    """Tests for on-demand database vacuum compaction and headroom protection."""
+    """Tests for on-demand database vacuum compaction (v1 API) and headroom protection."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_op_guard(self):
+        from app.services.operation_guard import reset_operation_state
+        reset_operation_state()
+        yield
+        reset_operation_state()
+
+    async def _write_token_headers(self, client: AsyncClient, auth_cookie: dict) -> dict[str, str]:
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        res = await client.post("/api/tokens", json={"name": "Vacuum", "scopes": ["system:write"]})
+        assert res.status_code == 200
+        return {"Authorization": f"Bearer {res.json()['raw_token']}"}
 
     @pytest.mark.asyncio
-    async def test_vacuum_requires_authentication(self, client: AsyncClient):
-        """Unauthenticated requests to /api/system/vacuum are rejected with 401."""
+    async def test_web_ui_vacuum_route_is_removed(self, client: AsyncClient, auth_cookie: dict):
+        """The web UI /api/system/vacuum route is removed; only /api/v1/system/vacuum remains."""
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
         res = await client.post("/api/system/vacuum")
+        assert res.status_code in (404, 405)
+
+    @pytest.mark.asyncio
+    async def test_vacuum_v1_requires_authentication(self, client: AsyncClient):
+        """Unauthenticated requests to /api/v1/system/vacuum are rejected with 401."""
+        res = await client.post("/api/v1/system/vacuum")
         assert res.status_code == 401
 
     @pytest.mark.asyncio
@@ -1587,7 +1607,7 @@ class TestDatabaseVacuum:
         self, client: AsyncClient, auth_cookie: dict, monkeypatch
     ):
         """Vacuum fails with 400 when free disk headroom is below database size plus safe margin."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        headers = await self._write_token_headers(client, auth_cookie)
 
         # Mock shutil.disk_usage to return a small amount of free bytes (e.g. 10 MB)
         from collections import namedtuple
@@ -1597,7 +1617,7 @@ class TestDatabaseVacuum:
             lambda path: Usage(total=10**10, used=10**10 - 10 * 1024 * 1024, free=10 * 1024 * 1024),
         )
 
-        res = await client.post("/api/system/vacuum")
+        res = await client.post("/api/v1/system/vacuum", headers=headers)
         assert res.status_code == 400
         detail = res.json()["detail"]
         assert "Insufficient temporary disk headroom" in detail
@@ -1607,7 +1627,7 @@ class TestDatabaseVacuum:
         self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
     ):
         """Vacuum successfully repacks the database file and records fresh storage metrics."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        headers = await self._write_token_headers(client, auth_cookie)
         db_file = tmp_path / "logs.db"
 
         # Seed 1000 logs, then delete 900 of them to generate freelist pages
@@ -1633,7 +1653,7 @@ class TestDatabaseVacuum:
             conn.execute("DELETE FROM logs WHERE id > 100")
             conn.commit()
 
-        res = await client.post("/api/system/vacuum")
+        res = await client.post("/api/v1/system/vacuum", headers=headers)
         assert res.status_code == 200
         data = res.json()
         assert data["status"] == "ok"
@@ -1745,7 +1765,7 @@ class TestDatabaseVacuum:
         self, client: AsyncClient, auth_cookie: dict, monkeypatch
     ):
         """Concurrent vacuum requests return 409 Conflict."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        headers = await self._write_token_headers(client, auth_cookie)
 
         async def _delayed_vacuum(*args, **kwargs):
             await asyncio.sleep(0.3)
@@ -1766,8 +1786,8 @@ class TestDatabaseVacuum:
         monkeypatch.setattr("app.api.system.execute_vacuum", _delayed_vacuum)
 
         res1, res2 = await asyncio.gather(
-            client.post("/api/system/vacuum"),
-            client.post("/api/system/vacuum"),
+            client.post("/api/v1/system/vacuum", headers=headers),
+            client.post("/api/v1/system/vacuum", headers=headers),
         )
 
         statuses = {res1.status_code, res2.status_code}

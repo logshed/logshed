@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { Trash2, Clock, Check, RefreshCw, AlertCircle, Info, Lock, Database } from 'lucide-react';
-import { fetchPrunePreview, triggerManualPrune, triggerVacuum } from '../../api/system.ts';
+import { Clock, Check, RefreshCw, AlertCircle, Info, Lock } from 'lucide-react';
+import { fetchPrunePreview, triggerManualPrune } from '../../api/system.ts';
 import { formatBytes } from '../../utils/formatters.ts';
-import { PrunePreview, PruneResponse, VacuumResponse } from '../../types.ts';
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
+import { PrunePreview, PruneResponse } from '../../types.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { PrunePreviewModal, PrunePreviewMode } from './PrunePreviewModal.tsx';
+import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
 
 interface RetentionSliderProps {
@@ -15,7 +14,6 @@ interface RetentionSliderProps {
   retentionOverridden?: boolean;
   onSaveRetention: (days: number) => Promise<void>;
   onPruneCompleted?: () => void;
-  onVacuumCompleted?: () => void;
 }
 
 /**
@@ -34,7 +32,6 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   retentionOverridden = false,
   onSaveRetention,
   onPruneCompleted,
-  onVacuumCompleted,
 }) => {
   const min = 1;
   const max = Math.max(1, maxRetentionDays || 30);
@@ -48,37 +45,9 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   const [pruneResult, setPruneResult] = useState<PruneResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [isCompacting, setIsCompacting] = useState<boolean>(false);
-  const [isVacuumModalOpen, setIsVacuumModalOpen] = useState<boolean>(false);
-  const [vacuumResult, setVacuumResult] = useState<VacuumResponse | null>(null);
-  const [vacuumErrorMsg, setVacuumErrorMsg] = useState<string | null>(null);
-
-  const handleVacuumConfirm = async () => {
-    setIsVacuumModalOpen(false);
-    try {
-      setIsCompacting(true);
-      setVacuumErrorMsg(null);
-      setVacuumResult(null);
-      const res = await triggerVacuum();
-      setVacuumResult(res);
-      if (onVacuumCompleted) {
-        onVacuumCompleted();
-      } else if (onPruneCompleted) {
-        onPruneCompleted();
-      }
-    } catch (err: any) {
-      setVacuumErrorMsg(err.message || 'Database compaction failed.');
-    } finally {
-      setIsCompacting(false);
-    }
-  };
-
-  const [previewMode, setPreviewMode] = useState<PrunePreviewMode | null>(null);
   const [preview, setPreview] = useState<PrunePreview | null>(null);
-  const [isLoadingPreview, setIsLoadingPreview] = useState<boolean>(false);
 
   const closePreview = () => {
-    setPreviewMode(null);
     setPreview(null);
   };
 
@@ -115,7 +84,6 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
         // they alone do not justify interrupting a save.
         if (result.total - result.metrics > 0) {
           setPreview(result);
-          setPreviewMode('save');
           return;
         }
       }
@@ -167,36 +135,9 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   };
 
   const handleCancelPreview = () => {
-    if (previewMode === 'save') {
-      // Nothing was saved, so return the slider to the saved retention
-      setDays(clampDays(retentionDays));
-    }
+    // Nothing was saved, so return the slider to the saved retention
+    setDays(clampDays(retentionDays));
     closePreview();
-  };
-
-  const handlePruneNow = async () => {
-    try {
-      setIsLoadingPreview(true);
-      setErrorMsg(null);
-      const result = await fetchPrunePreview();
-      setPreview(result);
-      setPreviewMode('purge');
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Could not check what would be purged.');
-    } finally {
-      setIsLoadingPreview(false);
-    }
-  };
-
-  const handleConfirmPurge = async () => {
-    try {
-      setErrorMsg(null);
-      await runPrune();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Manual purge failed.');
-    } finally {
-      closePreview();
-    }
   };
 
   // Base presets: [3, 7, 14, 30]
@@ -349,71 +290,18 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
           {saveSuccess ? 'Saved!' : 'Save Retention Policy'}
         </Button>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="soft"
-            onClick={() => setIsVacuumModalOpen(true)}
-            disabled={isCompacting || isPruning}
-            title="Repack SQLite database file and return freelist space to host filesystem."
-            wrap
-            className="text-left"
-            icon={isCompacting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
-          >
-            {isCompacting ? 'Compacting database... Ingestion writes temporarily paused' : 'Compact Database'}
-          </Button>
-
-          <Button
-            variant="danger-soft"
-            onClick={handlePruneNow}
-            disabled={isPruning || isCompacting || isLoadingPreview}
-            title="Show what is older than the configured retention policy, then purge those logs and history entries, compact the search index, and checkpoint the SQLite WAL."
-            wrap
-            className="text-left"
-            icon={isPruning ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-          >
-            {isPruning ? 'Purging & Compacting Index...' : 'Purge Expired Logs & History Now'}
-          </Button>
-          <div
-            className="text-fg-subtle hover:text-fg-soft transition cursor-help p-0.5"
-            title="Cleanup runs at start-up and a few minutes after each midnight UTC. Logs are kept in one file per UTC day, by the time LogShed received them, and a day's file is deleted whole once the whole day is older than the retention, so a log can stay up to a day longer (Log Files below lists each day and when it goes). Lowering retention shows what would be deleted and lets you delete it now or at the next cleanup. 'Purge Expired Logs & History Now' shows what is past the retention and deletes it now. 'Compact Database' repacks logs.db (settings, history, and logs kept from before an upgrade from 1.3.x) and gives its free space back to the disk."
-          >
-            <Info className="w-4 h-4" />
-          </div>
+        <div
+          className="text-fg-subtle hover:text-fg-soft transition cursor-help p-0.5"
+          title="Cleanup runs at start-up and a few minutes after each midnight UTC. Logs are kept in one file per UTC day, by the time LogShed received them, and a day's file is deleted whole once the whole day is older than the retention, so a log can stay up to a day longer (Log Files below lists each day and when it goes). Lowering retention shows what would be deleted and lets you delete it now or at the next cleanup. Sealed day files are compacted automatically after large partial deletes."
+        >
+          <Info className="w-4 h-4" />
         </div>
       </div>
 
       {/* Explanatory Caption */}
       <p className="text-[11px] text-fg-muted leading-relaxed">
-        Old logs and history are automatically cleaned up daily. Purging deletes them immediately and frees space for new logs.
+        Old logs and history are automatically cleaned up daily. Lowering retention lets you delete expired data immediately or wait for the next cleanup.
       </p>
-
-      {/* Active Vacuum Progress Banner */}
-      {isCompacting && (
-        <div className="p-3 bg-canvas border border-accent-800/60 rounded-lg text-xs text-accent-300 flex items-center gap-2 animate-pulse font-mono">
-          <RefreshCw className="w-4 h-4 animate-spin text-accent-400 shrink-0" />
-          <span>Compacting database... Ingestion writes temporarily paused</span>
-        </div>
-      )}
-
-      {/* Vacuum Error Banner */}
-      {vacuumErrorMsg && (
-        <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
-          <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
-          <span>{vacuumErrorMsg}</span>
-        </div>
-      )}
-
-      {/* Vacuum Result Banner */}
-      {vacuumResult && (
-        <div className="p-3 bg-canvas border border-accent-900/60 rounded-lg text-xs font-mono text-fg-soft">
-          <span className="text-accent-400 font-semibold block mb-1">Database Compaction Completed Successfully:</span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-            <div>Previous Footprint: <span className="text-fg-strong">{formatBytes(vacuumResult.previous_size_bytes)}</span></div>
-            <div>New Footprint: <span className="text-fg-strong">{formatBytes(vacuumResult.new_size_bytes)}</span></div>
-            <div>Reclaimed Space: <span className="text-success-400 font-semibold">{formatBytes(vacuumResult.reclaimed_bytes)}</span></div>
-          </div>
-        </div>
-      )}
 
       {/* Prune Result Banner */}
       {pruneResult && (
@@ -431,43 +319,14 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
 
       {/* Retention Preview Modal */}
       <PrunePreviewModal
-        isOpen={previewMode !== null}
-        mode={previewMode ?? 'purge'}
+        isOpen={preview !== null}
         preview={preview}
-        days={previewMode === 'save' ? days : (preview?.retention_days ?? retentionDays)}
+        days={days}
         busy={isSaving || isPruning}
-        onDeleteNow={previewMode === 'save' ? handleSaveAndDeleteNow : handleConfirmPurge}
+        onDeleteNow={handleSaveAndDeleteNow}
         onDeleteLater={handleSaveAndDeleteLater}
         onCancel={handleCancelPreview}
       />
-
-      {/* Database Compaction Modal */}
-      <ConfirmDialog
-        isOpen={isVacuumModalOpen}
-        title="Compact Database"
-        onCancel={() => setIsVacuumModalOpen(false)}
-        onClose={() => !isCompacting && setIsVacuumModalOpen(false)}
-        onConfirm={handleVacuumConfirm}
-        cancelDisabled={isCompacting}
-        confirmDisabled={isCompacting}
-        confirmIcon={<Database className="w-3.5 h-3.5" />}
-        confirmLabel="Confirm & Compact"
-        confirmVariant="primary"
-      >
-        <p className="leading-relaxed">
-          The database will be repacked to return unused space to the host filesystem.
-        </p>
-        <div className="space-y-2 bg-canvas border border-line-subtle rounded-lg p-3 text-[11px] text-fg-muted">
-          <div className="flex items-start gap-2">
-            <span className="text-accent-400 font-bold">•</span>
-            <span>SQLite database writes will pause briefly during compaction (incoming logs will buffer in memory).</span>
-          </div>
-          <div className="flex items-start gap-2">
-            <span className="text-accent-400 font-bold">•</span>
-            <span>Needs free disk space of about twice the current database size while it runs.</span>
-          </div>
-        </div>
-      </ConfirmDialog>
     </Card>
   );
 };

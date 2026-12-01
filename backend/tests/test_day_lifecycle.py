@@ -339,6 +339,11 @@ class TestLegacyTableEnd:
         index_pending_logs(path)
         with open_db(path, sqlite3.Row) as conn:
             assert log_store.search(conn, LogFilter(query="after"), fetch=5, count_limit=5)[0] == 1
+        # A subsequent prune does not compact logs.db again
+        with mock.patch.object(retention, "execute_vacuum") as vacuum_mock:
+            second = await retention.execute_prune_async(path, retention_days=14)
+        assert second["legacy_dropped"] is False
+        vacuum_mock.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_an_indexing_pass_that_checked_just_before_the_drop_indexes_nothing(self, tmp_path):

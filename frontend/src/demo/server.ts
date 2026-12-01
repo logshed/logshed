@@ -558,7 +558,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     logs: 0, history_alerts: 0, history_on_demand: 0, history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0,
     last_cleanup_at: new Date(Date.now() - 5 * 3600_000).toISOString(), next_cleanup_at: new Date(Date.now() + 19 * 3600_000).toISOString(),
   }) satisfies G.PrunePreviewResponse],
-  ['POST', /^\/api\/(maintenance\/prune|system\/vacuum)$/, () => { throw notInDemo('Database maintenance'); }],
+  ['POST', /^\/api\/maintenance\/prune$/, () => { throw notInDemo('Database maintenance'); }],
   // No archives: a download link would leave the demo for a file it cannot serve
   ['GET', /^\/api\/system\/backups$/, () => ({ backups: [], total_size_bytes: 0 }) satisfies G.BackupListResponse],
   ['GET', /^\/api\/system\/backups\/current$/, () => ({

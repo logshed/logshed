@@ -183,12 +183,11 @@ async def test_create_backup_now_is_refused_during_a_prune(client):
     assert (await client.get("/api/system/backups/current")).json()["state"] == "idle"
 
 
-async def test_prune_and_compact_are_refused_during_a_backup(client):
+async def test_prune_and_second_backup_are_refused_during_a_backup(client):
     with operation_guard("backup"):
         prune = await client.post("/api/maintenance/prune")
-        vacuum = await client.post("/api/system/vacuum")
         second = await client.post("/api/system/backups")
-    for response in (prune, vacuum, second):
+    for response in (prune, second):
         assert response.status_code == 409
         assert "backup is in progress" in response.json()["detail"]
 

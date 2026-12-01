@@ -116,7 +116,6 @@ describe('times shown in the server time zone', () => {
     render(
       <PrunePreviewModal
         isOpen
-        mode="purge"
         preview={preview}
         days={7}
         busy={false}

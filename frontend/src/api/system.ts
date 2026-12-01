@@ -1,5 +1,5 @@
 import { apiFetch } from './client.ts';
-import { HealthResponse, PrunePreview, PruneResponse, StorageMetricsResponse, TopSources, VacuumResponse, VersionInfo } from '../types.ts';
+import { HealthResponse, PrunePreview, PruneResponse, StorageMetricsResponse, TopSources, VersionInfo } from '../types.ts';
 
 export async function fetchHealth(): Promise<HealthResponse> {
   return apiFetch<HealthResponse>('/api/health');
@@ -21,12 +21,6 @@ export async function fetchPrunePreview(retentionDays?: number): Promise<PrunePr
 
 export async function triggerManualPrune(): Promise<PruneResponse> {
   return apiFetch<PruneResponse>('/api/maintenance/prune', {
-    method: 'POST',
-  });
-}
-
-export async function triggerVacuum(): Promise<VacuumResponse> {
-  return apiFetch<VacuumResponse>('/api/system/vacuum', {
     method: 'POST',
   });
 }

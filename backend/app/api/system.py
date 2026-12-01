@@ -254,21 +254,12 @@ async def preview_prune(
 @router.post("/maintenance/prune", response_model=PruneResponse)
 async def trigger_prune(user: dict = Depends(get_current_user)) -> PruneResponse:
     """
-    Manually triggers log and alert history retention pruning, FTS5 index compaction,
-    WAL truncation, and takes a fresh storage metrics snapshot.
+    Triggers log and alert history retention pruning, FTS5 index compaction,
+    WAL truncation, and takes a fresh storage metrics snapshot (used when lowering retention
+    and choosing to delete expired data immediately).
     Returns 409 while another prune or compaction is running.
     """
     return await run_prune_operation()
-
-
-@router.post("/system/vacuum", response_model=VacuumResponse)
-async def trigger_vacuum(user: dict = Depends(get_current_user)) -> VacuumResponse:
-    """
-    On-demand database compaction (VACUUM) to reclaim host disk space from freelist pages.
-    Pauses SQLite writes while buffering incoming logs in memory, checkpoints WAL,
-    and runs VACUUM. Returns 409 while another prune or compaction is running.
-    """
-    return await run_vacuum_operation()
 
 
 def _log_file_item(item: dict, retention_days: int) -> LogFileItem:

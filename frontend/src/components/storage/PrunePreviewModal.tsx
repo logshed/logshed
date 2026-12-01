@@ -6,11 +6,8 @@ import { PrunePreview } from '../../types.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
 import { useServerTimezone } from '../../utils/hooks.ts';
 
-export type PrunePreviewMode = 'save' | 'purge';
-
 interface PrunePreviewModalProps {
   isOpen: boolean;
-  mode: PrunePreviewMode;
   preview: PrunePreview | null;
   /** Retention in days that the preview was calculated for. */
   days: number;
@@ -44,7 +41,6 @@ const formatCount = (n: number) => n.toLocaleString();
 
 export const PrunePreviewModal: React.FC<PrunePreviewModalProps> = ({
   isOpen,
-  mode,
   preview,
   days,
   busy,
@@ -67,13 +63,12 @@ export const PrunePreviewModal: React.FC<PrunePreviewModalProps> = ({
 
   const nothingToDelete = preview.total === 0;
   const cutoffText = formatLocalTimestamp(preview.cutoff, true, serverTimezone);
-  const title = mode === 'save' ? 'Lower Retention Period' : 'Purge Expired Logs and History';
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={() => !busy && onCancel()}
-      title={title}
+      title="Lower Retention Period"
       maxWidth="max-w-md"
     >
       <div className="space-y-4 text-xs text-fg-soft">
@@ -84,9 +79,7 @@ export const PrunePreviewModal: React.FC<PrunePreviewModalProps> = ({
         ) : (
           <>
             <p className="leading-relaxed">
-              {mode === 'save'
-                ? `Lowering retention to ${days} day${days === 1 ? '' : 's'} means the following older than ${cutoffText} will be permanently deleted:`
-                : `The following older than ${cutoffText} (${days}-day retention) will be permanently deleted:`}
+              Lowering retention to {days} day{days === 1 ? '' : 's'} means the following older than {cutoffText} will be permanently deleted:
             </p>
             <ul
               className="space-y-1.5 bg-canvas border border-line-subtle rounded-lg p-3 text-[11px]"
@@ -107,18 +100,16 @@ export const PrunePreviewModal: React.FC<PrunePreviewModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line-subtle">
           <Button onClick={onCancel} disabled={busy}>
-            {nothingToDelete && mode === 'purge' ? 'Close' : 'Cancel'}
+            Cancel
           </Button>
-          {mode === 'save' && (
-            <Button
-              onClick={onDeleteLater}
-              disabled={busy}
-              title={`Saves the new retention. The next daily cleanup runs ${describeNextCleanup(preview.next_cleanup_at)}.`}
-              icon={<Clock className="w-3.5 h-3.5" />}
-            >
-              Delete at Next Daily Cleanup
-            </Button>
-          )}
+          <Button
+            onClick={onDeleteLater}
+            disabled={busy}
+            title={`Saves the new retention. The next daily cleanup runs ${describeNextCleanup(preview.next_cleanup_at)}.`}
+            icon={<Clock className="w-3.5 h-3.5" />}
+          >
+            Delete at Next Daily Cleanup
+          </Button>
           {!nothingToDelete && (
             <Button
               variant="danger"
@@ -126,12 +117,12 @@ export const PrunePreviewModal: React.FC<PrunePreviewModalProps> = ({
               disabled={busy}
               icon={busy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
             >
-              {mode === 'save' ? 'Save and Delete Now' : 'Delete Now'}
+              Save and Delete Now
             </Button>
           )}
         </div>
 
-        {mode === 'save' && !nothingToDelete && (
+        {!nothingToDelete && (
           <p className="text-[11px] text-fg-muted leading-relaxed">
             The next daily cleanup runs {describeNextCleanup(preview.next_cleanup_at)}.
           </p>

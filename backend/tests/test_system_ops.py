@@ -170,14 +170,12 @@ class TestOperationContention:
         assert res_ok.status_code == 200
 
     @pytest.mark.asyncio
-    async def test_internal_prune_and_vacuum_return_409_when_busy(
+    async def test_internal_prune_returns_409_when_busy(
         self, client: AsyncClient, auth_headers: dict
     ):
         with operation_guard("prune"):
             res_prune = await client.post("/api/maintenance/prune", headers=auth_headers)
-            res_vac = await client.post("/api/system/vacuum", headers=auth_headers)
         assert res_prune.status_code == 409
-        assert res_vac.status_code == 409
 
         assert (await client.post("/api/maintenance/prune", headers=auth_headers)).status_code == 200
 
@@ -332,7 +330,7 @@ class TestCancellationKeepsLock:
             pytest.fail("lock was never released after the prune finished")
 
     @pytest.mark.asyncio
-    async def test_internal_vacuum_cancellation_does_not_allow_overlap(self, monkeypatch):
+    async def test_external_vacuum_cancellation_does_not_allow_overlap(self, monkeypatch):
         started = asyncio.Event()
         release = asyncio.Event()
 
@@ -343,14 +341,14 @@ class TestCancellationKeepsLock:
 
         monkeypatch.setattr(system_mod, "execute_vacuum", _slow_vacuum)
 
-        request = asyncio.create_task(system_mod.trigger_vacuum(user={}))
+        request = asyncio.create_task(ext_v1_mod.trigger_vacuum_v1(token={"scopes": ["system:write"]}))
         await started.wait()
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
             await request
 
         with pytest.raises(HTTPException) as exc_info:
-            await system_mod.trigger_vacuum(user={})
+            await ext_v1_mod.trigger_vacuum_v1(token={"scopes": ["system:write"]})
         assert exc_info.value.status_code == 409
 
         # A failure in the orphaned work still releases the lock
@@ -415,20 +413,6 @@ class TestGenericVacuumErrors:
         assert res.status_code == 500
         assert "secret" not in res.text
         assert res.json()["detail"] == "Database compaction failed. See server logs for details."
-        assert any("/secret/internal/path.db" in (r.exc_text or "") for r in caplog.records)
-
-    @pytest.mark.asyncio
-    async def test_internal_vacuum_error_is_generic_and_logged(
-        self, client: AsyncClient, auth_headers: dict, monkeypatch, caplog
-    ):
-        async def _boom(*args, **kwargs):
-            raise RuntimeError("unable to open /secret/internal/path.db")
-
-        monkeypatch.setattr(system_mod, "execute_vacuum", _boom)
-        with caplog.at_level(logging.ERROR):
-            res = await client.post("/api/system/vacuum", headers=auth_headers)
-        assert res.status_code == 500
-        assert "secret" not in res.text
         assert any("/secret/internal/path.db" in (r.exc_text or "") for r in caplog.records)
 
     @pytest.mark.asyncio
