@@ -97,6 +97,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Each file in its own VM context inside a few worker threads, instead of a new process and
+    // jsdom per file: about 2.5 times faster, still isolated. window.location cannot be replaced
+    // here, so tests spy on utils/reloadPage.ts instead.
+    pool: 'vmThreads',
     setupFiles: './src/test/setup.ts',
     // Pre-bundle large many-module libraries once instead of importing ~1,500 icon modules per test file
     // (cuts collect time by ~70%). Adding react-dom and the testing libraries gained little and broke a test.

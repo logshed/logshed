@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { LoginForm } from '../auth/LoginForm.tsx';
 import { LogShedLogo } from '../common/LogShedLogo.tsx';
 import { releaseLabel, upgradeProgressText } from './upgradeProgress.ts';
+import { reloadPage } from '../../utils/reloadPage.ts';
 
 /** How often the screen asks how a retried upgrade is going. */
 export const HEALTH_POLL_MS = 2000;
@@ -52,7 +53,7 @@ export const RecoveryScreen: React.FC<{ initialHealth: HealthResponse }> = ({ in
         // Another tab already retried: follow the upgrade (or open LogShed if it is done)
         const current = await fetchHealth();
         if (current.status === 'upgrading' || current.status === 'migration_failed') setHealth(current);
-        else window.location.reload();
+        else reloadPage();
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Could not load what went wrong.');
@@ -72,7 +73,7 @@ export const RecoveryScreen: React.FC<{ initialHealth: HealthResponse }> = ({ in
         if (next.status === 'upgrading' || next.status === 'migration_failed') {
           setHealth(next);
         } else {
-          window.location.reload();
+          reloadPage();
         }
       } catch {
         // The server may be restarting; ask again at the next tick

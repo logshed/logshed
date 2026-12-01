@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as authApi from '../api/auth.ts';
 import * as backupsApi from '../api/backups.ts';
 import * as systemApi from '../api/system.ts';
@@ -8,6 +8,7 @@ import { HEALTH_POLL_MS } from '../components/recovery/RecoveryScreen.tsx';
 import { StartupGate } from '../components/recovery/StartupGate.tsx';
 import { upgradeProgressText } from '../components/recovery/upgradeProgress.ts';
 import { HealthResponse, RecoveryDetails } from '../types.ts';
+import * as reloadModule from '../utils/reloadPage.ts';
 
 const FAILED: HealthResponse = {
   status: 'migration_failed',
@@ -46,20 +47,17 @@ function renderGate() {
 }
 
 describe('StartupGate and RecoveryScreen', () => {
-  let reload: ReturnType<typeof vi.fn>;
-  const originalLocation = window.location;
+  let reload: MockInstance<typeof reloadModule.reloadPage>;
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    reload = vi.fn();
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, reload } });
+    reload = vi.spyOn(reloadModule, 'reloadPage').mockImplementation(() => {});
     vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ authenticated: true, setup_required: false });
     vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue(DETAILS);
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
   });
 
   it('shows the app when LogShed is running', async () => {

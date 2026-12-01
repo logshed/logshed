@@ -1,9 +1,10 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { AuthProvider, useAuth, AUTH_RETRY_DELAYS_MS } from '../context/AuthContext.tsx';
 import { SetupModal } from '../components/auth/SetupModal.tsx';
 import { LoginForm } from '../components/auth/LoginForm.tsx';
 import { apiFetch, apiFetchBlob, toApiError, ApiError } from '../api/client.ts';
+import * as reloadModule from '../utils/reloadPage.ts';
 
 // The real AuthProvider, SetupModal and LoginForm, with only fetch replaced. Gate picks the
 // screen the way App does: setup, then sign-in, then the console.
@@ -51,18 +52,16 @@ function renderApp() {
   );
 }
 
-const reload = vi.fn();
-const originalLocation = window.location;
+let reload: MockInstance<typeof reloadModule.reloadPage>;
 
 beforeEach(() => {
-  reload.mockClear();
-  Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, reload } });
+  reload = vi.spyOn(reloadModule, 'reloadPage').mockImplementation(() => {});
   sessionStorage.clear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  reload.mockRestore();
 });
 
 describe('Sign-in lifecycle (AuthProvider)', () => {

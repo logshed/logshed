@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { getAuthStatus, loginAdmin, logoutAdmin, setupAdmin } from '../api/auth.ts';
+import { reloadPage } from '../utils/reloadPage.ts';
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -133,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await logoutAdmin();
     } finally {
       setIsAuthenticated(false);
-      window.location.reload();
+      reloadPage();
     }
   };
 

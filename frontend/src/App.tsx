@@ -17,6 +17,7 @@ import { LogEntry, AppTab, SettingsSubTab } from './types.ts';
 import { LogShedLogo } from './components/common/LogShedLogo.tsx';
 import { useMediaQuery } from './utils/hooks.ts';
 import { usePullToRefresh } from './utils/usePullToRefresh.ts';
+import { reloadPage } from './utils/reloadPage.ts';
 import { fetchVersion } from './api/system.ts';
 
 export const pathToTab = (pathname: string): AppTab => {
@@ -71,7 +72,7 @@ export const App: React.FC = () => {
     touchHandlers: pullTouchHandlers,
   } = usePullToRefresh({
     onRefresh: () => {
-      window.location.reload();
+      reloadPage();
     },
     threshold: 55,
     disabled: !isMobile,
