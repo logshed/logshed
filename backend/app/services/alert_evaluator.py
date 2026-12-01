@@ -789,7 +789,7 @@ class AlertEvaluator:
 
         except Exception as ai_err:
             logger.warning(
-                f"AI enrichment failed for alert rule '{rule.name}' after attempting candidate models: {ai_err}"
+                f"AI enrichment failed for alert rule '{rule.name}': {ai_err}"
             )
             ai.success = False
             ai.error_note = short_error_note(ai_err)

@@ -445,6 +445,7 @@ Multiple transaction queries deadlock on shared index.
                 system_prompt=None,
                 timeout=DEFAULT_AI_TIMEOUT,
                 max_tokens=None,
+                label="Google Gemini",
             )
 
     @pytest.mark.asyncio
@@ -480,6 +481,7 @@ Multiple transaction queries deadlock on shared index.
                 system_prompt=None,
                 timeout=45.0,
                 max_tokens=None,
+                label="OpenAI endpoint",
             )
 
     @pytest.mark.asyncio
@@ -678,6 +680,7 @@ Multiple transaction queries deadlock on shared index.
                 system_prompt=None,
                 timeout=DEFAULT_AI_TIMEOUT,
                 max_tokens=None,
+                label="OpenAI endpoint",
             )
 
 
@@ -3564,22 +3567,101 @@ class TestOpenAiReasoningEffort:
         assert "reasoning_effort" not in second and second["stream"] is True
 
     @pytest.mark.asyncio
-    async def test_other_bad_requests_are_not_retried(self):
-        client = self._mock_client(_bad_request("The model `gpt-9` does not exist", "model"))
+    @pytest.mark.parametrize(
+        "error",
+        [
+            # Ollama turns reasoning_effort into think and refuses it for a model that cannot think
+            _bad_request('"llama3.2" does not support thinking'),
+            # A server that refuses fields it does not know with 422
+            "unprocessable",
+        ],
+        ids=["ollama-400", "unknown-field-422"],
+    )
+    async def test_any_refusal_of_the_first_request_is_retried_without_the_effort(self, error):
+        if error == "unprocessable":
+            import httpx2
+
+            request = httpx2.Request("POST", "https://api.mistral.ai/v1/chat/completions")
+            error = openai.UnprocessableEntityError(
+                "Extra inputs are not permitted", response=httpx2.Response(422, request=request), body=None
+            )
+        client = self._mock_client(error, _openai_reply("## Summary\nS"))
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            with pytest.raises(RuntimeError, match="does not exist"):
-                await ai_engine.call_openai(api_key="key", model="gpt-9", prompt="logs")
-        assert client.chat.completions.create.await_count == 1
+            text, *_ = await ai_engine.call_openai(api_key="key", model="llama3.2", prompt="logs")
+        assert text == "## Summary\nS"
+        first, second = (c.kwargs for c in client.chat.completions.create.call_args_list)
+        assert first["reasoning_effort"] == "low"
+        assert "reasoning_effort" not in second
 
     @pytest.mark.asyncio
     async def test_a_second_failure_is_reported(self):
         client = self._mock_client(
-            _bad_request(self.REFUSED, "reasoning_effort"), _bad_request("Context length exceeded", "messages")
+            _bad_request("The model `gpt-9` does not exist", "model"), _bad_request("The model `gpt-9` does not exist", "model")
         )
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            with pytest.raises(RuntimeError, match="Context length exceeded"):
-                await ai_engine.call_openai(api_key="key", model="gpt-4.1", prompt="logs")
+            with pytest.raises(RuntimeError, match="does not exist"):
+                await ai_engine.call_openai(api_key="key", model="gpt-9", prompt="logs")
         assert client.chat.completions.create.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_other_failures_are_not_retried(self):
+        client = self._mock_client(RuntimeError("connection reset"))
+        with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
+            with pytest.raises(RuntimeError, match="connection reset"):
+                await ai_engine.call_openai(api_key="key", model="gpt-4.1", prompt="logs")
+        assert client.chat.completions.create.await_count == 1
+
+
+class TestOneDeadlinePerCall:
+    """The timeout bounds a whole call, the SDK's own retries included."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sdk", ["openai", "anthropic"])
+    async def test_a_call_that_hangs_ends_at_the_timeout(self, sdk):
+        async def hang(**kwargs):
+            await asyncio.sleep(10)
+
+        cls = "AsyncOpenAI" if sdk == "openai" else "AsyncAnthropic"
+        with patch(f"app.services.ai_engine.{cls}") as mock_cls:
+            client = _sdk_client_mock(mock_cls)
+            client.chat.completions.create = AsyncMock(side_effect=hang)
+            client.messages.create = AsyncMock(side_effect=hang)
+            started = asyncio.get_running_loop().time()
+            with pytest.raises(TimeoutError):
+                if sdk == "openai":
+                    await ai_engine.call_openai(api_key="k", model="m", prompt="p", timeout=0.05)
+                else:
+                    await ai_engine.call_anthropic(api_key="k", model="m", prompt="p", timeout=0.05)
+        assert asyncio.get_running_loop().time() - started < 5
+
+
+class TestErrorsNameTheProvider:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "provider, prefix",
+        [("gemini", "Google Gemini error: "), ("openrouter", "OpenRouter error: "), ("openai", "OpenAI endpoint error: "),
+         ("openai_compatible", "OpenAI endpoint error: ")],
+    )
+    async def test_an_analysis_error_names_its_provider(self, provider, prefix):
+        with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
+            client = _sdk_client_mock(mock_cls)
+            client.chat.completions.create = AsyncMock(side_effect=RuntimeError("invalid request body"))
+            with pytest.raises(RuntimeError) as info:
+                await ai_engine.execute_ai_analysis(
+                    provider=provider, model="m", api_key="k", base_url="http://llm.local/v1",
+                    source_alias="r", app_name="a", redacted_logs="log", log_count=1,
+                )
+        assert str(info.value) == f"{prefix}invalid request body"
+
+    @pytest.mark.asyncio
+    async def test_a_gemini_follow_up_timeout_names_gemini(self):
+        with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
+            client = _sdk_client_mock(mock_cls)
+            client.chat.completions.create = AsyncMock(side_effect=httpx.ReadTimeout("read stalled"))
+            with pytest.raises(TimeoutError, match="^Google Gemini timed out: read stalled$"):
+                await ai_engine.execute_ai_follow_up(
+                    provider="gemini", model="m", api_key="k", base_url=None, messages=[{"role": "user", "content": "q"}],
+                )
 
 
 class TestOpenAiCompatibleProviders:
@@ -3668,7 +3750,7 @@ class TestProviderErrorRule:
 
     @pytest.mark.parametrize(
         "translate",
-        [ai_engine._openai_error, ai_engine._anthropic_error],
+        [lambda e: ai_engine._openai_error(e, "OpenAI endpoint"), ai_engine._anthropic_error],
         ids=["openai", "anthropic"],
     )
     @pytest.mark.parametrize(

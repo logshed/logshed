@@ -307,7 +307,10 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
           )}
 
           <p className="text-[11px] text-fg-muted mt-1">
-            Used for every analysis, alert diagnosis and follow-up question. LogShed asks it for a low reasoning effort where the model takes one.
+            Used for every analysis, alert diagnosis and follow-up question.
+            {aiProvider === 'anthropic'
+              ? ' Claude runs at its own defaults.'
+              : ' LogShed asks it for a low reasoning effort where the model takes one.'}
           </p>
         </div>
 

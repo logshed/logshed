@@ -24,7 +24,7 @@ from anthropic import (
     AsyncAnthropic,
     APITimeoutError as AnthropicTimeoutError,
 )
-from openai import APIConnectionError, AsyncOpenAI, APITimeoutError, BadRequestError
+from openai import APIConnectionError, AsyncOpenAI, APITimeoutError, BadRequestError, UnprocessableEntityError
 
 from app.core.ai_providers import AiProvider, default_model_for, get_ai_provider, normalize_provider_id, provider_base_url
 from app.core.config import DEFAULT_AI_TIMEOUT, is_debug_or_dev
@@ -119,23 +119,21 @@ def _provider_error(err_msg: str, err_code: Any, clean_err: str) -> Exception:
 REASONING_EFFORT = "low"
 
 
-def _refused_reasoning_effort(e: BadRequestError) -> bool:
-    """True when an endpoint refused the request because of its reasoning_effort."""
-    return getattr(e, "param", None) == "reasoning_effort" or "reasoning" in str(e).lower()
-
-
 async def _create_chat_completion(client: AsyncOpenAI, create_kwargs: dict[str, Any]) -> Any:
     """
-    Send a chat completion request with the low reasoning effort. Endpoints and models that do not
-    take one (a model that does not reason, some OpenAI-compatible servers) refuse it, and the
-    request is then sent once more without it, at the model's own default.
+    Send a chat completion request with the low reasoning effort. Models and servers that do not
+    take one refuse it in their own words (Ollama: "does not support thinking"; others answer 422
+    for a field they do not know), so any 400 or 422 to the first request sends it once more
+    without the effort, at the model's own default. A request that fails for another reason fails
+    again, and that second error is the one reported.
     """
     try:
         return await client.chat.completions.create(**create_kwargs, reasoning_effort=REASONING_EFFORT)
-    except BadRequestError as e:
-        if not _refused_reasoning_effort(e):
-            raise
-        logger.info(f"Model {create_kwargs.get('model')} refused reasoning_effort {REASONING_EFFORT!r}; retrying without it.")
+    except (BadRequestError, UnprocessableEntityError) as e:
+        logger.info(
+            f"Model {create_kwargs.get('model')} refused the request with reasoning_effort {REASONING_EFFORT!r} "
+            f"(HTTP {getattr(e, 'status_code', '?')}); retrying without it."
+        )
     return await client.chat.completions.create(**create_kwargs)
 
 
@@ -668,6 +666,10 @@ def extract_token_usage(
     return tokens_in, tokens_out, tokens_thoughts, tokens_used
 
 
+# How an OpenAI-style provider is named in errors when the caller does not name it
+OPENAI_STYLE_LABEL = "OpenAI endpoint"
+
+
 def _log_provider_failure(clean_err: str) -> None:
     """Log a redacted provider failure, with the traceback only in debug or development mode."""
     if is_debug_or_dev():
@@ -676,22 +678,27 @@ def _log_provider_failure(clean_err: str) -> None:
         logger.warning(f"AI analysis request failed: {clean_err}")
 
 
-def _openai_error(e: Exception) -> Exception:
-    """Translate an openai SDK failure into a redacted AiServiceUnavailableError or RuntimeError."""
+def _openai_error(e: Exception, label: str) -> Exception:
+    """Translate an openai SDK failure into a redacted AiServiceUnavailableError or RuntimeError, named for its provider."""
     raw_err = str(e)
     if isinstance(e, APIConnectionError) and e.__cause__ is not None:
         # "Connection error." alone hides why, for example a refused or blocked address
         raw_err = f"{raw_err} {e.__cause__}"
     clean_err = str(redact(raw_err[:500]))
-    err_msg = f"OpenAI endpoint error: {clean_err}"
+    err_msg = f"{label} error: {clean_err}"
     _log_provider_failure(clean_err)
     err_code = getattr(e, "code", None) or getattr(e, "status_code", None)
     return _provider_error(err_msg, err_code, clean_err)
 
 
 @asynccontextmanager
-async def _openai_session(api_key: str, base_url: Optional[str], timeout: float) -> AsyncIterator[AsyncOpenAI]:
-    """An OpenAI SDK client for one request: closed afterwards, with timeouts and SDK failures turned into LogShed errors."""
+async def _openai_session(
+    api_key: str, base_url: Optional[str], timeout: float, label: str = OPENAI_STYLE_LABEL
+) -> AsyncIterator[AsyncOpenAI]:
+    """
+    An OpenAI SDK client for one request: closed afterwards, with timeouts and SDK failures turned
+    into LogShed errors that name the provider (`label`).
+    """
     effective_base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
 
     client = None
@@ -699,15 +706,15 @@ async def _openai_session(api_key: str, base_url: Optional[str], timeout: float)
         client = _openai_client(api_key or "not-needed", effective_base_url, timeout)
         yield client
     except APITimeoutError as te:
-        raise TimeoutError(f"OpenAI endpoint timed out: {te}") from te
+        raise TimeoutError(f"{label} timed out: {te}") from te
     except (asyncio.TimeoutError, TimeoutError):
-        raise TimeoutError("OpenAI endpoint timed out")
+        raise TimeoutError(f"{label} timed out")
     except HTTP_TIMEOUTS as te:
-        raise TimeoutError(f"OpenAI endpoint timed out: {te}") from te
+        raise TimeoutError(f"{label} timed out: {te}") from te
     except (ValueError, AiServiceUnavailableError):
         raise
     except Exception as e:
-        raise _openai_error(e) from e
+        raise _openai_error(e, label) from e
     finally:
         if client is not None:
             await _close_sdk_client(client)
@@ -726,14 +733,16 @@ async def call_openai(
     system_prompt: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
     max_tokens: Optional[int] = None,
+    label: str = OPENAI_STYLE_LABEL,
 ) -> tuple[str, int, int, int, int]:
     """
     Dispatch request to OpenAI or OpenAI-compatible endpoint (e.g. Gemini, OpenRouter, Ollama, vLLM)
-    via the openai SDK with configurable base_url.
+    via the openai SDK with configurable base_url. `timeout` bounds the whole call, the SDK's own
+    retries included.
     """
     effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
 
-    async with _openai_session(api_key, base_url, timeout) as client:
+    async with _openai_session(api_key, base_url, timeout, label) as client:
         create_kwargs: dict[str, Any] = {
             "model": model,
             "messages": [
@@ -743,12 +752,13 @@ async def call_openai(
             **_answer_limit_kwargs(max_tokens),
         }
 
-        response = await _create_chat_completion(client, create_kwargs)
+        async with asyncio.timeout(timeout):
+            response = await _create_chat_completion(client, create_kwargs)
 
         choice = response.choices[0]
         text = choice.message.content
         if not text:
-            raise RuntimeError("OpenAI endpoint returned empty response content.")
+            raise RuntimeError(f"{label} returned empty response content.")
 
         tokens_in, tokens_out, tokens_thoughts, tokens_used = extract_token_usage(prompt, text, response.usage)
         return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
@@ -840,7 +850,8 @@ async def call_anthropic(
     create_kwargs = _anthropic_request_kwargs(model, effective_system_prompt, [{"role": "user", "content": prompt}])
 
     async with _anthropic_session(api_key, timeout) as client:
-        response = await client.messages.create(**create_kwargs)
+        async with asyncio.timeout(timeout):
+            response = await client.messages.create(**create_kwargs)
         text = _anthropic_text(response)
         tokens_in, tokens_out, tokens_thoughts, tokens_used = _anthropic_token_usage(
             getattr(response, "usage", None), prompt, text
@@ -885,6 +896,11 @@ class AiAnalysisResult:
     tokens_thoughts: int
     tokens_used: int
     model_used: str
+
+
+def _error_label(entry: AiProvider) -> str:
+    """How an OpenAI-style provider is named in its errors: by its label, or as an endpoint for a server the user names."""
+    return OPENAI_STYLE_LABEL if entry.id in ("openai", "openai_compatible") else entry.label
 
 
 def _provider_entry(provider: str, api_key: str) -> AiProvider:
@@ -953,6 +969,7 @@ async def execute_ai_analysis(
             system_prompt=system_prompt,
             timeout=timeout,
             max_tokens=entry.max_tokens,
+            label=_error_label(entry),
         )
     raw_text, tokens_in, tokens_out, tokens_thoughts, tokens_used = result
 
@@ -996,13 +1013,14 @@ async def dispatch_multi_turn_openai(
     timeout: float = DEFAULT_AI_TIMEOUT,
     on_delta: Optional[Callable[[str], Any]] = None,
     max_tokens: Optional[int] = None,
+    label: str = OPENAI_STYLE_LABEL,
 ) -> tuple[str, int, int, int, int]:
     """
     Stream a multi-turn conversation to OpenAI or an OpenAI-compatible endpoint via the openai SDK.
     Each text chunk is passed to on_delta as it arrives.
     Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used).
     """
-    async with _openai_session(api_key, base_url, timeout) as client:
+    async with _openai_session(api_key, base_url, timeout, label) as client:
         create_kwargs: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "system", "content": system_prompt}] + messages,
@@ -1027,7 +1045,7 @@ async def dispatch_multi_turn_openai(
 
         text = "".join(chunks)
         if not text.strip():
-            raise RuntimeError("OpenAI endpoint returned empty response content.")
+            raise RuntimeError(f"{label} returned empty response content.")
 
         tokens_in, tokens_out, tokens_thoughts, tokens_used = extract_token_usage(
             _conversation_text(system_prompt, messages), text, usage
@@ -1110,5 +1128,6 @@ async def execute_ai_follow_up(
             timeout=timeout,
             on_delta=on_delta,
             max_tokens=entry.max_tokens,
+            label=_error_label(entry),
         )
     return (*result, model)
