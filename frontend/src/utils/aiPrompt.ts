@@ -83,18 +83,6 @@ export function parseFullEnvelope(
   };
 }
 
-/**
- * Format a 1-based index into an ordinal string: 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", etc.
- */
-export function getOrdinalSuffix(n: number): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${n}st`;
-  if (mod10 === 2 && mod100 !== 12) return `${n}nd`;
-  if (mod10 === 3 && mod100 !== 13) return `${n}rd`;
-  return `${n}th`;
-}
-
 export const NON_TEXT_MODEL_KEYWORDS: string[] = [
   'transcribe',
   'transcription',
@@ -132,43 +120,7 @@ export function isTextModel(modelId: string): boolean {
   return !NON_TEXT_MODEL_KEYWORDS.some((kw) => low.includes(kw));
 }
 
-/** A model as a row of the model dropdowns: its id, marked when it can reason. */
-/** A price per million tokens to three significant figures: $0.075, $0.125, $1.25, $15; below a tenth of a cent, <$0.001. */
-function formatPrice(perMillion: number): string {
-  if (perMillion === 0) return '$0';
-  if (perMillion < 0.001) return '<$0.001';
-  return `$${Number(perMillion.toPrecision(3))}`;
-}
-
-/** A context size in tokens: 128K, 1M, 1.05M. */
-function formatContext(tokens: number): string {
-  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(2))}M`;
-  return `${Math.round(tokens / 1000)}K`;
-}
-
-/**
- * The second line of a model's row: price sent and received per million tokens and context size,
- * where the provider reports them (OpenRouter), and whether the model is being retired.
- */
-export function aiModelHint(m: AiModelInfo): string | undefined {
-  const parts: string[] = [];
-  if (m.prompt_price != null && m.completion_price != null) {
-    parts.push(
-      m.prompt_price === 0 && m.completion_price === 0
-        ? 'Free'
-        : `${formatPrice(m.prompt_price)} in / ${formatPrice(m.completion_price)} out per 1M tokens`,
-    );
-  }
-  if (m.context_length) parts.push(`${formatContext(m.context_length)} context`);
-  if (m.is_deprecated) parts.push('being retired');
-  return parts.length ? parts.join(', ') : undefined;
-}
-
+/** A model as a row of the model dropdowns: its id, with a note when the provider is retiring it (OpenRouter). */
 export function aiModelOption(m: AiModelInfo): { value: string; label: string; hint?: string } {
-  const hint = aiModelHint(m);
-  return {
-    value: m.id,
-    label: m.supports_thinking ? `${m.id} [Reasoning]` : m.id,
-    ...(hint ? { hint } : {}),
-  };
+  return { value: m.id, label: m.id, ...(m.is_deprecated ? { hint: 'being retired' } : {}) };
 }

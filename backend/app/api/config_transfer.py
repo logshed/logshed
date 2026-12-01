@@ -429,7 +429,7 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
     fields: dict[str, Any] = {}
     plain = (
         "ai_enabled", "ai_provider", "ai_system_prompt", "internal_log_level", "check_for_updates",
-        "backup_before_migration", "ai_timeout", "ai_thinking_level", "app_url",
+        "backup_before_migration", "ai_timeout", "app_url",
         "allow_private_notification_targets", "trusted_proxies", "trust_docker_proxies", "cookie_secure",
         "syslog_max_tcp_connections", "syslog_tcp_inactivity_timeout", "enable_mcp",
         "daily_digest_enabled", "daily_digest_schedule_time",
@@ -455,7 +455,7 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
     for provider, values in file_providers.items():
         pid = normalize_provider_id(provider)
         if pid in AI_PROVIDERS and isinstance(values, dict):
-            providers[pid] = {k: values[k] for k in ("ai_model", "ai_fallback_models", "ai_base_url") if k in values}
+            providers[pid] = {k: values[k] for k in ("ai_model", "ai_base_url") if k in values}
     keys = (cfg.secrets or {}).get("ai_api_keys")
     for provider, key in (keys.items() if isinstance(keys, dict) else []):
         pid = normalize_provider_id(provider)

@@ -113,7 +113,6 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
     for p, entry in AI_PROVIDERS.items():
         pkey = stored_provider_setting(stored, p, "ai_api_key", active_provider)
         pmodel = stored_provider_setting(stored, p, "ai_model", active_provider) or entry.default_model
-        pfallbacks = stored_provider_setting(stored, p, "ai_fallback_models", active_provider)
         pbase = stored_provider_setting(stored, p, "ai_base_url", active_provider) or None
         try:
             pbase = AiProviderConfig.validate_ai_base_url(pbase)
@@ -125,7 +124,6 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
             has_api_key=has_pkey,
             ai_api_key=mask_secret(pkey) if pkey else "",
             ai_model=pmodel,
-            ai_fallback_models=pfallbacks,
             ai_base_url=pbase,
         )
 
@@ -194,7 +192,6 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         ai_enabled=ai_enabled,
         ai_provider=active_provider,
         ai_model=active_config.ai_model,
-        ai_fallback_models=active_config.ai_fallback_models or "",
         ai_api_key=mask_secret(ai_api_key_val) if ai_api_key_val else "",
         ai_base_url=active_config.ai_base_url,
         ai_system_prompt=stored.get("ai_system_prompt") or DEFAULT_SYSTEM_PROMPT,
@@ -209,7 +206,6 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         backup_before_migration_overridden=is_auto_backup_on_migration_overridden(),
         maintenance_until=maintenance_until,
         ai_timeout=resolved["ai_timeout"],
-        ai_thinking_level=resolved["ai_thinking_level"],
         app_url=resolved["app_url"],
         allow_private_notification_targets=resolved["allow_private_notification_targets"],
         enable_docker=resolved["enable_docker"],
@@ -291,10 +287,6 @@ async def update_settings(
             updates.append(("ai_model", _model_to_store(target_provider, req.ai_model), 0))
             updates.append((f"ai_model_{target_provider}", _model_to_store(target_provider, req.ai_model), 0))
 
-        if req.ai_fallback_models is not None:
-            updates.append(("ai_fallback_models", req.ai_fallback_models, 0))
-            updates.append((f"ai_fallback_models_{target_provider}", req.ai_fallback_models, 0))
-
         # A provider with its own address keeps no base URL, so a stored key never follows one elsewhere.
         if req.ai_base_url is not None and not provider_has_fixed_base_url(target_provider):
             updates.append(("ai_base_url", req.ai_base_url, 0))
@@ -309,17 +301,13 @@ async def update_settings(
                 if not p_clean:
                     continue
                 # A field left out of a provider's entry keeps its stored value: the settings page
-                # sends only what changed, and the model's defaults ("" for the key and the
-                # fallback models) would otherwise clear them.
+                # sends only what changed, and the model's defaults ("" for the key) would
+                # otherwise clear them.
                 sent = p_cfg.model_fields_set
                 if "ai_model" in sent and p_cfg.ai_model is not None:
                     updates.append((f"ai_model_{p_clean}", _model_to_store(p_clean, p_cfg.ai_model), 0))
                     if p_clean == target_provider and req.ai_model is None:
                         updates.append(("ai_model", _model_to_store(p_clean, p_cfg.ai_model), 0))
-                if "ai_fallback_models" in sent and p_cfg.ai_fallback_models is not None:
-                    updates.append((f"ai_fallback_models_{p_clean}", p_cfg.ai_fallback_models, 0))
-                    if p_clean == target_provider and req.ai_fallback_models is None:
-                        updates.append(("ai_fallback_models", p_cfg.ai_fallback_models, 0))
                 if "ai_base_url" in sent and p_cfg.ai_base_url is not None and not provider_has_fixed_base_url(p_clean):
                     updates.append((f"ai_base_url_{p_clean}", p_cfg.ai_base_url, 0))
                     if p_clean == target_provider and req.ai_base_url is None:
@@ -351,8 +339,6 @@ async def update_settings(
         if req.ai_timeout is not None:
             updates.append(("ai_timeout", str(req.ai_timeout), 0))
 
-        if req.ai_thinking_level is not None:
-            updates.append(("ai_thinking_level", req.ai_thinking_level, 0))
 
         if req.app_url is not None:
             updates.append(("app_url", req.app_url, 0))
@@ -482,7 +468,7 @@ async def update_settings(
         if req.ai_provider is not None and target_provider != normalize_provider_id(current_db_provider):
             written = {key for key, _val, _enc in updates}
             old_provider = normalize_provider_id(current_db_provider)
-            for name in ("ai_api_key", "ai_model", "ai_fallback_models", "ai_base_url"):
+            for name in ("ai_api_key", "ai_model", "ai_base_url"):
                 if name in written:
                     continue
                 rows = {

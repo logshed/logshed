@@ -19,7 +19,7 @@ export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateRespons
 });
 
 export const makeAiModelInfo = (fields: Partial<AiModelInfo> = {}): AiModelInfo => ({
-  id: '', name: '', description: null, supports_thinking: false, is_deprecated: false, context_length: null, prompt_price: null, completion_price: null,
+  id: '', name: '', description: null, is_deprecated: false,
   ...fields,
 });
 
@@ -34,7 +34,7 @@ export const makeDropRule = (fields: Partial<DropRule> = {}): DropRule => ({
 });
 
 export const makeAiPreviewResponse = (fields: Partial<AiPreviewResponse> = {}): AiPreviewResponse => ({
-  redacted_prompt: '', estimated_tokens: 0, provider: '', model: '', fallback_models: [], log_count: 0, source_alias: '', app_name: '', system_prompt: '', ai_enabled: true, has_ai_api_key: true,
+  redacted_prompt: '', estimated_tokens: 0, provider: '', model: '', log_count: 0, source_alias: '', app_name: '', system_prompt: '', ai_enabled: true, has_ai_api_key: true,
   ...fields,
 });
 
@@ -99,7 +99,7 @@ export const makeAiModelsResponse = (fields: Partial<AiModelsResponse> = {}): Ai
 });
 
 export const makeSystemSettings = (fields: Partial<SystemSettings> = {}): SystemSettings => ({
-  ai_enabled: false, ai_provider: 'gemini', ai_model: 'gemini-3.7-flash', ai_fallback_models: '', ai_api_key: '', ai_base_url: null, ai_system_prompt: '', ai_providers_config: {}, retention_days: 14, max_retention_days: 30, retention_overridden: false, backup_before_migration: true, backup_before_migration_overridden: false, has_ai_api_key: false, internal_log_level: 'WARNING', check_for_updates: true, maintenance_until: null, ai_timeout: 45.0, ai_thinking_level: 'low', app_url: '', allow_private_notification_targets: true, enable_docker: true, docker_exclude_containers: '', docker_source_alias: 'docker', trusted_proxies: '', trust_docker_proxies: false, cookie_secure: false, syslog_max_tcp_connections: 250, syslog_tcp_inactivity_timeout: 0.0, enable_mcp: false, daily_digest_enabled: false, daily_digest_channel_id: null, daily_digest_schedule_time: '09:00', daily_digest_last_run: null, server_timezone: 'UTC', server_tz_name: 'UTC', server_tz_offset_minutes: 0, syslog_port: 1514,
+  ai_enabled: false, ai_provider: 'gemini', ai_model: 'gemini-3.7-flash', ai_api_key: '', ai_base_url: null, ai_system_prompt: '', ai_providers_config: {}, retention_days: 14, max_retention_days: 30, retention_overridden: false, backup_before_migration: true, backup_before_migration_overridden: false, has_ai_api_key: false, internal_log_level: 'WARNING', check_for_updates: true, maintenance_until: null, ai_timeout: 45.0, app_url: '', allow_private_notification_targets: true, enable_docker: true, docker_exclude_containers: '', docker_source_alias: 'docker', trusted_proxies: '', trust_docker_proxies: false, cookie_secure: false, syslog_max_tcp_connections: 250, syslog_tcp_inactivity_timeout: 0.0, enable_mcp: false, daily_digest_enabled: false, daily_digest_channel_id: null, daily_digest_schedule_time: '09:00', daily_digest_last_run: null, server_timezone: 'UTC', server_tz_name: 'UTC', server_tz_offset_minutes: 0, syslog_port: 1514,
   ...fields,
 });
 
@@ -139,7 +139,7 @@ export const makeDailyDigestRunResponse = (fields: Partial<DailyDigestRunRespons
 });
 
 export const makeAiDiagnosisResponse = (fields: Partial<AiDiagnosisResponse> = {}): AiDiagnosisResponse => ({
-  summary: '', root_cause: '', remediation: '', model_used: '', fallback_used: false, fallback_attempts: [], tokens_in: 0, tokens_out: 0, tokens_thoughts: 0, tokens_used: 0, audit_id: null,
+  summary: '', root_cause: '', remediation: '', model_used: '', tokens_in: 0, tokens_out: 0, tokens_thoughts: 0, tokens_used: 0, audit_id: null,
   ...fields,
 });
 

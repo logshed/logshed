@@ -130,7 +130,7 @@ When enabled, LogShed automatically masks sensitive data (passwords, tokens, API
 - Each log line sent to the model gives its time in UTC and in the server's time zone (`TZ`), so the diagnosis can name both.
 - The model gets the AI System Instructions saved in **Settings**, as Analyze with AI does.
 - In notification messages, a concise summary is included along with a link to review the full remediation steps in the LogShed UI.
-- If AI providers encounter transient timeouts, or a Claude model declines the request, LogShed automatically attempts configured fallback models before dispatching the alert.
+- If the AI provider times out, is overloaded or declines the request, the alert is still sent, and its notification and Incident History say why it has no AI diagnosis.
 
 ### Rate Spike & Culprit Analysis
 

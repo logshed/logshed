@@ -193,7 +193,7 @@ class TestThreeTierResolution:
         assert res_url == "https://alias.example.com"
 
     def test_resolve_all_system_settings_dictionary(self, monkeypatch: pytest.MonkeyPatch):
-        """resolve_all_system_settings returns all 12 resolved keys."""
+        """resolve_all_system_settings returns every resolved key."""
         monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "30.0")
         monkeypatch.setenv("SYSLOG_MAX_TCP_CONNECTIONS", "500")
 
@@ -203,7 +203,7 @@ class TestThreeTierResolution:
         assert resolved["ai_timeout"] == 30.0
         assert resolved["syslog_max_tcp_connections"] == 500
         assert resolved["docker_source_alias"] == "custom_docker"
-        assert resolved["ai_thinking_level"] == "low"
+        assert "ai_thinking_level" not in resolved
         assert resolved["app_url"] == ""
         assert resolved["allow_private_notification_targets"] is True
         assert resolved["enable_docker"] is True
@@ -214,52 +214,27 @@ class TestThreeTierResolution:
         assert resolved["syslog_tcp_inactivity_timeout"] == 0.0
 
 
-class TestThinkingLevelSetting:
-    """The thinking level replaced the thinking token budget; a budget still works, read as its level."""
+class TestRetiredAiSettings:
+    """The thinking level (and the thinking budget before it) and fallback models are gone in 1.5.0."""
 
-    @pytest.mark.parametrize(
-        "budget, level",
-        [("0", "off"), ("1", "low"), ("1024", "low"), ("2048", "low"), ("2049", "medium"), ("8192", "medium"), ("8193", "high"), ("32768", "high")],
-    )
-    def test_the_budget_variable_maps_to_a_level(self, monkeypatch: pytest.MonkeyPatch, budget, level):
-        monkeypatch.setenv("LOGSHED_AI_THINKING_BUDGET", budget)
-        assert resolve_all_system_settings({})["ai_thinking_level"] == level
+    @pytest.mark.parametrize("name", ["LOGSHED_AI_THINKING_LEVEL", "LOGSHED_AI_THINKING_BUDGET"])
+    def test_a_retired_variable_is_reported_once_and_ignored(self, monkeypatch: pytest.MonkeyPatch, caplog, name):
+        from app.core.config import warn_retired_env_vars
 
-    def test_the_level_variable_wins_over_the_budget_variable(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("LOGSHED_AI_THINKING_BUDGET", "0")
-        monkeypatch.setenv("LOGSHED_AI_THINKING_LEVEL", " High ")
-        assert resolve_all_system_settings({})["ai_thinking_level"] == "high"
+        monkeypatch.setenv(name, "high")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_retired_env_vars()
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert warnings[0].startswith(f"{name} is set but no longer used and is ignored")
+        assert "ai_thinking_level" not in resolve_all_system_settings({})
 
-    @pytest.mark.parametrize("level_env, budget_env, expected", [("extreme", "16000", "high"), ("extreme", None, "low"), (None, "-5", "low"), (None, "lots", "low")])
-    def test_unreadable_values_fall_through(self, monkeypatch: pytest.MonkeyPatch, level_env, budget_env, expected):
-        if level_env is not None:
-            monkeypatch.setenv("LOGSHED_AI_THINKING_LEVEL", level_env)
-        if budget_env is not None:
-            monkeypatch.setenv("LOGSHED_AI_THINKING_BUDGET", budget_env)
-        assert resolve_all_system_settings({})["ai_thinking_level"] == expected
+    def test_nothing_is_reported_when_they_are_unset(self, caplog):
+        from app.core.config import warn_retired_env_vars
 
-    def test_a_saved_level_wins_over_the_environment(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("LOGSHED_AI_THINKING_LEVEL", "high")
-        assert resolve_all_system_settings({"ai_thinking_level": "off"})["ai_thinking_level"] == "off"
-
-    @staticmethod
-    def _stored(db_file: Path) -> dict[str, str]:
-        conn = get_connection(db_file)
-        try:
-            rows = conn.execute(
-                "SELECT key, value FROM system_settings WHERE key IN ('ai_thinking_budget', 'ai_thinking_level')"
-            ).fetchall()
-        finally:
-            conn.close()
-        return dict(rows)
-
-    @staticmethod
-    def _v3_database(tmp_path: Path) -> Path:
-        """A 1.3.x (schema 3) database: only those can hold a thinking budget, which 1.3.1 replaced."""
-        db_file = tmp_path / "v3.db"
-        with patch("app.core.migrations.MIGRATIONS", MIGRATIONS[:3]):
-            run_migrations(db_file)
-        return db_file
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_retired_env_vars()
+        assert caplog.records == []
 
     @staticmethod
     def _store(db_file: Path, **values: str) -> None:
@@ -274,41 +249,46 @@ class TestThinkingLevelSetting:
         finally:
             conn.close()
 
-    @pytest.mark.parametrize("budget, level", [("0", "off"), ("1024", "low"), ("4096", "medium"), ("24576", "high")])
-    def test_the_upgrade_turns_a_stored_budget_into_a_level_once(self, tmp_path: Path, caplog, budget, level):
-        db_file = self._v3_database(tmp_path)
-        self._store(db_file, ai_thinking_budget=budget)
-        with caplog.at_level(logging.INFO, logger="app.core.migrations"):
+    @staticmethod
+    def _stored(db_file: Path) -> dict[str, str]:
+        conn = get_connection(db_file)
+        try:
+            return dict(conn.execute("SELECT key, value FROM system_settings WHERE key LIKE 'ai%'").fetchall())
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("schema", [3, 4])
+    def test_the_upgrade_deletes_them_and_keeps_a_gemini_setup(self, tmp_path: Path, schema):
+        db_file = tmp_path / "old.db"
+        with patch("app.core.migrations.MIGRATIONS", MIGRATIONS[:schema]):
             run_migrations(db_file)
-        assert self._stored(db_file) == {"ai_thinking_level": level}
-        assert f"Replaced the stored thinking budget {budget} with the thinking level {level}" in caplog.text
-
-        self._store(db_file, ai_thinking_level="high")
+        kept = {
+            "ai_provider": "gemini",
+            "ai_model": "gemini-2.5-flash",
+            "ai_model_gemini": "gemini-2.5-flash",
+            "ai_models_cache_gemini": "[]",
+            "ai_system_prompt": "Be brief.",
+        }
+        self._store(
+            db_file,
+            **kept,
+            ai_fallback_models="gemini-2.0-flash",
+            ai_fallback_models_gemini="gemini-2.0-flash, gemini-flash-latest",
+            ai_fallback_models_openai="gpt-4o-mini",
+            ai_thinking_level="high",
+            ai_thinking_budget="8192",
+        )
         run_migrations(db_file)
-        assert self._stored(db_file) == {"ai_thinking_level": "high"}
-
-    def test_the_upgrade_keeps_a_saved_level(self, tmp_path: Path):
-        db_file = self._v3_database(tmp_path)
-        self._store(db_file, ai_thinking_budget="16000", ai_thinking_level="off")
-        run_migrations(db_file)
-        assert self._stored(db_file) == {"ai_thinking_level": "off"}
-
-    def test_the_upgrade_drops_an_unreadable_budget(self, tmp_path: Path, caplog):
-        db_file = self._v3_database(tmp_path)
-        self._store(db_file, ai_thinking_budget="lots")
-        with caplog.at_level(logging.WARNING, logger="app.core.migrations"):
-            run_migrations(db_file)
-        assert self._stored(db_file) == {}
-        assert "Removed the stored thinking budget 'lots'" in caplog.text
+        assert self._stored(db_file) == kept
 
     @pytest.mark.asyncio
-    async def test_the_settings_api_has_the_level_and_no_budget(self, client: AsyncClient):
+    async def test_the_settings_api_ignores_them(self, client: AsyncClient, tmp_path: Path):
         client.cookies.set(SESSION_COOKIE_NAME, create_session_token(user_id=1))
         res = await client.post("/api/settings", json={"ai_thinking_level": "off", "ai_thinking_budget": 9000})
         assert res.status_code == 200
         data = (await client.get("/api/settings")).json()
-        assert data["ai_thinking_level"] == "off"
-        assert "ai_thinking_budget" not in data
+        assert "ai_thinking_level" not in data and "ai_thinking_budget" not in data
+        assert "ai_thinking_level" not in self._stored(tmp_path / "logs.db")
 
 
 # ===================================================================
@@ -571,10 +551,10 @@ class TestSettingsCache:
 class TestSettingsApi:
 
     @pytest.mark.asyncio
-    async def test_get_settings_contains_all_12_advanced_fields(
+    async def test_get_settings_contains_all_advanced_fields(
         self, client: AsyncClient, auth_cookie: dict
     ):
-        """GET /api/settings must return all 12 resolved advanced settings."""
+        """GET /api/settings must return every resolved advanced setting."""
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
         res = await client.get("/api/settings")
         assert res.status_code == 200
@@ -582,7 +562,6 @@ class TestSettingsApi:
 
         expected_keys = [
             "ai_timeout",
-            "ai_thinking_level",
             "app_url",
             "allow_private_notification_targets",
             "enable_docker",
@@ -607,7 +586,6 @@ class TestSettingsApi:
 
         payload = {
             "ai_timeout": 65.5,
-            "ai_thinking_level": "medium",
             "app_url": "https://logs.internal.net",
             "allow_private_notification_targets": False,
             "enable_docker": False,
@@ -629,7 +607,6 @@ class TestSettingsApi:
         assert get_res.status_code == 200
         data = get_res.json()
         assert data["ai_timeout"] == 65.5
-        assert data["ai_thinking_level"] == "medium"
         assert data["app_url"] == "https://logs.internal.net"
         assert data["allow_private_notification_targets"] is False
         assert data["enable_docker"] is False
@@ -687,10 +664,6 @@ class TestSettingsApi:
         assert res.status_code == 422
 
         res = await client.post("/api/settings", json={"ai_timeout": -5.0})
-        assert res.status_code == 422
-
-        # ai_thinking_level must be one of the levels
-        res = await client.post("/api/settings", json={"ai_thinking_level": "extreme"})
         assert res.status_code == 422
 
         # syslog_max_tcp_connections must be >= 1

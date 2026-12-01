@@ -7,26 +7,15 @@ import {
   Server,
 } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
+import { Checkbox, TextField } from '../common/Field.tsx';
 import { StickySaveBar } from './StickySaveBar.tsx';
-import { AiThinkingLevel, SystemSettings } from '../../types.ts';
-import { SelectDropdown } from '../common/SelectDropdown.tsx';
+import { SystemSettings } from '../../types.ts';
 import { updateSettings } from '../../api/settings.ts';
 import { useFlash } from '../../utils/hooks.ts';
 import { useSavedForm } from './useSavedForm.ts';
 
-const DEFAULT_THINKING_LEVEL: AiThinkingLevel = 'low';
-
-const THINKING_LEVEL_OPTIONS: { value: AiThinkingLevel; label: string }[] = [
-  { value: 'off', label: 'Off (or the lowest level)' },
-  { value: 'low', label: 'Low (default)' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-];
-
 interface AdvancedValues {
   ai_timeout: number;
-  ai_thinking_level: AiThinkingLevel;
   app_url: string;
   allow_private_notification_targets: boolean;
   trusted_proxies: string;
@@ -38,7 +27,6 @@ interface AdvancedValues {
 
 const ADVANCED_DEFAULTS: AdvancedValues = {
   ai_timeout: 45.0,
-  ai_thinking_level: DEFAULT_THINKING_LEVEL,
   app_url: '',
   allow_private_notification_targets: true,
   trusted_proxies: '',
@@ -50,7 +38,6 @@ const ADVANCED_DEFAULTS: AdvancedValues = {
 
 const advancedValues = (s: SystemSettings): AdvancedValues => ({
   ai_timeout: s.ai_timeout ?? ADVANCED_DEFAULTS.ai_timeout,
-  ai_thinking_level: s.ai_thinking_level ?? ADVANCED_DEFAULTS.ai_thinking_level,
   app_url: s.app_url ?? '',
   allow_private_notification_targets: s.allow_private_notification_targets ?? true,
   trusted_proxies: s.trusted_proxies ?? '',
@@ -80,7 +67,6 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
   });
   const {
     ai_timeout: aiTimeout,
-    ai_thinking_level: aiThinkingLevel,
     app_url: appUrl,
     allow_private_notification_targets: allowPrivate,
     trusted_proxies: trustedProxies,
@@ -193,24 +179,9 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               required
               mono
             />
-
-            <Field label="Thinking Level" id="ai-thinking-level">
-              {({ id, labelId }) => (
-                <SelectDropdown
-                  variant="panel"
-                  fieldClassName={SELECT_FIELD_CLASS}
-                  id={id}
-                  labelledBy={labelId}
-                  label="Thinking Level"
-                  options={THINKING_LEVEL_OPTIONS}
-                  value={aiThinkingLevel}
-                  onChange={(v) => form.set('ai_thinking_level', v as AiThinkingLevel)}
-                />
-              )}
-            </Field>
           </div>
           <p className="text-[11px] text-fg-muted">
-            The timeout applies to every AI provider. The thinking level sets how much reasoning models (Gemini 2.5 and later, Claude 3.7 and later, OpenAI o-series and GPT-5 and later) think before they answer: more thinking can find deeper causes but takes longer and uses more tokens. Claude 5 and later, Gemini 2.5 Pro and Gemini 3 and later still think a little at Off: LogShed asks them for their lowest level.
+            The timeout applies to every AI provider.
           </p>
         </div>
 

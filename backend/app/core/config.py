@@ -260,9 +260,8 @@ VALID_LOG_LEVELS: dict[str, Optional[int]] = {
 # The default provider's model; each provider's own default is in the registry (core/ai_providers.py)
 DEFAULT_AI_MODEL = AI_PROVIDERS[DEFAULT_AI_PROVIDER].default_model
 DEFAULT_AI_TIMEOUT: float = float(os.environ.get("LOGSHED_AI_TIMEOUT", "45.0"))
-# How much the AI model may think before it answers; ai_engine maps each level per provider
-AI_THINKING_LEVELS = ("off", "low", "medium", "high")
-DEFAULT_AI_THINKING_LEVEL = "low"
+# What replaced the variables LogShed still accepts but no longer reads (warn_retired_env_vars)
+_THINKING_RETIRED = "LogShed 1.5.0 asks every OpenAI-style model for a low reasoning effort and leaves the rest to the provider"
 DEFAULT_INTERNAL_LOG_LEVEL = logging.WARNING
 
 
@@ -441,26 +440,15 @@ def _cast_ai_timeout(v: str) -> float:
     raise ValueError("ai_timeout must be > 0.0")
 
 
-def thinking_level_for_budget(budget: int) -> str:
-    """The thinking level for a thinking token budget (the setting up to 1.2.x)."""
-    if budget <= 0:
-        return "off"
-    if budget <= 2048:
-        return "low"
-    if budget <= 8192:
-        return "medium"
-    return "high"
-
-
-def _cast_ai_thinking_level(v: str) -> str:
-    """A thinking level name, or a thinking token budget (LOGSHED_AI_THINKING_BUDGET) as its level."""
-    word = v.strip().lower()
-    if word in AI_THINKING_LEVELS:
-        return word
-    budget = int(word)
-    if budget < 0:
-        raise ValueError("a thinking budget must be >= 0")
-    return thinking_level_for_budget(budget)
+def warn_retired_env_vars() -> None:
+    """Log one warning for each retired variable that is set, so the administrator can remove it."""
+    retired = (
+        ("LOGSHED_AI_THINKING_LEVEL", os.environ.get("LOGSHED_AI_THINKING_LEVEL", ""), _THINKING_RETIRED),
+        ("LOGSHED_AI_THINKING_BUDGET", os.environ.get("LOGSHED_AI_THINKING_BUDGET", ""), _THINKING_RETIRED),
+    )
+    for name, value, why in retired:
+        if value.strip():
+            logger.warning(f"{name} is set but no longer used and is ignored: {why}. Remove it from the container's settings.")
 
 
 def _cast_syslog_max_connections(v: str) -> int:
@@ -479,7 +467,7 @@ def _cast_syslog_inactivity_timeout(v: str) -> float:
 
 def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
     """
-    Resolve all 12 runtime advanced system settings using the three-tier hierarchy.
+    Resolve the runtime advanced system settings using the three-tier hierarchy.
     """
     return {
         "ai_timeout": resolve_setting(
@@ -488,15 +476,6 @@ def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
             env_var="LOGSHED_AI_TIMEOUT",
             default=45.0,
             caster=_cast_ai_timeout,
-        ),
-        # LOGSHED_AI_THINKING_BUDGET (documented since 1.1.0) still works, read as its level
-        "ai_thinking_level": resolve_setting(
-            db_settings,
-            key="ai_thinking_level",
-            env_var="LOGSHED_AI_THINKING_LEVEL",
-            env_aliases=["LOGSHED_AI_THINKING_BUDGET"],
-            default=DEFAULT_AI_THINKING_LEVEL,
-            caster=_cast_ai_thinking_level,
         ),
         # Legacy Alias: app_url (lowercase) was supported alongside APP_URL.
         # Retained silently for backward compatibility with existing configurations.
@@ -589,7 +568,6 @@ def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
 # cache reads only unencrypted rows and never decrypts anything.
 RUNTIME_SETTING_KEYS = (
     "ai_timeout",
-    "ai_thinking_level",
     "app_url",
     "allow_private_notification_targets",
     "enable_docker",

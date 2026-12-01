@@ -7,7 +7,6 @@ import {
   Info,
   RotateCcw,
   Clock,
-  ArrowRight,
   ChevronDown,
   ChevronUp,
   SlidersHorizontal,
@@ -25,8 +24,6 @@ import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { AiFollowUpThread } from './AiFollowUpThread.tsx';
 import { AI_USER_CONTEXT_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
-import { ModelChainEditor } from './ModelChainEditor.tsx';
-import { parseFallbackModels, promoteFirstFallback } from '../../utils/modelChain.ts';
 import { usePromptPreview } from './usePromptPreview.ts';
 import { TokenUsage } from './TokenUsage.tsx';
 import { buttonClass } from '../common/Button.tsx';
@@ -40,12 +37,11 @@ const PROVIDER_OPTIONS: SelectOption[] = aiProviderOptions(2);
 interface ProviderLocalState {
   hasKey: boolean;
   model: string;
-  fallbackModels: string;
 }
 
 // One entry per provider in the registry; a provider that needs no key counts as having one
 const defaultProviderConfigs = (): Record<string, ProviderLocalState> =>
-  Object.fromEntries(AI_PROVIDERS.map((p) => [p.id, { hasKey: !p.needsApiKey, model: p.defaultModel, fallbackModels: '' }]));
+  Object.fromEntries(AI_PROVIDERS.map((p) => [p.id, { hasKey: !p.needsApiKey, model: p.defaultModel }]));
 
 interface AiAnalysisModalProps {
   isOpen: boolean;
@@ -83,7 +79,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   } = prompt;
   const [provider, setProvider] = useState<string>(DEFAULT_AI_PROVIDER);
   const [model, setModel] = useState<string>(DEFAULT_AI_MODEL);
-  const [fallbackModels, setFallbackModels] = useState<string>('');
 
   const [providerConfigs, setProviderConfigs] = useState<Record<string, ProviderLocalState>>(defaultProviderConfigs);
 
@@ -98,15 +93,11 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   const [isDiagnosing, setIsDiagnosing] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [streamProgress, setStreamProgress] = useState<{
-    stage: 'init' | 'calling' | 'failover' | 'complete' | 'error';
+    stage: 'init' | 'calling' | 'complete' | 'error';
     currentModel?: string;
-    failedModel?: string;
-    nextModel?: string;
     message?: string;
-    failovers: Array<{ failedModel: string; nextModel: string; error?: string }>;
   }>({
     stage: 'init',
-    failovers: [],
   });
   const [analysisResult, setAnalysisResult] = useState<AiDiagnosisResponse | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -166,8 +157,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       setIsFollowUpSending(false);
       setAnalysisResult(null);
       setAnalysisError(null);
-      setFallbackModels('');
-      setStreamProgress({ stage: 'init', failovers: [] });
+      setStreamProgress({ stage: 'init' });
       setElapsedSeconds(0);
       setIsAiSettingsOpen(false);
     }
@@ -252,10 +242,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       const activeP = res.provider || DEFAULT_AI_PROVIDER;
       setProvider(activeP);
 
-      const initialFallbacks = res.fallback_models && res.fallback_models.length > 0
-        ? res.fallback_models.join(', ')
-        : '';
-      setFallbackModels(initialFallbacks);
       setModel(res.model || DEFAULT_PROVIDER_MODELS[activeP] || DEFAULT_AI_MODEL);
 
       // Initialize provider configs from system settings
@@ -267,7 +253,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
             configs[p] = {
               hasKey: pCfg.has_api_key,
               model: pCfg.ai_model || DEFAULT_PROVIDER_MODELS[p] || DEFAULT_AI_MODEL,
-              fallbackModels: pCfg.ai_fallback_models || '',
             };
           }
         }
@@ -277,7 +262,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       configs[activeP] = {
         hasKey: res.has_ai_api_key ?? configs[activeP]?.hasKey ?? true,
         model: res.model || configs[activeP]?.model || DEFAULT_PROVIDER_MODELS[activeP] || DEFAULT_AI_MODEL,
-        fallbackModels: initialFallbacks,
       };
 
       setProviderConfigs(configs);
@@ -329,13 +313,12 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   };
 
   const handleProviderChange = (newProvider: string) => {
-    // 1. Save current provider's model & fallback state
+    // 1. Save current provider's model
     const updatedConfigs: Record<string, ProviderLocalState> = {
       ...providerConfigs,
       [provider]: {
         hasKey: hasApiKeyForProvider,
         model,
-        fallbackModels,
       },
     };
     setProviderConfigs(updatedConfigs);
@@ -344,12 +327,10 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
     const target = updatedConfigs[newProvider] || {
       hasKey: !providerNeedsApiKey(newProvider),
       model: DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL,
-      fallbackModels: '',
     };
 
     setProvider(newProvider);
     setModel(target.model || DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL);
-    setFallbackModels(target.fallbackModels || '');
     setHasApiKeyForProvider(target.hasKey);
     setIsCustomModel(false);
     setModelsError(null);
@@ -358,24 +339,9 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
     loadModels(newProvider);
   };
 
-  const fallbackList = parseFallbackModels(fallbackModels);
-
   const handlePrimaryModelChange = (newModel: string) => {
     setModel(newModel);
-    if (fallbackList.includes(newModel)) {
-      const updated = fallbackList.filter((m) => m !== newModel);
-      setFallbackModels(updated.join(', '));
-    }
   };
-
-  const handlePromoteFirstFallback = () => {
-    const swapped = promoteFirstFallback(fallbackList, model);
-    if (!swapped) return;
-    setIsCustomModel(availableModels.length > 0 && !availableModels.some((m) => m.id === swapped.primary));
-    setModel(swapped.primary);
-    setFallbackModels(swapped.fallbacks.join(', '));
-  };
-
 
   const handleRunAnalysis = async () => {
     const validLogIds = selectedLogs
@@ -403,11 +369,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       return;
     }
 
-    const parsedFallbacks = fallbackModels
-      .split(',')
-      .map((m) => m.trim())
-      .filter(Boolean);
-
     diagnoseAbortRef.current?.abort();
     const controller = new AbortController();
     diagnoseAbortRef.current = controller;
@@ -421,7 +382,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
         stage: 'init',
         currentModel: model,
         message: `Initiating diagnosis with ${model}...`,
-        failovers: [],
       });
 
       const { promptOverride, systemPromptOverride } = prompt.buildOverrides();
@@ -436,7 +396,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
         system_prompt_override: systemPromptOverride,
         provider,
         model,
-        fallback_models: parsedFallbacks,
         client_timezone,
         client_utc_offset_minutes,
         onEvent: (evt) => {
@@ -446,26 +405,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
               ...prev,
               stage: 'calling',
               currentModel: evt.model || prev.currentModel,
-              message: evt.is_fallback
-                ? `Querying fallback model (${evt.model})...`
-                : `Querying primary model (${evt.model})...`,
-            }));
-          } else if (evt.stage === 'failover') {
-            setStreamProgress((prev) => ({
-              ...prev,
-              stage: 'failover',
-              failedModel: evt.failed_model,
-              nextModel: evt.next_model,
-              currentModel: evt.next_model,
-              message: `Model ${evt.failed_model} overloaded. Failing over to ${evt.next_model}...`,
-              failovers: [
-                ...prev.failovers,
-                {
-                  failedModel: evt.failed_model || '',
-                  nextModel: evt.next_model || '',
-                  error: evt.error,
-                },
-              ],
+              message: `Querying ${evt.model}...`,
             }));
           } else if (evt.stage === 'error') {
             setStreamProgress((prev) => ({
@@ -686,15 +626,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     <span className="px-1.5 py-0.5 rounded-sm bg-canvas border border-line text-fg-soft truncate max-w-[150px] sm:max-w-[220px]">
                       {model || DEFAULT_AI_MODEL}
                     </span>
-                    {fallbackList.length > 0 ? (
-                      <span className="px-1.5 py-0.5 rounded-sm bg-warning-500/10 text-warning-300 border border-warning-500/20 text-[10px]">
-                        {fallbackList.length} fallback{fallbackList.length === 1 ? '' : 's'}
-                      </span>
-                    ) : (
-                      <span className="hidden sm:inline text-[11px] text-fg-muted">
-                        no fallbacks
-                      </span>
-                    )}
                     {!hasApiKeyForProvider && providerNeedsApiKey(provider) && (
                       <span className="px-1.5 py-0.5 rounded-sm bg-warning-500/20 text-warning-300 border border-warning-500/40 text-[10px] flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 text-warning-400" />
@@ -758,8 +689,8 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label id={`${fieldId}-model-label`} htmlFor={`${fieldId}-model`} className="flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted uppercase">
-                        <span>Primary Model</span>
+                      <label id={`${fieldId}-model-label`} htmlFor={`${fieldId}-model`} className="flex items-center gap-1.5 text-xs font-medium text-fg-soft">
+                        <span>AI Model</span>
                         {isLoadingModels && (
                           <RefreshCw className="w-3 h-3 text-accent-400 animate-spin" />
                         )}
@@ -769,12 +700,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                           type="button"
                           onClick={() => {
                             setIsCustomModel(false);
-                            const validModels = availableModels.filter(
-                              (m) => !fallbackList.includes(m.id)
-                            );
-                            if (validModels.length > 0) {
-                              handlePrimaryModelChange(validModels[0].id);
-                            } else if (availableModels.length > 0) {
+                            if (availableModels.length > 0) {
                               handlePrimaryModelChange(availableModels[0].id);
                             }
                           }}
@@ -791,12 +717,10 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                         fieldClassName="bg-canvas border-line rounded-sm px-2.5 py-1.5 font-mono text-fg"
                         id={`${fieldId}-model`}
                         labelledBy={`${fieldId}-model-label`}
-                        label="Primary Model"
+                        label="AI Model"
                         searchable
                         options={[
-                          ...availableModels
-                            .filter((m) => m.id === model || !fallbackList.includes(m.id))
-                            .map(aiModelOption),
+                          ...availableModels.map(aiModelOption),
                           { value: '__custom__', label: 'Custom model name...', pinned: true },
                         ]}
                         value={availableModels.some((m) => m.id === model) ? model : '__custom__'}
@@ -820,19 +744,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     )}
                   </div>
                 </div>
-
-                <ModelChainEditor
-                  key={provider}
-                  size="compact"
-                  heading="Fallback Models (Sequential Failover Chain)"
-                  headingNote="Queried in order on 503, 504, or timeout"
-                  emptyText="No fallback models configured for this analysis."
-                  fallbacks={fallbackList}
-                  primaryModel={model}
-                  availableModels={availableModels}
-                  onChange={(next) => setFallbackModels(next.join(', '))}
-                  onPromoteFirst={handlePromoteFirstFallback}
-                />
               </div>
             </div>
 
@@ -857,9 +768,9 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
               </div>
             )}
 
-            {/* In-Flight Live Progress & Failover Pipeline Card */}
+            {/* In-Flight Live Progress Card */}
             {isDiagnosing && (
-              <div className="p-3.5 bg-canvas border border-accent-800/60 rounded-lg space-y-2.5">
+              <div className="p-3.5 bg-canvas border border-accent-800/60 rounded-lg">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <RefreshCw className="w-4 h-4 text-accent-400 animate-spin" />
@@ -871,60 +782,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     <Clock className="w-3.5 h-3.5 text-accent-400" />
                     <span>Elapsed: {formatElapsed(elapsedSeconds)}</span>
                   </div>
-                </div>
-
-                {/* Real-time Failover Alert Banner */}
-                {streamProgress.failovers.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    {streamProgress.failovers.map((fo, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2 bg-warning-950/50 border border-warning-800/70 rounded-sm text-[11px] text-warning-200 flex items-start gap-2"
-                      >
-                        <AlertCircle className="w-3.5 h-3.5 text-warning-400 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-semibold text-warning-300">Failover Active:</span>{' '}
-                          Model <span className="font-mono text-warning-100">{fo.failedModel}</span> encountered an overload or timeout error. Failing over to <span className="font-mono text-warning-100">{fo.nextModel}</span>...
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Live Chain Status Pills */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-mono">
-                  <span className="text-fg-muted uppercase font-semibold">Chain Status:</span>
-                  <span
-                    className={`px-2 py-0.5 rounded border ${
-                      streamProgress.failovers.some((f) => f.failedModel === model)
-                        ? 'bg-warning-950/60 border-warning-800 text-warning-400 line-through'
-                        : streamProgress.currentModel === model
-                        ? 'bg-accent-950/80 border-accent-600 text-accent-300 animate-pulse'
-                        : 'bg-surface border-line text-fg-muted'
-                    }`}
-                  >
-                    {model}
-                  </span>
-                  {fallbackModels
-                    .split(',')
-                    .map((m) => m.trim())
-                    .filter(Boolean)
-                    .map((fb, idx) => (
-                      <React.Fragment key={idx}>
-                        <ArrowRight className="w-3 h-3 text-fg-faint shrink-0" />
-                        <span
-                          className={`px-2 py-0.5 rounded border ${
-                            streamProgress.failovers.some((f) => f.failedModel === fb)
-                              ? 'bg-warning-950/60 border-warning-800 text-warning-400 line-through'
-                              : streamProgress.currentModel === fb
-                              ? 'bg-warning-950/80 border-warning-600 text-warning-300 animate-pulse'
-                              : 'bg-surface border-line text-fg-muted'
-                          }`}
-                        >
-                          {fb}
-                        </span>
-                      </React.Fragment>
-                    ))}
                 </div>
               </div>
             )}
@@ -980,11 +837,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                 <div className="flex items-center gap-1.5 min-w-0 max-w-full font-mono text-[11px] bg-surface border border-line px-2 py-0.5 rounded-sm text-fg-soft">
                   <span className="text-fg-muted text-[10px] uppercase font-semibold">Model:</span>
                   <span className="text-accent-400 font-medium min-w-0 break-all">{analysisResult.model_used}</span>
-                  {analysisResult.fallback_used && (
-                    <span className="shrink-0 bg-warning-950/80 border border-warning-700 text-warning-300 px-1.5 py-0.5 rounded-sm text-[9px] font-semibold tracking-wide uppercase">
-                      Fallback
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -1001,30 +853,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Fallback notification banner if failover occurred */}
-            {analysisResult.fallback_used && (
-              <div className="p-3 bg-warning-950/40 border border-warning-800/70 rounded-lg flex items-start gap-2.5 text-warning-200 text-xs leading-relaxed">
-                <AlertCircle className="w-4 h-4 text-warning-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <div className="font-semibold text-warning-300">
-                    Model Failover Active
-                  </div>
-                  <div className="text-[11px] text-warning-200/90">
-                    The primary model could not answer (for example a timeout, an overload or a refusal). The diagnosis comes from fallback model <strong className="font-mono text-warning-100">{analysisResult.model_used}</strong>.
-                  </div>
-                  {analysisResult.fallback_attempts && analysisResult.fallback_attempts.length > 0 && (
-                    <div className="pt-1 space-y-0.5">
-                      {analysisResult.fallback_attempts.map((att, idx) => (
-                        <div key={idx} className="font-mono text-[10px] text-warning-300/80">
-                          - {att}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
 
             {/* Summary */}
             <div className="bg-canvas p-3 rounded-lg border border-line">
@@ -1061,7 +889,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                   auditId={analysisResult.audit_id}
                   provider={provider}
                   model={model}
-                  fallbackModels={fallbackList}
                   onSendingChange={setIsFollowUpSending}
                 />
               </div>

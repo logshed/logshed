@@ -219,7 +219,6 @@ class AiProviderConfig(BaseModel):
     has_api_key: bool = False
     ai_api_key: str = ""
     ai_model: Optional[str] = None
-    ai_fallback_models: Optional[str] = ""
     ai_base_url: Optional[str] = None
 
     @field_validator("ai_base_url")
@@ -241,15 +240,11 @@ class AiProviderConfig(BaseModel):
         return v
 
 
-AiThinkingLevel = Literal["off", "low", "medium", "high"]
-
-
 class SettingsResponse(BaseModel):
     """Application runtime configuration response with masked secrets."""
     ai_enabled: bool = False
     ai_provider: str = DEFAULT_AI_PROVIDER
     ai_model: str = DEFAULT_AI_MODEL
-    ai_fallback_models: str = ""
     ai_api_key: str = ""
     ai_base_url: Optional[str] = None
     ai_system_prompt: str = ""
@@ -266,7 +261,6 @@ class SettingsResponse(BaseModel):
 
     # Advanced System Settings
     ai_timeout: float = 45.0
-    ai_thinking_level: AiThinkingLevel = "low"
     app_url: str = ""
     allow_private_notification_targets: bool = True
     enable_docker: bool = True
@@ -319,7 +313,6 @@ class SettingsUpdateRequest(BaseModel):
     ai_enabled: Optional[bool] = None
     ai_provider: Optional[str] = None
     ai_model: Optional[str] = None
-    ai_fallback_models: Optional[str] = None
     ai_api_key: Optional[str] = None
     ai_base_url: Optional[str] = None
     ai_system_prompt: Optional[str] = None
@@ -351,10 +344,6 @@ class SettingsUpdateRequest(BaseModel):
     ai_timeout: Optional[float] = Field(
         None,
         description="AI completion request timeout in seconds (must be > 0.0).",
-    )
-    ai_thinking_level: Optional[AiThinkingLevel] = Field(
-        None,
-        description="How much reasoning models may think: off (or the lowest level where a model keeps thinking), low, medium or high.",
     )
     app_url: Optional[str] = Field(
         None,
@@ -755,7 +744,6 @@ class AiPreviewResponse(BaseModel):
     estimated_tokens: int
     provider: str
     model: str
-    fallback_models: list[str] = Field(default_factory=list)
     log_count: int
     source_alias: str
     app_name: str
@@ -772,7 +760,6 @@ class AiDiagnosisRequest(BaseModel):
     system_prompt_override: Optional[str] = Field(None, max_length=AI_PROMPT_OVERRIDE_MAX_CHARS)
     provider: Optional[str] = None
     model: Optional[str] = None
-    fallback_models: Optional[list[str]] = None
     client_timezone: Optional[str] = None
     client_utc_offset_minutes: Optional[int] = None
 
@@ -783,8 +770,6 @@ class AiDiagnosisResponse(BaseModel):
     root_cause: str
     remediation: str
     model_used: str
-    fallback_used: bool = False
-    fallback_attempts: list[str] = Field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_thoughts: int = 0
@@ -798,13 +783,8 @@ class AiModelInfo(BaseModel):
     id: str
     name: str
     description: Optional[str] = None
-    supports_thinking: bool = False
+    # Reported by OpenRouter only: the model has an end date
     is_deprecated: bool = False
-    # Reported by OpenRouter only: the most tokens a request and its answer can hold, and US
-    # dollars per million tokens sent and received (None when unknown or variable)
-    context_length: Optional[int] = None
-    prompt_price: Optional[float] = None
-    completion_price: Optional[float] = None
 
 
 class AiModelsResponse(BaseModel):
@@ -851,7 +831,6 @@ class AiFollowUpRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     provider: Optional[str] = Field(None, max_length=64)
     model: Optional[str] = Field(None, max_length=255)
-    fallback_models: Optional[list[str]] = Field(None, max_length=20)
 
     @field_validator("message", mode="before")
     @classmethod
@@ -865,17 +844,6 @@ class AiFollowUpRequest(BaseModel):
             return v.strip() or None
         return v
 
-    @field_validator("fallback_models")
-    @classmethod
-    def clean_fallback_models(cls, v: Optional[list[str]]) -> Optional[list[str]]:
-        """Trim names and drop blanks; an empty list means no fallback models for this question."""
-        if v is None:
-            return None
-        cleaned = [m.strip() for m in v if m.strip()]
-        if any(len(m) > 255 for m in cleaned):
-            raise ValueError("Fallback model names must be at most 255 characters.")
-        return cleaned
-
 
 class AiFollowUpResponse(BaseModel):
     """Model reply to a follow-up question, with token usage and turn counters."""
@@ -885,8 +853,6 @@ class AiFollowUpResponse(BaseModel):
     tokens_thoughts: int = 0
     tokens_used: int = 0
     model_used: str
-    fallback_used: bool = False
-    fallback_attempts: list[str] = Field(default_factory=list)
     turn_count: int
     max_turns: int
 

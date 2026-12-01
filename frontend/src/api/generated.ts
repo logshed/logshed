@@ -31,7 +31,6 @@ export interface AiDiagnosisRequest {
   system_prompt_override?: string | null;
   provider?: string | null;
   model?: string | null;
-  fallback_models?: string[] | null;
   client_timezone?: string | null;
   client_utc_offset_minutes?: number | null;
 }
@@ -42,8 +41,6 @@ export interface AiDiagnosisResponse {
   root_cause: string;
   remediation: string;
   model_used: string;
-  fallback_used: boolean;
-  fallback_attempts: string[];
   tokens_in: number;
   tokens_out: number;
   tokens_thoughts: number;
@@ -56,7 +53,6 @@ export interface AiFollowUpRequest {
   message: string;
   provider?: string | null;
   model?: string | null;
-  fallback_models?: string[] | null;
 }
 
 /** Model reply to a follow-up question, with token usage and turn counters. */
@@ -67,8 +63,6 @@ export interface AiFollowUpResponse {
   tokens_thoughts: number;
   tokens_used: number;
   model_used: string;
-  fallback_used: boolean;
-  fallback_attempts: string[];
   turn_count: number;
   max_turns: number;
 }
@@ -78,11 +72,7 @@ export interface AiModelInfo {
   id: string;
   name: string;
   description: string | null;
-  supports_thinking: boolean;
   is_deprecated: boolean;
-  context_length: number | null;
-  prompt_price: number | null;
-  completion_price: number | null;
 }
 
 /** Optional request payload for testing or refreshing models with a new API key. */
@@ -116,7 +106,6 @@ export interface AiPreviewResponse {
   estimated_tokens: number;
   provider: string;
   model: string;
-  fallback_models: string[];
   log_count: number;
   source_alias: string;
   app_name: string;
@@ -130,7 +119,6 @@ export interface AiProviderConfig {
   has_api_key: boolean;
   ai_api_key: string;
   ai_model: string | null;
-  ai_fallback_models: string | null;
   ai_base_url: string | null;
 }
 
@@ -1229,7 +1217,6 @@ export interface SettingsResponse {
   ai_enabled: boolean;
   ai_provider: string;
   ai_model: string;
-  ai_fallback_models: string;
   ai_api_key: string;
   ai_base_url: string | null;
   ai_system_prompt: string;
@@ -1244,7 +1231,6 @@ export interface SettingsResponse {
   check_for_updates: boolean;
   maintenance_until: string | null;
   ai_timeout: number;
-  ai_thinking_level: 'off' | 'low' | 'medium' | 'high';
   app_url: string;
   allow_private_notification_targets: boolean;
   enable_docker: boolean;
@@ -1271,7 +1257,6 @@ export interface SettingsUpdateRequest {
   ai_enabled?: boolean | null;
   ai_provider?: string | null;
   ai_model?: string | null;
-  ai_fallback_models?: string | null;
   ai_api_key?: string | null;
   ai_base_url?: string | null;
   ai_system_prompt?: string | null;
@@ -1288,8 +1273,6 @@ export interface SettingsUpdateRequest {
   maintenance_until?: string | null;
   /** AI completion request timeout in seconds (must be > 0.0). */
   ai_timeout?: number | null;
-  /** How much reasoning models may think: off (or the lowest level where a model keeps thinking), low, medium or high. */
-  ai_thinking_level?: 'off' | 'low' | 'medium' | 'high' | null;
   /** Public instance URL used for notification incident links (HTTP/HTTPS URL or empty). */
   app_url?: string | null;
   /** Whether notification channels are permitted to target private LAN endpoints. */

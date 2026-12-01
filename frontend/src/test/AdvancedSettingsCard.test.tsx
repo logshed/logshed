@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdvancedSettingsCard } from '../components/settings/AdvancedSettingsCard.tsx';
 import * as settingsApi from '../api/settings.ts';
 import { SystemSettings } from '../types.ts';
-import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeSettingsUpdateResponse, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
@@ -14,7 +13,6 @@ vi.mock('../api/settings.ts', () => ({
 const mockBaseSettings: SystemSettings = makeSystemSettings({
   ai_provider: 'gemini',
   ai_model: 'gemini-3.7-flash',
-  ai_fallback_models: '',
   ai_base_url: null,
   ai_system_prompt: 'System prompt',
   retention_days: 14,
@@ -24,7 +22,6 @@ const mockBaseSettings: SystemSettings = makeSystemSettings({
   check_for_updates: true,
   maintenance_until: null,
   ai_timeout: 45.0,
-  ai_thinking_level: 'low',
   app_url: 'https://logshed.lan',
   allow_private_notification_targets: true,
   trusted_proxies: '172.16.0.0/12',
@@ -49,7 +46,6 @@ describe('AdvancedSettingsCard Component', () => {
     );
 
     expect(screen.getByDisplayValue('45')).toBeInTheDocument();
-    expect(shownValue(screen.getByLabelText('Thinking Level'))).toBe('Low (default)');
     expect(screen.getByDisplayValue('https://logshed.lan')).toBeInTheDocument();
     expect(screen.getByDisplayValue('172.16.0.0/12')).toBeInTheDocument();
     expect(screen.getByDisplayValue('250')).toBeInTheDocument();
@@ -101,27 +97,10 @@ describe('AdvancedSettingsCard Component', () => {
     });
   });
 
-  it('offers the thinking levels and saves only the chosen level', async () => {
-    const onSaved = vi.fn();
-    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
-
-    render(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={onSaved} />);
-
-    const select = screen.getByLabelText('Thinking Level');
-    expect(optionLabels(select)).toEqual(['Off (or the lowest level)', 'Low (default)', 'Medium', 'High']);
-
-    chooseOption(select, 'Off (or the lowest level)');
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
-
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(settingsApi.updateSettings).toHaveBeenCalledWith({ ai_thinking_level: 'off' });
-  });
-
-  it('shows the low level when the server sends none', () => {
-    const { ai_thinking_level: _omitted, ...withoutLevel } = mockBaseSettings;
-    render(<AdvancedSettingsCard settings={withoutLevel as SystemSettings} onSettingsSaved={vi.fn()} />);
-    expect(shownValue(screen.getByLabelText('Thinking Level'))).toBe('Low (default)');
-    expect(screen.queryByLabelText(/Unsaved changes bar/i)).not.toBeInTheDocument();
+  it('has no thinking level field', () => {
+    render(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
+    expect(screen.queryByLabelText('Thinking Level')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Request Timeout (seconds)')).toBeInTheDocument();
   });
 
   it('discards changes when Discard button is clicked', () => {

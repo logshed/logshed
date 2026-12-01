@@ -4,7 +4,7 @@ import type { AiDiagnosisResponse, LogEntry } from '../types.ts';
 type Answer = Omit<AiDiagnosisResponse, 'model_used' | 'audit_id'> & { keywords: RegExp };
 
 const tokens = (inp: number, out: number) => ({
-  tokens_in: inp, tokens_out: out, tokens_thoughts: 0, tokens_used: inp + out, fallback_used: false, fallback_attempts: [],
+  tokens_in: inp, tokens_out: out, tokens_thoughts: 0, tokens_used: inp + out,
 });
 
 export const DIAGNOSES: Answer[] = [

@@ -35,7 +35,6 @@ from app.core.config import (
     is_auto_backup_on_migration_overridden,
     parse_bool,
     resolve_backup_before_migration,
-    thinking_level_for_budget,
 )
 from app.version import APP_VERSION
 
@@ -765,18 +764,38 @@ def migrate_v4(conn: sqlite3.Connection) -> None:
     _store_alert_pattern_choice(conn)
 
 
+# AI settings LogShed 1.5.0 no longer reads: fallback model chains (one list, and one per provider)
+# and the thinking level (and the thinking token budget of 1.2.x before it)
+_RETIRED_AI_SETTINGS_SQL = (
+    "DELETE FROM system_settings WHERE key IN ('ai_fallback_models', 'ai_thinking_level', 'ai_thinking_budget') "
+    "OR key LIKE 'ai\\_fallback\\_models\\_%' ESCAPE '\\';"
+)
+
+
+def migrate_v5(conn: sqlite3.Connection) -> None:
+    """
+    Execute Migration 5 (LogShed 1.5.0):
+    - the AI settings 1.5.0 no longer reads are deleted: fallback model chains and the thinking
+      level. A stored Google Gemini setup keeps its provider, key and model: Gemini is now called
+      at its OpenAI-compatible address, which takes the same model names.
+    """
+    logger.info("Running migration v5...")
+    conn.execute(_RETIRED_AI_SETTINGS_SQL)
+
+
 MIGRATIONS = [
     (1, migrate_v1),
     (2, migrate_v2),
     (3, migrate_v3),
     (4, migrate_v4),
+    (5, migrate_v5),
 ]
 
 # The newest LogShed release line that runs each schema. Users see these instead of schema numbers
 # (backup names, the upgrade status page, recovery mode, restore), and that line's image runs a
 # database at that schema, so it is the one to go back to. Schema 1 ran on 1.0 and 1.1. A step in
 # a patch release (a v5 in 1.4.x) splits its line: name exact versions then (4: "1.4.0", 5: "1.4.1").
-SCHEMA_RELEASES: dict[int, str] = {1: "1.1", 2: "1.2", 3: "1.3", 4: "1.4"}
+SCHEMA_RELEASES: dict[int, str] = {1: "1.1", 2: "1.2", 3: "1.3", 4: "1.4", 5: "1.5"}
 
 
 def schema_release(schema: Optional[int]) -> Optional[str]:
@@ -820,9 +839,11 @@ class MigrationNeeds:
 _V4_EXTRA_SPACE = 16 * 1024**2
 
 # Steps not listed need nothing beyond the default (a full backup, no extra space).
-# v4 changes no log row (new logs go to day files), so its backup leaves the logs out.
+# v4 changes no log row (new logs go to day files), and v5 only settings, so their backups leave
+# the logs out.
 MIGRATION_NEEDS: dict[int, MigrationNeeds] = {
     4: MigrationNeeds(extra_space=lambda db_size: _V4_EXTRA_SPACE, backup_without_logs=True),
+    5: MigrationNeeds(backup_without_logs=True),
 }
 
 
@@ -895,8 +916,7 @@ def repair_v3(conn: sqlite3.Connection) -> None:
     - add alert_history.sample_log_id;
     - number rules by id when a table holds more than one rule and none was ever ordered;
     - create the rule order indexes and drop the redundant ones;
-    - make saved view names unique ignoring case and add their unique index (dedupe_saved_view_names);
-    - replace a stored thinking budget with its thinking level (convert_thinking_budget).
+    - make saved view names unique ignoring case and add their unique index (dedupe_saved_view_names).
     """
     cur = conn.execute(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
@@ -934,32 +954,6 @@ def repair_v3(conn: sqlite3.Connection) -> None:
         conn.execute(f"DROP INDEX IF EXISTS {index_name};")
 
     dedupe_saved_view_names(conn)
-    convert_thinking_budget(conn)
-
-
-def convert_thinking_budget(conn: sqlite3.Connection) -> None:
-    """
-    Replace a stored thinking token budget (ai_thinking_budget, up to 1.2.x) with its thinking level:
-    0 off, up to 2,048 low, up to 8,192 medium, above that high. A level saved already is kept, and an
-    unreadable budget is dropped, so the level falls back to the environment or the default.
-    """
-    row = conn.execute("SELECT value FROM system_settings WHERE key = 'ai_thinking_budget';").fetchone()
-    if row is None:
-        return
-    conn.execute("DELETE FROM system_settings WHERE key = 'ai_thinking_budget';")
-    try:
-        budget = int(str(row[0]).strip())
-    except (TypeError, ValueError):
-        logger.warning(f"Removed the stored thinking budget {row[0]!r}, which is not a number.")
-        return
-    level = thinking_level_for_budget(budget)
-    added = conn.execute(
-        "INSERT OR IGNORE INTO system_settings (key, value, updated_at, is_encrypted) "
-        "VALUES ('ai_thinking_level', ?, datetime('now'), 0);",
-        (level,),
-    ).rowcount
-    if added:
-        logger.info(f"Replaced the stored thinking budget {budget} with the thinking level {level}.")
 
 
 def _run_in_transaction(conn: sqlite3.Connection, step: Callable[[sqlite3.Connection], None]) -> None:

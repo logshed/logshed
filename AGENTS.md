@@ -97,7 +97,7 @@ New code goes through these, never around them:
 - `backend/tests/test_settings_lists.py` fails when a variable the code or `entrypoint.sh` reads is missing from `docs/CONFIGURATION.md`, or when any of these lists names a variable nothing reads.
 
 ## Dependencies
-- **No new dependencies without the maintainer's approval.** Approved: what `backend/requirements*.txt` and `frontend/package.json` already list. `httpx2` is the HTTP library inside the `openai`, `anthropic` and `google-genai` SDKs; LogShed imports it only to catch their transport errors, and makes its own requests with `httpx`.
+- **No new dependencies without the maintainer's approval.** Approved: what `backend/requirements*.txt` and `frontend/package.json` already list. `httpx2` is the HTTP library inside the `openai` and `anthropic` SDKs; LogShed imports it only to catch their transport errors, and makes its own requests with `httpx`.
 - **Standard library first:** for anything else, reach for `sqlite3`, `json`, `dataclasses`, `pathlib`, `logging` and `typing` before an external package.
 - **Never add:** `aiosqlite`, the `docker` or `aiodocker` SDKs (talk to the Docker Engine API with `httpx`, `httpx.HTTPTransport(uds=...)` for the Unix socket, respecting `DOCKER_HOST`), ORMs such as `sqlalchemy`, or data-science libraries such as `pandas`, `numpy` and `scipy`. They are heavy for a single small container and duplicate what the code already does.
 

@@ -60,7 +60,7 @@ describe('URL Routing and History API Synchronization', () => {
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' }),
       ],
       has_api_key: true,
       cached_at: null,

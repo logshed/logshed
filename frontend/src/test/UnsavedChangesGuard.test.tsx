@@ -55,7 +55,7 @@ describe('UnsavedChangesGuard Integration', () => {
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' }),
       ],
       has_api_key: true,
       cached_at: null,
@@ -241,7 +241,6 @@ describe('UnsavedChangesGuard Integration', () => {
         max_retention_days: 30,
         has_ai_api_key: true,
         ai_timeout: 45,
-        ai_thinking_level: 'low',
         app_url: '',
         trusted_proxies: '',
         syslog_max_tcp_connections: 250,
@@ -355,7 +354,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     }));
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
       has_api_key: true,
       cached_at: null,
       is_live: true,

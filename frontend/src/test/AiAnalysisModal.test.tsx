@@ -8,7 +8,7 @@ import * as clipboardUtil from '../utils/clipboard.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeAiConversationMessage, makeAiDiagnosisResponse, makeAiModelInfo, makeAiModelsResponse, makeAiPreviewResponse, makeSystemSettings } from './apiFixtures.ts';
 
-const modelDropdown = (name: 'Primary Model' | 'AI Provider' | 'Add Fallback Model') =>
+const modelDropdown = (name: 'AI Model' | 'AI Provider') =>
   screen.getByRole('button', { name: new RegExp(`^${name} `) });
 
 describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
@@ -75,9 +75,9 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
-        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true }),
-        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true }),
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' }),
+        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' }),
+        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }),
       ],
       has_api_key: true,
       cached_at: null,
@@ -483,147 +483,24 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     expect((promptTextarea as HTMLTextAreaElement).value).toContain('Updated context while prompt is custom');
   });
 
-  it('displays fallback badge and failover feedback banner when fallback_used is true', async () => {
-    vi.spyOn(aiApi, 'diagnoseLogs').mockResolvedValue({
-      summary: 'DNS server connection refused.',
-      root_cause: 'Upstream 1.1.1.1 DNS is unreachable.',
-      remediation: 'Check firewall routing and DNS configuration.',
-      model_used: 'gemini-2.5-flash',
-      fallback_used: true,
-      fallback_attempts: ['gemini-3.7-flash failed: 503 Model Overloaded'],
-      tokens_in: 285,
-      tokens_out: 45,
-      tokens_thoughts: 0,
-      tokens_used: 330,
-      audit_id: 15,
-    });
-
-    render(
-      <AiAnalysisModal
-        isOpen={true}
-        onClose={vi.fn()}
-        selectedLogs={sampleLogs}
-      />
-    );
-
-    await waitFor(() => {
-      expect(aiApi.previewAiPrompt).toHaveBeenCalled();
-    });
-
-    const runBtn = await screen.findByText('Run AI Analysis');
-    fireEvent.click(runBtn);
-
-    await waitFor(() => {
-      expect(screen.getAllByText('gemini-2.5-flash').length).toBeGreaterThanOrEqual(1);
-    });
-
-    expect(screen.getByText('Fallback')).toBeInTheDocument();
-    expect(screen.getByText('Model Failover Active')).toBeInTheDocument();
-    expect(screen.getByText(/gemini-3.7-flash failed: 503 Model Overloaded/)).toBeInTheDocument();
-  });
-
-  it('displays configured fallback models from preview in sequential order', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
-      ...samplePreview,
-      fallback_models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-    }));
-
-    render(
-      <AiAnalysisModal
-        isOpen={true}
-        onClose={vi.fn()}
-        selectedLogs={sampleLogs}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Primary Model')).toBeInTheDocument();
-    });
-
-    // Fallback models are listed in order
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('2nd Fallback')).toBeInTheDocument();
-      expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
-      expect(screen.getByText('gemini-2.5-pro')).toBeInTheDocument();
-    });
-  });
-
-  it('allows editing fallback models and passes custom fallback_models to diagnoseLogs', async () => {
-    render(
-      <AiAnalysisModal
-        isOpen={true}
-        onClose={vi.fn()}
-        selectedLogs={sampleLogs}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Primary Model')).toBeInTheDocument();
-    });
-
-    // Select custom fallback model option from the Add Fallback dropdown
-    await screen.findByRole('button', { name: /^Add Fallback Model / });
-    expect(shownValue(modelDropdown('Add Fallback Model'))).toBe('-- Add Fallback Model --');
-    chooseOption(modelDropdown('Add Fallback Model'), 'Custom fallback model...');
-
-    const customInput = await screen.findByPlaceholderText('Enter custom model ID');
-    fireEvent.change(customInput, { target: { value: 'custom-fallback-model' } });
-
-    const addBtn = screen.getByRole('button', { name: /^Add$/i });
-    fireEvent.click(addBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('custom-fallback-model')).toBeInTheDocument();
-    });
-
-    const runBtn = screen.getByRole('button', { name: /Run AI Analysis/i });
-    fireEvent.click(runBtn);
-
-    await waitFor(() => {
-      expect(aiApi.diagnoseLogs).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fallback_models: ['custom-fallback-model'],
-        }),
-        undefined,
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      );
-    });
-  });
-
   it('renders live in-flight progress feedback when streaming progress events occur', async () => {
-    let capturedOnEvent: any = null;
     vi.spyOn(aiApi, 'diagnoseLogs').mockImplementation(async (req) => {
       if (req.onEvent) {
-        capturedOnEvent = req.onEvent;
         // Simulate in-flight progress calling event
         req.onEvent({
           stage: 'calling',
           model: 'gemini-3.7-flash',
-          is_fallback: false,
-          message: 'Querying primary model (gemini-3.7-flash)...',
+          message: 'Querying gemini-3.7-flash...',
         });
       }
       // Return a pending promise that we control
       return new Promise((resolve) => {
         setTimeout(() => {
-          if (capturedOnEvent) {
-            // Simulate failover event
-            capturedOnEvent({
-              stage: 'failover',
-              failed_model: 'gemini-3.7-flash',
-              next_model: 'gemini-2.5-flash',
-              error: '503 Model Overloaded',
-            });
-          }
           resolve({
             summary: 'DNS resolved.',
-            root_cause: 'Failover cause.',
+            root_cause: 'Upstream timeout.',
             remediation: 'Restart dnsmasq.',
-            model_used: 'gemini-2.5-flash',
-            fallback_used: true,
-            fallback_attempts: ['gemini-3.7-flash failed: 503'],
+            model_used: 'gemini-3.7-flash',
             tokens_in: 100,
             tokens_out: 50,
             tokens_thoughts: 0,
@@ -651,85 +528,13 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
 
     // Shows in-flight querying message and elapsed label
     await waitFor(() => {
-      expect(screen.getByText(/Querying primary model \(gemini-3.7-flash\)\.\.\./)).toBeInTheDocument();
+      expect(screen.getByText(/Querying gemini-3.7-flash\.\.\./)).toBeInTheDocument();
       expect(screen.getByText(/Elapsed: 00:00/)).toBeInTheDocument();
     });
 
     // Eventually resolves and shows final result
     await waitFor(() => {
       expect(screen.getByText('Restart dnsmasq.')).toBeInTheDocument();
-    });
-  });
-
-  it('swaps the first fallback with the primary model when its up arrow is clicked', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
-      ...samplePreview,
-      fallback_models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-    }));
-
-    render(
-      <AiAnalysisModal
-        isOpen={true}
-        onClose={vi.fn()}
-        selectedLogs={sampleLogs}
-      />
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Make primary model' }));
-
-    await waitFor(() => {
-      expect(shownValue(modelDropdown('Primary Model'))).toMatch(/gemini-2.5-flash/);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Run AI Analysis/i }));
-
-    await waitFor(() => {
-      expect(aiApi.diagnoseLogs).toHaveBeenCalledWith(
-        expect.objectContaining({
-          model: 'gemini-2.5-flash',
-          fallback_models: ['gemini-3.7-flash', 'gemini-2.5-pro'],
-        }),
-        undefined,
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      );
-    });
-  });
-
-  it('filters out fallback models from primary model dropdown and prunes fallback if set as primary', async () => {
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
-      ...samplePreview,
-      fallback_models: ['gemini-2.5-flash'],
-    }));
-
-    render(
-      <AiAnalysisModal
-        isOpen={true}
-        onClose={vi.fn()}
-        selectedLogs={sampleLogs}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
-    });
-
-    // In Primary Model dropdown, gemini-2.5-flash should NOT be available as an option
-    const primarySelect = modelDropdown('Primary Model');
-    expect(shownValue(primarySelect)).toMatch(/gemini-3.7-flash/);
-    const options = optionLabels(primarySelect);
-    expect(options.some((o) => o.startsWith('gemini-3.7-flash'))).toBe(true);
-    expect(options.some((o) => o.startsWith('gemini-2.5-flash'))).toBe(false);
-
-    // Switch to custom model and input gemini-2.5-flash
-    chooseOption(primarySelect, 'Custom model name...');
-    const customInput = screen.getByPlaceholderText(/DEFAULT_AI_MODEL|gemini-3.7-flash/i);
-    fireEvent.change(customInput, { target: { value: 'gemini-2.5-flash' } });
-
-    // Fallback list should now be pruned
-    await waitFor(() => {
-      expect(screen.queryByText('1st Fallback')).toBeNull();
-      expect(screen.getByText(/No fallback models configured for this analysis/i)).toBeInTheDocument();
     });
   });
 
@@ -926,15 +731,15 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       retention_days: 14,
       has_ai_api_key: true,
       ai_providers_config: {
-        openrouter: { has_api_key: true, ai_api_key: '********', ai_model: 'openai/gpt-6-luna', ai_fallback_models: '', ai_base_url: null },
+        openrouter: { has_api_key: true, ai_api_key: '********', ai_model: 'openai/gpt-6-luna', ai_base_url: null },
       },
     }));
     vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
       provider: provider ?? 'gemini',
       models:
         provider === 'openrouter'
-          ? [makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, prompt_price: 0.1, completion_price: 0.5 })]
-          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+          ? [makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna' })]
+          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
@@ -945,7 +750,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
 
     chooseOption(modelDropdown('AI Provider'), 'OpenRouter');
     await waitFor(() => expect(aiApi.getAiModels).toHaveBeenCalledWith('openrouter'));
-    await waitFor(() => expect(shownValue(modelDropdown('Primary Model'))).toBe('openai/gpt-6-luna [Reasoning]'));
+    await waitFor(() => expect(shownValue(modelDropdown('AI Model'))).toBe('openai/gpt-6-luna'));
     expect(screen.queryByText(/Cannot read properties/)).toBeNull();
   });
 
@@ -1054,28 +859,23 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       expect(screen.getByRole('button', { name: /Back to Preview/i })).not.toBeDisabled();
     });
 
-    it('sends follow-ups with the fallback order chosen for the diagnosis', async () => {
-      vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
-        ...samplePreview,
-        fallback_models: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
-      }));
+    it('sends the diagnosis and its follow-ups to the chosen model alone', async () => {
       const followUpSpy = vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation(() => new Promise(() => {}));
 
       render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Move fallback up' }));
-      fireEvent.click(screen.getByRole('button', { name: /Run AI Analysis/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Run AI Analysis/i }));
 
       const input = await screen.findByLabelText('Follow-up question');
+      const diagnoseRequest = vi.mocked(aiApi.diagnoseLogs).mock.calls.at(-1)![0];
+      expect(diagnoseRequest).toEqual(expect.objectContaining({ provider: 'gemini', model: 'gemini-3.7-flash' }));
+      expect(diagnoseRequest).not.toHaveProperty('fallback_models');
       fireEvent.change(input, { target: { value: 'Which port?' } });
       fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
 
       await waitFor(() => {
         expect(followUpSpy).toHaveBeenCalledWith(
           expect.any(Number),
-          expect.objectContaining({
-            model: 'gemini-3.7-flash',
-            fallback_models: ['gemini-flash-lite-latest', 'gemini-flash-latest'],
-          }),
+          { message: 'Which port?', provider: 'gemini', model: 'gemini-3.7-flash' },
           expect.any(Function),
           expect.any(Object),
         );
@@ -1129,7 +929,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       vi.spyOn(aiApi, 'sendAiFollowUp').mockResolvedValue({
         message: makeAiConversationMessage({ id: 2, role: 'assistant', content: 'Port 53.', created_at: '2026-09-04T08:01:00Z' }),
         tokens_in: 1, tokens_out: 1, tokens_thoughts: 0, tokens_used: 2,
-        model_used: 'gemini-3.7-flash', fallback_used: false, fallback_attempts: [],
+        model_used: 'gemini-3.7-flash',
         turn_count: 1, max_turns: 10,
       });
       vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({
@@ -1182,7 +982,7 @@ describe('AiAnalysisModal model list from an earlier run', () => {
   });
   const modelsFor = (id: string) => (makeAiModelsResponse({
     provider: 'gemini',
-    models: [makeAiModelInfo({ id, name: id, supports_thinking: false })],
+    models: [makeAiModelInfo({ id, name: id })],
     has_api_key: true,
     cached_at: null,
     is_live: true,
@@ -1205,13 +1005,13 @@ describe('AiAnalysisModal model list from an earlier run', () => {
     rerender(<AiAnalysisModal isOpen={false} onClose={vi.fn()} selectedLogs={[]} />);
     rerender(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={logsB} />);
     await waitFor(() => expect(aiApi.getAiModels).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(optionLabels(modelDropdown('Primary Model'))).toContain('fresh-model'));
+    await waitFor(() => expect(optionLabels(modelDropdown('AI Model'))).toContain('fresh-model'));
 
     await act(async () => {
       resolveFirst(modelsFor('stale-model'));
     });
 
-    const labels = optionLabels(modelDropdown('Primary Model'));
+    const labels = optionLabels(modelDropdown('AI Model'));
     expect(labels).not.toContain('stale-model');
     expect(labels).toContain('fresh-model');
   });
@@ -1248,7 +1048,7 @@ describe('AiAnalysisModal masked-values badge', () => {
     vi.restoreAllMocks();
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
@@ -1307,7 +1107,7 @@ describe('AiAnalysisModal situational context limit', () => {
     vi.restoreAllMocks();
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
-      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+      models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
       has_api_key: true,
       cached_at: null,
       is_live: true,

@@ -1124,88 +1124,8 @@ class TestQueueConsumerAlertIntegration:
 
 
     @pytest.mark.asyncio
-    async def test_ai_enrichment_failover_to_fallback_model_on_503(self, test_db: Path, monkeypatch):
-        """Verify that when primary model fails with 503 UNAVAILABLE, AI enrichment tries fallback model and succeeds."""
-        conn = get_connection(test_db)
-        now_iso = datetime.now(timezone.utc).isoformat()
-        cur = conn.cursor()
-        cur.execute(
-            """
-            INSERT INTO alert_rules
-            (name, rule_type, filter_app, match_pattern, threshold_count, window_seconds, cooldown_seconds, ai_enrichment, is_enabled, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
-            """,
-            ("Failover Test Rule", "threshold", "nginx", "upstream timed out", 1, 60, 300, now_iso),
-        )
-        cur.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_model', 'gemini-3.7-flash', datetime('now'), 0)"
-        )
-        cur.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_fallback_models', 'gemini-2.5-flash', datetime('now'), 0)"
-        )
-        cur.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_api_key', 'test-api-key', datetime('now'), 0)"
-        )
-        conn.commit()
-        conn.close()
-
-        import app.services.ai_engine as ai_engine
-
-        attempted_models = []
-
-        async def mock_dispatch_gemini(api_key, model, prompt, system_prompt=None, timeout=45.0, **kwargs):
-            attempted_models.append(model)
-            if model == "gemini-3.7-flash":
-                raise ai_engine.AiServiceUnavailableError("503 UNAVAILABLE: The model is overloaded. Please try again later.", code=503)
-            elif model == "gemini-2.5-flash":
-                return "SUMMARY: Upstream gateway recovery\nROOT CAUSE: Node latency spike\nREMEDIATION: Scale worker pods", 100, 50, 0, 150
-            raise RuntimeError(f"Unexpected model: {model}")
-
-        monkeypatch.setattr(ai_engine, "call_gemini", mock_dispatch_gemini)
-
-        sent_payloads = []
-
-        async def mock_send(self, title, body, channel_id=None, **kwargs):
-            sent_payloads.append({"title": title, "body": body})
-            return True
-
-        from app.services.notifier import NotifierService
-        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
-
-        evaluator = AlertEvaluator(test_db)
-
-        log_entry = {
-            "id": 201,
-            "app_name": "nginx",
-            "message": "504 upstream timed out (110: Connection timed out) while reading response header from upstream",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-        await evaluator.evaluate_batch([log_entry])
-        await evaluator.stop()
-
-        # Primary failed, fallback succeeded!
-        assert attempted_models == ["gemini-3.7-flash", "gemini-2.5-flash"]
-        assert len(sent_payloads) == 1
-        assert sent_payloads[0]["title"] == "LogShed: Failover Test Rule"
-        body = sent_payloads[0]["body"]
-        assert "LogShed Alert:" not in sent_payloads[0]["title"]
-        assert "**App:** nginx" in body
-        assert "**Log:** 504 upstream timed out" in body
-        assert "Upstream gateway recovery" in body
-        assert "**Link:**" not in body
-
-        # Verify alert history recorded the successful diagnosis from fallback
-        conn = get_connection(test_db)
-        cur = conn.cursor()
-        cur.execute("SELECT incident_summary FROM alert_history ORDER BY id DESC LIMIT 1")
-        row = cur.fetchone()
-        assert row is not None
-        assert "Upstream gateway recovery" in row[0]
-        conn.close()
-
-    @pytest.mark.asyncio
-    async def test_ai_enrichment_reports_all_failed_models_when_all_fallbacks_fail(self, test_db: Path, monkeypatch):
-        """Verify that when all models in the fallback chain fail, the notification and history clearly report all models tried."""
+    async def test_ai_enrichment_reports_an_overloaded_model(self, test_db: Path, monkeypatch):
+        """When the model is overloaded, the alert still goes out, and the notification and history say why there is no diagnosis."""
         conn = get_connection(test_db)
         now_iso = datetime.now(timezone.utc).isoformat()
         cur = conn.cursor()
@@ -1219,9 +1139,6 @@ class TestQueueConsumerAlertIntegration:
         )
         cur.execute(
             "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_model', 'gemini-3.8-flash', datetime('now'), 0)"
-        )
-        cur.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_fallback_models', 'gemini-3.7-flash', datetime('now'), 0)"
         )
         cur.execute(
             "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_api_key', 'test-api-key', datetime('now'), 0)"
@@ -1240,7 +1157,7 @@ class TestQueueConsumerAlertIntegration:
                 code=503,
             )
 
-        monkeypatch.setattr(ai_engine, "call_gemini", mock_dispatch_gemini)
+        monkeypatch.setattr(ai_engine, "call_openai", mock_dispatch_gemini)
 
         sent_payloads = []
 
@@ -1262,23 +1179,23 @@ class TestQueueConsumerAlertIntegration:
         await evaluator.evaluate_batch([log_entry])
         await evaluator.stop()
 
-        # Both models were attempted
-        assert attempted_models == ["gemini-3.8-flash", "gemini-3.7-flash"]
+        # One model, one attempt
+        assert attempted_models == ["gemini-3.8-flash"]
         assert len(sent_payloads) == 1
         assert sent_payloads[0]["title"] == "LogShed: All Fail Rule"
         body = sent_payloads[0]["body"]
         assert "LogShed Alert:" not in sent_payloads[0]["title"]
         assert "**Log:** Critical hardware watchdog fired" in body
-        assert "All 2 models failed (gemini-3.8-flash, gemini-3.7-flash)" in body
+        assert "This model is currently experiencing high demand" in body
         assert "**Link:**" not in body
 
-        # Verify alert history recorded clear multi-model failure
+        # Verify alert history recorded the failure
         conn = get_connection(test_db)
         cur = conn.cursor()
         cur.execute("SELECT incident_summary FROM alert_history ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
         assert row is not None
-        assert "All 2 models failed (gemini-3.8-flash, gemini-3.7-flash)" in row[0]
+        assert "This model is currently experiencing high demand" in row[0]
         conn.close()
 
     @pytest.mark.asyncio
@@ -2113,10 +2030,10 @@ class TestAlertEvaluatorWindowPruningAndLightweightRecords:
 
 
 class TestAlertEnrichmentAiSettings:
-    """Alert AI enrichment uses the configured AI timeout and thinking level."""
+    """Alert AI enrichment uses the configured AI timeout and provider."""
 
     @pytest.mark.asyncio
-    async def test_enrichment_passes_configured_timeout_and_thinking_level(self, tmp_path: Path, monkeypatch):
+    async def test_enrichment_passes_configured_timeout(self, tmp_path: Path, monkeypatch):
         db_file = tmp_path / "alerts_ai.db"
         run_migrations(db_file)
         _turn_ai_on(db_file)
@@ -2136,7 +2053,7 @@ class TestAlertEnrichmentAiSettings:
         conn.close()
 
         import app.services.ai_service as ai_service
-        configured = {"ai_timeout": "90", "ai_thinking_level": "medium"}
+        configured = {"ai_timeout": "90"}
         monkeypatch.setattr(ai_service, "get_cached_setting", lambda key, default=None: configured.get(key, default))
 
         captured: dict = {}
@@ -2172,18 +2089,14 @@ class TestAlertEnrichmentAiSettings:
         await evaluator.stop()
 
         assert captured["timeout"] == 90.0
-        assert captured["thinking_level"] == "medium"
         assert captured["provider"] == "ollama"
-        assert captured["model_params"] is None
+        assert "thinking_level" not in captured and "fallback_models" not in captured
 
     @pytest.mark.asyncio
-    async def test_enrichment_with_openrouter_uses_its_address_and_the_model_params(self, tmp_path: Path, monkeypatch):
-        import json
-
+    async def test_enrichment_with_openrouter_uses_its_address(self, tmp_path: Path, monkeypatch):
         db_file = tmp_path / "alerts_or.db"
         run_migrations(db_file)
         _turn_ai_on(db_file)
-        params = {"supports_reasoning": True, "reasoning_mandatory": False, "reasoning_efforts": ["low", "none"], "takes_temperature": True}
         conn = get_connection(db_file)
         conn.execute(
             """
@@ -2198,7 +2111,6 @@ class TestAlertEnrichmentAiSettings:
             ("ai_model_openrouter", "openai/gpt-6-luna"),
             # Left from the provider used before: never used for OpenRouter
             ("ai_base_url", "http://ollama.lan:11434/v1"),
-            ("ai_models_cache_openrouter", json.dumps([{"id": "openai/gpt-6-luna", "name": "Luna", "params": params}])),
         ):
             conn.execute(
                 "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES (?, ?, datetime('now'), 0)", (key, value)
@@ -2233,7 +2145,6 @@ class TestAlertEnrichmentAiSettings:
         assert captured["provider"] == "openrouter"
         assert captured["model"] == "openai/gpt-6-luna"
         assert captured["base_url"] == "https://openrouter.ai/api/v1"
-        assert captured["model_params"] == {"openai/gpt-6-luna": params}
 
     @staticmethod
     async def _fire_enriched_alert(db_file: Path, monkeypatch, settings: dict[str, str], log_time: datetime) -> dict:

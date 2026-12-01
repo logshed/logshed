@@ -32,8 +32,6 @@ const followUpResponse = (message: AiConversationMessage, turnCount: number): Ai
   tokens_thoughts: 0,
   tokens_used: message.tokens_used,
   model_used: message.model,
-  fallback_used: false,
-  fallback_attempts: [],
   turn_count: turnCount,
   max_turns: 10,
 });
@@ -112,7 +110,7 @@ describe('AiFollowUpThread', () => {
     expect((screen.getByLabelText('Follow-up question') as HTMLTextAreaElement).value).toBe('');
   });
 
-  it('discards partial text when the stream fails over to a fallback model', async () => {
+  it('shows which model is being asked while a reply streams', async () => {
     vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
     let emit: (evt: AiFollowUpStreamEvent) => void = () => {};
     vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation((_id, _req, onEvent) => {
@@ -126,11 +124,13 @@ describe('AiFollowUpThread', () => {
     fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
 
     act(() => {
-      emit({ stage: 'delta', content: 'Partial answer' });
-      emit({ stage: 'failover', failed_model: 'model-a', next_model: 'model-b' });
+      emit({ stage: 'calling', model: 'model-a' });
     });
-    expect(screen.queryByText('Partial answer')).not.toBeInTheDocument();
-    expect(screen.getByText('model-a failed. Failing over to model-b...')).toBeInTheDocument();
+    expect(screen.getByText('Querying model-a...')).toBeInTheDocument();
+    act(() => {
+      emit({ stage: 'delta', content: 'Partial answer' });
+    });
+    expect(screen.getByText('Partial answer')).toBeInTheDocument();
   });
 
   it('shows the error and restores the question when sending fails', async () => {

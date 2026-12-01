@@ -2,7 +2,7 @@
 AI Service Module for LogShed.
 
 Encapsulates database log retrieval, host note aggregation, settings decryption,
-shared diagnosis context preparation, model cache management, audit log persistence,
+shared diagnosis context preparation, the stored model lists, audit log persistence,
 and AI follow-up conversation threads.
 """
 
@@ -19,14 +19,12 @@ from fastapi import HTTPException, status
 from app.api.deps import run_db_query
 from app.core.ai_providers import (
     default_model_for,
-    get_ai_provider,
     normalize_provider_id,
     provider_base_url,
     provider_needs_api_key,
     stored_provider_setting,
 )
 from app.core.config import (
-    DEFAULT_AI_THINKING_LEVEL,
     DEFAULT_AI_TIMEOUT,
     get_all_system_settings,
     get_cached_setting,
@@ -45,7 +43,6 @@ from app.services.ai_engine import (
     DEFAULT_SYSTEM_PROMPT,
     build_analysis_prompt,
     format_prompt_log_line,
-    model_params_by_id,
     truncate_logs_to_budget,
 )
 
@@ -120,15 +117,6 @@ def read_ai_settings(conn: sqlite3.Connection) -> tuple[dict[str, str], dict[str
     return settings_dict, updated_dict
 
 
-def is_cache_fresh(updated_at_str: Optional[str], max_age_seconds: int = 86400) -> bool:
-    """Check if cached models or settings are within the specified TTL (default 24h)."""
-    dt = parse_iso_to_utc_datetime(updated_at_str)
-    if dt is None:
-        return False
-    now = datetime.datetime.now(datetime.timezone.utc)
-    return (now - dt).total_seconds() < max_age_seconds
-
-
 def save_models_cache(conn: sqlite3.Connection, cache_key: str, models_data: list[dict[str, Any]]) -> str:
     """Persist discovered models cache in SQLite system_settings table."""
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -157,11 +145,10 @@ def resolve_ai_provider_settings(
     settings: dict[str, str],
     provider_override: Optional[str] = None,
     model_override: Optional[str] = None,
-    fallback_models_override: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """
-    Resolve the provider, model, credentials, fallback chain and runtime limits for an AI request
-    from the current system settings, applying optional per-request overrides.
+    Resolve the provider, model, credentials and timeout for an AI request from the current
+    system settings, applying optional per-request overrides.
     """
     active_db_provider = normalize_provider_id(settings.get("ai_provider"))
     provider = (provider_override or active_db_provider).lower()
@@ -173,35 +160,16 @@ def resolve_ai_provider_settings(
     api_key = stored("ai_api_key")
     base_url = provider_base_url(provider, stored("ai_base_url"))
 
-    fallback_models_str = stored("ai_fallback_models")
-    configured_fallbacks = [m.strip() for m in fallback_models_str.split(",") if m.strip()]
-    fallback_models = (
-        fallback_models_override
-        if fallback_models_override is not None
-        else configured_fallbacks
-    )
-
     ai_enabled = is_ai_enabled(settings, provider, api_key)
-
-    # OpenRouter: what each model accepts, from the cached model list
-    entry = get_ai_provider(provider)
-    model_params = (
-        model_params_by_id(settings.get(f"ai_models_cache_{provider}"))
-        if entry is not None and entry.model_params_from_list
-        else None
-    )
 
     return {
         "provider": provider,
         "model": model,
         "api_key": api_key,
         "base_url": base_url,
-        "fallback_models": fallback_models,
         "ai_timeout": float(get_cached_setting("ai_timeout", DEFAULT_AI_TIMEOUT)),
-        "ai_thinking_level": get_cached_setting("ai_thinking_level", DEFAULT_AI_THINKING_LEVEL),
         "ai_enabled": ai_enabled,
         "has_ai_api_key": bool(api_key.strip()),
-        "model_params": model_params,
     }
 
 
@@ -249,7 +217,6 @@ async def build_diagnosis_context(
     system_prompt_override: Optional[str] = None,
     provider_override: Optional[str] = None,
     model_override: Optional[str] = None,
-    fallback_models_override: Optional[list[str]] = None,
     client_timezone: Optional[str] = None,
     client_utc_offset_minutes: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -313,7 +280,6 @@ async def build_diagnosis_context(
         settings,
         provider_override=provider_override,
         model_override=model_override,
-        fallback_models_override=fallback_models_override,
     )
 
     system_prompt = (
@@ -515,13 +481,11 @@ async def build_follow_up_context(
     question: str,
     provider_override: Optional[str] = None,
     model_override: Optional[str] = None,
-    fallback_models_override: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """
     Reconstruct the conversation for a follow-up question: the original analysis prompt and
-    diagnosis, previous follow-up turns, then the redacted new question. Provider, model and
-    fallback models are resolved from the current settings (with optional overrides), never from
-    the audit entry, so
+    diagnosis, previous follow-up turns, then the redacted new question. Provider and model are
+    resolved from the current settings (with optional overrides), never from the audit entry, so
     follow-ups keep working after the original model is retired or reconfigured.
     Raises 404 for an unknown audit entry and 400 when the turn limit is reached.
     """
@@ -562,7 +526,6 @@ async def build_follow_up_context(
             settings,
             provider_override=provider_override,
             model_override=model_override,
-            fallback_models_override=fallback_models_override,
         ),
         "messages": messages,
         "question": redacted_question,

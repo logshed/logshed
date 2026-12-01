@@ -762,10 +762,9 @@ class AlertEvaluator:
             prompt = build_alert_prompt(rule, facts, redacted_text, timeline)
             # The AI System Instructions from Settings, as on-demand analysis uses; None means the default
             system_prompt = (ai_settings.get("ai_system_prompt") or "").strip() or None
-            fallback_models = provider_settings["fallback_models"]
             logger.info(
-                f"Starting AI incident analysis for rule '{rule.name}' with primary model "
-                f"'{provider_settings['model'] or 'default'}' and fallback models {fallback_models}"
+                f"Starting AI incident analysis for rule '{rule.name}' with model "
+                f"'{provider_settings['model'] or 'default'}'"
             )
 
             ai_result = await execute_ai_analysis(
@@ -779,17 +778,9 @@ class AlertEvaluator:
                 log_count=facts.log_count,
                 prompt_override=prompt,
                 system_prompt=system_prompt,
-                fallback_models=fallback_models,
                 timeout=provider_settings["ai_timeout"],
-                thinking_level=provider_settings["ai_thinking_level"],
-                model_params=provider_settings["model_params"],
             )
             ai.model = ai_result.model_used
-            if ai_result.fallback_attempts:
-                logger.info(
-                    f"AI enrichment for alert '{rule.name}' succeeded via fallback model '{ai.model}' "
-                    f"after failovers: {ai_result.fallback_attempts}"
-                )
 
             ai.summary = ai_result.summary
             ai.incident_summary = ai_incident_summary(ai_result)

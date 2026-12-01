@@ -74,7 +74,6 @@ _SETTING_TYPES: dict[str, type] = {
     "check_for_updates": bool,
     "backup_before_migration": bool,
     "ai_timeout": float,
-    "ai_thinking_level": str,
     "app_url": str,
     "allow_private_notification_targets": bool,
     "trusted_proxies": str,
@@ -86,7 +85,16 @@ _SETTING_TYPES: dict[str, type] = {
     "daily_digest_enabled": bool,
     "daily_digest_schedule_time": str,
 }
-_PROVIDER_FIELDS = ("ai_model", "ai_fallback_models", "ai_base_url")
+_PROVIDER_FIELDS = ("ai_model", "ai_base_url")
+# Settings older files carry that this version no longer has, with the note a preview shows for them
+RETIRED_SETTING_NOTES = {
+    "ai_thinking_level": "The AI thinking level in the file is no longer a setting (LogShed now asks every OpenAI-style "
+    "model for a low reasoning effort), so it is left out.",
+}
+RETIRED_PROVIDER_FIELD_NOTES = {
+    "ai_fallback_models": "AI fallback models in the file are no longer a setting (LogShed now calls the one model "
+    "chosen), so they are left out.",
+}
 # Settings that depend on how a server is reached: a preview names them when the file changes them
 _HOW_REACHED = ("app_url", "trusted_proxies", "trust_docker_proxies", "cookie_secure")
 
@@ -668,9 +676,15 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
                     plan.notes.append(f"AI provider '{provider}' is not one this version knows, so it is left out.")
                     continue
                 now = (current.get("ai_providers") or {}).get(provider, {})
+                for name, note in RETIRED_PROVIDER_FIELD_NOTES.items():
+                    if fields.get(name) and note not in plan.notes:
+                        plan.notes.append(note)
                 for name in _PROVIDER_FIELDS:
                     if name in fields and fields[name] != now.get(name, ""):
                         plan.items.append(PlanItem(label=f"{provider} {name}", action="replace"))
+            continue
+        if key in RETIRED_SETTING_NOTES:
+            plan.notes.append(RETIRED_SETTING_NOTES[key])
             continue
         if key not in _SETTING_TYPES and key != "daily_digest_target":
             plan.notes.append(f"Setting '{key}' is not one this version knows, so it is left out.")

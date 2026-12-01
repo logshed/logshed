@@ -45,9 +45,6 @@ export type TopSources = G.TopSourcesResponse;
 
 export type AiProviderConfig = G.AiProviderConfig;
 
-// How much reasoning models may think before they answer (off asks for the lowest level where a model keeps thinking)
-export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
-
 export type SystemSettings = Narrow<G.SettingsResponse, { ai_provider: AiProviderId }>;
 
 export type AppTab = 'stream' | 'storage' | 'rules' | 'settings';
@@ -77,17 +74,10 @@ export type AiPreviewRequest = G.AiPreviewRequest;
 export type AiPreviewResponse = G.AiPreviewResponse;
 
 export interface AiDiagnosisStreamEvent {
-  stage: 'init' | 'calling' | 'failover' | 'complete' | 'error';
+  stage: 'init' | 'calling' | 'complete' | 'error';
   model?: string;
-  next_model?: string;
-  failed_model?: string;
-  error?: string;
   message?: string;
   result?: AiDiagnosisResponse;
-  fallback_models?: string[];
-  attempt?: number;
-  total_models?: number;
-  is_fallback?: boolean;
 }
 
 export type AiDiagnosisRequest = G.AiDiagnosisRequest;
@@ -103,18 +93,11 @@ export type AiFollowUpRequest = G.AiFollowUpRequest;
 export type AiFollowUpResponse = Narrow<G.AiFollowUpResponse, { message: AiConversationMessage }>;
 
 export interface AiFollowUpStreamEvent {
-  stage: 'init' | 'calling' | 'failover' | 'delta' | 'complete' | 'error';
+  stage: 'init' | 'calling' | 'delta' | 'complete' | 'error';
   model?: string;
-  next_model?: string;
-  failed_model?: string;
-  error?: string;
   message?: string;
   content?: string;
   result?: AiFollowUpResponse;
-  is_fallback?: boolean;
-  attempt?: number;
-  total_models?: number;
-  fallback_models?: string[];
 }
 
 export type AuthStatusResponse = G.AuthStatusResponse;

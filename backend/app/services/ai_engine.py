@@ -1,21 +1,22 @@
 """
 AI Engine Service for LogShed.
-Provides unified client abstraction for Google Gemini and OpenAI / OpenAI-compatible
-endpoints with prompt construction, structured parsing, and audit logging.
+Calls the configured AI provider with prompt construction, structured parsing and token counts.
 
-Uses the google-genai SDK for Gemini and the openai SDK for OpenAI-compatible
-endpoints, as required by SPEC §4.2 and AGENTS.md.
+Two clients: the openai SDK for OpenAI and every OpenAI-compatible endpoint (OpenRouter, Ollama,
+LM Studio, Groq, and Google Gemini at its OpenAI-compatible address), and the anthropic SDK for
+Anthropic. LogShed sends no per-model settings: OpenAI-style requests ask for a low reasoning
+effort, sent again without it when the model refuses it, and everything else is the provider's
+default.
 """
 
 import asyncio
 import datetime
-import json
 import logging
 import re
 import urllib.parse
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Sequence, TypeVar
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Callable, Optional, Sequence
 
 import httpx
 import httpx2
@@ -23,22 +24,17 @@ from anthropic import (
     AsyncAnthropic,
     APITimeoutError as AnthropicTimeoutError,
 )
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types as genai_types
 from openai import APIConnectionError, AsyncOpenAI, APITimeoutError, BadRequestError
 
-from app.core.ai_providers import default_model_for, get_ai_provider, normalize_provider_id, provider_base_url
-from app.core.config import AI_THINKING_LEVELS, DEFAULT_AI_THINKING_LEVEL, DEFAULT_AI_TIMEOUT, is_debug_or_dev
+from app.core.ai_providers import AiProvider, default_model_for, get_ai_provider, normalize_provider_id, provider_base_url
+from app.core.config import DEFAULT_AI_TIMEOUT, is_debug_or_dev
 from app.core.redactor import redact
 from app.core.utils import format_utc_offset
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T")
-
-# A transport timeout from either HTTP library: google-genai 3 and the openai and anthropic SDKs run
-# on httpx2, and LogShed's own requests on httpx.
+# A transport timeout from either HTTP library: the openai and anthropic SDKs run on httpx2, and
+# LogShed's own requests on httpx.
 HTTP_TIMEOUTS = (httpx.TimeoutException, httpx2.TimeoutException)
 
 DEFAULT_SYSTEM_PROMPT = """You are an expert systems engineer, site reliability engineer (SRE), and Linux/Docker administrator.
@@ -67,42 +63,18 @@ Log timestamps cite both UTC and the operator homelab local time (for example, 0
 
 
 class AiServiceUnavailableError(RuntimeError):
-    """Raised when an AI provider returns 503 / Service Unavailable / Model Overloaded."""
+    """Raised when an AI provider is overloaded, rate limited or unavailable (503, 429 and the like)."""
     def __init__(self, message: str, code: int = 503):
         super().__init__(message)
         self.code = code
 
 
 class AiRefusalError(RuntimeError):
-    """Raised when the model declined the request (Anthropic stop_reason refusal); another model may answer it."""
+    """Raised when the model declined the request (Anthropic stop_reason refusal)."""
 
 
-def is_retryable_for_fallback(exc: Exception) -> bool:
-    """
-    Returns True if an exception represents a 503/504 Service Unavailable, Timeout,
-    Deadline Exceeded, Model Overload, Rate Limit / Quota Exhaustion, or 404 Model Not Found error,
-    or a refusal by the model, qualifying the request for failover to a fallback model.
-    """
-    if isinstance(exc, (asyncio.TimeoutError, TimeoutError, APITimeoutError, AnthropicTimeoutError, *HTTP_TIMEOUTS)):
-        return True
-    if isinstance(exc, (AiServiceUnavailableError, AiRefusalError)):
-        return True
-
-    if _is_retryable_code(getattr(exc, "code", None) or getattr(exc, "status_code", None)):
-        return True
-
-    # Check status string attribute (e.g. google.genai.errors.APIError status)
-    status_attr = getattr(exc, "status", None)
-    if status_attr:
-        norm_status = str(status_attr).strip().upper()
-        if norm_status in ("UNAVAILABLE", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED", "INTERNAL"):
-            return True
-
-    return _is_retryable_text(str(exc))
-
-
-_RETRYABLE_CODES = (404, 408, 429, 500, 502, 503, 504, 529)
-_RETRYABLE_KEYWORDS = (
+_UNAVAILABLE_CODES = (408, 429, 500, 502, 503, 504, 529)
+_UNAVAILABLE_KEYWORDS = (
     "503",
     "504",
     "502",
@@ -113,7 +85,6 @@ _RETRYABLE_KEYWORDS = (
     "timeout",
     "timed out",
     "deadline",
-    "expired",
     "overload",
     "unavailable",
     "resource_exhausted",
@@ -122,263 +93,54 @@ _RETRYABLE_KEYWORDS = (
 )
 
 
-def _is_retryable_code(raw_code: Any) -> bool:
-    """True for an HTTP status (int or numeric string) that a fallback model may not hit."""
+def _is_unavailable_code(raw_code: Any) -> bool:
+    """True for an HTTP status (int or numeric string) that says the provider is busy or down."""
     if raw_code is None:
         return False
     try:
-        return int(raw_code) in _RETRYABLE_CODES
+        return int(raw_code) in _UNAVAILABLE_CODES
     except (ValueError, TypeError):
         return False
 
 
-def _is_retryable_text(text: str) -> bool:
-    """True when an error's text names a status or condition that a fallback model may not hit."""
-    err_str = text.lower()
-    if "404" in err_str and ("not found" in err_str or "not_found" in err_str):
-        return True
-    return any(kw in err_str for kw in _RETRYABLE_KEYWORDS)
-
-
 def _provider_error(err_msg: str, err_code: Any, clean_err: str) -> Exception:
     """
-    A provider SDK failure as LogShed raises it: AiServiceUnavailableError when a fallback model
-    may succeed (the same rule for every provider), otherwise RuntimeError.
+    A provider SDK failure as LogShed raises it: AiServiceUnavailableError when the provider is
+    busy, rate limited or down (the same rule for every provider), otherwise RuntimeError.
     """
-    if _is_retryable_code(err_code) or _is_retryable_text(clean_err):
+    if _is_unavailable_code(err_code) or any(kw in clean_err.lower() for kw in _UNAVAILABLE_KEYWORDS):
         return AiServiceUnavailableError(err_msg, code=err_code or 503)
     return RuntimeError(err_msg)
 
 
-def supports_gemini_thinking(model_name: str) -> bool:
-    """Returns True if the Gemini model family thinks (takes a thinking budget or level)."""
-    m = model_name.lower()
-    if any(v in m for v in ("2.5", "3.", "3-", "4.", "4-", "5.", "thinking", "think")):
-        return True
-    # Aliases that follow Google's current release (gemini-flash-latest and so on); all of them think
-    return bool(_GEMINI_LATEST_ALIAS.search(m))
+# The reasoning effort every OpenAI-style request asks for. Models that think by default (Gemini 3
+# and later, GPT-5 and later, many OpenRouter models) would otherwise think at length, which makes
+# a diagnosis slow and costly; a model that refuses the setting is asked again without it.
+REASONING_EFFORT = "low"
 
 
-# GPT-5 and later (also behind a provider prefix such as openai/), except the non-reasoning chat variants
-_OPENAI_GPT_REASONING = re.compile(r"(?:^|[/_-])gpt-(?:[5-9]|1\d)(?!\d)")
-
-
-# The o-series (o1, o3, o4-mini), also behind a provider prefix
-_OPENAI_O_SERIES = re.compile(r"(?:^|[-_/])o\d")
-
-
-def supports_openai_reasoning(model_name: str) -> bool:
-    """
-    True for OpenAI and compatible reasoning models: the o-series, GPT-5 and later (except their
-    chat variants) and names containing "reason". They take reasoning_effort and no temperature.
-    """
-    m = model_name.lower()
-    if _OPENAI_O_SERIES.search(m) or "reason" in m:
-        return True
-    return bool(_OPENAI_GPT_REASONING.search(m) and "chat" not in m)
-
-
-def openai_model_takes_temperature(model_name: str) -> bool:
-    """
-    False for OpenAI reasoning models (o-series, GPT-5 and later), which refuse any temperature
-    but the default unless their reasoning effort is none.
-    """
-    return not supports_openai_reasoning(model_name)
-
-
-# OpenRouter's reasoning efforts, lowest first
-_OPENROUTER_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-# The longest answer (reasoning included) asked of an OpenRouter model, or its own lower limit. Without
-# a limit OpenRouter reserves the model's longest possible answer (65,536 tokens and more) against the
-# key's credit and refuses a request a low-credit key cannot cover (402).
-OPENROUTER_MAX_TOKENS = 16_000
-
-
-def _openrouter_effort(level: str, params: dict[str, Any]) -> Optional[str]:
-    """
-    The reasoning effort to ask OpenRouter for: the thinking level (off is none), or the nearest
-    effort the model lists, the lower one on a tie. None sends no reasoning setting, so the model
-    uses its own default: for a model without reasoning, or off on a model that always reasons.
-    """
-    if not params.get("supports_reasoning"):
-        return None
-    wanted = "none" if level == "off" else level
-    mandatory = bool(params.get("reasoning_mandatory"))
-    efforts = params.get("reasoning_efforts")
-    if not efforts:
-        return None if wanted == "none" and mandatory else wanted
-    allowed = [e for e in _OPENROUTER_EFFORTS if e in efforts and not (e == "none" and mandatory)]
-    if wanted in allowed:
-        return wanted
-    if not allowed:
-        return None
-    target = _OPENROUTER_EFFORTS.index(wanted)
-    return min(allowed, key=lambda e: (abs(_OPENROUTER_EFFORTS.index(e) - target), _OPENROUTER_EFFORTS.index(e)))
-
-
-def _openrouter_sampling_kwargs(
-    model: str, thinking_level: Optional[str], params: Optional[dict[str, Any]]
-) -> dict[str, Any]:
-    """
-    The answer limit, reasoning and temperature for an OpenRouter request, from what its model list
-    says the model accepts. A model not in the list (typed by hand) gets the thinking level as its effort, or no
-    reasoning setting when off, and a temperature only when it is not reasoning and looks like it takes one.
-    """
-    level = _thinking_level(thinking_level)
-    if params is None:
-        params = {"supports_reasoning": level != "off", "takes_temperature": openai_model_takes_temperature(model)}
-    effort = _openrouter_effort(level, params)
-    model_limit = params.get("max_completion_tokens")
-    kwargs: dict[str, Any] = {
-        "max_tokens": min(OPENROUTER_MAX_TOKENS, model_limit)
-        if isinstance(model_limit, int) and model_limit > 0
-        else OPENROUTER_MAX_TOKENS
-    }
-    if effort is not None:
-        kwargs["extra_body"] = {"reasoning": {"effort": effort}}
-    # A reasoning model takes no temperature from LogShed, as on OpenAI
-    if effort in (None, "none") and params.get("takes_temperature") and not params.get("reasoning_mandatory"):
-        kwargs["temperature"] = 0.2
-    return kwargs
-
-
-def _openai_sampling_kwargs(
-    model: str, thinking_level: Optional[str], model_params: Optional[dict[str, dict[str, Any]]] = None
-) -> dict[str, Any]:
-    """
-    The temperature or reasoning effort LogShed sends with an OpenAI or OpenAI-compatible request.
-    `model_params` is set for OpenRouter: what each listed model accepts, by model id.
-    """
-    if model_params is not None:
-        return _openrouter_sampling_kwargs(model, thinking_level, model_params.get(model))
-    kwargs: dict[str, Any] = {}
-    if openai_model_takes_temperature(model):
-        kwargs["temperature"] = 0.2
-    if supports_openai_reasoning(model):
-        kwargs["reasoning_effort"] = _openai_reasoning_effort(model, thinking_level)
-    return kwargs
+def _refused_reasoning_effort(e: BadRequestError) -> bool:
+    """True when an endpoint refused the request because of its reasoning_effort."""
+    return getattr(e, "param", None) == "reasoning_effort" or "reasoning" in str(e).lower()
 
 
 async def _create_chat_completion(client: AsyncOpenAI, create_kwargs: dict[str, Any]) -> Any:
     """
-    Send the chat completion request. The accepted reasoning efforts differ by model (GPT-6 Sol
-    refuses none, some models accept only high), so when the endpoint refuses reasoning_effort the
-    request is sent again: at low when none was refused, otherwise without it, at the model's own
-    default effort. An OpenRouter request whose reasoning setting is refused is sent again without it.
+    Send a chat completion request with the low reasoning effort. Endpoints and models that do not
+    take one (a model that does not reason, some OpenAI-compatible servers) refuse it, and the
+    request is then sent once more without it, at the model's own default.
     """
-    attempt_kwargs = create_kwargs
-    while True:
-        try:
-            return await client.chat.completions.create(**attempt_kwargs)
-        except BadRequestError as e:
-            # OpenRouter: a model that refuses the reasoning setting is asked again without it
-            extra_body = attempt_kwargs.get("extra_body") or {}
-            if "reasoning" in extra_body and "reasoning" in str(e).lower():
-                attempt_kwargs = {k: v for k, v in attempt_kwargs.items() if k != "extra_body"}
-                logger.info(f"Model {attempt_kwargs.get('model')} refused the reasoning setting; retrying without it.")
-                continue
-            refused_effort = getattr(e, "param", None) == "reasoning_effort" or "reasoning_effort" in str(e)
-            if "reasoning_effort" not in attempt_kwargs or not refused_effort:
-                raise
-            refused = attempt_kwargs["reasoning_effort"]
-            if refused == "none":
-                attempt_kwargs = {**attempt_kwargs, "reasoning_effort": "low"}
-                retry_at = "low effort"
-            else:
-                attempt_kwargs = {k: v for k, v in attempt_kwargs.items() if k != "reasoning_effort"}
-                retry_at = "its default effort"
-            logger.info(f"Model {attempt_kwargs.get('model')} refused reasoning_effort {refused!r}; retrying at {retry_at}.")
+    try:
+        return await client.chat.completions.create(**create_kwargs, reasoning_effort=REASONING_EFFORT)
+    except BadRequestError as e:
+        if not _refused_reasoning_effort(e):
+            raise
+        logger.info(f"Model {create_kwargs.get('model')} refused reasoning_effort {REASONING_EFFORT!r}; retrying without it.")
+    return await client.chat.completions.create(**create_kwargs)
 
 
-def supports_claude_thinking(model_name: str) -> bool:
-    """Returns True if the Claude model supports extended thinking / reasoning budgets."""
-    m = model_name.lower()
-    return bool(re.search(r"claude-(?:3[.-][7-9]|[a-z]+-[4-9]|[4-9])", m) or "thinking" in m or "think" in m)
-
-
-# Thinking level per provider. The setting is off, low, medium or high; off asks for the lowest
-# the model allows, since some models always think.
-
-# Claude 4.5 and earlier: budget_tokens (at least 1,024, below max_tokens)
-_CLAUDE_THINKING_BUDGETS = {"low": 1024, "medium": 8192, "high": 16000}
-# Gemini 2.5: thinking_budget (0 turns thinking off; Flash and Flash-Lite allow up to 24,576)
-_GEMINI_THINKING_BUDGETS = {"off": 0, "low": 1024, "medium": 8192, "high": 24576}
-# Gemini 2.5 Pro cannot turn thinking off; 128 is its lowest budget
-_GEMINI_PRO_MIN_THINKING_BUDGET = 128
-# Gemini 3 and later: thinking_level, where minimal is the lowest
-_GEMINI_THINKING_LEVELS = {
-    "off": genai_types.ThinkingLevel.MINIMAL,
-    "low": genai_types.ThinkingLevel.LOW,
-    "medium": genai_types.ThinkingLevel.MEDIUM,
-    "high": genai_types.ThinkingLevel.HIGH,
-}
-_GEMINI_MAJOR_VERSION = re.compile(r"gemini-(\d+)")
-_GEMINI_LATEST_ALIAS = re.compile(r"(?:^|/)gemini-(?:flash|flash-lite|pro)-latest$")
-
-
-def _thinking_level(value: Optional[str]) -> str:
-    """The thinking level to use: the setting when it is a known level, otherwise the default."""
-    return value if value in AI_THINKING_LEVELS else DEFAULT_AI_THINKING_LEVEL
-
-
-def _openai_reasoning_effort(model: str, thinking_level: Optional[str]) -> str:
-    """The reasoning_effort for an OpenAI reasoning model; off is none, which the o-series do not accept."""
-    level = _thinking_level(thinking_level)
-    if level == "off":
-        return "low" if _OPENAI_O_SERIES.search(model.lower()) else "none"
-    return level
-
-
-def _claude_thinking_kwargs(model: str, thinking_level: Optional[str]) -> dict[str, Any]:
-    """
-    The thinking, effort and max_tokens arguments for a Claude model. Claude 4.6 and later think
-    adaptively at an effort level; the newest models cannot turn thinking off, so off sends the
-    lowest effort and leaves thinking at the model's default. Claude 4.6 and earlier turn thinking
-    off for off; 4.5 and earlier take a budget. No model gets a temperature: the SDK dropped the
-    sampling arguments, and the Messages API refuses them (in the body too) since 2026-10-21.
-    """
-    level = _thinking_level(thinking_level)
-    version = _claude_version(model)
-    if version is not None and version >= (4, 6) and (level != "off" or version >= (4, 7)):
-        kwargs: dict[str, Any] = {
-            "output_config": {"effort": "low" if level == "off" else level},
-            "max_tokens": 16000,
-        }
-        if level != "off":
-            kwargs["thinking"] = {"type": "adaptive"}
-        return kwargs
-    budget = _CLAUDE_THINKING_BUDGETS.get(level)
-    if budget and supports_claude_thinking(model):
-        return {
-            "thinking": {"type": "enabled", "budget_tokens": budget},
-            "max_tokens": max(4096, budget + 2048),
-        }
-    return {"max_tokens": 4096}
-
-
-def _gemini_takes_thinking_level(model: str) -> bool:
-    """
-    True for Gemini 3 and later and the -latest aliases (which follow Google's current release):
-    they take a thinking level, and refuse a thinking budget (always from Gemini 4 on).
-    """
-    m = model.lower()
-    if _GEMINI_LATEST_ALIAS.search(m):
-        return True
-    match = _GEMINI_MAJOR_VERSION.search(m)
-    return bool(match and int(match.group(1)) >= 3)
-
-
-def _gemini_thinking_config(model: str, thinking_level: Optional[str]) -> Optional[genai_types.ThinkingConfig]:
-    """The thinking config for a Gemini model, or None for models that do not think."""
-    if not supports_gemini_thinking(model):
-        return None
-    level = _thinking_level(thinking_level)
-    if _gemini_takes_thinking_level(model):
-        return genai_types.ThinkingConfig(thinking_level=_GEMINI_THINKING_LEVELS[level])
-    budget = _GEMINI_THINKING_BUDGETS[level]
-    if budget == 0 and "pro" in model.lower():
-        budget = _GEMINI_PRO_MIN_THINKING_BUDGET
-    return genai_types.ThinkingConfig(thinking_budget=budget)
+# The longest answer (thinking included) asked of an Anthropic model, which the Messages API needs
+ANTHROPIC_MAX_TOKENS = 16_000
 
 
 NON_TEXT_MODEL_KEYWORDS: tuple[str, ...] = (
@@ -458,18 +220,6 @@ def is_text_generation_model(model_id: str, description: Optional[str] = None) -
     return True
 
 
-async def _close_gemini_client(client: genai.Client) -> None:
-    """Release both HTTP connection pools of a per-call google-genai client. Close failures are only logged."""
-    try:
-        await client.aio.aclose()
-    except Exception as exc:
-        logger.debug(f"Failed to close Gemini async client: {exc}")
-    try:
-        client.close()
-    except Exception as exc:
-        logger.debug(f"Failed to close Gemini client: {exc}")
-
-
 # OpenRouter's optional app attribution. Every install reports the project site, so nothing about
 # the administrator's own setup (such as APP_URL) is sent.
 OPENROUTER_ATTRIBUTION_HEADERS = {"HTTP-Referer": "https://logshed.dev", "X-OpenRouter-Title": "LogShed"}
@@ -498,137 +248,68 @@ async def _close_sdk_client(client: Any) -> None:
         logger.debug(f"Failed to close AI SDK client: {exc}")
 
 
-async def _list_gemini_models(api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
-    discovered_models: list[dict[str, Any]] = []
-    if not api_key:
+def _model_entry(model_id: str, name: Optional[str] = None, is_deprecated: bool = False) -> dict[str, Any]:
+    """One discovered model as LogShed stores and returns it."""
+    return {"id": model_id, "name": name or model_id, "description": None, "is_deprecated": is_deprecated}
+
+
+# OpenAI's dated snapshots (gpt-5-2025-08-07) and search variants, left out to keep the list short
+_OPENAI_SNAPSHOT = re.compile(r"-(?:\d{4}|\d{8}|\d{4}-\d{2}-\d{2})$")
+
+
+def _keep_openai_model(model_id: str) -> bool:
+    """Whether a model from OpenAI's own list is offered: its chat models, without snapshots and search variants."""
+    low_id = model_id.lower()
+    is_chat = low_id.startswith(("gpt-", "chatgpt-", "ft:gpt-")) or bool(re.match(r"^(ft:)?o\d+", low_id))
+    if not is_chat or _OPENAI_SNAPSHOT.search(low_id):
+        return False
+    return "-search-" not in low_id and not low_id.endswith(("-search-preview", "-search-api"))
+
+
+async def _list_openai_style_models(provider: AiProvider, api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
+    """The text models an OpenAI-compatible endpoint lists, filtered as the provider needs."""
+    if provider.needs_api_key and not api_key:
         return []
-    client = genai.Client(api_key=api_key)
+    if provider.id == "openai":
+        effective_base_url = "https://api.openai.com/v1"
+    else:
+        effective_base_url = base_url or "http://localhost:11434/v1"
+    discovered: list[dict[str, Any]] = []
+    client = _openai_client(api_key or "no-key", effective_base_url)
     try:
-        pager = await client.aio.models.list()
-        async for m in pager:
-            raw_name = getattr(m, "name", "") or ""
-            model_id = raw_name.replace("models/", "").replace("publishers/google/models/", "")
-            display_name = getattr(m, "display_name", None) or model_id
-            description = getattr(m, "description", None) or ""
-            actions = (
-                getattr(m, "supported_actions", None)
-                or getattr(m, "supported_generation_methods", None)
-                or []
-            )
-
-            if actions and not any("generateContent" in a or "generate_content" in a for a in actions):
+        async for m in client.models.list():
+            if provider.id == "openrouter":
+                entry = openrouter_model_entry(m.to_dict())
+                if entry is not None:
+                    discovered.append(entry)
                 continue
-
-            low_id = model_id.lower()
-            if "gemini" not in low_id:
-                continue
-
-            if not is_text_generation_model(model_id, description):
-                continue
-
-            supports_thinking = supports_gemini_thinking(model_id)
-            discovered_models.append({
-                "id": model_id,
-                "name": display_name,
-                "description": description,
-                "supports_thinking": supports_thinking,
-                "is_deprecated": False,
-            })
-    finally:
-        await _close_gemini_client(client)
-    return discovered_models
-
-
-async def _list_openai_models(api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
-    discovered_models: list[dict[str, Any]] = []
-    if not api_key:
-        return []
-    client = AsyncOpenAI(api_key=api_key)
-    try:
-        paginator = client.models.list()
-        async for m in paginator:
-            model_id = m.id
-            low_id = model_id.lower()
-            is_chat = low_id.startswith(("gpt-", "chatgpt-", "ft:gpt-")) or bool(re.match(r"^(ft:)?o\d+", low_id))
-            if not is_chat:
-                continue
+            # Gemini's OpenAI-compatible list names its models models/<id>; requests take the bare id
+            model_id = m.id.removeprefix("models/")
             if not is_text_generation_model(model_id):
                 continue
-            # Filter out dated point-in-time snapshots and specialized search variants
-            # to keep the selection dropdown streamlined.
-            if re.search(r"-(?:\d{4}|\d{8}|\d{4}-\d{2}-\d{2})$", low_id):
+            if provider.id == "openai" and not _keep_openai_model(model_id):
                 continue
-            if "-search-" in low_id or low_id.endswith(("-search-preview", "-search-api")):
+            # Gemini's -live models take voice sessions only, not chat requests
+            if provider.id == "gemini" and ("gemini" not in model_id.lower() or "-live" in model_id.lower()):
                 continue
-
-            supports_thinking = supports_openai_reasoning(model_id)
-            discovered_models.append({
-                "id": model_id,
-                "name": model_id,
-                "description": None,
-                "supports_thinking": supports_thinking,
-                "is_deprecated": False,
-            })
+            discovered.append(_model_entry(model_id))
     finally:
         await _close_sdk_client(client)
-    return discovered_models
+    return discovered
 
 
-async def _list_anthropic_models(api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
-    discovered_models: list[dict[str, Any]] = []
+async def _list_anthropic_models(api_key: Optional[str]) -> list[dict[str, Any]]:
     if not api_key:
         return []
+    discovered: list[dict[str, Any]] = []
     client = AsyncAnthropic(api_key=api_key)
     try:
-        pager = await client.models.list()
-        async for m in pager:
-            model_id = m.id
-            display_name = getattr(m, "display_name", None) or model_id
-            if not is_text_generation_model(model_id):
-                continue
-
-            supports_thinking = supports_claude_thinking(model_id)
-            discovered_models.append({
-                "id": model_id,
-                "name": display_name,
-                "description": None,
-                "supports_thinking": supports_thinking,
-                "is_deprecated": False,
-            })
+        async for m in await client.models.list():
+            if is_text_generation_model(m.id):
+                discovered.append(_model_entry(m.id, getattr(m, "display_name", None)))
     finally:
         await _close_sdk_client(client)
-    return discovered_models
-
-
-async def _list_openai_compatible_models(api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
-    discovered_models: list[dict[str, Any]] = []
-    client = _openai_client(api_key or "no-key", base_url or "http://localhost:11434/v1")
-    try:
-        paginator = client.models.list()
-        async for m in paginator:
-            model_id = m.id
-            if not is_text_generation_model(model_id):
-                continue
-            supports_thinking = supports_openai_reasoning(model_id)
-            discovered_models.append({
-                "id": model_id,
-                "name": model_id,
-                "description": None,
-                "supports_thinking": supports_thinking,
-                "is_deprecated": False,
-            })
-    finally:
-        await _close_sdk_client(client)
-    return discovered_models
-
-
-def _openrouter_price(value: Any) -> Optional[float]:
-    """An OpenRouter price per token as US dollars per million tokens. None when unknown or variable (a router's -1)."""
-    try:
-        price = float(value)
-    except (TypeError, ValueError):
-        return None
-    return None if price < 0 else round(price * 1_000_000, 6)
+    return discovered
 
 
 def openrouter_model_entry(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -637,9 +318,7 @@ def openrouter_model_entry(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
     a chat request with text: models that take or give no text, models that also give images, audio
     or video (except routers such as openrouter/auto, which pass a text request to a text model),
     and the `:batch` variants, which only the batch API serves. A model with an end date is marked
-    deprecated. Besides the fields
-    every provider has, the entry keeps the price and context size shown in the model picker and
-    what the model accepts (`params`), read again for each request.
+    deprecated.
     """
     model_id = str(raw.get("id") or "")
     architecture = raw.get("architecture") or {}
@@ -654,72 +333,7 @@ def openrouter_model_entry(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
         return None
     if not is_text_generation_model(model_id):
         return None
-    supported = raw.get("supported_parameters") or []
-    reasoning = raw.get("reasoning") or {}
-    pricing = raw.get("pricing") or {}
-    context_length = raw.get("context_length")
-    max_completion = (raw.get("top_provider") or {}).get("max_completion_tokens")
-    return {
-        "id": model_id,
-        "name": raw.get("name") or model_id,
-        "description": None,
-        "supports_thinking": "reasoning" in supported,
-        "is_deprecated": bool(raw.get("expiration_date")),
-        "context_length": context_length if isinstance(context_length, int) and context_length > 0 else None,
-        "prompt_price": _openrouter_price(pricing.get("prompt")),
-        "completion_price": _openrouter_price(pricing.get("completion")),
-        "params": {
-            "supports_reasoning": "reasoning" in supported,
-            "reasoning_mandatory": bool(reasoning.get("mandatory")),
-            "reasoning_efforts": [e for e in reasoning.get("supported_efforts") or [] if e in _OPENROUTER_EFFORTS] or None,
-            "takes_temperature": "temperature" in supported,
-            "max_completion_tokens": max_completion if isinstance(max_completion, int) and max_completion > 0 else None,
-        },
-    }
-
-
-async def _list_openrouter_models(api_key: Optional[str], base_url: Optional[str]) -> list[dict[str, Any]]:
-    """OpenRouter's chat models, always from its own address (the stored base URL is not used)."""
-    discovered_models: list[dict[str, Any]] = []
-    if not api_key:
-        return []
-    client = _openai_client(api_key, provider_base_url("openrouter", None) or "")
-    try:
-        paginator = client.models.list()
-        async for m in paginator:
-            entry = openrouter_model_entry(m.to_dict())
-            if entry is not None:
-                discovered_models.append(entry)
-    finally:
-        await _close_sdk_client(client)
-    return discovered_models
-
-
-def model_params_by_id(models_cache_json: Optional[str]) -> dict[str, dict[str, Any]]:
-    """What each model accepts, by id, from a provider's cached model list. Empty when there is none."""
-    if not models_cache_json:
-        return {}
-    try:
-        items = json.loads(models_cache_json)
-    except ValueError:
-        return {}
-    if not isinstance(items, list):
-        return {}
-    return {
-        item["id"]: item["params"]
-        for item in items
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("params"), dict)
-    }
-
-
-# Model discovery per provider id: each provider filters its own list
-_MODEL_LISTERS: dict[str, Callable[[Optional[str], Optional[str]], Awaitable[list[dict[str, Any]]]]] = {
-    "gemini": _list_gemini_models,
-    "openai": _list_openai_models,
-    "anthropic": _list_anthropic_models,
-    "openai_compatible": _list_openai_compatible_models,
-    "openrouter": _list_openrouter_models,
-}
+    return _model_entry(model_id, raw.get("name"), is_deprecated=bool(raw.get("expiration_date")))
 
 
 async def fetch_available_models(
@@ -732,10 +346,13 @@ async def fetch_available_models(
     Filters out non-text models (embeddings, audio, image generation).
     Requires a valid API key (or base URL for local endpoints) - no hardcoded lists.
     """
-    lister = _MODEL_LISTERS.get(normalize_provider_id(provider))
-    if lister is None:
+    entry = get_ai_provider(normalize_provider_id(provider))
+    if entry is None:
         return []
-    discovered_models = await lister(api_key, base_url)
+    if entry.sdk == "anthropic":
+        discovered_models = await _list_anthropic_models(api_key)
+    else:
+        discovered_models = await _list_openai_style_models(entry, api_key, provider_base_url(entry.id, base_url))
 
     # Sort descending by model id so newer versions appear at the top
     discovered_models.sort(key=lambda item: item["id"].lower(), reverse=True)
@@ -1059,147 +676,6 @@ def _log_provider_failure(clean_err: str) -> None:
         logger.warning(f"AI analysis request failed: {clean_err}")
 
 
-def _gemini_client(api_key: str, timeout: float, max_retries: int = 1) -> genai.Client:
-    """Build a google-genai client with the request timeout and retry policy applied."""
-    http_options = genai_types.HttpOptions(
-        timeout=int(timeout * 1000),
-        retry_options=genai_types.HttpRetryOptions(
-            attempts=max_retries,
-            initial_delay=0.5,
-        ),
-    )
-    return genai.Client(api_key=api_key, http_options=http_options)
-
-
-def _gemini_generation_config(
-    model: str,
-    system_prompt: str,
-    thinking_config: Optional[genai_types.ThinkingConfig],
-) -> genai_types.GenerateContentConfig:
-    """
-    Build the Gemini generation config, with the thinking config on models that think. Gemini 3
-    and later keep their default temperature, which Google advises for them (a lower one can make
-    them loop or do worse); older models get 0.2.
-    """
-    config_kwargs: dict[str, Any] = {
-        "system_instruction": system_prompt,
-        "automatic_function_calling": genai_types.AutomaticFunctionCallingConfig(disable=True),
-    }
-    if not _gemini_takes_thinking_level(model):
-        config_kwargs["temperature"] = 0.2
-    if thinking_config is not None:
-        config_kwargs["thinking_config"] = thinking_config
-    return genai_types.GenerateContentConfig(**config_kwargs)
-
-
-def _gemini_refused_thinking_level(e: Exception) -> bool:
-    """True when Gemini refused the request because of its thinking config."""
-    return isinstance(e, genai_errors.ClientError) and e.code == 400 and "thinking" in str(e).lower()
-
-
-async def _gemini_send(
-    model: str,
-    system_prompt: str,
-    thinking_level: Optional[str],
-    send: Callable[[genai_types.GenerateContentConfig], Awaitable[T]],
-) -> T:
-    """
-    Send a Gemini request with the config for the thinking level. The accepted levels differ by
-    model (Gemini 4 and the Pro models have no minimal), so when the model refuses its level the
-    request is sent again: at low when minimal was refused, otherwise without a thinking config,
-    at the model's own default.
-    """
-    thinking = _gemini_thinking_config(model, thinking_level)
-    while True:
-        try:
-            return await send(_gemini_generation_config(model, system_prompt, thinking))
-        except genai_errors.ClientError as e:
-            refused = thinking.thinking_level if thinking is not None else None
-            if refused is None or not _gemini_refused_thinking_level(e):
-                raise
-            if refused == genai_types.ThinkingLevel.MINIMAL:
-                thinking = genai_types.ThinkingConfig(thinking_level=genai_types.ThinkingLevel.LOW)
-                retry_at = "low"
-            else:
-                thinking = None
-                retry_at = "its default level"
-            logger.info(f"Gemini model {model} refused thinking level {refused.value.lower()}; retrying at {retry_at}.")
-
-
-def _gemini_error(e: Exception) -> Exception:
-    """Translate a google-genai SDK failure into a redacted AiServiceUnavailableError or RuntimeError."""
-    msg = getattr(e, "message", None)
-    status_str = getattr(e, "status", None)
-    err_code = getattr(e, "code", None) or getattr(e, "status_code", None)
-    if msg and status_str:
-        clean_err = f"{err_code or ''} {status_str}: {msg}".strip()
-    elif msg:
-        clean_err = f"{err_code or ''}: {msg}".strip(" :")
-    else:
-        clean_err = str(e)[:500]
-    clean_err = str(redact(clean_err))
-    err_msg = f"Gemini API error: {clean_err}"
-    _log_provider_failure(clean_err)
-    return _provider_error(err_msg, err_code, clean_err)
-
-
-@asynccontextmanager
-async def _gemini_session(api_key: str, timeout: float, max_retries: int = 1) -> AsyncIterator[genai.Client]:
-    """A Gemini client for one request: closed afterwards, with timeouts and SDK failures turned into LogShed errors."""
-    if not api_key:
-        raise ValueError("Google Gemini API key is not configured in settings.")
-
-    client = None
-    try:
-        client = _gemini_client(api_key, timeout, max_retries)
-        yield client
-    except (asyncio.TimeoutError, TimeoutError):
-        raise TimeoutError("Request timed out")
-    except HTTP_TIMEOUTS as te:
-        raise TimeoutError(f"Request timed out: {te}") from te
-    except (ValueError, AiServiceUnavailableError):
-        raise
-    except Exception as e:
-        raise _gemini_error(e) from e
-    finally:
-        if client is not None:
-            await _close_gemini_client(client)
-
-
-async def call_gemini(
-    api_key: str,
-    model: str,
-    prompt: str,
-    system_prompt: Optional[str] = None,
-    timeout: float = DEFAULT_AI_TIMEOUT,
-    max_retries: int = 1,
-    thinking_level: Optional[str] = None,
-) -> tuple[str, int, int, int, int]:
-    """
-    Dispatch request to Google Gemini API via the google-genai SDK.
-    Uses client.aio for async operations with API key authentication.
-    """
-    effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
-
-    async with _gemini_session(api_key, timeout, max_retries) as client:
-
-        async def send(config: genai_types.GenerateContentConfig) -> Any:
-            return await client.aio.models.generate_content(model=model, contents=prompt, config=config)
-
-        response = await asyncio.wait_for(
-            _gemini_send(model, effective_system_prompt, thinking_level, send),
-            timeout=timeout,
-        )
-
-        text = response.text
-        if not text:
-            raise RuntimeError("Gemini API returned empty response text.")
-
-        usage = getattr(response, "usage_metadata", None) or getattr(response, "usage", None)
-        tokens_in, tokens_out, tokens_thoughts, tokens_used = extract_token_usage(prompt, text, usage)
-        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
-
-
 def _openai_error(e: Exception) -> Exception:
     """Translate an openai SDK failure into a redacted AiServiceUnavailableError or RuntimeError."""
     raw_err = str(e)
@@ -1237,6 +713,11 @@ async def _openai_session(api_key: str, base_url: Optional[str], timeout: float)
             await _close_sdk_client(client)
 
 
+def _answer_limit_kwargs(max_tokens: Optional[int]) -> dict[str, Any]:
+    """The answer limit for an OpenAI-style request: only for a provider that needs one (OpenRouter)."""
+    return {"max_tokens": max_tokens} if max_tokens else {}
+
+
 async def call_openai(
     api_key: str,
     model: str,
@@ -1244,12 +725,11 @@ async def call_openai(
     base_url: Optional[str] = None,
     system_prompt: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    thinking_level: Optional[str] = None,
-    model_params: Optional[dict[str, dict[str, Any]]] = None,
+    max_tokens: Optional[int] = None,
 ) -> tuple[str, int, int, int, int]:
     """
-    Dispatch request to OpenAI or OpenAI-compatible endpoint (e.g. Ollama, vLLM, LocalAI)
-    via the openai SDK with configurable base_url. `model_params` is set for OpenRouter.
+    Dispatch request to OpenAI or OpenAI-compatible endpoint (e.g. Gemini, OpenRouter, Ollama, vLLM)
+    via the openai SDK with configurable base_url.
     """
     effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
 
@@ -1260,7 +740,7 @@ async def call_openai(
                 {"role": "system", "content": effective_system_prompt},
                 {"role": "user", "content": prompt},
             ],
-            **_openai_sampling_kwargs(model, thinking_level, model_params),
+            **_answer_limit_kwargs(max_tokens),
         }
 
         response = await _create_chat_completion(client, create_kwargs)
@@ -1272,19 +752,6 @@ async def call_openai(
 
         tokens_in, tokens_out, tokens_thoughts, tokens_used = extract_token_usage(prompt, text, response.usage)
         return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
-
-
-# claude-<family>-<major>[-<minor>] (claude-opus-4-8, claude-sonnet-5), or claude-<major>-<minor>-<family>
-# (claude-3-7-sonnet); an 8-digit date suffix is not a minor version
-_CLAUDE_VERSION = re.compile(r"claude-(?:[a-z]+-)?(\d{1,2})(?:[.-](\d{1,2}))?(?!\d)")
-
-
-def _claude_version(model: str) -> Optional[tuple[int, int]]:
-    """(major, minor) of a Claude model name, or None when the name carries no version."""
-    match = _CLAUDE_VERSION.search(model.lower())
-    if not match:
-        return None
-    return int(match.group(1)), int(match.group(2) or 0)
 
 
 def _require_anthropic_text(text: str, response: Any) -> str:
@@ -1309,20 +776,9 @@ def _anthropic_text(response: Any) -> str:
 
 
 def _anthropic_token_usage(usage: Any, sent_text: str, text: str) -> tuple[int, int, int, int]:
-    """
-    Token counts from an Anthropic usage object, estimated from the texts when it reports none.
-    After a server-side fallback the top-level counts cover only the model that answered, so the
-    attempts listed in `iterations` (the declined one included) are added up instead.
-    """
+    """Token counts from an Anthropic usage object, estimated from the texts when it reports none."""
     tokens_in = getattr(usage, "input_tokens", 0) or 0
     tokens_out = getattr(usage, "output_tokens", 0) or 0
-    attempts = [
-        entry for entry in _anthropic_iterations(usage)
-        if getattr(entry, "type", None) in ("message", "fallback_message")
-    ]
-    if any(getattr(entry, "type", None) == "fallback_message" for entry in attempts):
-        tokens_in = sum(getattr(entry, "input_tokens", 0) or 0 for entry in attempts)
-        tokens_out = sum(getattr(entry, "output_tokens", 0) or 0 for entry in attempts)
     tokens_thoughts = getattr(usage, "thinking_tokens", 0) or 0
     tokens_used = tokens_in + tokens_out + tokens_thoughts
     if tokens_used == 0:
@@ -1330,40 +786,13 @@ def _anthropic_token_usage(usage: Any, sent_text: str, text: str) -> tuple[int, 
     return tokens_in, tokens_out, tokens_thoughts, tokens_used
 
 
-def _anthropic_iterations(usage: Any) -> list[Any]:
-    """The per-attempt usage entries of an Anthropic response, or an empty list."""
-    iterations = getattr(usage, "iterations", None)
-    return list(iterations) if isinstance(iterations, (list, tuple)) else []
-
-
-def _anthropic_served_model(response: Any, requested_model: str) -> str:
-    """The model that wrote the reply: the fallback model when Anthropic's server-side fallback answered."""
-    for entry in _anthropic_iterations(getattr(response, "usage", None)):
-        if getattr(entry, "type", None) == "fallback_message" and getattr(entry, "model", None):
-            return str(entry.model)
-    return requested_model
-
-
-# Anthropic's server-side refusal fallback: a request a model declines on policy grounds is run
-# again on the fallback model Anthropic picks for the refusal category, in the same round trip.
-# Models without one run alone, so the request stays declined and LogShed's own chain goes on.
-_ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01"
-
-
-def _anthropic_request_kwargs(
-    model: str,
-    system_prompt: str,
-    messages: list[dict[str, str]],
-    thinking_level: Optional[str],
-) -> dict[str, Any]:
-    """Build Anthropic beta Messages API arguments: the thinking settings for the model's family and the refusal fallback."""
+def _anthropic_request_kwargs(model: str, system_prompt: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+    """Anthropic Messages API arguments: no thinking or sampling settings, so the model's defaults apply."""
     return {
         "model": model,
         "system": system_prompt,
         "messages": messages,
-        **_claude_thinking_kwargs(model, thinking_level),
-        "betas": [_ANTHROPIC_FALLBACK_BETA],
-        "fallbacks": "default",
+        "max_tokens": ANTHROPIC_MAX_TOKENS,
     }
 
 
@@ -1402,43 +831,21 @@ async def call_anthropic(
     prompt: str,
     system_prompt: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    max_retries: int = 1,
-    thinking_level: Optional[str] = None,
-) -> tuple[str, int, int, int, int, str]:
+) -> tuple[str, int, int, int, int]:
     """
     Dispatch request to Anthropic Claude via the anthropic SDK.
-    Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used, model that answered).
+    Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used).
     """
     effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
-    create_kwargs = _anthropic_request_kwargs(
-        model,
-        effective_system_prompt,
-        [{"role": "user", "content": prompt}],
-        thinking_level,
-    )
+    create_kwargs = _anthropic_request_kwargs(model, effective_system_prompt, [{"role": "user", "content": prompt}])
 
     async with _anthropic_session(api_key, timeout) as client:
-        response = await client.beta.messages.create(**create_kwargs)
+        response = await client.messages.create(**create_kwargs)
         text = _anthropic_text(response)
         tokens_in, tokens_out, tokens_thoughts, tokens_used = _anthropic_token_usage(
             getattr(response, "usage", None), prompt, text
         )
-        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used, _anthropic_served_model(response, model)
-
-
-def _analysis_dispatcher(provider: str) -> Optional[Callable[..., Any]]:
-    """Single-turn dispatch function for a normalised provider name, or None if unsupported.
-
-    The names are looked up at call time, so tests can patch call_gemini, call_openai and call_anthropic.
-    """
-    entry = get_ai_provider(provider)
-    if entry is None:
-        return None
-    return {
-        "gemini": call_gemini,
-        "openai": call_openai,
-        "anthropic": call_anthropic,
-    }[entry.sdk]
+        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
 
 
 MAX_LOG_TEXT_CHARS = 100_000
@@ -1465,46 +872,6 @@ def truncate_logs_to_budget(logs_text: str, max_chars: int = MAX_LOG_TEXT_CHARS)
     return TRUNCATION_NOTICE + truncated
 
 
-def _build_model_chain(primary_model: str, fallback_models: Optional[list[str] | str]) -> list[str]:
-    """Build the ordered list of distinct candidate models: the primary model, then each fallback."""
-    models_to_try = [primary_model]
-    if fallback_models:
-        candidate_list = (
-            [m.strip() for m in fallback_models.split(",") if m.strip()]
-            if isinstance(fallback_models, str)
-            else fallback_models
-        )
-        for fb in candidate_list:
-            clean_fb = fb.strip() if isinstance(fb, str) else ""
-            if clean_fb and clean_fb not in models_to_try:
-                models_to_try.append(clean_fb)
-    return models_to_try
-
-
-def _describe_failover_error(exc: Exception) -> str:
-    """Short operator-facing description of a retryable failure, without the provider prefix."""
-    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or not str(exc).strip():
-        return "Request timed out"
-    raw_str = str(exc)
-    if raw_str.startswith("Gemini API error: "):
-        raw_str = raw_str[len("Gemini API error: "):]
-    elif raw_str.startswith("OpenAI endpoint error: "):
-        raw_str = raw_str[len("OpenAI endpoint error: "):]
-    return raw_str[:300].strip()
-
-
-def _note_server_fallback(requested_model: str, served: list[str], fallback_attempts: list[str]) -> str:
-    """
-    The model that answered: a dispatcher may report one other than the requested model (Anthropic's
-    server-side refusal fallback), which is then noted in fallback_attempts.
-    """
-    model_used = served[0] if served and served[0] else requested_model
-    if model_used != requested_model:
-        fallback_attempts.append(f"{requested_model} declined the request; Anthropic answered with {model_used}")
-        logger.warning(f"Model '{requested_model}' declined the request; Anthropic's fallback model '{model_used}' answered.")
-    return model_used
-
-
 @dataclass
 class AiAnalysisResult:
     """A finished analysis: the parsed diagnosis, the exchange with the model, its token counts and the model that answered."""
@@ -1518,7 +885,19 @@ class AiAnalysisResult:
     tokens_thoughts: int
     tokens_used: int
     model_used: str
-    fallback_attempts: list[str] = field(default_factory=list)
+
+
+def _provider_entry(provider: str, api_key: str) -> AiProvider:
+    """
+    The registry entry for a provider id; ValueError for an unknown one, or for a provider that
+    needs an API key when none is set (refused before any request is sent).
+    """
+    entry = get_ai_provider(normalize_provider_id(provider))
+    if entry is None:
+        raise ValueError(f"Unsupported AI provider: {provider}")
+    if entry.needs_api_key and not (api_key or "").strip():
+        raise ValueError(f"{entry.label} API key is not configured in settings.")
+    return entry
 
 
 async def execute_ai_analysis(
@@ -1535,16 +914,10 @@ async def execute_ai_analysis(
     prompt_override: Optional[str] = None,
     system_prompt: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    fallback_models: Optional[list[str]] = None,
     on_progress: Optional[Callable[[dict], Any]] = None,
-    thinking_level: Optional[str] = None,
-    model_params: Optional[dict[str, dict[str, Any]]] = None,
 ) -> AiAnalysisResult:
-    """
-    Unified entrypoint to run on-demand AI analysis with automatic multi-model failover.
-    Attempts primary model first; if it fails with 503 or timeout, attempts configured fallback models.
-    `model_params` (OpenRouter only) says what each model accepts, by id.
-    """
+    """Run an AI analysis of the redacted logs on the configured provider and model."""
+    entry = _provider_entry(provider, api_key)
     redacted_logs = truncate_logs_to_budget(redacted_logs)
 
     redacted_user_context = str(redact(user_context)) if user_context else None
@@ -1562,99 +935,40 @@ async def execute_ai_analysis(
             host_notes=redacted_host_notes,
         )
 
-    norm_provider = normalize_provider_id(provider)
-    primary_model = model or default_model_for(norm_provider)
+    model = model or default_model_for(entry.id)
+    logger.info(f"AI analysis calling model '{model}'...")
+    await _notify(on_progress, {"stage": "calling", "model": model, "message": f"Querying model {model}..."})
 
-    dispatch = _analysis_dispatcher(norm_provider)
-    if dispatch is None:
-        raise ValueError(f"Unsupported AI provider: {provider}")
-
-    models_to_try = _build_model_chain(primary_model, fallback_models)
-
-    fallback_attempts: list[str] = []
-    last_error: Optional[Exception] = None
-
-    for idx, current_model in enumerate(models_to_try):
-        logger.info(
-            f"AI analysis attempting model '{current_model}' (attempt {idx + 1}/{len(models_to_try)})..."
+    # Looked up at call time, so tests can patch call_openai and call_anthropic
+    if entry.sdk == "anthropic":
+        result = await call_anthropic(
+            api_key=api_key, model=model, prompt=prompt, system_prompt=system_prompt, timeout=timeout
         )
-        await _notify(on_progress, {
-            "stage": "calling",
-            "model": current_model,
-            "attempt": idx + 1,
-            "total_models": len(models_to_try),
-            "is_fallback": idx > 0,
-            "message": f"Querying model {current_model}...",
-        })
-
-        dispatch_kwargs: dict[str, Any] = {
-            "api_key": api_key,
-            "model": current_model,
-            "prompt": prompt,
-            "system_prompt": system_prompt,
-            "timeout": timeout,
-            "thinking_level": thinking_level,
-        }
-        if get_ai_provider(norm_provider).sdk == "openai":
-            dispatch_kwargs["base_url"] = base_url
-            if model_params is not None:
-                dispatch_kwargs["model_params"] = model_params
-
-        try:
-            raw_text, tokens_in, tokens_out, tokens_thoughts, tokens_used, *served = await dispatch(**dispatch_kwargs)
-            model_used = _note_server_fallback(current_model, served, fallback_attempts)
-
-            summary, root_cause, remediation = parse_structured_ai_response(raw_text)
-            return AiAnalysisResult(
-                summary=summary,
-                root_cause=root_cause,
-                remediation=remediation,
-                raw_response=raw_text,
-                prompt_sent=prompt,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                tokens_thoughts=tokens_thoughts,
-                tokens_used=tokens_used,
-                model_used=model_used,
-                fallback_attempts=fallback_attempts,
-            )
-
-        except Exception as exc:
-            last_error = exc
-            has_next = (idx + 1) < len(models_to_try)
-            if has_next and is_retryable_for_fallback(exc):
-                next_model = models_to_try[idx + 1]
-                err_desc = _describe_failover_error(exc)
-                fallback_attempts.append(f"{current_model} failed: {err_desc}")
-                logger.warning(
-                    f"Model '{current_model}' failed with retryable error ({err_desc}). "
-                    f"Failing over to fallback model '{next_model}' (attempt {idx + 2}/{len(models_to_try)})..."
-                )
-                await _notify(on_progress, {
-                    "stage": "failover",
-                    "failed_model": current_model,
-                    "next_model": next_model,
-                    "error": err_desc,
-                    "message": f"{current_model} failed ({err_desc}). Failing over to {next_model}...",
-                })
-                continue
-            if not is_retryable_for_fallback(exc):
-                raise
-            # If retryable but no more models left, let the loop complete to raise the summary of all tried models
-            break
-
-    if last_error:
-        logger.error(
-            f"All {len(models_to_try)} candidate model(s) failed in AI analysis chain: {fallback_attempts}. Final error: {last_error}"
+    else:
+        result = await call_openai(
+            api_key=api_key,
+            model=model,
+            prompt=prompt,
+            base_url=base_url,
+            system_prompt=system_prompt,
+            timeout=timeout,
+            max_tokens=entry.max_tokens,
         )
-        if len(models_to_try) > 1:
-            err_summary = f"All {len(models_to_try)} models failed ({', '.join(models_to_try)}). Last error: {last_error}"
-            raise AiServiceUnavailableError(
-                err_summary,
-                code=getattr(last_error, "code", 503),
-            ) from last_error
-        raise last_error
-    raise RuntimeError("No models were executed.")
+    raw_text, tokens_in, tokens_out, tokens_thoughts, tokens_used = result
+
+    summary, root_cause, remediation = parse_structured_ai_response(raw_text)
+    return AiAnalysisResult(
+        summary=summary,
+        root_cause=root_cause,
+        remediation=remediation,
+        raw_response=raw_text,
+        prompt_sent=prompt,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        tokens_thoughts=tokens_thoughts,
+        tokens_used=tokens_used,
+        model_used=model,
+    )
 
 
 ConversationMessages = list[dict[str, str]]
@@ -1673,56 +987,6 @@ def _conversation_text(system_prompt: str, messages: ConversationMessages) -> st
     return "\n".join([system_prompt] + [m["content"] for m in messages])
 
 
-async def dispatch_multi_turn_gemini(
-    api_key: str,
-    model: str,
-    messages: ConversationMessages,
-    system_prompt: str,
-    timeout: float = DEFAULT_AI_TIMEOUT,
-    thinking_level: Optional[str] = None,
-    on_delta: Optional[Callable[[str], Any]] = None,
-) -> tuple[str, int, int, int, int]:
-    """
-    Stream a multi-turn conversation to Google Gemini via the google-genai SDK.
-    Each text chunk is passed to on_delta as it arrives.
-    Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used).
-    """
-    async with _gemini_session(api_key, timeout) as client:
-        contents = [
-            genai_types.Content(
-                role="model" if m["role"] == "assistant" else "user",
-                parts=[genai_types.Part(text=m["content"])],
-            )
-            for m in messages
-        ]
-
-        chunks: list[str] = []
-        usage = None
-
-        async def send(config: genai_types.GenerateContentConfig) -> None:
-            # A refused thinking level fails before the first chunk, so a retry starts from nothing
-            nonlocal usage
-            stream = await client.aio.models.generate_content_stream(model=model, contents=contents, config=config)
-            async for chunk in stream:
-                text = chunk.text
-                if text:
-                    chunks.append(text)
-                    await _notify(on_delta, text)
-                usage = getattr(chunk, "usage_metadata", None) or usage
-
-        async with asyncio.timeout(timeout):
-            await _gemini_send(model, system_prompt, thinking_level, send)
-
-        text = "".join(chunks)
-        if not text.strip():
-            raise RuntimeError("Gemini API returned empty response text.")
-
-        tokens_in, tokens_out, tokens_thoughts, tokens_used = extract_token_usage(
-            _conversation_text(system_prompt, messages), text, usage
-        )
-        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
-
-
 async def dispatch_multi_turn_openai(
     api_key: str,
     model: str,
@@ -1730,9 +994,8 @@ async def dispatch_multi_turn_openai(
     system_prompt: str,
     base_url: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    thinking_level: Optional[str] = None,
     on_delta: Optional[Callable[[str], Any]] = None,
-    model_params: Optional[dict[str, dict[str, Any]]] = None,
+    max_tokens: Optional[int] = None,
 ) -> tuple[str, int, int, int, int]:
     """
     Stream a multi-turn conversation to OpenAI or an OpenAI-compatible endpoint via the openai SDK.
@@ -1743,7 +1006,7 @@ async def dispatch_multi_turn_openai(
         create_kwargs: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "system", "content": system_prompt}] + messages,
-            **_openai_sampling_kwargs(model, thinking_level, model_params),
+            **_answer_limit_kwargs(max_tokens),
             "stream": True,
             "stream_options": {"include_usage": True},
         }
@@ -1751,6 +1014,7 @@ async def dispatch_multi_turn_openai(
         chunks: list[str] = []
         usage = None
         async with asyncio.timeout(timeout):
+            # A refused reasoning effort fails before the first chunk, so the retry starts from nothing
             stream = await _create_chat_completion(client, create_kwargs)
             async for chunk in stream:
                 if getattr(chunk, "usage", None):
@@ -1777,21 +1041,19 @@ async def dispatch_multi_turn_anthropic(
     messages: ConversationMessages,
     system_prompt: str,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    thinking_level: Optional[str] = None,
     on_delta: Optional[Callable[[str], Any]] = None,
-) -> tuple[str, int, int, int, int, str]:
+) -> tuple[str, int, int, int, int]:
     """
     Stream a multi-turn conversation to Anthropic Claude via the anthropic SDK.
-    Each text chunk is passed to on_delta as it arrives (thinking blocks are not streamed). When
-    Anthropic's fallback takes over mid-reply, the fallback model continues the partial text.
-    Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used, model that answered).
+    Each text chunk is passed to on_delta as it arrives (thinking blocks are not streamed).
+    Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used).
     """
-    create_kwargs = _anthropic_request_kwargs(model, system_prompt, messages, thinking_level)
+    create_kwargs = _anthropic_request_kwargs(model, system_prompt, messages)
 
     async with _anthropic_session(api_key, timeout) as client:
         chunks: list[str] = []
         async with asyncio.timeout(timeout):
-            async with client.beta.messages.stream(**create_kwargs) as stream:
+            async with client.messages.stream(**create_kwargs) as stream:
                 async for text in stream.text_stream:
                     if text:
                         chunks.append(text)
@@ -1802,7 +1064,7 @@ async def dispatch_multi_turn_anthropic(
         tokens_in, tokens_out, tokens_thoughts, tokens_used = _anthropic_token_usage(
             getattr(final_message, "usage", None), _conversation_text(system_prompt, messages), text
         )
-        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used, _anthropic_served_model(final_message, model)
+        return text, tokens_in, tokens_out, tokens_thoughts, tokens_used
 
 
 async def execute_ai_follow_up(
@@ -1811,105 +1073,42 @@ async def execute_ai_follow_up(
     api_key: str,
     base_url: Optional[str],
     messages: ConversationMessages,
-    fallback_models: Optional[list[str]] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
-    thinking_level: Optional[str] = None,
     on_progress: Optional[Callable[[dict], Any]] = None,
-    model_params: Optional[dict[str, dict[str, Any]]] = None,
-) -> tuple[str, int, int, int, int, str, list[str]]:
+) -> tuple[str, int, int, int, int, str]:
     """
-    Run a follow-up conversation turn with automatic multi-model failover.
+    Run a follow-up conversation turn on the configured provider and model.
     `messages` alternates user/assistant turns, starting with the original analysis prompt and
     diagnosis, and ends with the new (already redacted) operator question.
-    Progress events ("calling", "failover", "delta") are passed to on_progress. After a failover
-    the next model streams its reply from the start, so consumers discard earlier deltas.
-    Returns (reply_text, tokens_in, tokens_out, tokens_thoughts, tokens_used, model_used, fallback_attempts).
+    Progress events ("calling", "delta") are passed to on_progress.
+    Returns (reply_text, tokens_in, tokens_out, tokens_thoughts, tokens_used, model_used).
     """
-    entry = get_ai_provider(normalize_provider_id(provider))
-    if entry is None:
-        raise ValueError(f"Unsupported AI provider: {provider}")
+    entry = _provider_entry(provider, api_key)
 
     async def on_delta(text: str) -> None:
         await _notify(on_progress, {"stage": "delta", "content": text})
 
-    models_to_try = _build_model_chain(model, fallback_models)
-    fallback_attempts: list[str] = []
-    last_error: Optional[Exception] = None
+    logger.info(f"AI follow-up calling model '{model}'...")
+    await _notify(on_progress, {"stage": "calling", "model": model, "message": f"Querying model {model}..."})
 
-    for idx, current_model in enumerate(models_to_try):
-        logger.info(
-            f"AI follow-up attempting model '{current_model}' (attempt {idx + 1}/{len(models_to_try)})..."
+    if entry.sdk == "anthropic":
+        result = await dispatch_multi_turn_anthropic(
+            api_key=api_key,
+            model=model,
+            messages=messages,
+            system_prompt=FOLLOW_UP_SYSTEM_PROMPT,
+            timeout=timeout,
+            on_delta=on_delta,
         )
-        await _notify(on_progress, {
-            "stage": "calling",
-            "model": current_model,
-            "attempt": idx + 1,
-            "total_models": len(models_to_try),
-            "is_fallback": idx > 0,
-            "message": f"Querying model {current_model}...",
-        })
-
-        try:
-            if entry.sdk == "gemini":
-                result = await dispatch_multi_turn_gemini(
-                    api_key=api_key,
-                    model=current_model,
-                    messages=messages,
-                    system_prompt=FOLLOW_UP_SYSTEM_PROMPT,
-                    timeout=timeout,
-                    thinking_level=thinking_level,
-                    on_delta=on_delta,
-                )
-            elif entry.sdk == "anthropic":
-                result = await dispatch_multi_turn_anthropic(
-                    api_key=api_key,
-                    model=current_model,
-                    messages=messages,
-                    system_prompt=FOLLOW_UP_SYSTEM_PROMPT,
-                    timeout=timeout,
-                    thinking_level=thinking_level,
-                    on_delta=on_delta,
-                )
-            else:
-                result = await dispatch_multi_turn_openai(
-                    api_key=api_key,
-                    model=current_model,
-                    messages=messages,
-                    system_prompt=FOLLOW_UP_SYSTEM_PROMPT,
-                    base_url=base_url,
-                    timeout=timeout,
-                    thinking_level=thinking_level,
-                    on_delta=on_delta,
-                    model_params=model_params,
-                )
-            text, tokens_in, tokens_out, tokens_thoughts, tokens_used, *served = result
-            model_used = _note_server_fallback(current_model, served, fallback_attempts)
-            return text, tokens_in, tokens_out, tokens_thoughts, tokens_used, model_used, fallback_attempts
-
-        except Exception as exc:
-            last_error = exc
-            if not is_retryable_for_fallback(exc):
-                raise
-            if idx + 1 >= len(models_to_try):
-                break
-            next_model = models_to_try[idx + 1]
-            err_desc = _describe_failover_error(exc)
-            fallback_attempts.append(f"{current_model} failed: {err_desc}")
-            logger.warning(
-                f"Follow-up model '{current_model}' failed with retryable error ({err_desc}). "
-                f"Failing over to fallback model '{next_model}' (attempt {idx + 2}/{len(models_to_try)})..."
-            )
-            await _notify(on_progress, {
-                "stage": "failover",
-                "failed_model": current_model,
-                "next_model": next_model,
-                "error": err_desc,
-                "message": f"{current_model} failed ({err_desc}). Failing over to {next_model}...",
-            })
-
-    if len(models_to_try) > 1:
-        raise AiServiceUnavailableError(
-            f"All {len(models_to_try)} models failed ({', '.join(models_to_try)}). Last error: {last_error}",
-            code=getattr(last_error, "code", 503),
-        ) from last_error
-    raise last_error
+    else:
+        result = await dispatch_multi_turn_openai(
+            api_key=api_key,
+            model=model,
+            messages=messages,
+            system_prompt=FOLLOW_UP_SYSTEM_PROMPT,
+            base_url=base_url,
+            timeout=timeout,
+            on_delta=on_delta,
+            max_tokens=entry.max_tokens,
+        )
+    return (*result, model)

@@ -8,7 +8,6 @@ import base64
 import datetime
 import hashlib
 import html
-import json
 import logging
 import os
 import re
@@ -54,7 +53,6 @@ from app.collectors.docker_pool import DockerCollectorPool
 from app.collectors.syslog import SyslogServer
 from app.core.config import (
     env_bool,
-    get_all_system_settings,
     get_cors_origins,
     get_data_dir,
     get_db_path,
@@ -265,58 +263,6 @@ async def _supervise_worker(coro_fn, name: str, *args, **kwargs) -> None:
             backoff = min(backoff * 2.0, 60.0)
 
 
-async def _model_refresh_worker(db_path) -> None:
-    """
-    Background worker that periodically refreshes available AI models
-    every 12 hours if an API key is configured.
-    """
-    from app.core.ai_providers import (
-        normalize_provider_id,
-        provider_base_url,
-        provider_needs_api_key,
-        stored_provider_setting,
-    )
-    from app.services.ai_engine import fetch_available_models
-
-    while True:
-        try:
-            # Wait 60 seconds after startup before initial discovery check
-            await asyncio.sleep(60)
-
-            settings = await run_db_query(get_all_system_settings, custom_db_path=Path(db_path))
-            provider = normalize_provider_id(settings.get("ai_provider"))
-            api_key = stored_provider_setting(settings, provider, "ai_api_key").strip()
-            base_url = provider_base_url(provider, stored_provider_setting(settings, provider, "ai_base_url"))
-
-            if not provider_needs_api_key(provider) or api_key:
-                try:
-                    discovered = await fetch_available_models(provider, api_key=api_key or None, base_url=base_url)
-                    if discovered:
-                        def _save(conn):
-                            cursor = conn.cursor()
-                            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-                            cursor.execute(
-                                """
-                                INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                                VALUES (?, ?, ?, 0)
-                                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-                                """,
-                                (f"ai_models_cache_{provider}", json.dumps(discovered), now_iso),
-                            )
-
-                        await run_db_query(_save, custom_db_path=Path(db_path))
-                except Exception as e:
-                    logger.debug(f"Background model refresh for {provider} skipped or failed: {e}")
-
-            # Sleep 12 hours before next background refresh check
-            await asyncio.sleep(12 * 3600)
-        except asyncio.CancelledError:
-            break
-        except Exception as e:
-            logger.debug(f"Error in model_refresh_worker: {e}")
-            await asyncio.sleep(3600)
-
-
 async def _drop_filter_flush_worker() -> None:
     """
     Background worker that periodically flushes in-memory drop counts
@@ -419,8 +365,10 @@ async def _start_services(db_path) -> None:
     except Exception as e:
         logger.warning(f"Could not save the MAX_RETENTION_DAYS retention override: {e}")
 
+    from app.core.config import refresh_settings_cache, warn_retired_env_vars
+    warn_retired_env_vars()
+
     # Load the settings cache in a thread, so the first requests do not read it on the event loop
-    from app.core.config import refresh_settings_cache
     await refresh_settings_cache()
 
     # Pre-seed Docker endpoints from DOCKER_ADDITIONAL_HOSTS if present
@@ -514,10 +462,7 @@ async def _start_services(db_path) -> None:
     _daily_digest_worker = DailyDigestWorker(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_daily_digest_worker.run, "DailyDigestWorker")))
 
-    # 7. Start ModelRefreshWorker (periodically updates available AI models)
-    _background_tasks.append(asyncio.create_task(_supervise_worker(_model_refresh_worker, "ModelRefreshWorker", db_path)))
-
-    # 8. Start Syslog Server (optional / non-fatal in dev/test)
+    # 7. Start Syslog Server (optional / non-fatal in dev/test)
     try:
         syslog_port = get_syslog_port()
         _syslog_server = SyslogServer(
@@ -535,7 +480,7 @@ async def _start_services(db_path) -> None:
     except Exception as e:
         logger.warning(f"SyslogServer could not be started: {e}")
 
-    # 9. Start Docker Collector Pool (optional / non-fatal if Docker socket is not present)
+    # 8. Start Docker Collector Pool (optional / non-fatal if Docker socket is not present)
     try:
         shared_cache = _syslog_server.alias_cache if _syslog_server else None
         _docker_pool = DockerCollectorPool(assembler=_assembler, db_path=db_path, alias_cache=shared_cache)

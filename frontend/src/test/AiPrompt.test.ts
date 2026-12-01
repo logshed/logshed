@@ -7,9 +7,7 @@ import {
   buildFullEnvelope,
   parseFullEnvelope,
   normalizePrompt,
-  getOrdinalSuffix,
   isTextModel,
-  aiModelHint,
   aiModelOption,
 } from '../utils/aiPrompt.ts';
 import { isOpenRouterUrl } from '../utils/aiProviders.ts';
@@ -67,21 +65,6 @@ describe('aiPrompt utilities', () => {
     );
   });
 
-  it('getOrdinalSuffix formats ordinal numbers correctly (1st, 2nd, 3rd, 4th, 11th, etc.)', () => {
-    expect(getOrdinalSuffix(1)).toBe('1st');
-    expect(getOrdinalSuffix(2)).toBe('2nd');
-    expect(getOrdinalSuffix(3)).toBe('3rd');
-    expect(getOrdinalSuffix(4)).toBe('4th');
-    expect(getOrdinalSuffix(10)).toBe('10th');
-    expect(getOrdinalSuffix(11)).toBe('11th');
-    expect(getOrdinalSuffix(12)).toBe('12th');
-    expect(getOrdinalSuffix(13)).toBe('13th');
-    expect(getOrdinalSuffix(21)).toBe('21st');
-    expect(getOrdinalSuffix(22)).toBe('22nd');
-    expect(getOrdinalSuffix(23)).toBe('23rd');
-    expect(getOrdinalSuffix(24)).toBe('24th');
-  });
-
   it('isTextModel identifies text generation models and filters out non-text models', () => {
     // Valid text models
     expect(isTextModel('gemini-3.7-flash')).toBe(true);
@@ -120,37 +103,18 @@ describe('aiPrompt utilities', () => {
 
 
 describe('model rows', () => {
-  it('give the price per million tokens and the context size where the provider reports them', () => {
-    const m = makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, context_length: 1050000, prompt_price: 0.1, completion_price: 0.5 });
-    expect(aiModelOption(m)).toEqual({
-      value: 'openai/gpt-6-luna',
-      label: 'openai/gpt-6-luna [Reasoning]',
-      hint: '$0.1 in / $0.5 out per 1M tokens, 1.05M context',
-    });
-    expect(aiModelHint(makeAiModelInfo({ ...m, prompt_price: 0.075, completion_price: 15, context_length: 128000 }))).toBe(
-      '$0.075 in / $15 out per 1M tokens, 128K context',
-    );
-    expect(aiModelHint(makeAiModelInfo({ ...m, prompt_price: 0, completion_price: 0, context_length: 2000000 }))).toBe('Free, 2M context');
-    // Three significant figures, so no price is cut to cents or rounded down to $0
-    expect(aiModelHint(makeAiModelInfo({ ...m, prompt_price: 0.125, completion_price: 0.0375, context_length: null }))).toBe(
-      '$0.125 in / $0.0375 out per 1M tokens',
-    );
-    expect(aiModelHint(makeAiModelInfo({ ...m, prompt_price: 0.0004, completion_price: 1234.5, context_length: null }))).toBe(
-      '<$0.001 in / $1230 out per 1M tokens',
-    );
-    // Free on one side only is a price, not Free
-    expect(aiModelHint(makeAiModelInfo({ ...m, prompt_price: 0, completion_price: 0.5, context_length: null }))).toBe('$0 in / $0.5 out per 1M tokens');
-  });
-
-  it('leave out a price that is unknown or varies (a router) and say when a model is being retired', () => {
-    expect(aiModelHint(makeAiModelInfo({ id: 'openrouter/auto', name: 'Auto', prompt_price: null, completion_price: null, context_length: 2000000 }))).toBe('2M context');
-    expect(aiModelHint(makeAiModelInfo({ id: 'z-ai/glm-5.1', name: 'GLM', is_deprecated: true }))).toBe('being retired');
-  });
-
-  it('have no hint for providers that report neither (Gemini, OpenAI, Anthropic)', () => {
-    expect(aiModelOption(makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: false }))).toEqual({
+  it('show the model id', () => {
+    expect(aiModelOption(makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' }))).toEqual({
       value: 'gemini-3.7-flash',
       label: 'gemini-3.7-flash',
+    });
+  });
+
+  it('say when the provider is retiring a model', () => {
+    expect(aiModelOption(makeAiModelInfo({ id: 'z-ai/glm-5.1', name: 'GLM', is_deprecated: true }))).toEqual({
+      value: 'z-ai/glm-5.1',
+      label: 'z-ai/glm-5.1',
+      hint: 'being retired',
     });
   });
 });

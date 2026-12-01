@@ -252,7 +252,7 @@ class TestReencryptionAtUpgrade:
 
         after = _stored(db)
         with open_db(db) as conn:
-            assert get_user_version(conn) == 4
+            assert get_user_version(conn) == len(MIGRATIONS)
         assert after["server_name"] == "nas"
         for name, text in plain.items():
             assert after[name] != before[name]

@@ -379,7 +379,6 @@ async def preview_ai_prompt(
         estimated_tokens=ctx["estimated_tokens"],
         provider=ctx["provider"],
         model=ctx["model"],
-        fallback_models=ctx["fallback_models"],
         log_count=len(ctx["rows"]),
         source_alias=ctx["source_alias"],
         app_name=ctx["app_name"],
@@ -398,7 +397,6 @@ async def _prepare_diagnosis(req: AiDiagnosisRequest) -> dict:
         system_prompt_override=req.system_prompt_override,
         provider_override=req.provider,
         model_override=req.model,
-        fallback_models_override=req.fallback_models,
         client_timezone=req.client_timezone,
         client_utc_offset_minutes=req.client_utc_offset_minutes,
     )
@@ -407,7 +405,7 @@ async def _prepare_diagnosis(req: AiDiagnosisRequest) -> dict:
 
 
 async def _run_diagnosis(ctx: dict, on_progress=None) -> AiDiagnosisResponse:
-    """Run the analysis with failover, then save it to the AI audit log."""
+    """Run the analysis, then save it to the AI audit log."""
     result = await execute_ai_analysis(
         provider=ctx["provider"],
         model=ctx["model"],
@@ -421,11 +419,8 @@ async def _run_diagnosis(ctx: dict, on_progress=None) -> AiDiagnosisResponse:
         host_notes=ctx["redacted_host_notes"],
         prompt_override=ctx["redacted_prompt_override"],
         system_prompt=ctx["system_prompt"],
-        fallback_models=ctx["fallback_models"],
-        model_params=ctx.get("model_params"),
         on_progress=on_progress,
         timeout=ctx.get("ai_timeout", 45.0),
-        thinking_level=ctx.get("ai_thinking_level"),
     )
 
     audit_id = await save_diagnosis_audit(
@@ -448,8 +443,6 @@ async def _run_diagnosis(ctx: dict, on_progress=None) -> AiDiagnosisResponse:
         root_cause=result.root_cause,
         remediation=result.remediation,
         model_used=result.model_used,
-        fallback_used=(result.model_used != ctx["model"]),
-        fallback_attempts=result.fallback_attempts,
         tokens_in=result.tokens_in,
         tokens_out=result.tokens_out,
         tokens_thoughts=result.tokens_thoughts,
@@ -488,7 +481,7 @@ async def diagnose_logs_stream(
 ):
     """
     Executes full on-demand AI root-cause diagnosis, streaming SSE progress events
-    (calling, failover, complete, error) to provide immediate live feedback to operators.
+    (init, calling, complete, error) to provide immediate live feedback to operators.
     Enforces rate limiting (10 req/min per user/session).
     """
     _check_ai_rate_limit(request, user)
@@ -504,7 +497,6 @@ async def diagnose_logs_stream(
         await queue.put({
             "stage": "init",
             "model": ctx["model"],
-            "fallback_models": ctx["fallback_models"],
             "message": f"Initiating diagnosis with {ctx['model']}...",
         })
 
@@ -581,25 +573,21 @@ async def _prepare_follow_up(audit_id: int, req: AiFollowUpRequest) -> dict:
         question=req.message,
         provider_override=req.provider,
         model_override=req.model,
-        fallback_models_override=req.fallback_models,
     )
     _require_ai_enabled(ctx)
     return ctx
 
 
 async def _run_follow_up(audit_id: int, ctx: dict, on_progress=None) -> AiFollowUpResponse:
-    """Dispatch the follow-up conversation with failover, then persist the question and reply."""
-    reply, tokens_in, tokens_out, tokens_thoughts, tokens_used, model_used, fallback_attempts = await execute_ai_follow_up(
+    """Dispatch the follow-up conversation, then persist the question and reply."""
+    reply, tokens_in, tokens_out, tokens_thoughts, tokens_used, model_used = await execute_ai_follow_up(
         provider=ctx["provider"],
         model=ctx["model"],
         api_key=ctx["api_key"],
         base_url=ctx["base_url"],
         messages=ctx["messages"],
-        fallback_models=ctx["fallback_models"],
         timeout=ctx["ai_timeout"],
-        thinking_level=ctx["ai_thinking_level"],
         on_progress=on_progress,
-        model_params=ctx.get("model_params"),
     )
 
     message, turn_count = await save_follow_up_exchange(
@@ -620,8 +608,6 @@ async def _run_follow_up(audit_id: int, ctx: dict, on_progress=None) -> AiFollow
         tokens_thoughts=tokens_thoughts,
         tokens_used=tokens_used,
         model_used=model_used,
-        fallback_used=(model_used != ctx["model"]),
-        fallback_attempts=fallback_attempts,
         turn_count=turn_count,
         max_turns=MAX_FOLLOW_UP_TURNS,
     )
@@ -658,7 +644,7 @@ async def ask_follow_up_stream(
 ):
     """
     Ask a follow-up question about an AI analysis, streaming SSE events
-    (init, calling, failover, delta, complete, error) as the reply is generated.
+    (init, calling, delta, complete, error) as the reply is generated.
     Shares the AI rate limit with diagnoses and allows at most 10 questions per analysis.
     """
     _check_ai_rate_limit(request, user)
@@ -668,7 +654,6 @@ async def ask_follow_up_stream(
     queue.put_nowait({
         "stage": "init",
         "model": ctx["model"],
-        "fallback_models": ctx["fallback_models"],
         "message": f"Asking {ctx['model']}...",
     })
 

@@ -1,9 +1,11 @@
 """
 The AI providers LogShed can call: one entry per provider.
 
-Everything that differs between providers as data lives here (label, SDK, whether a key is
-needed, default model, a fixed API address). The code each SDK needs (requests, streaming, model
-discovery) lives in `services/ai_engine.py`, keyed by the entry's `sdk`. The web UI keeps the
+Everything that differs between providers as data lives here (label, client, whether a key is
+needed, default model, a fixed API address). LogShed has two clients: the OpenAI-compatible one,
+which every provider but Anthropic uses (Gemini at its OpenAI-compatible address), and Anthropic's
+own. The code each client needs (requests, streaming, model discovery) lives in
+`services/ai_engine.py`, keyed by the entry's `sdk`. The web UI keeps the
 same list in `frontend/src/utils/aiProviders.ts`, and `test_frontend_limits.py` keeps the two
 in step.
 """
@@ -16,8 +18,8 @@ from typing import Literal, Optional
 class AiProvider:
     id: str
     label: str
-    # Which SDK makes the calls
-    sdk: Literal["gemini", "openai", "anthropic"]
+    # Which client makes the calls
+    sdk: Literal["openai", "anthropic"]
     # False for servers that may run without a key (a local model server, for example)
     needs_api_key: bool
     # The model used when none is chosen
@@ -25,15 +27,24 @@ class AiProvider:
     # The provider's own API address, used whatever base URL is stored. None: the SDK's default,
     # or the stored base URL for servers the user names (OpenAI-Compatible).
     base_url: Optional[str] = None
-    # True for OpenRouter: its model list says what each model accepts (reasoning efforts,
-    # temperature), and requests set reasoning with its own `reasoning` parameter.
-    model_params_from_list: bool = False
+    # The longest answer (reasoning included) a request asks for, or None for the provider's own
+    # limit. OpenRouter needs one: without it, it reserves the model's longest possible answer
+    # (65,536 tokens and more) against the key's credit and refuses a request a low-credit key
+    # cannot cover (402).
+    max_tokens: Optional[int] = None
 
 
 AI_PROVIDERS: dict[str, AiProvider] = {
     p.id: p
     for p in (
-        AiProvider(id="gemini", label="Google Gemini", sdk="gemini", needs_api_key=True, default_model="gemini-3.7-flash"),
+        AiProvider(
+            id="gemini",
+            label="Google Gemini",
+            sdk="openai",
+            needs_api_key=True,
+            default_model="gemini-3.7-flash",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        ),
         AiProvider(id="openai", label="OpenAI", sdk="openai", needs_api_key=True, default_model="gpt-6.1-sol"),
         AiProvider(id="anthropic", label="Anthropic Claude", sdk="anthropic", needs_api_key=True, default_model="claude-sonnet-5-5"),
         AiProvider(id="openai_compatible", label="OpenAI-Compatible", sdk="openai", needs_api_key=False, default_model="llama3.2"),
@@ -44,7 +55,7 @@ AI_PROVIDERS: dict[str, AiProvider] = {
             needs_api_key=True,
             default_model="google/gemini-3.7-flash",
             base_url="https://openrouter.ai/api/v1",
-            model_params_from_list=True,
+            max_tokens=16_000,
         ),
     )
 }
@@ -98,8 +109,7 @@ def stored_provider_setting(
     settings: dict[str, str], provider: str, name: str, active_provider: Optional[str] = None
 ) -> str:
     """
-    A provider's stored value for `name` (`ai_api_key`, `ai_model`, `ai_base_url` or
-    `ai_fallback_models`): its own `<name>_<provider>` key, or for the active provider the
+    A provider's stored value for `name` (`ai_api_key`, `ai_model` or `ai_base_url`): its own `<name>_<provider>` key, or for the active provider the
     single `<name>` key that LogShed versions before per-provider settings used. "" when unset.
     """
     active = active_provider if active_provider is not None else normalize_provider_id(settings.get("ai_provider"))

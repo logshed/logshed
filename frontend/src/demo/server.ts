@@ -67,7 +67,6 @@ let settings: SystemSettings = {
   ai_enabled: true,
   ai_provider: 'gemini',
   ai_model: 'gemini-flash-latest',
-  ai_fallback_models: '',
   has_ai_api_key: true,
   ai_api_key: '********',
   ai_base_url: null,
@@ -83,7 +82,6 @@ let settings: SystemSettings = {
   check_for_updates: false,
   maintenance_until: null,
   ai_timeout: 60,
-  ai_thinking_level: 'low',
   app_url: 'https://demo.logshed.dev',
   allow_private_notification_targets: true,
   enable_docker: true,
@@ -256,7 +254,7 @@ const nowIso = () => new Date().toISOString();
 
 /** A model in the demo's model list: no description, prices or thinking. */
 const demoModel = (id: string, name: string): G.AiModelInfo => ({
-  id, name, description: null, supports_thinking: false, is_deprecated: false, context_length: null, prompt_price: null, completion_price: null,
+  id, name, description: null, is_deprecated: false,
 });
 function found<T>(item: T | undefined): T {
   if (item === undefined) throw new DemoHttpError(404, 'Not found');
@@ -379,7 +377,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     return {
       redacted_prompt: `Diagnose these log lines from a homelab.\n\n${lines}`,
       estimated_tokens: 180 + lines.length / 4,
-      provider: settings.ai_provider, model: settings.ai_model, fallback_models: [],
+      provider: settings.ai_provider, model: settings.ai_model,
       log_count: chosen.length, source_alias: chosen[0]?.source_alias || '', app_name: chosen[0]?.app_name || '',
       system_prompt: 'You are a homelab systems expert. Explain what went wrong, the likely root cause and how to fix it.',
       ai_enabled: true, has_ai_api_key: true,
@@ -620,9 +618,9 @@ function sseResponse(produce: (send: (event: unknown) => void) => Promise<void>)
 export function streamDiagnosis(body: Body): Response {
   const model = String(settings.ai_model);
   return sseResponse(async (send) => {
-    send({ stage: 'init', model, total_models: 1, fallback_models: [] } satisfies AiDiagnosisStreamEvent);
+    send({ stage: 'init', model } satisfies AiDiagnosisStreamEvent);
     await sleep(300);
-    send({ stage: 'calling', model, attempt: 1, total_models: 1 } satisfies AiDiagnosisStreamEvent);
+    send({ stage: 'calling', model } satisfies AiDiagnosisStreamEvent);
     await sleep(1800 + Math.random() * 1200);
     send({ stage: 'complete', result: diagnose(body) } satisfies AiDiagnosisStreamEvent);
   });
@@ -635,8 +633,8 @@ export function streamFollowUp(auditId: number, body: Body): Response {
   thread.push({ id: nextMessageId++, role: 'user', content: String(body?.message || ''), tokens_used: 0, model, created_at: now() });
   const answer = FOLLOW_UPS[Math.floor(thread.length / 2) % FOLLOW_UPS.length];
   return sseResponse(async (send) => {
-    send({ stage: 'init', model, total_models: 1 } satisfies AiFollowUpStreamEvent);
-    send({ stage: 'calling', model, attempt: 1, total_models: 1 } satisfies AiFollowUpStreamEvent);
+    send({ stage: 'init', model } satisfies AiFollowUpStreamEvent);
+    send({ stage: 'calling', model } satisfies AiFollowUpStreamEvent);
     await sleep(700);
     for (const word of answer.match(/\S+\s*/g) || []) {
       send({ stage: 'delta', content: word } satisfies AiFollowUpStreamEvent);
@@ -647,7 +645,7 @@ export function streamFollowUp(auditId: number, body: Body): Response {
     conversations.set(auditId, thread);
     send({
       stage: 'complete',
-      result: { message, tokens_in: 1210, tokens_out: 260, tokens_thoughts: 0, tokens_used: 1470, model_used: model, fallback_used: false, fallback_attempts: [], turn_count: Math.floor(thread.length / 2), max_turns: 10 },
+      result: { message, tokens_in: 1210, tokens_out: 260, tokens_thoughts: 0, tokens_used: 1470, model_used: model, turn_count: Math.floor(thread.length / 2), max_turns: 10 },
     } satisfies AiFollowUpStreamEvent);
   });
 }

@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 import openai
-from google.genai import types as genai_types
 import httpx
 from httpx import ASGITransport, AsyncClient
 
@@ -34,6 +33,20 @@ from app.main import create_app
 from app.models import SettingsResponse, SettingsUpdate, SettingsUpdateRequest
 from app.services import ai_engine
 from app.services.ai_engine import AiAnalysisResult
+from app.services.ai_service import resolve_ai_provider_settings
+
+
+def _openai_reply(text: str, prompt_tokens: int = 100, completion_tokens: int = 40) -> MagicMock:
+    """A chat completion response from the openai SDK with this text and token counts."""
+    response = MagicMock()
+    response.choices = [MagicMock(message=MagicMock(content=text))]
+    response.usage = MagicMock(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        completion_tokens_details=None,
+        total_tokens=prompt_tokens + completion_tokens,
+    )
+    return response
 
 
 def _first_model_answers(
@@ -219,60 +232,48 @@ Multiple transaction queries deadlock on shared index.
         assert remediation == ""
 
     @pytest.mark.asyncio
-    async def test_call_gemini_mocked(self):
-        mock_usage = MagicMock()
-        mock_usage.prompt_token_count = 250
-        mock_usage.candidates_token_count = 70
-        mock_usage.thoughts_token_count = 0
-        mock_usage.total_token_count = 320
+    async def test_gemini_is_called_through_the_openai_client_at_its_own_address(self):
+        settings = {"ai_provider": "gemini", "ai_api_key": "test-gemini-key", "ai_base_url": "http://elsewhere.invalid/v1"}
+        resolved = resolve_ai_provider_settings(settings)
+        assert resolved["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
 
-        mock_response = MagicMock()
-        mock_response.text = "## Summary\nDNS fail\n\n## Root Cause\nTimeout\n\n## Actionable Remediation\nRestart"
-        mock_response.usage_metadata = mock_usage
-
-        mock_generate = AsyncMock(return_value=mock_response)
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            mock_client_instance = MagicMock()
-            mock_client_instance.aio.models.generate_content = mock_generate
-            mock_genai.Client.return_value = mock_client_instance
-
-            text, tokens_in, tokens_out, tokens_thoughts, tokens = await ai_engine.call_gemini(
-                api_key="test-key",
+        mock_create = AsyncMock(return_value=_openai_reply("## Summary\nDNS fail\n\n## Root Cause\nTimeout\n\n## Actionable Remediation\nRestart"))
+        with patch("app.services.ai_engine.AsyncOpenAI") as mock_openai_cls:
+            mock_openai_cls.return_value.chat.completions.create = mock_create
+            mock_openai_cls.return_value.close = AsyncMock()
+            result = await ai_engine.execute_ai_analysis(
+                provider="gemini",
                 model="gemini-3.7-flash",
-                prompt="test prompt",
+                api_key=resolved["api_key"],
+                base_url=resolved["base_url"],
+                source_alias="router",
+                app_name="dnsmasq",
+                redacted_logs="test log",
+                log_count=1,
             )
-            assert "DNS fail" in text
-            assert tokens_in == 250
-            assert tokens_out == 70
-            assert tokens_thoughts == 0
-            assert tokens == 320
-            assert mock_generate.called
-            gen_config = mock_generate.call_args[1]["config"]
-            assert gen_config.automatic_function_calling.disable is True
-            assert mock_genai.Client.called
-            call_kwargs = mock_genai.Client.call_args[1]
-            assert call_kwargs["api_key"] == "test-key"
-            http_opts = call_kwargs.get("http_options")
-            assert http_opts is not None
-            assert http_opts.timeout == int(DEFAULT_AI_TIMEOUT * 1000)
-            assert http_opts.retry_options.attempts == 1
-            assert http_opts.retry_options.initial_delay == 0.5
+        assert result.summary == "DNS fail"
+        mock_openai_cls.assert_called_once_with(
+            api_key="test-gemini-key",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            timeout=DEFAULT_AI_TIMEOUT,
+        )
+        create_kwargs = mock_create.call_args[1]
+        assert create_kwargs["model"] == "gemini-3.7-flash"
+        assert create_kwargs["reasoning_effort"] == "low"
 
     @pytest.mark.asyncio
-    async def test_dispatch_gemini_error_redacted(self):
-        mock_generate = AsyncMock(
-            side_effect=Exception('Invalid API key api_key=secret12345678 in request')
-        )
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            mock_client_instance = MagicMock()
-            mock_client_instance.aio.models.generate_content = mock_generate
-            mock_genai.Client.return_value = mock_client_instance
+    async def test_openai_endpoint_error_redacted(self):
+        mock_create = AsyncMock(side_effect=Exception('Invalid API key api_key=secret12345678 in request'))
+        with patch("app.services.ai_engine.AsyncOpenAI") as mock_openai_cls:
+            mock_openai_cls.return_value.chat.completions.create = mock_create
+            mock_openai_cls.return_value.close = AsyncMock()
 
             with pytest.raises(RuntimeError) as exc_info:
-                await ai_engine.call_gemini(
+                await ai_engine.call_openai(
                     api_key="test-key",
                     model="gemini-3.7-flash",
                     prompt="test prompt",
+                    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
                 )
             assert "secret12345678" not in str(exc_info.value)
             assert "[REDACTED]" in str(exc_info.value)
@@ -314,7 +315,9 @@ Multiple transaction queries deadlock on shared index.
             assert tokens == 210
             assert mock_create.called
             create_kwargs = mock_create.call_args[1]
-            assert "reasoning_effort" not in create_kwargs
+            # Every model is asked for a low reasoning effort, and nothing else is set
+            assert create_kwargs["reasoning_effort"] == "low"
+            assert "temperature" not in create_kwargs and "max_tokens" not in create_kwargs
             mock_openai_cls.assert_called_once_with(
                 api_key="sk-test",
                 base_url="http://localhost:11434/v1",
@@ -356,87 +359,62 @@ Multiple transaction queries deadlock on shared index.
     async def test_call_anthropic_mocked(self):
         mock_content = [MagicMock(type="text", text="## Summary\nClaude summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix")]
         mock_usage = MagicMock(input_tokens=150, output_tokens=50, thinking_tokens=0)
-        mock_response = MagicMock(content=mock_content, usage=mock_usage)
+        mock_response = MagicMock(content=mock_content, usage=mock_usage, stop_reason="end_turn")
 
         mock_create = AsyncMock(return_value=mock_response)
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             mock_inst = MagicMock()
-            mock_inst.beta.messages.create = mock_create
+            mock_inst.messages.create = mock_create
+            mock_inst.close = AsyncMock()
             mock_cls.return_value = mock_inst
 
-            text, tokens_in, tokens_out, tokens_thoughts, tokens, served = await ai_engine.call_anthropic(
+            text, tokens_in, tokens_out, tokens_thoughts, tokens = await ai_engine.call_anthropic(
                 api_key="ant-key",
-                model="claude-3-5-haiku-20241022",
+                model="claude-sonnet-5-5",
                 prompt="test prompt",
             )
             assert "Claude summary" in text
-            assert served == "claude-3-5-haiku-20241022"
             assert tokens_in == 150
             assert tokens_out == 50
             assert tokens == 200
             create_kwargs = mock_create.call_args[1]
-            assert create_kwargs["model"] == "claude-3-5-haiku-20241022"
-            assert "thinking" not in create_kwargs
-            assert "temperature" not in create_kwargs and "extra_body" not in create_kwargs
+            # Only what the Messages API needs: no thinking, effort, sampling or fallback settings
+            assert create_kwargs == {
+                "model": "claude-sonnet-5-5",
+                "system": ai_engine.DEFAULT_SYSTEM_PROMPT,
+                "messages": [{"role": "user", "content": "test prompt"}],
+                "max_tokens": ai_engine.ANTHROPIC_MAX_TOKENS,
+            }
 
     @pytest.mark.asyncio
-    async def test_call_anthropic_thinking(self):
+    async def test_call_anthropic_counts_thinking_tokens_and_skips_thinking_blocks(self):
         mock_content = [
-            MagicMock(type="thinking", text="Internal thought"),
+            MagicMock(type="thinking", spec=["type"]),
             MagicMock(type="text", text="## Summary\nThinking summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix"),
         ]
         mock_usage = MagicMock(input_tokens=150, output_tokens=50, thinking_tokens=30)
-        mock_response = MagicMock(content=mock_content, usage=mock_usage)
+        mock_response = MagicMock(content=mock_content, usage=mock_usage, stop_reason="end_turn")
 
         mock_create = AsyncMock(return_value=mock_response)
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             mock_inst = MagicMock()
-            mock_inst.beta.messages.create = mock_create
+            mock_inst.messages.create = mock_create
+            mock_inst.close = AsyncMock()
             mock_cls.return_value = mock_inst
 
-            text, tokens_in, tokens_out, tokens_thoughts, tokens, _served = await ai_engine.call_anthropic(
+            text, tokens_in, tokens_out, tokens_thoughts, tokens = await ai_engine.call_anthropic(
                 api_key="ant-key",
-                model="claude-sonnet-4-6",
+                model="claude-sonnet-5-5",
                 prompt="test prompt",
-                thinking_level="low",
             )
-            assert "Thinking summary" in text
+            assert text.startswith("## Summary\nThinking summary")
             assert tokens_thoughts == 30
-            create_kwargs = mock_create.call_args[1]
-            assert create_kwargs["thinking"] == {"type": "adaptive"}
-            assert create_kwargs["output_config"] == {"effort": "low"}
-            assert "extra_body" not in create_kwargs
-
-    @pytest.mark.asyncio
-    async def test_dispatch_gemini_legacy_model_omits_thinking_config(self):
-        mock_resp = MagicMock()
-        mock_resp.text = "## Summary\nLegacy summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix"
-        mock_resp.usage_metadata = MagicMock(
-            prompt_token_count=100,
-            candidates_token_count=50,
-            thoughts_token_count=0,
-            total_token_count=150,
-        )
-
-        mock_generate = AsyncMock(return_value=mock_resp)
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            mock_client_instance = MagicMock()
-            mock_client_instance.aio.models.generate_content = mock_generate
-            mock_genai.Client.return_value = mock_client_instance
-
-            await ai_engine.call_gemini(
-                api_key="test-key",
-                model="gemini-1.5-flash",
-                prompt="test prompt",
-            )
-            gen_config = mock_generate.call_args[1]["config"]
-            assert gen_config.thinking_config is None
-            assert gen_config.automatic_function_calling.disable is True
+            assert tokens == 230
 
 
     @pytest.mark.asyncio
     async def test_execute_ai_analysis_with_prompt_override(self):
-        with patch("app.services.ai_engine.call_gemini", new_callable=AsyncMock) as mock_dispatch:
+        with patch("app.services.ai_engine.call_openai", new_callable=AsyncMock) as mock_dispatch:
             mock_dispatch.return_value = (
                 "## Summary\nCustom summary\n\n## Root Cause\nCustom cause\n\n## Actionable Remediation\nCustom fix",
                 100,
@@ -463,9 +441,10 @@ Multiple transaction queries deadlock on shared index.
                 api_key="key",
                 model="gemini-3.7-flash",
                 prompt="Operator explicitly edited prompt payload",
+                base_url=None,
                 system_prompt=None,
                 timeout=DEFAULT_AI_TIMEOUT,
-                thinking_level=None,
+                max_tokens=None,
             )
 
     @pytest.mark.asyncio
@@ -500,7 +479,7 @@ Multiple transaction queries deadlock on shared index.
                 base_url="https://api.openai.com/v1",
                 system_prompt=None,
                 timeout=45.0,
-                thinking_level=None,
+                max_tokens=None,
             )
 
     @pytest.mark.asyncio
@@ -534,7 +513,6 @@ Multiple transaction queries deadlock on shared index.
                 prompt=prompt_sent,
                 system_prompt=None,
                 timeout=45.0,
-                thinking_level=None,
             )
 
     @pytest.mark.asyncio
@@ -542,7 +520,7 @@ Multiple transaction queries deadlock on shared index.
         massive_logs_text = ("Log line with data: " + ("X" * 150) + "\n") * 700
         assert len(massive_logs_text) > 100_000
 
-        with patch("app.services.ai_engine.call_gemini", new_callable=AsyncMock) as mock_dispatch:
+        with patch("app.services.ai_engine.call_openai", new_callable=AsyncMock) as mock_dispatch:
             mock_dispatch.return_value = (
                 "## Summary\nTruncated summary\n\n## Root Cause\nTruncated cause\n\n## Actionable Remediation\nTruncated fix",
                 100,
@@ -569,33 +547,24 @@ Multiple transaction queries deadlock on shared index.
             assert len(call_prompt) <= 105_000
 
     @pytest.mark.asyncio
-    async def test_dispatch_gemini_error_logging_concise_warning(self, monkeypatch):
-        mock_generate = AsyncMock(side_effect=Exception("API quota exceeded for project 12345"))
-        with patch("app.services.ai_engine.genai") as mock_genai, \
+    async def test_provider_error_logging_concise_warning(self, monkeypatch):
+        mock_create = AsyncMock(side_effect=Exception("API quota exceeded for project 12345"))
+        with patch("app.services.ai_engine.AsyncOpenAI") as mock_openai_cls, \
              patch("app.services.ai_engine.logger.warning") as mock_warn:
-            mock_client_instance = MagicMock()
-            mock_client_instance.aio.models.generate_content = mock_generate
-            mock_genai.Client.return_value = mock_client_instance
+            mock_openai_cls.return_value.chat.completions.create = mock_create
+            mock_openai_cls.return_value.close = AsyncMock()
 
             # 1. In production, suppress stack trace
             monkeypatch.delenv("DEBUG", raising=False)
             monkeypatch.delenv("ENVIRONMENT", raising=False)
             with pytest.raises(RuntimeError):
-                await ai_engine.call_gemini(
-                    api_key="test-key",
-                    model="gemini-3.7-flash",
-                    prompt="test prompt",
-                )
+                await ai_engine.call_openai(api_key="test-key", model="gemini-3.7-flash", prompt="test prompt")
             mock_warn.assert_called_with("AI analysis request failed: API quota exceeded for project 12345")
 
             # 2. In development (DEBUG=True), include stack trace
             monkeypatch.setenv("DEBUG", "True")
             with pytest.raises(RuntimeError):
-                await ai_engine.call_gemini(
-                    api_key="test-key",
-                    model="gemini-3.7-flash",
-                    prompt="test prompt",
-                )
+                await ai_engine.call_openai(api_key="test-key", model="gemini-3.7-flash", prompt="test prompt")
             mock_warn.assert_called_with("AI analysis request failed: API quota exceeded for project 12345", exc_info=True)
 
     def test_build_analysis_prompt_redacts_secrets_in_user_context_and_host_notes(self):
@@ -617,7 +586,7 @@ Multiple transaction queries deadlock on shared index.
 
     @pytest.mark.asyncio
     async def test_execute_ai_analysis_redacts_prompt_override_user_context_and_host_notes(self):
-        with patch("app.services.ai_engine.call_gemini", new_callable=AsyncMock) as mock_dispatch:
+        with patch("app.services.ai_engine.call_openai", new_callable=AsyncMock) as mock_dispatch:
             mock_dispatch.return_value = ("Summary", 50, 20, 0, 70)
 
             # Test prompt_override scrubbing
@@ -656,27 +625,6 @@ Multiple transaction queries deadlock on shared index.
             assert "supersecretpass999" not in sent_prompt
             assert "token=[REDACTED]" in sent_prompt
             assert "password=[REDACTED]" in sent_prompt
-
-    @pytest.mark.asyncio
-    async def test_call_gemini_timeout_raises_timeout_error(self):
-        async def slow_generate(*args, **kwargs):
-            await asyncio.sleep(0.5)
-            mock_resp = MagicMock()
-            mock_resp.text = "Slow response"
-            return mock_resp
-
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            mock_client_instance = MagicMock()
-            mock_client_instance.aio.models.generate_content = slow_generate
-            mock_genai.Client.return_value = mock_client_instance
-
-            with pytest.raises(asyncio.TimeoutError):
-                await ai_engine.call_gemini(
-                    api_key="test-key",
-                    model="gemini-3.7-flash",
-                    prompt="test prompt",
-                    timeout=0.02,
-                )
 
     @pytest.mark.asyncio
     async def test_call_openai_timeout_raises_timeout_error(self):
@@ -729,7 +677,7 @@ Multiple transaction queries deadlock on shared index.
                 base_url="http://localhost:11434/v1",
                 system_prompt=None,
                 timeout=DEFAULT_AI_TIMEOUT,
-                thinking_level=None,
+                max_tokens=None,
             )
 
 
@@ -1376,7 +1324,6 @@ class TestPartialProviderSave:
             "ai_providers_config": {"anthropic": {
                 "ai_api_key": "sk-ant-" + "kept-key",
                 "ai_model": "claude-x",
-                "ai_fallback_models": "claude-y, claude-z",
                 "ai_base_url": "https://llm.example.com/v1",
             }},
         })
@@ -1389,7 +1336,7 @@ class TestPartialProviderSave:
         assert res.status_code == 200
         rows = TestUnknownProviderRefused._ai_rows(tmp_path)
         assert rows["ai_model_anthropic"] == "claude-w"
-        for key in ("ai_api_key_anthropic", "ai_fallback_models_anthropic", "ai_base_url_anthropic"):
+        for key in ("ai_api_key_anthropic", "ai_base_url_anthropic"):
             assert rows[key] == before[key], key
         assert decrypt_value(rows["ai_api_key_anthropic"]) == "sk-ant-kept-key"
 
@@ -1568,7 +1515,7 @@ class TestDefaultModelFallback:
     @pytest.mark.asyncio
     async def test_execute_ai_analysis_fallback_when_model_is_none(self):
         """execute_ai_analysis falls back to DEFAULT_AI_MODEL when model is None or empty."""
-        with patch("app.services.ai_engine.call_gemini", new_callable=AsyncMock) as mock_dispatch:
+        with patch("app.services.ai_engine.call_openai", new_callable=AsyncMock) as mock_dispatch:
             mock_dispatch.return_value = ("Summary", 10, 10, 0, 20)
             await ai_engine.execute_ai_analysis(
                 provider="gemini",
@@ -1648,315 +1595,52 @@ class TestDefaultModelFallback:
 
 
 # ===================================================================
-# 7. Fast Failover and Multi-Model Fallback Chain
+# 7. One model per request
 # ===================================================================
 
-class TestAiFastFailoverAndFallback:
+class TestAiOneModelPerRequest:
 
     @pytest.mark.asyncio
-    async def test_execute_ai_analysis_failover_on_503(self):
-        """Primary model failing with 503 fails over to the configured fallback model."""
+    async def test_an_overloaded_model_fails_without_another_try(self, populated_db, auth_client):
         calls = []
 
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=60.0, **kwargs):
-            calls.append(model)
-            if model == "gemini-3.7-flash":
-                raise ai_engine.AiServiceUnavailableError("Model is overloaded", code=503)
-            return (
-                "## Summary\nFallback summary\n\n## Root Cause\nFallback cause\n\n## Actionable Remediation\nFallback fix",
-                110,
-                45,
-                0,
-                155,
-            )
+        async def fake_dispatch(**kwargs):
+            calls.append(kwargs["model"])
+            raise ai_engine.AiServiceUnavailableError("Model is overloaded", code=503)
 
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="gemini",
-                model="gemini-3.7-flash",
-                api_key="key",
-                base_url=None,
-                source_alias="router",
-                app_name="app",
-                redacted_logs="logs",
-                log_count=1,
-                fallback_models=["gemini-2.5-flash"],
-            )
-            summary, model_used, fallback_attempts = res.summary, res.model_used, res.fallback_attempts
-            assert model_used == "gemini-2.5-flash"
-            assert summary == "Fallback summary"
-            assert calls == ["gemini-3.7-flash", "gemini-2.5-flash"]
-            assert len(fallback_attempts) == 1
-            assert "gemini-3.7-flash failed" in fallback_attempts[0]
+        with patch("app.services.ai_engine.call_openai", side_effect=fake_dispatch):
+            res = await auth_client.post("/api/ai/diagnose", json={"log_ids": [1, 2]})
+        assert res.status_code == 502
+        assert "overloaded" in res.json()["detail"]
+        assert calls == ["gemini-3.7-flash"]
 
     @pytest.mark.asyncio
-    async def test_execute_ai_analysis_failover_on_timeout(self):
-        """Primary model timing out fails over to the configured fallback model."""
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=DEFAULT_AI_TIMEOUT, **kwargs):
-            calls.append(model)
-            if model == "gemini-3.7-flash":
-                raise asyncio.TimeoutError()
-            return (
-                "## Summary\nTimeout fallback summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix",
-                90,
-                30,
-                0,
-                120,
-            )
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="gemini",
-                model="gemini-3.7-flash",
-                api_key="key",
-                base_url=None,
-                source_alias="router",
-                app_name="app",
-                redacted_logs="logs",
-                log_count=1,
-                fallback_models=["gemini-2.5-flash"],
-            )
-            summary, model_used, fallback_attempts = res.summary, res.model_used, res.fallback_attempts
-            assert model_used == "gemini-2.5-flash"
-            assert summary == "Timeout fallback summary"
-            assert calls == ["gemini-3.7-flash", "gemini-2.5-flash"]
-            assert len(fallback_attempts) == 1
-            assert fallback_attempts[0] == "gemini-3.7-flash failed: Request timed out"
-
-    @pytest.mark.asyncio
-    async def test_execute_ai_analysis_failover_on_504_deadline_exceeded(self):
-        """Primary model failing with 504 DEADLINE_EXCEEDED fails over to the configured fallback model."""
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=DEFAULT_AI_TIMEOUT, **kwargs):
-            calls.append(model)
-            if model == "gemini-3.8-flash":
-                raise ai_engine.AiServiceUnavailableError(
-                    "Gemini API error: 504 DEADLINE_EXCEEDED. {'error': {'code': 504, 'message': 'Deadline expired before operation could complete.'}}",
-                    code=504,
-                )
-            return (
-                "## Summary\n504 fallback summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix",
-                95,
-                35,
-                0,
-                130,
-            )
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="gemini",
-                model="gemini-3.8-flash",
-                api_key="key",
-                base_url=None,
-                source_alias="router",
-                app_name="app",
-                redacted_logs="logs",
-                log_count=1,
-                fallback_models=["gemini-3.7-flash"],
-            )
-            summary, model_used, fallback_attempts = res.summary, res.model_used, res.fallback_attempts
-            assert model_used == "gemini-3.7-flash"
-            assert summary == "504 fallback summary"
-            assert calls == ["gemini-3.8-flash", "gemini-3.7-flash"]
-            assert len(fallback_attempts) == 1
-            assert "gemini-3.8-flash failed" in fallback_attempts[0]
-            assert "504" in fallback_attempts[0]
-
-    @pytest.mark.asyncio
-    async def test_execute_ai_analysis_failover_on_404_not_found(self):
-        """Primary model not found (404) fails over to the configured fallback model."""
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=DEFAULT_AI_TIMEOUT, **kwargs):
-            calls.append(model)
-            if model == "nonexistent-model":
-                raise ai_engine.AiServiceUnavailableError(
-                    "Gemini API error: 404 NOT_FOUND. models/nonexistent-model is not found.",
-                    code=404,
-                )
-            return (
-                "## Summary\n404 fallback summary\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix",
-                90,
-                30,
-                0,
-                120,
-            )
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="gemini",
-                model="nonexistent-model",
-                api_key="key",
-                base_url=None,
-                source_alias="router",
-                app_name="app",
-                redacted_logs="logs",
-                log_count=1,
-                fallback_models=["gemini-3.7-flash"],
-            )
-            summary, model_used, fallback_attempts = res.summary, res.model_used, res.fallback_attempts
-            assert model_used == "gemini-3.7-flash"
-            assert summary == "404 fallback summary"
-            assert calls == ["nonexistent-model", "gemini-3.7-flash"]
-            assert len(fallback_attempts) == 1
-            assert "nonexistent-model failed" in fallback_attempts[0]
-            assert "404" in fallback_attempts[0]
-
-    @pytest.mark.asyncio
-    async def test_execute_ai_analysis_no_failover_on_client_error(self):
-        """Non-retryable client errors (e.g. invalid auth) do NOT trigger fallback."""
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=60.0, **kwargs):
-            calls.append(model)
-            raise ValueError("Invalid API key provided")
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            with pytest.raises(ValueError) as exc:
-                await ai_engine.execute_ai_analysis(
-                    provider="gemini",
-                    model="gemini-3.7-flash",
-                    api_key="bad-key",
-                    base_url=None,
-                    source_alias="router",
-                    app_name="app",
-                    redacted_logs="logs",
-                    log_count=1,
-                    fallback_models=["gemini-2.5-flash"],
-                )
-            assert "Invalid API key" in str(exc.value)
-            assert calls == ["gemini-3.7-flash"]
-
-    @pytest.mark.asyncio
-    async def test_execute_ai_analysis_all_fallbacks_fail(self):
-        """When all models in chain fail with 503, the final exception is raised."""
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=60.0, **kwargs):
-            calls.append(model)
-            raise ai_engine.AiServiceUnavailableError(f"{model} overloaded", code=503)
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            with pytest.raises(ai_engine.AiServiceUnavailableError):
-                await ai_engine.execute_ai_analysis(
-                    provider="gemini",
-                    model="gemini-3.7-flash",
-                    api_key="key",
-                    base_url=None,
-                    source_alias="router",
-                    app_name="app",
-                    redacted_logs="logs",
-                    log_count=1,
-                    fallback_models=["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-                )
-            assert calls == ["gemini-3.7-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-
-    @pytest.mark.asyncio
-    async def test_diagnose_endpoint_with_fallback_success_and_audit(self, populated_db, auth_client):
-        """Diagnose endpoint correctly invokes fallback model, reports fallback in response, and logs used model in audit table."""
-        # Configure fallback models in system settings
-        conn = sqlite3.connect(populated_db)
-        conn.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_fallback_models', 'gemini-2.5-flash', datetime('now'), 0)"
-        )
-        conn.commit()
-        conn.close()
-
-        mock_fallback_response = (
-            "## Summary\nFallback analysis succeeded.\n\n"
-            "## Root Cause\nDNS server connection issue.\n\n"
-            "## Actionable Remediation\nCheck network routing."
-        )
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=60.0, **kwargs):
-            if model == "gemini-3.7-flash":
-                raise ai_engine.AiServiceUnavailableError("Model 3.7 overloaded", code=503)
-            return (
-                mock_fallback_response,
-                150,
-                55,
-                0,
-                205,
-            )
-
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
-            res = await auth_client.post(
-                "/api/ai/diagnose",
-                json={"log_ids": [1, 2]},
-            )
-            assert res.status_code == 200
-            data = res.json()
-            assert data["summary"] == "Fallback analysis succeeded."
-            assert data["model_used"] == "gemini-2.5-flash"
-            assert data["fallback_used"] is True
-            assert len(data["fallback_attempts"]) == 1
-            assert "gemini-3.7-flash failed" in data["fallback_attempts"][0]
-
-            audit_id = data["audit_id"]
-            assert audit_id is not None
-
-            # Verify that ai_audit_log accurately recorded the fallback model
-            conn = sqlite3.connect(populated_db)
-            cur = conn.cursor()
-            cur.execute("SELECT model FROM ai_audit_log WHERE id = ?", (audit_id,))
-            row = cur.fetchone()
-            conn.close()
-            assert row is not None
-            assert row[0] == "gemini-2.5-flash"
-
-    @pytest.mark.asyncio
-    async def test_settings_ai_fallback_models_crud(self, populated_db, auth_client):
-        """Settings endpoint successfully reads and updates ai_fallback_models."""
-        get_res = await auth_client.get("/api/settings")
-        assert get_res.status_code == 200
-        assert "ai_fallback_models" in get_res.json()
-        assert get_res.json()["ai_fallback_models"] == ""
-
-        # Update fallback models
-        update_res = await auth_client.post(
-            "/api/settings",
-            json={"ai_fallback_models": "gemini-2.5-flash, gemini-2.5-flash-lite"},
-        )
-        assert update_res.status_code == 200
-        assert update_res.json()["status"] == "ok"
-
-        # Read back
-        get_res2 = await auth_client.get("/api/settings")
-        assert get_res2.status_code == 200
-        assert get_res2.json()["ai_fallback_models"] == "gemini-2.5-flash, gemini-2.5-flash-lite"
-
-    @pytest.mark.asyncio
-    async def test_preview_returns_configured_fallback_models(self, populated_db, auth_client):
-        """Preview endpoint returns configured fallback_models from settings."""
-        # Configure fallback models in settings
-        await auth_client.post(
-            "/api/settings",
-            json={"ai_fallback_models": "gemini-2.5-flash, gemini-2.5-flash-lite"},
-        )
-
-        res = await auth_client.post(
-            "/api/ai/preview",
-            json={"log_ids": [1, 2]},
-        )
+    async def test_fallback_models_from_older_clients_are_ignored(self, populated_db, auth_client):
+        res = await auth_client.post("/api/settings", json={"ai_fallback_models": "gemini-2.5-flash", "ai_thinking_level": "high"})
         assert res.status_code == 200
-        data = res.json()
-        assert "fallback_models" in data
-        assert data["fallback_models"] == ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        conn = sqlite3.connect(populated_db)
+        stored = {row[0] for row in conn.execute("SELECT key FROM system_settings")}
+        conn.close()
+        assert not any(key.startswith(("ai_fallback_models", "ai_thinking")) for key in stored)
+        settings = (await auth_client.get("/api/settings")).json()
+        assert "ai_fallback_models" not in settings and "ai_thinking_level" not in settings
+
+        calls = []
+
+        async def fake_dispatch(**kwargs):
+            calls.append(kwargs["model"])
+            return ("## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF", 10, 5, 0, 15)
+
+        with patch("app.services.ai_engine.call_openai", side_effect=fake_dispatch):
+            res = await auth_client.post("/api/ai/diagnose", json={"log_ids": [1], "fallback_models": ["other-model"]})
+        assert res.status_code == 200
+        assert calls == ["gemini-3.7-flash"]
+        assert "fallback_used" not in res.json() and "fallback_attempts" not in res.json()
 
     @pytest.mark.asyncio
     async def test_diagnose_logs_stream_sse_events(self, populated_db, auth_client):
-        """Streaming diagnose endpoint emits SSE events for init, calling, failover, and complete."""
-        await auth_client.post(
-            "/api/settings",
-            json={"ai_fallback_models": "gemini-2.5-flash"},
-        )
-
-        async def fake_dispatch(api_key, model, prompt, system_prompt=None, timeout=60.0, **kwargs):
-            if model == "gemini-3.7-flash":
-                raise ai_engine.AiServiceUnavailableError("503 Model Overloaded", code=503)
+        """Streaming diagnose endpoint emits SSE events for init, calling and complete."""
+        async def fake_dispatch(**kwargs):
             return (
                 "## Summary\nStreamed summary\n\n## Root Cause\nStreamed cause\n\n## Actionable Remediation\nStreamed fix",
                 120,
@@ -1965,7 +1649,7 @@ class TestAiFastFailoverAndFallback:
                 155,
             )
 
-        with patch("app.services.ai_engine.call_gemini", side_effect=fake_dispatch):
+        with patch("app.services.ai_engine.call_openai", side_effect=fake_dispatch):
             res = await auth_client.post(
                 "/api/ai/diagnose/stream",
                 json={"log_ids": [1, 2]},
@@ -1973,22 +1657,12 @@ class TestAiFastFailoverAndFallback:
             assert res.status_code == 200
             assert "text/event-stream" in res.headers["content-type"]
 
-            # Parse SSE lines
-            lines = res.text.strip().split("\n\n")
-            events = []
-            for line in lines:
-                if line.startswith("data: "):
-                    events.append(json.loads(line[6:]))
-
-            stages = [e.get("stage") for e in events]
-            assert "init" in stages
-            assert "calling" in stages
-            assert "failover" in stages
-            assert "complete" in stages
-
-            complete_event = next(e for e in events if e.get("stage") == "complete")
-            assert complete_event["result"]["model_used"] == "gemini-2.5-flash"
-            assert complete_event["result"]["fallback_used"] is True
+            events = _parse_sse(res.text)
+            assert [e.get("stage") for e in events] == ["init", "calling", "complete"]
+            assert "fallback_models" not in events[0]
+            complete_event = events[-1]
+            assert complete_event["result"]["model_used"] == "gemini-3.7-flash"
+            assert complete_event["result"]["summary"] == "Streamed summary"
 
 
 class TestAiModelDiscovery:
@@ -1996,52 +1670,28 @@ class TestAiModelDiscovery:
 
     @pytest.mark.asyncio
     async def test_fetch_available_models_gemini_success(self):
-        """Discovers Gemini text models, filters out embeddings/imagen, and flags thinking support."""
-        class MockModel:
-            def __init__(self, name, display_name, supported_actions=None):
-                self.name = name
-                self.display_name = display_name
-                self.description = "A model"
-                self.supported_actions = supported_actions or ["generateContent"]
-
-        class AsyncIterator:
-            def __init__(self, items):
-                self.items = items
-            def __aiter__(self):
-                self._iter = iter(self.items)
-                return self
-            async def __anext__(self):
-                try:
-                    return next(self._iter)
-                except StopIteration:
-                    raise StopAsyncIteration
+        """Lists Gemini's text models from its OpenAI-compatible address, without the models/ prefix."""
+        from types import SimpleNamespace
 
         mock_models = [
-            MockModel("models/gemini-3.7-flash", "Gemini 3.7 Flash"),
-            MockModel("models/gemini-2.5-flash", "Gemini 2.5 Flash"),
-            MockModel("models/gemini-2.5-computer-use-preview-10-2025", "Gemini 2.5 Computer Use"),
-            MockModel("models/text-embedding-004", "Text Embedding", supported_actions=["embedContent"]),
-            MockModel("models/imagen-3.0-generate-002", "Imagen 3", supported_actions=["imageGeneration"]),
+            SimpleNamespace(id="models/gemini-3.7-flash"),
+            SimpleNamespace(id="models/gemini-2.5-flash"),
+            SimpleNamespace(id="models/gemini-2.5-computer-use-preview-10-2025"),
+            SimpleNamespace(id="models/text-embedding-004"),
+            SimpleNamespace(id="models/imagen-3.0-generate-002"),
+            SimpleNamespace(id="models/gemma-4-27b-it"),
+            SimpleNamespace(id="models/gemini-3.8-live"),
         ]
-
         mock_client = MagicMock()
-        mock_client.aio.models.list = AsyncMock(return_value=AsyncIterator(mock_models))
+        mock_client.close = AsyncMock()
+        mock_client.models.list = MagicMock(return_value=_aiter(mock_models))
 
-        with patch("app.services.ai_engine.genai.Client", return_value=mock_client):
+        with patch("app.services.ai_engine.AsyncOpenAI", return_value=mock_client) as mock_cls:
             models = await ai_engine.fetch_available_models("gemini", api_key="test-gemini-key")
 
-            model_ids = [m["id"] for m in models]
-            assert "gemini-3.7-flash" in model_ids
-            assert "gemini-2.5-flash" in model_ids
-            assert "gemini-2.5-computer-use-preview-10-2025" not in model_ids
-            assert "text-embedding-004" not in model_ids
-            assert "imagen-3.0-generate-002" not in model_ids
-
-            m_37 = next(m for m in models if m["id"] == "gemini-3.7-flash")
-            assert m_37["supports_thinking"] is True
-
-            m_25 = next(m for m in models if m["id"] == "gemini-2.5-flash")
-            assert m_25["supports_thinking"] is True
+        assert [m["id"] for m in models] == ["gemini-3.7-flash", "gemini-2.5-flash"]
+        assert models[0] == {"id": "gemini-3.7-flash", "name": "gemini-3.7-flash", "description": None, "is_deprecated": False}
+        assert mock_cls.call_args.kwargs["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
 
     @pytest.mark.asyncio
     async def test_fetch_available_models_openai_success(self):
@@ -2088,12 +1738,6 @@ class TestAiModelDiscovery:
             assert "gpt-3.5-turbo-0125" not in model_ids
             assert "text-embedding-3-small" not in model_ids
             assert "whisper-1" not in model_ids
-
-            o3 = next(m for m in models if m["id"] == "o3-mini")
-            assert o3["supports_thinking"] is True
-
-            gpt4 = next(m for m in models if m["id"] == "gpt-4o")
-            assert gpt4["supports_thinking"] is False
 
     @pytest.mark.asyncio
     async def test_fetch_available_models_openai_compatible_filters_non_text(self):
@@ -2172,12 +1816,7 @@ class TestAiModelDiscovery:
             assert "claude-sonnet-4-6" in model_ids
             assert "claude-3-5-haiku-20241022" in model_ids
             assert "claude-transcribe" not in model_ids
-
-            sonnet = next(m for m in models if m["id"] == "claude-sonnet-4-6")
-            assert sonnet["supports_thinking"] is True
-
-            haiku = next(m for m in models if m["id"] == "claude-3-5-haiku-20241022")
-            assert haiku["supports_thinking"] is False
+            assert next(m for m in models if m["id"] == "claude-sonnet-4-6")["name"] == "Claude Sonnet 4.6"
 
     def test_is_text_generation_model_classification(self):
         """Verifies text vs non-text model detection."""
@@ -2234,8 +1873,8 @@ class TestAiModelDiscovery:
         assert save_res.status_code == 200
 
         mock_discovered = [
-            {"id": "gemini-3.7-flash", "name": "Gemini 3.7 Flash", "description": "Fast", "supports_thinking": True, "is_deprecated": False},
-            {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash", "description": "Fast", "supports_thinking": True, "is_deprecated": False},
+            {"id": "gemini-3.7-flash", "name": "Gemini 3.7 Flash", "description": None, "is_deprecated": False},
+            {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash", "description": None, "is_deprecated": False},
         ]
 
         with patch("app.api.ai.fetch_available_models", new_callable=AsyncMock) as mock_fetch:
@@ -2273,6 +1912,24 @@ class TestAiModelDiscovery:
             assert res_get_param.status_code == 200
             assert res_get_param.json()["is_live"] is False
             assert mock_fetch.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_a_model_list_stored_by_an_older_version_still_reads(self, populated_db, auth_client):
+        old_entry = {
+            "id": "google/gemini-3.7-flash", "name": "Gemini 3.7 Flash", "description": None,
+            "supports_thinking": True, "is_deprecated": False, "context_length": 1048576,
+            "prompt_price": 0.3, "completion_price": 2.5,
+            "params": {"supports_reasoning": True, "reasoning_efforts": ["low", "high"]},
+        }
+        conn = sqlite3.connect(populated_db)
+        conn.execute("INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_api_key_openrouter', ?, datetime('now'), 1)", (encrypt_value("or-key"),))
+        conn.execute("INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_models_cache_openrouter', ?, datetime('now'), 0)", (json.dumps([old_entry]),))
+        conn.commit()
+        conn.close()
+
+        res = await auth_client.get("/api/ai/models?provider=openrouter")
+        assert res.status_code == 200
+        assert res.json()["models"] == [{"id": "google/gemini-3.7-flash", "name": "Gemini 3.7 Flash", "description": None, "is_deprecated": False}]
 
 
 # ===================================================================
@@ -2608,7 +2265,6 @@ class TestAiProviderStateAndKeyManagement:
                 "ai_provider": "gemini",
                 "ai_api_key": "gemini-test-secret-key-12345",
                 "ai_model": "gemini-2.5-flash",
-                "ai_fallback_models": "gemini-2.0-flash",
             },
         )
         assert res1.status_code == 200
@@ -2621,7 +2277,6 @@ class TestAiProviderStateAndKeyManagement:
         gemini_cfg = data1["ai_providers_config"]["gemini"]
         assert gemini_cfg["has_api_key"] is True
         assert gemini_cfg["ai_model"] == "gemini-2.5-flash"
-        assert gemini_cfg["ai_fallback_models"] == "gemini-2.0-flash"
 
         # OpenAI should not have an API key configured
         openai_cfg = data1["ai_providers_config"]["openai"]
@@ -2634,7 +2289,6 @@ class TestAiProviderStateAndKeyManagement:
                 "ai_provider": "openai",
                 "ai_api_key": "openai-test-secret-key-67890",
                 "ai_model": "gpt-4o",
-                "ai_fallback_models": "gpt-4o-mini",
             },
         )
         assert res2.status_code == 200
@@ -2648,7 +2302,6 @@ class TestAiProviderStateAndKeyManagement:
         # Gemini settings should remain preserved in storage
         assert data2["ai_providers_config"]["gemini"]["has_api_key"] is True
         assert data2["ai_providers_config"]["gemini"]["ai_model"] == "gemini-2.5-flash"
-        assert data2["ai_providers_config"]["gemini"]["ai_fallback_models"] == "gemini-2.0-flash"
 
         # 3. Switch back to Gemini without sending key or model
         res3 = await auth_client.post(
@@ -2752,7 +2405,7 @@ def audit_id(populated_db) -> int:
 
 
 def _follow_up_result(reply: str = "Run `dig @1.1.1.1 example.com` to test.", model: str = "gemini-3.7-flash"):
-    return (reply, 400, 60, 0, 460, model, [])
+    return (reply, 400, 60, 0, 460, model)
 
 
 async def _aiter(items):
@@ -2780,7 +2433,7 @@ class TestAiFollowUpEngine:
             await kwargs["on_delta"]("53.")
             return ("Port 53.", 300, 5, 0, 305)
 
-        with patch("app.services.ai_engine.dispatch_multi_turn_gemini", side_effect=fake_dispatch) as mock_dispatch:
+        with patch("app.services.ai_engine.dispatch_multi_turn_openai", side_effect=fake_dispatch) as mock_dispatch:
             res = await ai_engine.execute_ai_follow_up(
                 provider="gemini",
                 model="gemini-3.7-flash",
@@ -2790,7 +2443,7 @@ class TestAiFollowUpEngine:
                 on_progress=events.append,
             )
 
-        assert res == ("Port 53.", 300, 5, 0, 305, "gemini-3.7-flash", [])
+        assert res == ("Port 53.", 300, 5, 0, 305, "gemini-3.7-flash")
         kwargs = mock_dispatch.call_args.kwargs
         assert kwargs["messages"] == messages
         assert kwargs["system_prompt"] == ai_engine.FOLLOW_UP_SYSTEM_PROMPT
@@ -2799,31 +2452,25 @@ class TestAiFollowUpEngine:
         assert [e["content"] for e in events if e["stage"] == "delta"] == ["Port ", "53."]
 
     @pytest.mark.asyncio
-    async def test_follow_up_fails_over_to_fallback_model(self):
-        events: list[dict] = []
+    async def test_follow_up_overload_fails_without_another_try(self):
         with patch(
             "app.services.ai_engine.dispatch_multi_turn_openai",
             new_callable=AsyncMock,
-            side_effect=[ai_engine.AiServiceUnavailableError("503 overloaded"), ("Answer", 10, 2, 0, 12)],
+            side_effect=ai_engine.AiServiceUnavailableError("503 overloaded"),
         ) as mock_dispatch:
-            res = await ai_engine.execute_ai_follow_up(
-                provider="openai",
-                model="gpt-primary",
-                api_key="key",
-                base_url="http://local/v1",
-                messages=[{"role": "user", "content": "q"}],
-                fallback_models=["gpt-fallback"],
-                on_progress=events.append,
-            )
-
-        assert res[5] == "gpt-fallback"
-        assert res[6] == ["gpt-primary failed: 503 overloaded"]
-        assert [c.kwargs["model"] for c in mock_dispatch.call_args_list] == ["gpt-primary", "gpt-fallback"]
+            with pytest.raises(ai_engine.AiServiceUnavailableError, match="overloaded"):
+                await ai_engine.execute_ai_follow_up(
+                    provider="openai",
+                    model="gpt-primary",
+                    api_key="key",
+                    base_url="http://local/v1",
+                    messages=[{"role": "user", "content": "q"}],
+                )
+        assert mock_dispatch.call_count == 1
         assert mock_dispatch.call_args.kwargs["base_url"] == "http://local/v1"
-        assert [e["stage"] for e in events] == ["calling", "failover", "calling"]
 
     @pytest.mark.asyncio
-    async def test_follow_up_non_retryable_error_does_not_fail_over(self):
+    async def test_follow_up_error_is_raised(self):
         with patch(
             "app.services.ai_engine.dispatch_multi_turn_anthropic",
             new_callable=AsyncMock,
@@ -2836,26 +2483,8 @@ class TestAiFollowUpEngine:
                     api_key="key",
                     base_url=None,
                     messages=[{"role": "user", "content": "q"}],
-                    fallback_models=["claude-b"],
                 )
         assert mock_dispatch.call_count == 1
-
-    @pytest.mark.asyncio
-    async def test_follow_up_all_models_fail_reports_chain(self):
-        with patch(
-            "app.services.ai_engine.dispatch_multi_turn_gemini",
-            new_callable=AsyncMock,
-            side_effect=TimeoutError("Request timed out"),
-        ):
-            with pytest.raises(ai_engine.AiServiceUnavailableError, match="All 2 models failed"):
-                await ai_engine.execute_ai_follow_up(
-                    provider="gemini",
-                    model="m1",
-                    api_key="key",
-                    base_url=None,
-                    messages=[{"role": "user", "content": "q"}],
-                    fallback_models=["m2"],
-                )
 
     @pytest.mark.asyncio
     async def test_follow_up_unsupported_provider(self):
@@ -2867,59 +2496,6 @@ class TestAiFollowUpEngine:
                 base_url=None,
                 messages=[{"role": "user", "content": "q"}],
             )
-
-    @pytest.mark.asyncio
-    async def test_dispatch_multi_turn_gemini_maps_roles_and_tokens(self):
-        usage = MagicMock(prompt_token_count=500, candidates_token_count=40, thoughts_token_count=12, total_token_count=552)
-        chunks = [MagicMock(text="Use ", usage_metadata=None), MagicMock(text="dig.", usage_metadata=usage)]
-        deltas: list[str] = []
-
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            client = MagicMock()
-            client.aio.models.generate_content_stream = AsyncMock(return_value=_aiter(chunks))
-            mock_genai.Client.return_value = client
-
-            res = await ai_engine.dispatch_multi_turn_gemini(
-                api_key="key",
-                model="gemini-3.7-flash",
-                messages=[
-                    {"role": "user", "content": "logs"},
-                    {"role": "assistant", "content": "diagnosis"},
-                    {"role": "user", "content": "question"},
-                ],
-                system_prompt=ai_engine.FOLLOW_UP_SYSTEM_PROMPT,
-                on_delta=deltas.append,
-            )
-
-        assert res == ("Use dig.", 500, 40, 12, 552)
-        assert deltas == ["Use ", "dig."]
-        contents = client.aio.models.generate_content_stream.call_args.kwargs["contents"]
-        assert [c.role for c in contents] == ["user", "model", "user"]
-        assert [c.parts[0].text for c in contents] == ["logs", "diagnosis", "question"]
-
-    @pytest.mark.asyncio
-    async def test_dispatch_multi_turn_gemini_requires_api_key(self):
-        with pytest.raises(ValueError, match="API key is not configured"):
-            await ai_engine.dispatch_multi_turn_gemini(
-                api_key="",
-                model="m",
-                messages=[{"role": "user", "content": "q"}],
-                system_prompt="s",
-            )
-
-    @pytest.mark.asyncio
-    async def test_dispatch_multi_turn_gemini_empty_reply_raises(self):
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            client = MagicMock()
-            client.aio.models.generate_content_stream = AsyncMock(return_value=_aiter([MagicMock(text=None, usage_metadata=None)]))
-            mock_genai.Client.return_value = client
-            with pytest.raises(RuntimeError, match="empty response"):
-                await ai_engine.dispatch_multi_turn_gemini(
-                    api_key="key",
-                    model="m",
-                    messages=[{"role": "user", "content": "q"}],
-                    system_prompt="s",
-                )
 
     @pytest.mark.asyncio
     async def test_dispatch_multi_turn_openai_streams_with_system_message_and_usage(self):
@@ -2976,7 +2552,7 @@ class TestAiFollowUpEngine:
         deltas: list[str] = []
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             client = MagicMock()
-            client.beta.messages.stream = MagicMock(return_value=FakeStreamManager())
+            client.messages.stream = MagicMock(return_value=FakeStreamManager())
             mock_cls.return_value = client
 
             res = await ai_engine.dispatch_multi_turn_anthropic(
@@ -2987,9 +2563,9 @@ class TestAiFollowUpEngine:
                 on_delta=deltas.append,
             )
 
-        assert res == ("Check the firewall.", 210, 6, 0, 216, "claude-3-5-haiku")
+        assert res == ("Check the firewall.", 210, 6, 0, 216)
         assert deltas == ["Check ", "the firewall."]
-        kwargs = client.beta.messages.stream.call_args.kwargs
+        kwargs = client.messages.stream.call_args.kwargs
         assert kwargs["system"] == "SYS"
         assert [m["role"] for m in kwargs["messages"]] == ["user", "assistant", "user"]
 
@@ -3046,7 +2622,6 @@ class TestAiFollowUpApi:
         assert data1["message"]["content"] == "First answer."
         assert data1["message"]["tokens_used"] == 460
         assert data1["model_used"] == "gemini-3.7-flash"
-        assert data1["fallback_used"] is False
         assert (data1["tokens_in"], data1["tokens_out"], data1["tokens_used"]) == (400, 60, 460)
         assert (data1["turn_count"], data1["max_turns"]) == (1, 10)
         assert res2.json()["turn_count"] == 2
@@ -3081,16 +2656,13 @@ class TestAiFollowUpApi:
             "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_api_key_openai', ?, '2026-08-29T10:00:00Z', 1)",
             (encrypt_value("openai-key-xyz"),),
         )
-        conn.execute(
-            "INSERT INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_fallback_models_openai', 'gpt-4o-mini', '2026-08-29T10:00:00Z', 0)"
-        )
         conn.commit()
         conn.close()
 
         with patch(
             "app.api.ai.execute_ai_follow_up",
             new_callable=AsyncMock,
-            return_value=("Answer", 1, 1, 0, 2, "gpt-4o-mini", ["gpt-4.1 failed: 503"]),
+            return_value=("Answer", 1, 1, 0, 2, "gpt-4.1"),
         ) as mock_exec:
             res = await auth_client.post(
                 f"/api/ai/audit/{audit_id}/follow-up",
@@ -3100,49 +2672,11 @@ class TestAiFollowUpApi:
         assert res.status_code == 200
         kwargs = mock_exec.call_args.kwargs
         assert (kwargs["provider"], kwargs["model"], kwargs["api_key"]) == ("openai", "gpt-4.1", "openai-key-xyz")
-        assert kwargs["fallback_models"] == ["gpt-4o-mini"]
+        assert "fallback_models" not in kwargs
         data = res.json()
-        assert data["fallback_used"] is True
-        assert data["fallback_attempts"] == ["gpt-4.1 failed: 503"]
-        assert data["message"]["model"] == "gpt-4o-mini"
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "requested, expected",
-        [
-            ([" gemini-flash-lite-latest ", "", "gemini-flash-latest"], ["gemini-flash-lite-latest", "gemini-flash-latest"]),
-            ([], []),
-        ],
-    )
-    async def test_follow_up_applies_fallback_models_override(self, audit_id, auth_client, populated_db, requested, expected):
-        conn = sqlite3.connect(populated_db)
-        conn.execute(
-            "INSERT OR REPLACE INTO system_settings (key, value, updated_at, is_encrypted) VALUES ('ai_fallback_models_gemini', 'gemini-flash-latest, gemini-flash-lite-latest', '2026-08-29T10:00:00Z', 0)"
-        )
-        conn.commit()
-        conn.close()
-
-        with patch(
-            "app.api.ai.execute_ai_follow_up",
-            new_callable=AsyncMock,
-            return_value=_follow_up_result(),
-        ) as mock_exec:
-            res = await auth_client.post(
-                f"/api/ai/audit/{audit_id}/follow-up",
-                json={"message": "q", "fallback_models": requested},
-            )
-
-        assert res.status_code == 200
-        assert mock_exec.call_args.kwargs["fallback_models"] == expected
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("fallback_models", [["m"] * 21, ["x" * 256]])
-    async def test_follow_up_rejects_invalid_fallback_models(self, audit_id, auth_client, fallback_models):
-        res = await auth_client.post(
-            f"/api/ai/audit/{audit_id}/follow-up",
-            json={"message": "q", "fallback_models": fallback_models},
-        )
-        assert res.status_code == 422
+        assert data["model_used"] == "gpt-4.1"
+        assert "fallback_used" not in data and "fallback_attempts" not in data
+        assert data["message"]["model"] == "gpt-4.1"
 
     @pytest.mark.asyncio
     async def test_follow_up_turn_limit(self, audit_id, auth_client, populated_db):
@@ -3313,16 +2847,16 @@ class TestAiProviderDispatch:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "provider, dispatch_name",
+        "provider, dispatch_name, max_tokens",
         [
-            ("gemini", "call_gemini"),
-            ("openai", "call_openai"),
-            ("openai_compatible", "call_openai"),
-            ("anthropic", "call_anthropic"),
-            ("openrouter", "call_openai"),
+            ("gemini", "call_openai", None),
+            ("openai", "call_openai", None),
+            ("openai_compatible", "call_openai", None),
+            ("openrouter", "call_openai", 16_000),
+            ("anthropic", "call_anthropic", None),
         ],
     )
-    async def test_every_provider_receives_the_thinking_level(self, provider, dispatch_name):
+    async def test_each_provider_goes_to_its_client(self, provider, dispatch_name, max_tokens):
         with patch(f"app.services.ai_engine.{dispatch_name}", new_callable=AsyncMock) as mock_dispatch:
             mock_dispatch.return_value = (_STRUCTURED_REPLY, 10, 5, 0, 15)
             await ai_engine.execute_ai_analysis(
@@ -3334,28 +2868,13 @@ class TestAiProviderDispatch:
                 app_name="app",
                 redacted_logs="logs",
                 log_count=1,
-                thinking_level="high",
             )
-        assert mock_dispatch.call_args.kwargs["thinking_level"] == "high"
-
-    @pytest.mark.asyncio
-    async def test_only_openai_providers_receive_base_url(self):
-        with patch("app.services.ai_engine.call_gemini", new_callable=AsyncMock) as mock_gemini, \
-             patch("app.services.ai_engine.call_openai", new_callable=AsyncMock) as mock_openai:
-            mock_gemini.return_value = mock_openai.return_value = (_STRUCTURED_REPLY, 10, 5, 0, 15)
-            for provider in ("gemini", "openai_compatible"):
-                await ai_engine.execute_ai_analysis(
-                    provider=provider,
-                    model="m",
-                    api_key="key",
-                    base_url="http://llm.local/v1",
-                    source_alias="router",
-                    app_name="app",
-                    redacted_logs="logs",
-                    log_count=1,
-                )
-        assert "base_url" not in mock_gemini.call_args.kwargs
-        assert mock_openai.call_args.kwargs["base_url"] == "http://llm.local/v1"
+        kwargs = mock_dispatch.call_args.kwargs
+        if dispatch_name == "call_openai":
+            assert kwargs["base_url"] == "http://llm.local/v1"
+            assert kwargs["max_tokens"] == max_tokens
+        else:
+            assert "base_url" not in kwargs and "max_tokens" not in kwargs
 
     @pytest.mark.asyncio
     async def test_unsupported_provider_raises_value_error(self):
@@ -3372,14 +2891,6 @@ class TestAiProviderDispatch:
             )
 
 
-def _gemini_client_mock(mock_genai) -> MagicMock:
-    inst = MagicMock()
-    inst.aio.aclose = AsyncMock()
-    inst.close = MagicMock()
-    mock_genai.Client.return_value = inst
-    return inst
-
-
 def _sdk_client_mock(mock_cls) -> MagicMock:
     inst = MagicMock()
     inst.close = AsyncMock()
@@ -3388,23 +2899,6 @@ def _sdk_client_mock(mock_cls) -> MagicMock:
 
 
 class TestAiClientLifecycle:
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("fail", [False, True])
-    async def test_call_gemini_closes_client(self, fail):
-        response = MagicMock(text=_STRUCTURED_REPLY, usage_metadata=None)
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            inst = _gemini_client_mock(mock_genai)
-            inst.aio.models.generate_content = AsyncMock(
-                side_effect=RuntimeError("boom") if fail else None, return_value=response
-            )
-            if fail:
-                with pytest.raises(RuntimeError):
-                    await ai_engine.call_gemini(api_key="k", model="gemini-3.7-flash", prompt="p")
-            else:
-                await ai_engine.call_gemini(api_key="k", model="gemini-3.7-flash", prompt="p")
-        inst.aio.aclose.assert_awaited_once()
-        inst.close.assert_called_once()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("fail", [False, True])
@@ -3430,7 +2924,7 @@ class TestAiClientLifecycle:
         response = MagicMock(content=[MagicMock(type="text", text=_STRUCTURED_REPLY)], usage=None)
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             inst = _sdk_client_mock(mock_cls)
-            inst.beta.messages.create = AsyncMock(
+            inst.messages.create = AsyncMock(
                 side_effect=RuntimeError("boom") if fail else None, return_value=response
             )
             if fail:
@@ -3443,16 +2937,6 @@ class TestAiClientLifecycle:
     @pytest.mark.asyncio
     async def test_multi_turn_dispatchers_close_clients_on_failure(self):
         messages = [{"role": "user", "content": "q"}]
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            gemini = _gemini_client_mock(mock_genai)
-            gemini.aio.models.generate_content_stream = AsyncMock(side_effect=RuntimeError("boom"))
-            with pytest.raises(RuntimeError):
-                await ai_engine.dispatch_multi_turn_gemini(
-                    api_key="k", model="gemini-3.7-flash", messages=messages, system_prompt="s"
-                )
-        gemini.aio.aclose.assert_awaited_once()
-        gemini.close.assert_called_once()
-
         with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
             openai_inst = _sdk_client_mock(mock_cls)
             openai_inst.chat.completions.create = AsyncMock(side_effect=RuntimeError("boom"))
@@ -3464,7 +2948,7 @@ class TestAiClientLifecycle:
 
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             anthropic_inst = _sdk_client_mock(mock_cls)
-            anthropic_inst.beta.messages.stream = MagicMock(side_effect=RuntimeError("boom"))
+            anthropic_inst.messages.stream = MagicMock(side_effect=RuntimeError("boom"))
             with pytest.raises(RuntimeError):
                 await ai_engine.dispatch_multi_turn_anthropic(
                     api_key="k", model="claude-3-5-haiku-20241022", messages=messages, system_prompt="s"
@@ -3473,14 +2957,7 @@ class TestAiClientLifecycle:
 
     @pytest.mark.asyncio
     async def test_fetch_available_models_closes_clients(self):
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            gemini = _gemini_client_mock(mock_genai)
-            gemini.aio.models.list = AsyncMock(return_value=_aiter([]))
-            await ai_engine.fetch_available_models("gemini", api_key="k")
-        gemini.aio.aclose.assert_awaited_once()
-        gemini.close.assert_called_once()
-
-        for provider in ("openai", "openai_compatible"):
+        for provider in ("gemini", "openai", "openai_compatible", "openrouter"):
             with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
                 openai_inst = _sdk_client_mock(mock_cls)
                 openai_inst.models.list = MagicMock(return_value=_aiter([]))
@@ -3513,18 +2990,7 @@ _ERROR_REQUEST = httpx.Request("POST", "https://provider.example/v1")
 def _provider_call(provider: str, path: str, error: BaseException):
     """Patch the provider SDK so its request raises error, and return the analysis or follow-up call to await."""
     messages = [{"role": "user", "content": "q"}]
-    if provider == "gemini":
-        patcher = patch("app.services.ai_engine.genai")
-        inst = _gemini_client_mock(patcher.start())
-        if path == "single":
-            inst.aio.models.generate_content = AsyncMock(side_effect=error)
-            call = ai_engine.call_gemini(api_key="k", model="gemini-3.7-flash", prompt="p")
-        else:
-            inst.aio.models.generate_content_stream = AsyncMock(side_effect=error)
-            call = ai_engine.dispatch_multi_turn_gemini(
-                api_key="k", model="gemini-3.7-flash", messages=messages, system_prompt="s"
-            )
-    elif provider == "openai":
+    if provider == "openai":
         patcher = patch("app.services.ai_engine.AsyncOpenAI")
         inst = _sdk_client_mock(patcher.start())
         inst.chat.completions.create = AsyncMock(side_effect=error)
@@ -3537,21 +3003,19 @@ def _provider_call(provider: str, path: str, error: BaseException):
         inst = _sdk_client_mock(patcher.start())
         model = "claude-3-5-haiku-20241022"
         if path == "single":
-            inst.beta.messages.create = AsyncMock(side_effect=error)
+            inst.messages.create = AsyncMock(side_effect=error)
             call = ai_engine.call_anthropic(api_key="k", model=model, prompt="p")
         else:
-            inst.beta.messages.stream = MagicMock(side_effect=error)
+            inst.messages.stream = MagicMock(side_effect=error)
             call = ai_engine.dispatch_multi_turn_anthropic(api_key="k", model=model, messages=messages, system_prompt="s")
     return patcher, call
 
 
 _PROVIDER_ERROR_PREFIX = {
-    "gemini": "Gemini API error: ",
     "openai": "OpenAI endpoint error: ",
     "anthropic": "Anthropic endpoint error: ",
 }
 _PROVIDER_TIMEOUT_TEXT = {
-    "gemini": "Request timed out",
     "openai": "OpenAI endpoint timed out",
     "anthropic": "Anthropic endpoint timed out",
 }
@@ -3562,7 +3026,7 @@ class TestProviderErrorsOnBothPaths:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["single", "multi"])
-    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic"])
+    @pytest.mark.parametrize("provider", ["openai", "anthropic"])
     async def test_asyncio_timeout_is_a_timeout_error(self, provider, path):
         patcher, call = _provider_call(provider, path, asyncio.TimeoutError())
         try:
@@ -3574,7 +3038,7 @@ class TestProviderErrorsOnBothPaths:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["single", "multi"])
-    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic"])
+    @pytest.mark.parametrize("provider", ["openai", "anthropic"])
     async def test_httpx_timeout_is_a_timeout_error_naming_it(self, provider, path):
         patcher, call = _provider_call(provider, path, httpx.ReadTimeout("read stalled"))
         try:
@@ -3603,8 +3067,8 @@ class TestProviderErrorsOnBothPaths:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["single", "multi"])
-    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic"])
-    async def test_overload_is_retryable_and_redacted(self, provider, path):
+    @pytest.mark.parametrize("provider", ["openai", "anthropic"])
+    async def test_overload_is_unavailable_and_redacted(self, provider, path):
         patcher, call = _provider_call(
             provider, path, RuntimeError("503 overloaded, api_key=sk-abcdef1234567890abcdef")
         )
@@ -3615,12 +3079,11 @@ class TestProviderErrorsOnBothPaths:
             patcher.stop()
         assert str(info.value).startswith(_PROVIDER_ERROR_PREFIX[provider])
         assert "sk-abcdef1234567890abcdef" not in str(info.value)
-        assert ai_engine.is_retryable_for_fallback(info.value)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["single", "multi"])
-    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic"])
-    async def test_other_failure_is_not_retryable(self, provider, path):
+    @pytest.mark.parametrize("provider", ["openai", "anthropic"])
+    async def test_other_failure_is_a_plain_error(self, provider, path):
         patcher, call = _provider_call(provider, path, RuntimeError("invalid request body"))
         try:
             with pytest.raises(RuntimeError) as info:
@@ -3632,7 +3095,7 @@ class TestProviderErrorsOnBothPaths:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["single", "multi"])
-    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic"])
+    @pytest.mark.parametrize("provider", ["openai", "anthropic"])
     async def test_value_error_passes_through(self, provider, path):
         error = ValueError("not configured")
         patcher, call = _provider_call(provider, path, error)
@@ -3644,17 +3107,20 @@ class TestProviderErrorsOnBothPaths:
         assert info.value is error
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("path", ["single", "multi"])
-    async def test_gemini_without_a_key_is_refused_before_any_client(self, path):
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            with pytest.raises(ValueError, match="Gemini API key is not configured"):
-                if path == "single":
-                    await ai_engine.call_gemini(api_key="", model="gemini-3.7-flash", prompt="p")
-                else:
-                    await ai_engine.dispatch_multi_turn_gemini(
-                        api_key="", model="gemini-3.7-flash", messages=[{"role": "user", "content": "q"}], system_prompt="s"
-                    )
-        mock_genai.Client.assert_not_called()
+    @pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic", "openrouter"])
+    async def test_a_provider_without_its_key_is_refused_before_any_client(self, provider):
+        with patch("app.services.ai_engine.AsyncOpenAI") as openai_cls, patch("app.services.ai_engine.AsyncAnthropic") as anthropic_cls:
+            with pytest.raises(ValueError, match="API key is not configured"):
+                await ai_engine.execute_ai_analysis(
+                    provider=provider, model="m", api_key=" ", base_url=None,
+                    source_alias="r", app_name="a", redacted_logs="log", log_count=1,
+                )
+            with pytest.raises(ValueError, match="API key is not configured"):
+                await ai_engine.execute_ai_follow_up(
+                    provider=provider, model="m", api_key="", base_url=None, messages=[{"role": "user", "content": "q"}],
+                )
+        openai_cls.assert_not_called()
+        anthropic_cls.assert_not_called()
 
 
 class _ConnectedRequest:
@@ -3947,20 +3413,6 @@ class TestNoLegacyDispatchAliases:
             assert not hasattr(ai_engine, name), name
         assert not hasattr(regex_validator, "shutdown_regex_executor")
 
-    @pytest.mark.parametrize(
-        "provider, function",
-        [
-            ("gemini", "call_gemini"),
-            ("openai", "call_openai"),
-            ("openai_compatible", "call_openai"),
-            ("anthropic", "call_anthropic"),
-        ],
-    )
-    def test_provider_table_resolves_the_call_functions_at_call_time(self, provider, function):
-        sentinel = object()
-        with patch(f"app.services.ai_engine.{function}", sentinel):
-            assert ai_engine._analysis_dispatcher(provider) is sentinel
-
 
 class TestDiagnosisContextRedactionOffLoop:
     """`build_diagnosis_context` redacts its formatted rows in one worker-thread call."""
@@ -4064,92 +3516,6 @@ class TestAiRequestTextLimits:
         assert res.status_code == 422
 
 
-class TestOpenAiReasoningModelsGetNoTemperature:
-    """OpenAI reasoning models refuse a temperature other than the default, so LogShed sends none to them."""
-
-    REASONING_MODELS = ["o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.1-sol", "openai/gpt-5-mini"]
-    OTHER_MODELS = ["gpt-4o-mini", "gpt-4.1", "gpt-5-chat-latest", "gpt-5.3-chat-latest", "llama3.1:8b", "gpt-oss:20b"]
-
-    @staticmethod
-    async def _single_turn_kwargs(model: str) -> dict:
-        mock_resp = MagicMock()
-        mock_resp.choices = [MagicMock()]
-        mock_resp.choices[0].message.content = "## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF"
-        mock_resp.usage = MagicMock(prompt_tokens=10, completion_tokens=5, completion_tokens_details=None)
-        with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
-            client = MagicMock()
-            client.chat.completions.create = AsyncMock(return_value=mock_resp)
-            mock_cls.return_value = client
-            await ai_engine.call_openai(api_key="key", model=model, prompt="logs")
-        return client.chat.completions.create.call_args.kwargs
-
-    @staticmethod
-    async def _multi_turn_kwargs(model: str) -> dict:
-        from types import SimpleNamespace
-
-        chunks = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Answer"))], usage=None)]
-        with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
-            client = MagicMock()
-            client.chat.completions.create = AsyncMock(return_value=_aiter(chunks))
-            mock_cls.return_value = client
-            await ai_engine.dispatch_multi_turn_openai(
-                api_key="key", model=model, messages=[{"role": "user", "content": "q"}], system_prompt="SYS"
-            )
-        return client.chat.completions.create.call_args.kwargs
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("model", REASONING_MODELS)
-    async def test_reasoning_models_get_no_temperature(self, model):
-        for kwargs in (await self._single_turn_kwargs(model), await self._multi_turn_kwargs(model)):
-            assert "temperature" not in kwargs
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("model", OTHER_MODELS)
-    async def test_other_models_keep_the_low_temperature(self, model):
-        for kwargs in (await self._single_turn_kwargs(model), await self._multi_turn_kwargs(model)):
-            assert kwargs["temperature"] == 0.2
-            assert "reasoning_effort" not in kwargs
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("model", REASONING_MODELS)
-    async def test_reasoning_models_get_low_reasoning_effort(self, model):
-        for kwargs in (await self._single_turn_kwargs(model), await self._multi_turn_kwargs(model)):
-            assert kwargs["reasoning_effort"] == "low"
-
-    @pytest.mark.parametrize(
-        "model, level, effort",
-        [
-            ("gpt-6.1-terra", "off", "none"),
-            ("gpt-5.5", "medium", "medium"),
-            ("openai/gpt-5-mini", "high", "high"),
-            ("o3", "off", "low"),
-            ("o4-mini", "high", "high"),
-            ("gpt-6.1-sol", None, "low"),
-        ],
-    )
-    def test_the_thinking_level_sets_the_reasoning_effort(self, model, level, effort):
-        assert ai_engine._openai_sampling_kwargs(model, level) == {"reasoning_effort": effort}
-
-    @pytest.mark.asyncio
-    async def test_follow_ups_get_the_thinking_level(self):
-        from types import SimpleNamespace
-
-        chunks = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Answer"))], usage=None)]
-        with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
-            client = MagicMock()
-            client.chat.completions.create = AsyncMock(return_value=_aiter(chunks))
-            mock_cls.return_value = client
-            await ai_engine.execute_ai_follow_up(
-                provider="openai",
-                model="gpt-6.1-sol",
-                api_key="key",
-                base_url=None,
-                messages=[{"role": "user", "content": "q"}],
-                thinking_level="high",
-            )
-        assert client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "high"
-
-
 def _bad_request(message: str, param: Optional[str] = None) -> openai.BadRequestError:
     import httpx2
 
@@ -4158,39 +3524,29 @@ def _bad_request(message: str, param: Optional[str] = None) -> openai.BadRequest
     return openai.BadRequestError(message, response=httpx2.Response(400, request=request), body=body["error"])
 
 
-class TestOpenAiReasoningEffortFallback:
-    """Accepted reasoning efforts differ by model, so a refused one is retried (none at low) and then without it."""
+class TestOpenAiReasoningEffort:
+    """Every OpenAI-style request asks for a low reasoning effort; a model that refuses it is asked once more without it."""
 
-    REFUSED = "Unsupported value: 'reasoning_effort' does not support 'low' with this model. Supported values are: 'high'."
+    REFUSED = "Unsupported parameter: 'reasoning_effort' is not supported with this model."
 
     @staticmethod
-    def _mock_client(first_error: Exception, success: Any) -> MagicMock:
+    def _mock_client(*results: Any) -> MagicMock:
         client = MagicMock()
         client.close = AsyncMock()
-        client.chat.completions.create = AsyncMock(side_effect=[first_error, success])
+        client.chat.completions.create = AsyncMock(side_effect=list(results))
         return client
-
-    @staticmethod
-    def _response() -> MagicMock:
-        mock_resp = MagicMock()
-        mock_resp.choices = [MagicMock()]
-        mock_resp.choices[0].message.content = "## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF"
-        mock_resp.usage = MagicMock(prompt_tokens=10, completion_tokens=5, completion_tokens_details=None)
-        return mock_resp
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("param", ["reasoning_effort", None])
     async def test_analysis_is_retried_without_a_refused_effort(self, param):
-        client = self._mock_client(_bad_request(self.REFUSED, param), self._response())
+        client = self._mock_client(_bad_request(self.REFUSED, param), _openai_reply("## Summary\nS"))
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            text, *_ = await ai_engine.call_openai(api_key="key", model="gpt-5.5-pro", prompt="logs")
-
-        assert text.startswith("## Summary")
+            text, *_ = await ai_engine.call_openai(api_key="key", model="gpt-4.1", prompt="logs")
+        assert text == "## Summary\nS"
         first, second = (c.kwargs for c in client.chat.completions.create.call_args_list)
         assert first["reasoning_effort"] == "low"
         assert "reasoning_effort" not in second
-        assert "temperature" not in second
-        assert first["messages"] == second["messages"]
+        assert {k: v for k, v in first.items() if k != "reasoning_effort"} == second
 
     @pytest.mark.asyncio
     async def test_follow_up_is_retried_without_a_refused_effort(self):
@@ -4200,79 +3556,45 @@ class TestOpenAiReasoningEffortFallback:
         client = self._mock_client(_bad_request(self.REFUSED, "reasoning_effort"), _aiter(chunks))
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
             text, *_ = await ai_engine.dispatch_multi_turn_openai(
-                api_key="key", model="gpt-6.1-sol", messages=[{"role": "user", "content": "q"}], system_prompt="SYS"
+                api_key="key", model="llama3.2", messages=[{"role": "user", "content": "q"}], system_prompt="SYS",
             )
-
         assert text == "Answer"
-        second = client.chat.completions.create.call_args_list[1].kwargs
-        assert "reasoning_effort" not in second
-        assert second["stream"] is True
-
-    @pytest.mark.asyncio
-    async def test_a_refused_none_is_retried_at_low_then_at_the_model_default(self):
-        refused_none = _bad_request("Unsupported value: 'reasoning_effort' does not support 'none' with this model.", "reasoning_effort")
-        client = MagicMock()
-        client.close = AsyncMock()
-        client.chat.completions.create = AsyncMock(
-            side_effect=[refused_none, _bad_request(self.REFUSED, "reasoning_effort"), self._response()]
-        )
-        with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            text, *_ = await ai_engine.call_openai(api_key="key", model="gpt-6.1-sol", prompt="logs", thinking_level="off")
-
-        assert text.startswith("## Summary")
-        efforts = [c.kwargs.get("reasoning_effort") for c in client.chat.completions.create.call_args_list]
-        assert efforts == ["none", "low", None]
+        first, second = (c.kwargs for c in client.chat.completions.create.call_args_list)
+        assert first["reasoning_effort"] == "low" and first["stream"] is True
+        assert "reasoning_effort" not in second and second["stream"] is True
 
     @pytest.mark.asyncio
     async def test_other_bad_requests_are_not_retried(self):
-        client = self._mock_client(_bad_request("Invalid model 'gpt-5.5-typo'.", "model"), self._response())
+        client = self._mock_client(_bad_request("The model `gpt-9` does not exist", "model"))
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            with pytest.raises(RuntimeError, match="Invalid model"):
-                await ai_engine.call_openai(api_key="key", model="gpt-5.5-typo", prompt="logs")
+            with pytest.raises(RuntimeError, match="does not exist"):
+                await ai_engine.call_openai(api_key="key", model="gpt-9", prompt="logs")
         assert client.chat.completions.create.await_count == 1
 
     @pytest.mark.asyncio
-    async def test_a_second_refusal_is_reported(self):
-        client = MagicMock()
-        client.close = AsyncMock()
-        client.chat.completions.create = AsyncMock(side_effect=[_bad_request(self.REFUSED, "reasoning_effort")] * 2)
+    async def test_a_second_failure_is_reported(self):
+        client = self._mock_client(
+            _bad_request(self.REFUSED, "reasoning_effort"), _bad_request("Context length exceeded", "messages")
+        )
         with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            with pytest.raises(RuntimeError, match="reasoning_effort"):
-                await ai_engine.call_openai(api_key="key", model="gpt-5.5-pro", prompt="logs")
+            with pytest.raises(RuntimeError, match="Context length exceeded"):
+                await ai_engine.call_openai(api_key="key", model="gpt-4.1", prompt="logs")
         assert client.chat.completions.create.await_count == 2
-
-    @pytest.mark.asyncio
-    async def test_model_list_marks_gpt_5_and_later_as_thinking_models(self):
-        from types import SimpleNamespace
-
-        ids = ["gpt-6.1-sol", "gpt-5.5", "gpt-5.3-chat-latest", "gpt-4.1", "o3"]
-        client = MagicMock()
-        client.close = AsyncMock()
-        client.models.list = MagicMock(return_value=_aiter([SimpleNamespace(id=i) for i in ids]))
-        with patch("app.services.ai_engine.AsyncOpenAI", return_value=client):
-            models = await ai_engine.fetch_available_models("openai", api_key="key")
-
-        thinking = {m["id"]: m["supports_thinking"] for m in models}
-        assert thinking == {"gpt-6.1-sol": True, "gpt-5.5": True, "gpt-5.3-chat-latest": False, "gpt-4.1": False, "o3": True}
 
 
 class TestOpenAiCompatibleProviders:
-    """Routers such as OpenRouter work through the OpenAI-compatible provider."""
+    """Routers such as OpenRouter work through the OpenAI-compatible client."""
 
     @staticmethod
     async def _client_kwargs_per_call(base_url: str) -> list[dict]:
         from types import SimpleNamespace
 
-        mock_resp = MagicMock()
-        mock_resp.choices = [MagicMock()]
-        mock_resp.choices[0].message.content = "## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF"
-        mock_resp.usage = MagicMock(prompt_tokens=10, completion_tokens=5, completion_tokens_details=None)
         chunks = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Answer"))], usage=None)]
         with patch("app.services.ai_engine.AsyncOpenAI") as mock_cls:
             client = MagicMock()
             client.close = AsyncMock()
             client.models.list = MagicMock(return_value=_aiter([]))
-            client.chat.completions.create = AsyncMock(return_value=mock_resp)
+            client.chat.completions.create = AsyncMock(return_value=_openai_reply("## Summary\nS"))
             mock_cls.return_value = client
             await ai_engine.fetch_available_models("openai_compatible", api_key="key", base_url=base_url)
             await ai_engine.call_openai(api_key="key", model="m", prompt="logs", base_url=base_url)
@@ -4299,390 +3621,38 @@ class TestOpenAiCompatibleProviders:
         for kwargs in await self._client_kwargs_per_call(base_url):
             assert "default_headers" not in kwargs
 
-    @pytest.mark.parametrize("model", ["openai/o3", "openai/o4-mini", "openai/o1-pro"])
-    def test_routed_o_series_ids_are_reasoning_models(self, model):
-        assert ai_engine.supports_openai_reasoning(model) is True
-        assert ai_engine._openai_sampling_kwargs(model, "low") == {"reasoning_effort": "low"}
-        assert ai_engine._openai_sampling_kwargs(model, "off") == {"reasoning_effort": "low"}
 
-    @pytest.mark.parametrize("model", ["openai/gpt-4o", "meta-llama/llama-3.3-70b-instruct", "qwen/qwen3-32b"])
-    def test_other_routed_ids_are_not(self, model):
-        assert ai_engine.supports_openai_reasoning(model) is False
-
-
-class TestGeminiLatestAliasesThink:
-    """gemini-flash-latest and the other aliases follow Google's current models, which all think."""
-
-    @pytest.mark.parametrize(
-        "model", ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest", "models/gemini-pro-latest"]
-    )
-    def test_aliases_get_a_thinking_level(self, model):
-        assert ai_engine.supports_gemini_thinking(model) is True
-        config = ai_engine._gemini_thinking_config(model, "low")
-        assert config.thinking_level == genai_types.ThinkingLevel.LOW
-        assert config.thinking_budget is None
-
-    @pytest.mark.parametrize("model", ["gemini-1.5-flash-latest", "gemini-2.0-flash", "gemma-latest"])
-    def test_older_models_and_other_aliases_do_not(self, model):
-        assert ai_engine.supports_gemini_thinking(model) is False
-        assert ai_engine._gemini_thinking_config(model, "low") is None
-        assert ai_engine._gemini_generation_config(model, "SYS", None).thinking_config is None
-
-
-class TestGeminiThinkingLevels:
-    """Gemini 2.5 takes a thinking budget; Gemini 3 and later take a thinking level and refuse a budget."""
-
-    @pytest.mark.parametrize(
-        "level, expected",
-        [("off", "MINIMAL"), ("low", "LOW"), ("medium", "MEDIUM"), ("high", "HIGH"), (None, "LOW")],
-    )
-    @pytest.mark.parametrize("model", ["gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.7-flash", "gemini-4-argon"])
-    def test_gemini_three_and_later_get_the_level(self, model, level, expected):
-        config = ai_engine._gemini_thinking_config(model, level)
-        assert config.thinking_level == genai_types.ThinkingLevel(expected)
-        assert config.thinking_budget is None
-
-    @pytest.mark.parametrize(
-        "level, budget", [("off", 0), ("low", 1024), ("medium", 8192), ("high", 24576), ("unknown", 1024)]
-    )
-    @pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-2.5-flash-lite"])
-    def test_gemini_two_five_gets_a_budget(self, model, level, budget):
-        config = ai_engine._gemini_thinking_config(model, level)
-        assert config.thinking_budget == budget
-        assert config.thinking_level is None
-
-    @pytest.mark.parametrize(
-        "model", ["gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.7-flash", "gemini-4-argon", "gemini-flash-latest"]
-    )
-    def test_gemini_three_and_later_keep_their_default_temperature(self, model):
-        # Google advises against lowering the temperature of these models: they can loop or do worse
-        assert ai_engine._gemini_generation_config(model, "SYS", None).temperature is None
-
-    @pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"])
-    def test_older_models_keep_the_low_temperature(self, model):
-        assert ai_engine._gemini_generation_config(model, "SYS", None).temperature == 0.2
-
-    def test_gemini_two_five_pro_cannot_turn_thinking_off(self):
-        assert ai_engine._gemini_thinking_config("gemini-2.5-pro", "off").thinking_budget == 128
-        assert ai_engine._gemini_thinking_config("gemini-2.5-pro", "high").thinking_budget == 24576
-
-    @staticmethod
-    def _refused(message: str = "Thinking level MINIMAL is not supported for this model."):
-        from google.genai import errors as genai_errors
-
-        return genai_errors.ClientError(400, {"error": {"code": 400, "message": message, "status": "INVALID_ARGUMENT"}})
-
-    @staticmethod
-    async def _analysis_configs(model: str, level: str, side_effect: list) -> list:
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            client = MagicMock()
-            client.aio.models.generate_content = AsyncMock(side_effect=side_effect)
-            client.aio.aclose = AsyncMock()
-            mock_genai.Client.return_value = client
-            await ai_engine.call_gemini(api_key="key", model=model, prompt="logs", thinking_level=level)
-        return [c.kwargs["config"].thinking_config for c in client.aio.models.generate_content.call_args_list]
-
-    @staticmethod
-    def _reply() -> MagicMock:
-        response = MagicMock()
-        response.text = "## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF"
-        response.usage_metadata = MagicMock(
-            prompt_token_count=10, candidates_token_count=5, thoughts_token_count=0, total_token_count=15
-        )
-        return response
-
-    @pytest.mark.asyncio
-    async def test_a_refused_minimal_level_is_retried_at_low(self):
-        configs = await self._analysis_configs("gemini-4-argon", "off", [self._refused(), self._reply()])
-        assert [c.thinking_level for c in configs] == [genai_types.ThinkingLevel.MINIMAL, genai_types.ThinkingLevel.LOW]
-
-    @pytest.mark.asyncio
-    async def test_another_refused_level_is_retried_at_the_model_default(self):
-        refused = self._refused("Thinking level MEDIUM is not supported for this model.")
-        configs = await self._analysis_configs("gemini-3-pro-preview", "medium", [refused, self._reply()])
-        assert configs[0].thinking_level == genai_types.ThinkingLevel.MEDIUM
-        assert configs[1] is None
-
-    @pytest.mark.asyncio
-    async def test_other_bad_requests_are_not_retried(self):
-        with pytest.raises(RuntimeError, match="API key not valid"):
-            await self._analysis_configs("gemini-3.7-flash", "low", [self._refused("API key not valid."), self._reply()])
-
-    @pytest.mark.asyncio
-    async def test_a_follow_up_is_retried_from_the_start(self):
-        from types import SimpleNamespace
-
-        chunks = [SimpleNamespace(text="Answer", usage_metadata=None)]
-        with patch("app.services.ai_engine.genai") as mock_genai:
-            client = MagicMock()
-            client.aio.models.generate_content_stream = AsyncMock(side_effect=[self._refused(), _aiter(chunks)])
-            client.aio.aclose = AsyncMock()
-            mock_genai.Client.return_value = client
-            deltas: list[str] = []
-
-            async def on_delta(text: str) -> None:
-                deltas.append(text)
-
-            text, *_ = await ai_engine.dispatch_multi_turn_gemini(
-                api_key="key",
-                model="gemini-4-argon",
-                messages=[{"role": "user", "content": "q"}],
-                system_prompt="SYS",
-                thinking_level="off",
-                on_delta=on_delta,
-            )
-        assert text == "Answer"
-        assert deltas == ["Answer"]
-        configs = [c.kwargs["config"].thinking_config for c in client.aio.models.generate_content_stream.call_args_list]
-        assert [c.thinking_level for c in configs] == [genai_types.ThinkingLevel.MINIMAL, genai_types.ThinkingLevel.LOW]
-
-
-class TestAnthropicRequestsPerModelFamily:
-    """Claude 4.6 and later take adaptive thinking with an effort level; no Claude request carries a temperature."""
-
-    BUDGET_MODELS = ["claude-haiku-4-5-20251001", "claude-opus-4-5-20251101", "claude-sonnet-4-20250514", "claude-3-7-sonnet-20250219"]
-    ADAPTIVE_MODELS = ["claude-sonnet-4-6", "claude-opus-4-6"]
-    NO_SAMPLING_MODELS = [
-        "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5", "claude-opus-5", "claude-fable-5",
-        "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1",
-    ]
-
-    @staticmethod
-    def _kwargs(model: str, level):
-        return ai_engine._anthropic_request_kwargs(model, "SYS", [{"role": "user", "content": "logs"}], level)
-
-    @pytest.mark.parametrize("level, budget, max_tokens", [("low", 1024, 4096), ("medium", 8192, 10240), ("high", 16000, 18048)])
-    @pytest.mark.parametrize("model", BUDGET_MODELS)
-    def test_older_models_get_a_thinking_budget_per_level(self, model, level, budget, max_tokens):
-        kwargs = self._kwargs(model, level)
-        assert kwargs["thinking"] == {"type": "enabled", "budget_tokens": budget}
-        assert kwargs["max_tokens"] == max_tokens
-        assert "extra_body" not in kwargs
-        assert "output_config" not in kwargs
-
-    @pytest.mark.parametrize("level", ["low", "medium", "high"])
-    @pytest.mark.parametrize("model", ADAPTIVE_MODELS + NO_SAMPLING_MODELS)
-    def test_newer_models_think_adaptively_at_the_level(self, model, level):
-        kwargs = self._kwargs(model, level)
-        assert kwargs["thinking"] == {"type": "adaptive"}
-        assert kwargs["output_config"] == {"effort": level}
-        assert "extra_body" not in kwargs
-        assert kwargs["max_tokens"] >= 16000
-
-    @pytest.mark.parametrize("model", BUDGET_MODELS + ADAPTIVE_MODELS + ["claude-3-5-haiku-20241022"])
-    def test_off_turns_thinking_off_up_to_four_six_with_no_temperature(self, model):
-        kwargs = self._kwargs(model, "off")
-        assert "temperature" not in kwargs and "extra_body" not in kwargs
-        assert "thinking" not in kwargs
-        assert "output_config" not in kwargs
-
-    @pytest.mark.parametrize("model", NO_SAMPLING_MODELS)
-    def test_off_on_newer_models_sends_no_temperature_and_the_lowest_effort(self, model):
-        kwargs = self._kwargs(model, "off")
-        assert "extra_body" not in kwargs
-        assert "thinking" not in kwargs
-        assert kwargs["output_config"] == {"effort": "low"}
-
-    @pytest.mark.parametrize("level", [None, "", "unknown"])
-    def test_a_missing_or_unknown_level_runs_at_the_default(self, level):
-        assert self._kwargs("claude-sonnet-5-5", level)["output_config"] == {"effort": "low"}
+class TestAnthropicRequests:
+    """Claude gets the Messages API's required fields only, and a refusal fails clearly."""
 
     @pytest.mark.asyncio
     async def test_a_declined_request_says_so(self):
         response = MagicMock(content=[], stop_reason="refusal", usage=MagicMock(input_tokens=10, output_tokens=0))
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
-            client = MagicMock()
-            client.beta.messages.create = AsyncMock(return_value=response)
-            mock_cls.return_value = client
+            client = _sdk_client_mock(mock_cls)
+            client.messages.create = AsyncMock(return_value=response)
             with pytest.raises(ai_engine.AiRefusalError, match="declined"):
                 await ai_engine.call_anthropic(api_key="key", model="claude-sonnet-5-5", prompt="logs")
-
-    def test_default_claude_model_is_sonnet_five_five(self):
-        from app.core.ai_providers import AI_PROVIDERS
-        from app.services.ai_service import resolve_ai_provider_settings
-
-        assert AI_PROVIDERS["anthropic"].default_model == "claude-sonnet-5-5"
-        assert resolve_ai_provider_settings({"ai_provider": "anthropic"})["model"] == "claude-sonnet-5-5"
-
-
-class TestClaudeRefusalFallback:
-    """A Claude refusal is retried by Anthropic's server-side fallback, then by LogShed's own fallback chain."""
-
-    @staticmethod
-    def _usage(*iterations, input_tokens=100, output_tokens=40):
-        from types import SimpleNamespace
-        return SimpleNamespace(
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            thinking_tokens=0,
-            iterations=[SimpleNamespace(**it) for it in iterations] or None,
-        )
-
-    @staticmethod
-    def _text(text):
-        from types import SimpleNamespace
-        return SimpleNamespace(type="text", text=text)
-
-    @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-3-5-haiku-20241022"])
-    def test_every_request_asks_for_the_server_side_fallback(self, model):
-        kwargs = ai_engine._anthropic_request_kwargs(model, "SYS", [{"role": "user", "content": "logs"}], "low")
-        assert kwargs["betas"] == ["server-side-fallback-2026-07-01"]
-        assert kwargs["fallbacks"] == "default"
-
-    @pytest.mark.asyncio
-    async def test_an_answer_from_the_fallback_model_names_it_and_counts_every_attempt(self):
-        from types import SimpleNamespace
-        response = SimpleNamespace(
-            content=[SimpleNamespace(type="fallback"), self._text(_STRUCTURED_REPLY)],
-            stop_reason="end_turn",
-            model="claude-sonnet-5",
-            usage=self._usage(
-                {"type": "message", "input_tokens": 120, "output_tokens": 0},
-                {"type": "fallback_message", "model": "claude-sonnet-5", "input_tokens": 120, "output_tokens": 45},
-                input_tokens=120, output_tokens=45,
-            ),
-        )
-        with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
-            client = _sdk_client_mock(mock_cls)
-            client.beta.messages.create = AsyncMock(return_value=response)
-            text, tokens_in, tokens_out, _thoughts, tokens_used, served = await ai_engine.call_anthropic(
-                api_key="key", model="claude-sonnet-5-5", prompt="logs"
-            )
-        assert text == _STRUCTURED_REPLY
-        assert served == "claude-sonnet-5"
-        assert (tokens_in, tokens_out, tokens_used) == (240, 45, 285)
-
-    @pytest.mark.asyncio
-    async def test_a_reply_without_fallback_keeps_the_top_level_counts(self):
-        from types import SimpleNamespace
-        response = SimpleNamespace(
-            content=[self._text(_STRUCTURED_REPLY)],
-            stop_reason="end_turn",
-            usage=self._usage({"type": "message", "input_tokens": 999, "output_tokens": 999}),
-        )
-        with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
-            client = _sdk_client_mock(mock_cls)
-            client.beta.messages.create = AsyncMock(return_value=response)
-            _text, tokens_in, tokens_out, _thoughts, _used, served = await ai_engine.call_anthropic(
-                api_key="key", model="claude-sonnet-5-5", prompt="logs"
-            )
-        assert (tokens_in, tokens_out, served) == (100, 40, "claude-sonnet-5-5")
 
     @pytest.mark.asyncio
     async def test_a_refusal_after_partial_text_still_fails(self):
         from types import SimpleNamespace
-        response = SimpleNamespace(content=[self._text("## Summary\nThe attacker")], stop_reason="refusal", usage=self._usage())
-        with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
-            client = _sdk_client_mock(mock_cls)
-            client.beta.messages.create = AsyncMock(return_value=response)
-            with pytest.raises(ai_engine.AiRefusalError):
-                await ai_engine.call_anthropic(api_key="key", model="claude-sonnet-5-5", prompt="logs")
-
-    @pytest.mark.asyncio
-    async def test_a_streamed_refusal_fails_and_a_streamed_fallback_answer_names_its_model(self):
-        from types import SimpleNamespace
-
-        def manager(chunks, final):
-            class FakeStream:
-                text_stream = _aiter(chunks)
-
-                async def get_final_message(self):
-                    return final
-
-            class FakeStreamManager:
-                async def __aenter__(self):
-                    return FakeStream()
-
-                async def __aexit__(self, *exc):
-                    return False
-
-            return FakeStreamManager()
-
-        messages = [{"role": "user", "content": "q"}]
-        refused = SimpleNamespace(stop_reason="refusal", usage=self._usage())
-        served = SimpleNamespace(
-            stop_reason="end_turn",
-            usage=self._usage(
-                {"type": "message", "input_tokens": 50, "output_tokens": 3},
-                {"type": "fallback_message", "model": "claude-sonnet-5", "input_tokens": 50, "output_tokens": 7},
-            ),
+        response = SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="## Summary\nThe attacker")],
+            stop_reason="refusal",
+            usage=SimpleNamespace(input_tokens=100, output_tokens=40, thinking_tokens=0),
         )
         with patch("app.services.ai_engine.AsyncAnthropic") as mock_cls:
             client = _sdk_client_mock(mock_cls)
-            client.beta.messages.stream = MagicMock(side_effect=[
-                manager(["Partial "], refused),
-                manager(["Partial ", "and the rest."], served),
-            ])
+            client.messages.create = AsyncMock(return_value=response)
             with pytest.raises(ai_engine.AiRefusalError):
-                await ai_engine.dispatch_multi_turn_anthropic(
-                    api_key="k", model="claude-sonnet-5-5", messages=messages, system_prompt="s"
-                )
-            res = await ai_engine.dispatch_multi_turn_anthropic(
-                api_key="k", model="claude-sonnet-5-5", messages=messages, system_prompt="s"
-            )
-        assert res == ("Partial and the rest.", 100, 10, 0, 110, "claude-sonnet-5")
-        kwargs = client.beta.messages.stream.call_args.kwargs
-        assert kwargs["fallbacks"] == "default"
-        assert kwargs["betas"] == ["server-side-fallback-2026-07-01"]
+                await ai_engine.call_anthropic(api_key="key", model="claude-sonnet-5-5", prompt="logs")
 
-    def test_a_refusal_is_retryable(self):
-        assert ai_engine.is_retryable_for_fallback(ai_engine.AiRefusalError("Anthropic model declined the request"))
+    def test_default_claude_model_is_sonnet_five_five(self):
+        from app.core.ai_providers import AI_PROVIDERS
 
-    @pytest.mark.asyncio
-    async def test_analysis_tries_the_next_configured_model_after_a_refusal(self):
-        calls = []
-
-        async def fake_dispatch(api_key, model, prompt, **kwargs):
-            calls.append(model)
-            if model == "claude-sonnet-5-5":
-                raise ai_engine.AiRefusalError("Anthropic model declined the request (stop_reason: refusal).")
-            return _STRUCTURED_REPLY, 10, 5, 0, 15, model
-
-        with patch("app.services.ai_engine.call_anthropic", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="anthropic", model="claude-sonnet-5-5", api_key="key", base_url=None,
-                source_alias="fw", app_name="sshd", redacted_logs="logs", log_count=1,
-                fallback_models=["claude-opus-5-5"],
-            )
-        assert calls == ["claude-sonnet-5-5", "claude-opus-5-5"]
-        assert res.model_used == "claude-opus-5-5"
-        assert res.fallback_attempts == ["claude-sonnet-5-5 failed: Anthropic model declined the request (stop_reason: refusal)."]
-
-    @pytest.mark.asyncio
-    async def test_analysis_records_the_model_anthropic_fell_back_to(self):
-        async def fake_dispatch(api_key, model, prompt, **kwargs):
-            return _STRUCTURED_REPLY, 10, 5, 0, 15, "claude-sonnet-5"
-
-        with patch("app.services.ai_engine.call_anthropic", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_analysis(
-                provider="anthropic", model="claude-sonnet-5-5", api_key="key", base_url=None,
-                source_alias="fw", app_name="sshd", redacted_logs="logs", log_count=1,
-            )
-        assert res.model_used == "claude-sonnet-5"
-        assert res.fallback_attempts == ["claude-sonnet-5-5 declined the request; Anthropic answered with claude-sonnet-5"]
-
-    @pytest.mark.asyncio
-    async def test_follow_up_tries_the_next_configured_model_after_a_refusal(self):
-        calls = []
-
-        async def fake_dispatch(api_key, model, messages, system_prompt, **kwargs):
-            calls.append(model)
-            if model == "claude-sonnet-5-5":
-                raise ai_engine.AiRefusalError("Anthropic model declined the request (stop_reason: refusal).")
-            return "Reply", 10, 5, 0, 15, "claude-sonnet-5"
-
-        with patch("app.services.ai_engine.dispatch_multi_turn_anthropic", side_effect=fake_dispatch):
-            res = await ai_engine.execute_ai_follow_up(
-                provider="anthropic", model="claude-sonnet-5-5", api_key="key", base_url=None,
-                messages=[{"role": "user", "content": "q"}], fallback_models=["claude-opus-5-5"],
-            )
-        text, _in, _out, _thoughts, _used, model_used, attempts = res
-        assert calls == ["claude-sonnet-5-5", "claude-opus-5-5"]
-        assert (text, model_used) == ("Reply", "claude-sonnet-5")
-        assert attempts == [
-            "claude-sonnet-5-5 failed: Anthropic model declined the request (stop_reason: refusal).",
-            "claude-opus-5-5 declined the request; Anthropic answered with claude-sonnet-5",
-        ]
+        assert AI_PROVIDERS["anthropic"].default_model == "claude-sonnet-5-5"
+        assert resolve_ai_provider_settings({"ai_provider": "anthropic"})["model"] == "claude-sonnet-5-5"
 
 
 class _CodedProviderError(Exception):
@@ -4694,12 +3664,12 @@ class _CodedProviderError(Exception):
 
 
 class TestProviderErrorRule:
-    """Every provider's SDK failure is sorted by one rule: may a fallback model succeed?"""
+    """Both clients' SDK failures are sorted by one rule: is the provider busy or down?"""
 
     @pytest.mark.parametrize(
         "translate",
-        [ai_engine._gemini_error, ai_engine._openai_error, ai_engine._anthropic_error],
-        ids=["gemini", "openai", "anthropic"],
+        [ai_engine._openai_error, ai_engine._anthropic_error],
+        ids=["openai", "anthropic"],
     )
     @pytest.mark.parametrize(
         "code, text, unavailable",
@@ -4709,33 +3679,26 @@ class TestProviderErrorRule:
             (529, "Busy", True),
             (400, "Bad request", False),
             (401, "Invalid key", False),
+            (404, "Model not found", False),
             (None, "The model is overloaded", True),
             (None, "Rate limit reached for requests", True),
             (None, "Unsupported parameter", False),
         ],
     )
-    def test_same_rule_for_every_provider(self, translate, code, text, unavailable):
+    def test_same_rule_for_both_clients(self, translate, code, text, unavailable):
         result = translate(_CodedProviderError(text, code))
         assert isinstance(result, ai_engine.AiServiceUnavailableError) is unavailable
-        assert ai_engine.is_retryable_for_fallback(result) is unavailable
 
 
 @pytest.mark.filterwarnings("ignore:The model .* is deprecated:DeprecationWarning")
 class TestClaudeRequestsThroughTheRealSdk:
     """
     The other Claude tests replace the SDK client, so they never learn which arguments the real one
-    accepts. These run the real client over a fake transport, for every family of request LogShed builds
-    (retired models included, since a saved setting can still name one).
+    accepts. These run the real client over a fake transport (retired models included, since a saved
+    setting can still name one).
     """
 
-    MODELS_AND_LEVELS = [
-        ("claude-3-5-haiku-20241022", "low"),
-        ("claude-haiku-4-5", "off"),
-        ("claude-sonnet-4-5", "medium"),
-        ("claude-sonnet-4-6", "off"),
-        ("claude-sonnet-4-6", "low"),
-        ("claude-opus-4-7", "off"),
-    ]
+    MODELS = ["claude-3-5-haiku-20241022", "claude-sonnet-4-5", "claude-opus-4-7", "claude-sonnet-5-5"]
 
     @staticmethod
     def _message(model: str) -> dict:
@@ -4759,14 +3722,14 @@ class TestClaudeRequestsThroughTheRealSdk:
         ]
         return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events).encode()
 
-    def _patched_client(self, sent: list[dict]):
-        """Patch the engine's AsyncAnthropic with the real class on a transport that records each request body."""
+    def _patched_client(self, sent: list):
+        """Patch the engine's AsyncAnthropic with the real class on a transport that records each request."""
         import anthropic
         import httpx2
 
         def handler(request: httpx2.Request) -> httpx2.Response:
             body = json.loads(request.content)
-            sent.append(body)
+            sent.append((request, body))
             if body.get("stream"):
                 return httpx2.Response(200, content=self._stream_body(body["model"]), headers={"content-type": "text/event-stream"})
             return httpx2.Response(200, json=self._message(body["model"]))
@@ -4777,132 +3740,169 @@ class TestClaudeRequestsThroughTheRealSdk:
         return patch("app.services.ai_engine.AsyncAnthropic", side_effect=make_client)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("model,level", MODELS_AND_LEVELS)
-    async def test_analysis_request_is_accepted(self, model, level):
-        sent: list[dict] = []
+    @pytest.mark.parametrize("model", MODELS)
+    async def test_analysis_request_is_accepted(self, model):
+        sent: list = []
         with self._patched_client(sent):
-            text, *_rest, served = await ai_engine.call_anthropic(
-                api_key="ant-key", model=model, prompt="test prompt", thinking_level=level,
-            )
+            text, *_rest = await ai_engine.call_anthropic(api_key="ant-key", model=model, prompt="test prompt")
         assert "Ok" in text
-        assert served == model
-        assert sent[0]["model"] == model
+        request, body = sent[0]
+        assert request.url.path == "/v1/messages"
+        assert "anthropic-beta" not in request.headers
+        assert set(body) == {"model", "system", "messages", "max_tokens"}
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("model,level", MODELS_AND_LEVELS)
-    async def test_streamed_follow_up_is_accepted(self, model, level):
-        sent: list[dict] = []
+    @pytest.mark.parametrize("model", MODELS)
+    async def test_streamed_follow_up_is_accepted(self, model):
+        sent: list = []
         with self._patched_client(sent):
             text, *_rest = await ai_engine.dispatch_multi_turn_anthropic(
-                api_key="ant-key", model=model, messages=[{"role": "user", "content": "why?"}],
-                system_prompt="You help.", thinking_level=level,
+                api_key="ant-key", model=model, messages=[{"role": "user", "content": "why?"}], system_prompt="You help.",
             )
         assert text == "Streamed answer"
-        assert sent[0]["stream"] is True
-
-    @pytest.mark.asyncio
-    async def test_no_request_carries_a_temperature(self):
-        # The Messages API refuses temperature (also in the body) since API version 2026-10-21
-        sent: list[dict] = []
-        with self._patched_client(sent):
-            for model, level in self.MODELS_AND_LEVELS:
-                await ai_engine.call_anthropic(api_key="ant-key", model=model, prompt="p", thinking_level=level)
-        assert len(sent) == len(self.MODELS_AND_LEVELS)
-        assert not any("temperature" in body for body in sent)
-        assert "thinking" not in sent[1]
+        _request, body = sent[0]
+        assert body["stream"] is True
+        assert "thinking" not in body and "temperature" not in body
 
 
-class TestGeminiRequestsThroughTheRealSdk:
-    """The real google-genai client over a fake transport: the API version, the request fields and timeouts."""
+class TestOpenAiStyleRequestsThroughTheRealSdk:
+    """
+    The real openai client over a fake transport: where each provider's requests go, what they
+    carry, and the retry without a refused reasoning effort.
+    """
 
-    MODELS_AND_LEVELS = [
-        ("gemini-2.0-flash", "low"),
-        ("gemini-2.5-flash", "off"),
-        ("gemini-2.5-pro", "off"),
-        ("gemini-3-flash", "low"),
-        ("gemini-flash-latest", "medium"),
-    ]
     ANSWER = "## Summary\nOk\n\n## Root Cause\nCause\n\n## Actionable Remediation\nFix"
 
     @classmethod
-    def _response(cls) -> dict:
+    def _completion(cls, model: str) -> dict:
         return {
-            "candidates": [{"content": {"role": "model", "parts": [{"text": cls.ANSWER}]}, "finishReason": "STOP"}],
-            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15},
+            "id": "chatcmpl-1", "object": "chat.completion", "created": 1, "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": cls.ANSWER}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         }
 
-    def _patched_client(self, sent: list, handler=None):
-        """Patch the engine's genai.Client with the real class on a transport that records each request."""
-        import httpx2
-        from google import genai as real_genai
+    @classmethod
+    def _stream_body(cls, model: str) -> bytes:
+        chunk = {
+            "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": model,
+            "choices": [{"index": 0, "delta": {"content": "Streamed answer"}, "finish_reason": "stop"}],
+        }
+        usage = {"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": model, "choices": [],
+                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}
+        return f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(usage)}\n\ndata: [DONE]\n\n".encode()
 
-        real_client = real_genai.Client
+    def _patched_client(self, sent: list, refuse_effort: bool = False, handler=None):
+        """Patch the engine's AsyncOpenAI with the real class on a transport that records each request."""
+        import httpx2
 
         def default_handler(request: httpx2.Request) -> httpx2.Response:
-            sent.append((request.url.path, json.loads(request.content)))
-            if request.url.path.endswith(":streamGenerateContent"):
-                body = f"data: {json.dumps(self._response())}\n\n".encode()
-                return httpx2.Response(200, content=body, headers={"content-type": "text/event-stream"})
-            return httpx2.Response(200, json=self._response())
+            body = json.loads(request.content) if request.content else {}
+            sent.append((request, body))
+            if request.url.path.endswith("/models"):
+                return httpx2.Response(200, json={"object": "list", "data": [
+                    {"id": "models/gemini-3.7-flash", "object": "model", "created": 1, "owned_by": "google"},
+                    {"id": "models/gemini-embedding-2", "object": "model", "created": 1, "owned_by": "google"},
+                    {"id": "models/imagen-5", "object": "model", "created": 1, "owned_by": "google"},
+                    {"id": "models/gemini-3.5-pro", "object": "model", "created": 1, "owned_by": "google"},
+                ]})
+            if refuse_effort and "reasoning_effort" in body:
+                return httpx2.Response(400, json={"error": {
+                    "message": "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
+                    "type": "invalid_request_error", "param": "reasoning_effort", "code": "unsupported_parameter",
+                }})
+            if body.get("stream"):
+                return httpx2.Response(200, content=self._stream_body(body["model"]), headers={"content-type": "text/event-stream"})
+            return httpx2.Response(200, json=self._completion(body["model"]))
 
-        transport = httpx2.MockTransport(handler or default_handler)
+        real_openai = openai.AsyncOpenAI
 
         def make_client(**kwargs):
-            options = kwargs.pop("http_options").model_copy(update={"async_client_args": {"transport": transport}})
-            return real_client(**kwargs, http_options=options)
+            transport = httpx2.MockTransport(handler or default_handler)
+            return real_openai(**kwargs, max_retries=0, http_client=httpx2.AsyncClient(transport=transport))
 
-        return patch.object(ai_engine.genai, "Client", side_effect=make_client)
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("model,level", MODELS_AND_LEVELS)
-    async def test_analysis_request_goes_to_the_v1_api(self, model, level):
-        sent: list = []
-        with self._patched_client(sent):
-            text, *_rest = await ai_engine.call_gemini(api_key="g-key", model=model, prompt="p", thinking_level=level)
-        assert "Ok" in text
-        path, body = sent[0]
-        assert path == f"/v1/models/{model}:generateContent"
-        assert body["systemInstruction"]["parts"][0]["text"]
+        return patch("app.services.ai_engine.AsyncOpenAI", side_effect=make_client)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("model,level", MODELS_AND_LEVELS)
-    async def test_streamed_follow_up_goes_to_the_v1_api(self, model, level):
+    async def test_gemini_analysis_goes_to_its_openai_address_with_a_low_effort(self):
         sent: list = []
+        base_url = resolve_ai_provider_settings({"ai_provider": "gemini"})["base_url"]
         with self._patched_client(sent):
-            text, *_rest = await ai_engine.dispatch_multi_turn_gemini(
-                api_key="g-key", model=model, messages=[{"role": "user", "content": "why?"}],
-                system_prompt="You help.", thinking_level=level,
+            result = await ai_engine.execute_ai_analysis(
+                provider="gemini", model="gemini-3.7-flash", api_key="g-key", base_url=base_url,
+                source_alias="router", app_name="dnsmasq", redacted_logs="log", log_count=1,
             )
-        assert "Ok" in text
-        assert sent[0][0] == f"/v1/models/{model}:streamGenerateContent"
+        assert result.summary == "Ok"
+        request, body = sent[0]
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert request.headers["authorization"] == "Bearer g-key"
+        assert body["model"] == "gemini-3.7-flash"
+        assert body["reasoning_effort"] == "low"
+        assert "temperature" not in body and "max_tokens" not in body
 
     @pytest.mark.asyncio
-    async def test_thinking_settings_reach_the_request_body(self):
+    async def test_gemini_follow_up_streams_with_usage(self):
         sent: list = []
         with self._patched_client(sent):
-            await ai_engine.call_gemini(api_key="g-key", model="gemini-3-flash", prompt="p", thinking_level="low")
-            await ai_engine.call_gemini(api_key="g-key", model="gemini-2.5-flash", prompt="p", thinking_level="off")
-        # The SDK writes these two fields in snake case, which the API accepts as well as camel case
-        assert sent[0][1]["generationConfig"]["thinkingConfig"] == {"thinking_level": "LOW"}
-        assert sent[1][1]["generationConfig"]["thinkingConfig"] == {"thinking_budget": 0}
-        assert sent[1][1]["generationConfig"]["temperature"] == 0.2
+            text, tokens_in, tokens_out, _thoughts, tokens_used, model = await ai_engine.execute_ai_follow_up(
+                provider="gemini", model="gemini-3.7-flash", api_key="g-key",
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                messages=[{"role": "user", "content": "why?"}],
+            )
+        assert (text, tokens_in, tokens_out, tokens_used, model) == ("Streamed answer", 10, 5, 15, "gemini-3.7-flash")
+        _request, body = sent[0]
+        assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
+        assert body["reasoning_effort"] == "low"
 
     @pytest.mark.asyncio
-    async def test_a_timeout_is_reported_as_a_timeout_and_fails_over(self):
+    async def test_a_model_that_refuses_the_effort_is_asked_again_without_it(self):
+        sent: list = []
+        with self._patched_client(sent, refuse_effort=True):
+            text, *_ = await ai_engine.call_openai(api_key="k", model="llama3.2", prompt="p", base_url="http://ollama.lan:11434/v1")
+            reply, *_ = await ai_engine.dispatch_multi_turn_openai(
+                api_key="k", model="llama3.2", messages=[{"role": "user", "content": "q"}], system_prompt="SYS",
+                base_url="http://ollama.lan:11434/v1",
+            )
+        assert text == self.ANSWER and reply == "Streamed answer"
+        assert ["reasoning_effort" in body for _request, body in sent] == [True, False, True, False]
+
+    @pytest.mark.asyncio
+    async def test_openrouter_requests_carry_an_answer_limit(self):
+        sent: list = []
+        with self._patched_client(sent):
+            await ai_engine.execute_ai_analysis(
+                provider="openrouter", model="google/gemini-3.7-flash", api_key="or-key",
+                base_url="https://openrouter.ai/api/v1", source_alias="r", app_name="a", redacted_logs="log", log_count=1,
+            )
+            await ai_engine.execute_ai_follow_up(
+                provider="openrouter", model="google/gemini-3.7-flash", api_key="or-key",
+                base_url="https://openrouter.ai/api/v1", messages=[{"role": "user", "content": "q"}],
+            )
+        assert [body["max_tokens"] for _request, body in sent] == [16_000, 16_000]
+        assert [body["reasoning_effort"] for _request, body in sent] == ["low", "low"]
+
+    @pytest.mark.asyncio
+    async def test_a_timeout_is_reported_as_a_timeout(self):
         import httpx2
 
         def timeout(request: httpx2.Request) -> httpx2.Response:
             raise httpx2.ReadTimeout("read timed out", request=request)
 
         with self._patched_client([], handler=timeout):
-            with pytest.raises(TimeoutError) as excinfo:
-                await ai_engine.call_gemini(api_key="g-key", model="gemini-3-flash", prompt="p")
-        assert ai_engine.is_retryable_for_fallback(excinfo.value)
-        assert ai_engine.is_retryable_for_fallback(httpx2.ReadTimeout("read timed out"))
+            with pytest.raises(TimeoutError):
+                await ai_engine.call_openai(api_key="k", model="gemini-3.7-flash", prompt="p",
+                                            base_url="https://generativelanguage.googleapis.com/v1beta/openai/")
+
+    @pytest.mark.asyncio
+    async def test_gemini_models_are_listed_from_its_openai_address(self):
+        sent: list = []
+        with self._patched_client(sent):
+            models = await ai_engine.fetch_available_models("gemini", api_key="g-key", base_url="http://elsewhere.invalid/v1")
+        assert [m["id"] for m in models] == ["gemini-3.7-flash", "gemini-3.5-pro"]
+        assert str(sent[0][0].url) == "https://generativelanguage.googleapis.com/v1beta/openai/models"
 
 
 class TestModelListingThroughTheRealSdks:
-    """The real anthropic and google-genai clients over a fake transport: the model list request and its pages."""
+    """The real anthropic client over a fake transport: the model list request and its pages."""
 
     @pytest.mark.asyncio
     async def test_claude_models_are_listed_across_pages(self):
@@ -4936,57 +3936,5 @@ class TestModelListingThroughTheRealSdks:
             ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
             ("claude-haiku-4-5", "Claude Haiku 4.5"),
         ]
-        assert all(m["supports_thinking"] == ai_engine.supports_claude_thinking(m["id"]) for m in models)
         assert [r.url.path for r in requests] == ["/v1/models", "/v1/models"]
         assert requests[1].url.params["after_id"] == "claude-sonnet-5-5"
-
-    @pytest.mark.asyncio
-    async def test_gemini_models_are_listed_from_the_v1_api_across_pages(self):
-        import httpx2
-        from google import genai as real_genai
-
-        real_client = real_genai.Client
-        requests: list[httpx2.Request] = []
-
-        def handler(request: httpx2.Request) -> httpx2.Response:
-            requests.append(request)
-            if "pageToken" not in request.url.params:
-                return httpx2.Response(200, json={
-                    "models": [
-                        {
-                            "name": "models/gemini-3-flash",
-                            "displayName": "Gemini 3 Flash",
-                            "description": "Fast text model",
-                            "supportedGenerationMethods": ["generateContent", "countTokens"],
-                        },
-                        {
-                            "name": "models/gemini-embedding-2",
-                            "displayName": "Gemini Embedding 2",
-                            "supportedGenerationMethods": ["embedContent"],
-                        },
-                    ],
-                    "nextPageToken": "page-2",
-                })
-            return httpx2.Response(200, json={
-                "models": [{
-                    "name": "models/gemini-3-pro-preview",
-                    "displayName": "Gemini 3 Pro Preview",
-                    "supportedGenerationMethods": ["generateContent"],
-                }],
-            })
-
-        transport = httpx2.MockTransport(handler)
-
-        def make_client(**kwargs):
-            options = genai_types.HttpOptions(async_client_args={"transport": transport})
-            return real_client(**kwargs, http_options=options)
-
-        with patch.object(ai_engine.genai, "Client", side_effect=make_client):
-            models = await ai_engine.fetch_available_models("gemini", api_key="g-key")
-
-        assert [(m["id"], m["name"]) for m in models] == [
-            ("gemini-3-pro-preview", "Gemini 3 Pro Preview"),
-            ("gemini-3-flash", "Gemini 3 Flash"),
-        ]
-        assert [r.url.path for r in requests] == ["/v1/models", "/v1/models"]
-        assert requests[1].url.params["pageToken"] == "page-2"

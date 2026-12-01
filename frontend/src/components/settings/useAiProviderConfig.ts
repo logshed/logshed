@@ -4,20 +4,18 @@ import { SettingsResponseData, MASKED_SECRET } from '../../api/settings.ts';
 import { getAiModels } from '../../api/ai.ts';
 import { DEFAULT_AI_MODEL, DEFAULT_PROVIDER_MODELS, DEFAULT_SYSTEM_PROMPT, normalizePrompt } from '../../utils/aiPrompt.ts';
 import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, providerNeedsApiKey, type AiProviderId } from '../../utils/aiProviders.ts';
-import { parseFallbackModels, promoteFirstFallback as swapFirstFallback } from '../../utils/modelChain.ts';
 
 export interface ProviderLocalState {
   apiKey: string;
   hasKey: boolean;
   model: string;
-  fallbackModels: string;
   baseUrl: string;
 }
 
 // One entry per provider in the registry; a provider that needs no key counts as having one
 const defaultProviderStates = (): Record<string, ProviderLocalState> =>
   Object.fromEntries(
-    AI_PROVIDERS.map((p) => [p.id, { apiKey: '', hasKey: !p.needsApiKey, model: p.defaultModel, fallbackModels: '', baseUrl: '' }]),
+    AI_PROVIDERS.map((p) => [p.id, { apiKey: '', hasKey: !p.needsApiKey, model: p.defaultModel, baseUrl: '' }]),
   );
 
 /**
@@ -38,7 +36,6 @@ export const buildProviderStates = (
           apiKey: pCfg.has_api_key ? (pCfg.ai_api_key || '') : '',
           hasKey: pCfg.has_api_key,
           model: pCfg.ai_model || DEFAULT_PROVIDER_MODELS[p] || DEFAULT_AI_MODEL,
-          fallbackModels: pCfg.ai_fallback_models || '',
           baseUrl: pCfg.ai_base_url || '',
         };
       }
@@ -51,7 +48,6 @@ export const buildProviderStates = (
       apiKey: settRes.has_ai_api_key ? (settRes.ai_api_key || '') : '',
       hasKey: settRes.has_ai_api_key,
       model: settRes.ai_model || configs[activeProvider].model || DEFAULT_PROVIDER_MODELS[activeProvider] || DEFAULT_AI_MODEL,
-      fallbackModels: settRes.ai_fallback_models !== undefined ? settRes.ai_fallback_models : configs[activeProvider].fallbackModels,
       baseUrl: settRes.ai_base_url || configs[activeProvider].baseUrl,
     };
   }
@@ -59,9 +55,9 @@ export const buildProviderStates = (
 };
 
 /**
- * The AI provider form on Settings > Application: the provider, its key, base URL, primary and
- * fallback models (kept per provider while the user switches between them), the model list
- * discovered from the provider, and the system instructions.
+ * The AI provider form on Settings > Application: the provider, its key, base URL and model (kept
+ * per provider while the user switches between them), the model list looked up from the
+ * provider, and the system instructions.
  */
 export function useAiProviderConfig(settings: SettingsResponseData | null) {
   const [providerConfigs, setProviderConfigs] = useState<Record<string, ProviderLocalState>>(defaultProviderStates);
@@ -69,7 +65,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
   const [aiEnabled, setAiEnabled] = useState<boolean>(false);
   const [aiProvider, setAiProvider] = useState<AiProviderId>(DEFAULT_AI_PROVIDER);
   const [aiModel, setAiModel] = useState<string>(DEFAULT_AI_MODEL);
-  const [aiFallbackModels, setAiFallbackModels] = useState<string>('');
   const [aiApiKey, setAiApiKey] = useState<string>('');
   const [aiBaseUrl, setAiBaseUrl] = useState<string>('');
   const [aiSystemPrompt, setAiSystemPrompt] = useState<string>(DEFAULT_SYSTEM_PROMPT);
@@ -81,8 +76,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
   const [hasApiKeyForProvider, setHasApiKeyForProvider] = useState<boolean>(true);
   const [modelsCachedAt, setModelsCachedAt] = useState<string | null>(null);
   const [isCustomModel, setIsCustomModel] = useState<boolean>(false);
-  // A new key clears the fallback model picker (after a provider change or a reset)
-  const [chainEditorKey, setChainEditorKey] = useState<number>(0);
 
   // Every provider is compared with its own baseline, not just the active one, so an edit made to
   // a provider that is no longer selected still counts as unsaved. The active provider's live
@@ -96,7 +89,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
         apiKey: aiApiKey,
         hasKey: hasApiKeyForProvider,
         model: aiModel,
-        fallbackModels: aiFallbackModels,
         baseUrl: aiBaseUrl,
       },
     };
@@ -106,7 +98,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
       return (
         cfg.apiKey !== base.apiKey ||
         cfg.model !== base.model ||
-        cfg.fallbackModels !== base.fallbackModels ||
         cfg.baseUrl !== base.baseUrl
       );
     });
@@ -132,17 +123,15 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
     setAiEnabled(settRes.ai_enabled);
     setAiProvider(activeP);
     setAiModel(curActive.model);
-    setAiFallbackModels(curActive.fallbackModels);
     setAiApiKey(curActive.apiKey);
     setHasApiKeyForProvider(curActive.hasKey);
     setAiBaseUrl(curActive.baseUrl);
     setAiSystemPrompt(settRes.ai_system_prompt || DEFAULT_SYSTEM_PROMPT);
   };
 
-  /** Back to the dropdown for the primary model, with the fallback picker cleared. */
+  /** Back to the dropdown for the model. */
   const resetModelPickers = () => {
     setIsCustomModel(false);
-    setChainEditorKey((k) => k + 1);
   };
 
   const loadModels = async (
@@ -211,7 +200,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
         apiKey: aiApiKey,
         hasKey: hasApiKeyForProvider,
         model: aiModel,
-        fallbackModels: aiFallbackModels,
         baseUrl: aiBaseUrl,
       },
     };
@@ -221,7 +209,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
       apiKey: '',
       hasKey: !providerNeedsApiKey(newProvider),
       model: DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL,
-      fallbackModels: '',
       baseUrl: '',
     };
 
@@ -229,7 +216,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
     setAiApiKey(target.apiKey);
     setHasApiKeyForProvider(target.hasKey);
     setAiModel(target.model || DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL);
-    setAiFallbackModels(target.fallbackModels || '');
     setAiBaseUrl(target.baseUrl || '');
     resetModelPickers();
     setModelsError(null);
@@ -237,19 +223,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
 
     loadModels(newProvider);
   };
-
-  const updateFallbackModels = (newFallbacks: string) => {
-    setAiFallbackModels(newFallbacks);
-    setProviderConfigs((prev) => ({
-      ...prev,
-      [aiProvider]: {
-        ...prev[aiProvider],
-        fallbackModels: newFallbacks,
-      },
-    }));
-  };
-
-  const fallbackList = parseFallbackModels(aiFallbackModels);
 
   const handlePrimaryModelChange = (newModel: string) => {
     setAiModel(newModel);
@@ -260,26 +233,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
         model: newModel,
       },
     }));
-    if (fallbackList.includes(newModel)) {
-      const updated = fallbackList.filter((m) => m !== newModel);
-      updateFallbackModels(updated.join(', '));
-    }
-  };
-
-  // Moving the first fallback up swaps it with the primary model.
-  const promoteFirstFallback = () => {
-    const swapped = swapFirstFallback(fallbackList, aiModel);
-    if (!swapped) return;
-    setIsCustomModel(availableModels.length > 0 && !availableModels.some((m) => m.id === swapped.primary));
-    setAiModel(swapped.primary);
-    setProviderConfigs((prev) => ({
-      ...prev,
-      [aiProvider]: {
-        ...prev[aiProvider],
-        model: swapped.primary,
-      },
-    }));
-    updateFallbackModels(swapped.fallbacks.join(', '));
   };
 
   const refreshModels = async () => {
@@ -291,7 +244,7 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
   /**
    * The AI fields of a settings save: only what differs from the saved settings. The selected
    * provider's fields go at the top level, which the server also stores as the single values older
-   * versions read; when the provider itself changes, all four go, so those values follow it. Other
+   * versions read; when the provider itself changes, all three go, so those values follow it. Other
    * providers go in ai_providers_config with their changed fields only. An emptied base URL is
    * sent as '' so the server clears it; a key left as the masked placeholder is not sent at all.
    */
@@ -305,7 +258,7 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
 
     const live: Record<string, ProviderLocalState> = {
       ...providerConfigs,
-      [aiProvider]: { apiKey: aiApiKey, hasKey: hasApiKeyForProvider, model: aiModel, fallbackModels: aiFallbackModels, baseUrl: aiBaseUrl },
+      [aiProvider]: { apiKey: aiApiKey, hasKey: hasApiKeyForProvider, model: aiModel, baseUrl: aiBaseUrl },
     };
     const providerChanged = aiProvider !== settings.ai_provider;
     const others: Record<string, Record<string, string>> = {};
@@ -315,7 +268,6 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
       const fields: Record<string, string> = {};
       const allFields = p === aiProvider && providerChanged;
       if (allFields || cfg.model !== base.model) fields.ai_model = cfg.model;
-      if (allFields || cfg.fallbackModels !== base.fallbackModels) fields.ai_fallback_models = cfg.fallbackModels;
       if (allFields || cfg.baseUrl.trim() !== base.baseUrl.trim()) fields.ai_base_url = cfg.baseUrl.trim();
       if ((allFields || cfg.apiKey !== base.apiKey) && cfg.apiKey !== MASKED_SECRET) fields.ai_api_key = cfg.apiKey;
       if (Object.keys(fields).length === 0) continue;
@@ -346,16 +298,12 @@ export function useAiProviderConfig(settings: SettingsResponseData | null) {
     modelsCachedAt,
     isCustomModel,
     setIsCustomModel,
-    chainEditorKey,
-    fallbackList,
     isDirty,
     applySettings,
     resetModelPickers,
     loadModels,
     handleProviderChange,
-    updateFallbackModels,
     handlePrimaryModelChange,
-    promoteFirstFallback,
     refreshModels,
     buildChangedPayload,
   };

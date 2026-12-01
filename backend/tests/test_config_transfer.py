@@ -112,7 +112,7 @@ async def _seed(client: AsyncClient, h: dict) -> str:
     res = await client.post("/api/settings", json={
         "ai_enabled": True,
         "ai_provider": "anthropic",
-        "ai_providers_config": {"anthropic": {"ai_api_key": AI_KEY, "ai_model": "claude-x", "ai_fallback_models": "claude-y"}},
+        "ai_providers_config": {"anthropic": {"ai_api_key": AI_KEY, "ai_model": "claude-x"}},
         "retention_days": 7,
         "internal_log_level": "ERROR",
         "app_url": "https://logs.example.com",
@@ -169,7 +169,7 @@ class TestExport:
         sections = doc["sections"]
         assert sections["notification_targets"] == [{"name": "Ops", "is_enabled": True}]
         assert sections["settings"]["daily_digest_target"] == "Ops"
-        assert sections["settings"]["ai_providers"]["anthropic"] == {"ai_model": "claude-x", "ai_fallback_models": "claude-y"}
+        assert sections["settings"]["ai_providers"]["anthropic"] == {"ai_model": "claude-x"}
         nas = next(d for d in sections["docker_hosts"] if d["name"] == "nas")
         assert nas["has_client_key"] is True and nas["ca_cert"] == PEM_CERT
         assert sections["alert_rules"][0]["target"] == "Ops"
@@ -251,7 +251,7 @@ class TestMoveToAnotherServer:
 
         settings = (await client.get("/api/settings", headers=auth_headers)).json()
         assert settings["ai_provider"] == "anthropic" and settings["has_ai_api_key"] is True
-        assert settings["ai_model"] == "claude-x" and settings["ai_fallback_models"] == "claude-y"
+        assert settings["ai_model"] == "claude-x"
         assert (settings["retention_days"], settings["internal_log_level"], settings["app_url"]) == (7, "ERROR", "https://logs.example.com")
         assert settings["daily_digest_channel_id"] == channel["id"]
         assert settings["daily_digest_schedule_time"] == "07:15"
@@ -271,13 +271,13 @@ class TestMoveToAnotherServer:
             "ai_enabled": True,
             "ai_provider": "openrouter",
             "ai_providers_config": {"openrouter": {
-                "ai_api_key": or_key, "ai_model": "openai/gpt-6-luna", "ai_fallback_models": "google/gemini-3.7-flash",
+                "ai_api_key": or_key, "ai_model": "openai/gpt-6-luna",
             }},
         }, headers=auth_headers)
         assert res.status_code == 200, res.text
         doc = await _export(client, auth_headers, include_secrets=True, password=PASSWORD, admin_password=ADMIN_PASSWORD)
         assert doc["sections"]["settings"]["ai_providers"]["openrouter"] == {
-            "ai_model": "openai/gpt-6-luna", "ai_fallback_models": "google/gemini-3.7-flash",
+            "ai_model": "openai/gpt-6-luna",
         }
         assert or_key not in json.dumps(doc)
 
@@ -504,6 +504,28 @@ class TestImportEdges:
         res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
         notes = res.json()["sections"][0]["notes"]
         assert any(n.startswith("cookie_secure describe") and "plain HTTP" in n for n in notes)
+
+    @pytest.mark.asyncio
+    async def test_an_older_file_with_fallback_models_and_a_thinking_level_still_imports(self, client, auth_headers, tmp_path):
+        doc = _file({"settings": {
+            "ai_provider": "gemini",
+            "ai_thinking_level": "high",
+            "ai_timeout": 60.0,
+            "ai_providers": {"gemini": {"ai_model": "gemini-2.5-flash", "ai_fallback_models": "gemini-2.0-flash"}},
+        }})
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        notes = res.json()["sections"][0]["notes"]
+        assert any(n.startswith("The AI thinking level in the file is no longer a setting") for n in notes)
+        assert any(n.startswith("AI fallback models in the file are no longer a setting") for n in notes)
+
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        assert not res.json()["sections"][0]["failed"]
+        settings = (await client.get("/api/settings", headers=auth_headers)).json()
+        assert settings["ai_provider"] == "gemini" and settings["ai_model"] == "gemini-2.5-flash"
+        assert settings["ai_timeout"] == 60.0
+        stored = {r[0] for r in _rows(tmp_path / "a" / "logs.db", "SELECT key FROM system_settings")}
+        assert not any(k.startswith(("ai_fallback_models", "ai_thinking")) for k in stored)
 
     @pytest.mark.asyncio
     async def test_a_changed_base_url_that_clears_a_key_is_reported(self, client, auth_headers):

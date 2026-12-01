@@ -47,11 +47,11 @@ describe('SettingsPanel Component', () => {
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'gemini',
       models: [
-        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
-        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', supports_thinking: true }),
-        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', supports_thinking: true }),
-        makeAiModelInfo({ id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', supports_thinking: false }),
-        makeAiModelInfo({ id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', supports_thinking: false }),
+        makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' }),
+        makeAiModelInfo({ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' }),
+        makeAiModelInfo({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }),
+        makeAiModelInfo({ id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash' }),
+        makeAiModelInfo({ id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' }),
       ],
       has_api_key: true,
       cached_at: null,
@@ -201,7 +201,7 @@ describe('SettingsPanel Component', () => {
     expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
 
     // Edit Default Model Name via dropdown
-    chooseOption(screen.getByLabelText('Default Primary Model'), 'gemini-2.5-flash [Reasoning]');
+    chooseOption(screen.getByLabelText('AI Model'), 'gemini-2.5-flash');
 
     // Active state: dirty, button is rendered in the sticky action bar
     const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
@@ -228,13 +228,13 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/On-Demand AI Provider Configuration/i)).toBeInTheDocument();
       // Gemini provider default model is selected in dropdown
-      expect(shownValue(screen.getByLabelText('Default Primary Model'))).toMatch(/gemini-3.7-flash/i);
+      expect(shownValue(screen.getByLabelText('AI Model'))).toMatch(/gemini-3.7-flash/i);
     });
 
     // Discovered models include reasoning badges
-    const models = optionLabels(screen.getByLabelText('Default Primary Model'));
-    expect(models).toContain('gemini-3.7-flash [Reasoning]');
-    expect(models).toContain('gemini-2.5-flash [Reasoning]');
+    const models = optionLabels(screen.getByLabelText('AI Model'));
+    expect(models).toContain('gemini-3.7-flash');
+    expect(models).toContain('gemini-2.5-flash');
 
     // Switch to OpenAI
     const providerSelect = screen.getByLabelText('AI Provider');
@@ -245,29 +245,24 @@ describe('SettingsPanel Component', () => {
     });
   });
 
-  it('gives the model pickers a search box for every provider, short list or long', async () => {
+  it('gives the model picker a search box for every provider, short list or long', async () => {
     render(<SettingsPanel />);
-    await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toMatch(/gemini-3.7-flash/i));
+    await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toMatch(/gemini-3.7-flash/i));
 
-    fireEvent.click(screen.getByLabelText('Default Primary Model'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search Default Primary Model' }), { target: { value: '2.5' } });
+    fireEvent.click(screen.getByLabelText('AI Model'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search AI Model' }), { target: { value: '2.5' } });
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'gemini-2.5-flash [Reasoning]',
-      'gemini-2.5-pro [Reasoning]',
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
       'Custom model name...',
     ]);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-
-    fireEvent.click(screen.getByRole('button', { name: /^Add Fallback Model / }));
-    expect(screen.getByRole('combobox', { name: 'Search Add Fallback Model' })).toHaveFocus();
   });
 
-  it('loads with OpenRouter saved as the provider: its key, model and fallbacks, and no error', async () => {
+  it('loads with OpenRouter saved as the provider: its key and model, and no error', async () => {
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_enabled: true,
       ai_provider: 'openrouter',
       ai_model: 'openai/gpt-6-luna',
-      ai_fallback_models: 'google/gemini-3.7-flash',
       ai_api_key: '********',
       ai_base_url: null,
       retention_days: 14,
@@ -278,7 +273,6 @@ describe('SettingsPanel Component', () => {
           has_api_key: true,
           ai_api_key: '********',
           ai_model: 'openai/gpt-6-luna',
-          ai_fallback_models: 'google/gemini-3.7-flash',
           ai_base_url: null,
         },
       },
@@ -286,8 +280,8 @@ describe('SettingsPanel Component', () => {
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({
       provider: 'openrouter',
       models: [
-        makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', supports_thinking: true, context_length: 1050000, prompt_price: 0.1, completion_price: 0.5 }),
-        makeAiModelInfo({ id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true }),
+        makeAiModelInfo({ id: 'openai/gpt-6-luna', name: 'GPT-6 Luna' }),
+        makeAiModelInfo({ id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash' }),
       ],
       has_api_key: true,
       cached_at: null,
@@ -295,57 +289,40 @@ describe('SettingsPanel Component', () => {
     }));
     render(<SettingsPanel />);
 
-    await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toBe('openai/gpt-6-luna [Reasoning]'));
+    await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toBe('openai/gpt-6-luna'));
     expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenRouter');
-    expect(screen.getByText('google/gemini-3.7-flash')).toBeInTheDocument();
+    expect(optionLabels(screen.getByLabelText('AI Model'))).toContain('google/gemini-3.7-flash');
     expect(screen.queryByText(/Cannot read properties/)).toBeNull();
     expect(screen.queryByText(/API Key Required/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
   });
 
-  it('OpenRouter has no base URL field and shows each model with its price and context size', async () => {
+  it('OpenRouter has no base URL field and marks a model it is retiring', async () => {
     vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
       provider: provider ?? 'gemini',
       models:
         provider === 'openrouter'
           ? [
-              makeAiModelInfo({
-                id: 'google/gemini-3.7-flash',
-                name: 'Google: Gemini 3.7 Flash',
-                supports_thinking: true,
-                context_length: 1048576,
-                prompt_price: 0.75,
-                completion_price: 3.75,
-              }),
-              makeAiModelInfo({
-                id: 'meta-llama/llama-4-scout:free',
-                name: 'Meta: Llama 4 Scout (free)',
-                supports_thinking: false,
-                context_length: 128000,
-                prompt_price: 0,
-                completion_price: 0,
-              }),
+              makeAiModelInfo({ id: 'google/gemini-3.7-flash', name: 'Google: Gemini 3.7 Flash' }),
+              makeAiModelInfo({ id: 'z-ai/glm-5.1', name: 'Z.ai: GLM 5.1', is_deprecated: true }),
             ]
-          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+          : [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
       has_api_key: true,
       cached_at: null,
       is_live: true,
     })));
     render(<SettingsPanel />);
-    await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toMatch(/gemini-3.7-flash/i));
+    await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toMatch(/gemini-3.7-flash/i));
 
     chooseOption(screen.getByLabelText('AI Provider'), 'OpenRouter');
     await waitFor(() => expect(aiApi.getAiModels).toHaveBeenCalledWith('openrouter', false));
     expect(screen.queryByLabelText(/Custom Base URL/i)).toBeNull();
-    await waitFor(() => expect(shownValue(screen.getByLabelText('Default Primary Model'))).toBe('google/gemini-3.7-flash [Reasoning]'));
+    await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toBe('google/gemini-3.7-flash'));
 
-    fireEvent.click(screen.getByLabelText('Default Primary Model'));
-    expect(screen.getByRole('option', { name: /google\/gemini-3\.7-flash/ })).toHaveTextContent(
-      '$0.75 in / $3.75 out per 1M tokens, 1.05M context',
-    );
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search Default Primary Model' }), { target: { value: 'free' } });
+    fireEvent.click(screen.getByLabelText('AI Model'));
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'meta-llama/llama-4-scout:freeFree, 128K context',
+      'google/gemini-3.7-flash',
+      'z-ai/glm-5.1being retired',
       'Custom model name...',
     ]);
   });
@@ -370,7 +347,6 @@ describe('SettingsPanel Component', () => {
     const notice = await screen.findByText(/API Key Required to Discover Models/);
     expect(notice.closest('.font-mono')).toBeNull();
     expect(screen.getByText('Keys encrypted at rest').closest('.font-mono')).toBeNull();
-    expect(screen.getByText(/No fallback models configured/).closest('.font-mono')).toBeNull();
   });
 
   it('shows a model list error in the interface font, not monospace', async () => {
@@ -426,142 +402,6 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       // Only the changed field is sent
       expect(updateSpy).toHaveBeenCalledWith({ internal_log_level: 'ERROR' });
-    });
-  });
-
-  it('renders and updates fallback models setting', async () => {
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-
-    render(<SettingsPanel />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Fallback Models (Sequential Order)')).toBeInTheDocument();
-    });
-
-    // Select a fallback model from the add dropdown
-    const fallbackSelect = screen.getByRole('button', { name: /^Add Fallback Model / });
-    expect(shownValue(fallbackSelect)).toBe('-- Add Fallback Model --');
-    chooseOption(fallbackSelect, 'gemini-2.5-flash [Reasoning]');
-
-    const addBtn = screen.getByRole('button', { name: /^Add$/i });
-    fireEvent.click(addBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
-    });
-
-    const saveButton = screen.getByRole('button', { name: /Save Changes/i });
-    expect(saveButton).not.toBeDisabled();
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(updateSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ai_fallback_models: 'gemini-2.5-flash',
-        })
-      );
-    });
-  });
-
-  it('renders configured fallback models with proper ordinal badges (1st, 2nd, 3rd)', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
-      ai_enabled: true,
-      ai_provider: 'gemini',
-      ai_model: 'gemini-3.7-flash',
-      ai_fallback_models: 'gemini-2.5-flash, gemini-2.5-pro, gemini-1.5-flash',
-      ai_api_key: '********',
-      ai_base_url: null,
-      retention_days: 14,
-      max_retention_days: 30,
-      has_ai_api_key: true,
-    }));
-
-    render(<SettingsPanel />);
-
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('2nd Fallback')).toBeInTheDocument();
-      expect(screen.getByText('3rd Fallback')).toBeInTheDocument();
-    });
-  });
-
-  it('swaps the first fallback with the primary model when its up arrow is clicked', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
-      ai_enabled: true,
-      ai_provider: 'gemini',
-      ai_model: 'gemini-3.7-flash',
-      ai_fallback_models: 'gemini-2.5-flash, gemini-2.5-pro',
-      ai_api_key: '********',
-      ai_base_url: null,
-      retention_days: 14,
-      max_retention_days: 30,
-      has_ai_api_key: true,
-    }));
-    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-
-    render(<SettingsPanel />);
-
-    const promoteBtn = await screen.findByRole('button', { name: 'Make primary model' });
-    expect(screen.getAllByRole('button', { name: 'Move fallback up' })).toHaveLength(1);
-    fireEvent.click(promoteBtn);
-
-    await waitFor(() => {
-      expect(shownValue(screen.getByLabelText('Default Primary Model'))).toMatch(/gemini-2.5-flash/);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
-
-    await waitFor(() => {
-      expect(updateSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ai_model: 'gemini-2.5-flash',
-          ai_fallback_models: 'gemini-3.7-flash, gemini-2.5-pro',
-        })
-      );
-    });
-  });
-
-  it('filters out fallback models from primary model dropdown and auto-prunes fallback if selected as primary', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
-      ai_enabled: true,
-      ai_provider: 'gemini',
-      ai_model: 'gemini-3.7-flash',
-      ai_fallback_models: 'gemini-2.5-flash',
-      ai_api_key: '********',
-      ai_base_url: null,
-      retention_days: 14,
-      max_retention_days: 30,
-      has_ai_api_key: true,
-    }));
-
-    render(<SettingsPanel />);
-
-    await waitFor(() => {
-      expect(screen.getByText('1st Fallback')).toBeInTheDocument();
-      expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
-    });
-
-    // In Primary Model dropdown, gemini-2.5-flash should NOT be available as an option because it is already a fallback
-    const primarySelect = screen.getByLabelText('Default Primary Model');
-    expect(shownValue(primarySelect)).toMatch(/gemini-3.7-flash/);
-    const options = optionLabels(primarySelect);
-    expect(options.some((o) => o.startsWith('gemini-3.7-flash'))).toBe(true);
-    expect(options.some((o) => o.startsWith('gemini-2.5-flash'))).toBe(false);
-
-    // If user switches to custom mode and enters gemini-2.5-flash as primary
-    const useDropdownBtn = screen.queryByRole('button', { name: /Use dropdown instead/i });
-    expect(useDropdownBtn).toBeNull();
-
-    // Select custom model option from primary dropdown
-    chooseOption(primarySelect, 'Custom model name...');
-    const customInput = screen.getByPlaceholderText(/DEFAULT_AI_MODEL|gemini-3.7-flash/i);
-    fireEvent.change(customInput, { target: { value: 'gemini-2.5-flash' } });
-
-    // gemini-2.5-flash should now be pruned from fallback models list
-    await waitFor(() => {
-      expect(screen.queryByText('1st Fallback')).toBeNull();
-      expect(screen.getByText(/No fallback models configured/i)).toBeInTheDocument();
     });
   });
 
@@ -1161,14 +1001,12 @@ describe('SettingsPanel Component', () => {
             has_api_key: true,
             ai_api_key: '********',
             ai_model: 'gemini-3.7-flash',
-            ai_fallback_models: 'gemini-2.5-flash',
             ai_base_url: null,
           },
           openai: {
             has_api_key: false,
             ai_api_key: '',
             ai_model: 'gpt-4o',
-            ai_fallback_models: '',
             ai_base_url: null,
           },
         },
@@ -1186,7 +1024,7 @@ describe('SettingsPanel Component', () => {
         }
         return makeAiModelsResponse({
           provider: 'gemini',
-          models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', supports_thinking: true })],
+          models: [makeAiModelInfo({ id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' })],
           has_api_key: true,
           cached_at: null,
           is_live: true,
@@ -1237,8 +1075,8 @@ describe('SettingsPanel Component', () => {
         max_retention_days: 30,
         has_ai_api_key: true,
         ai_providers_config: {
-          gemini: { has_api_key: true, ai_api_key: '********', ai_model: 'gemini-3.7-flash', ai_fallback_models: 'gemini-2.5-flash', ai_base_url: null },
-          openai: { has_api_key: false, ai_api_key: '', ai_model: 'gpt-4o', ai_fallback_models: '', ai_base_url: null },
+          gemini: { has_api_key: true, ai_api_key: '********', ai_model: 'gemini-3.7-flash', ai_base_url: null },
+          openai: { has_api_key: false, ai_api_key: '', ai_model: 'gpt-4o', ai_base_url: null },
         },
       });
 
@@ -1265,7 +1103,6 @@ describe('SettingsPanel Component', () => {
           expect(updateSpy).toHaveBeenCalledWith({
             ai_provider: 'openai',
             ai_model: 'gpt-4o',
-            ai_fallback_models: '',
             ai_base_url: '',
             ai_api_key: '',
           });
@@ -1325,7 +1162,7 @@ describe('SettingsPanel Component', () => {
       });
     });
 
-    it('refreshes models with unsaved API key when Refresh Models button is clicked', async () => {
+    it('refreshes models with unsaved API key when Look Up Models is clicked', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'openai',
@@ -1354,7 +1191,7 @@ describe('SettingsPanel Component', () => {
       const keyInput = screen.getByPlaceholderText('Enter API key');
       fireEvent.change(keyInput, { target: { value: 'sk-proj-test123456789' } });
 
-      const refreshBtn = screen.getByRole('button', { name: /Refresh Models/i });
+      const refreshBtn = screen.getByRole('button', { name: /Look Up Models/i });
       fireEvent.click(refreshBtn);
 
       await waitFor(() => {
@@ -1379,7 +1216,6 @@ describe('SettingsPanel Component', () => {
           has_api_key: true,
           ai_api_key: '',
           ai_model: 'llama3.2',
-          ai_fallback_models: '',
           ai_base_url: 'http://ollama.lan:11434/v1',
         },
       },
@@ -1400,14 +1236,12 @@ describe('SettingsPanel Component', () => {
           has_api_key: true,
           ai_api_key: '********',
           ai_model: 'gemini-3.7-flash',
-          ai_fallback_models: '',
           ai_base_url: null,
         },
         openai: {
           has_api_key: true,
           ai_api_key: '********',
           ai_model: 'gpt-4o',
-          ai_fallback_models: '',
           ai_base_url: null,
         },
       },
@@ -1695,7 +1529,6 @@ describe('SettingsPanel Component', () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ...mcpSettings,
         ai_timeout: 45,
-        ai_thinking_level: 'low',
         app_url: '',
         trusted_proxies: '',
         syslog_max_tcp_connections: 250,

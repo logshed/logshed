@@ -5,7 +5,6 @@ import { DEFAULT_PROVIDER_MODELS, DEFAULT_SYSTEM_PROMPT, aiModelOption } from '.
 import { aiProviderOptions, getAiProvider, isOpenRouterUrl, providerNeedsApiKey } from '../../utils/aiProviders.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
-import { ModelChainEditor } from '../ai/ModelChainEditor.tsx';
 import type { AiProviderConfig } from './useAiProviderConfig.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
@@ -62,13 +61,9 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
     modelsCachedAt,
     isCustomModel,
     setIsCustomModel,
-    chainEditorKey,
-    fallbackList,
     loadModels,
     handleProviderChange,
-    updateFallbackModels,
     handlePrimaryModelChange,
-    promoteFirstFallback,
     refreshModels: handleRefreshModels,
   } = ai;
 
@@ -188,8 +183,8 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
             </p>
             {isOpenRouterUrl(aiBaseUrl) && (
               <p className="text-[11px] text-accent-300 mt-1">
-                OpenRouter is now a provider of its own, with each model's price, context size and reasoning
-                settings. Choose OpenRouter as the AI Provider to use it (enter your key there); this setup keeps working.
+                OpenRouter is now a provider of its own. Choose OpenRouter as the AI Provider to use it (enter your
+                key there); this setup keeps working.
               </p>
             )}
           </div>
@@ -236,44 +231,39 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
           </div>
         )}
 
-        {/* Model Discovery & Ordering Section Header */}
+        {/* Model Lookup Section Header */}
         <div className="sm:col-span-2 pt-2 border-t border-line-subtle flex items-center justify-between">
           <div>
             <h4 className="text-xs font-semibold text-fg-soft">
-              Model Selection & Failover Ordering
+              Model List
             </h4>
             <p className="text-[11px] text-fg-muted">
-              Select your default primary model and configure fallback models in priority order.{modelsCachedAt ? ` (Cache refreshed: ${formatLocalTimestamp(modelsCachedAt, true, serverTimezone)})` : ''}
+              Type a model name, or look up the provider's models and choose one.{modelsCachedAt ? ` (Looked up: ${formatLocalTimestamp(modelsCachedAt, true, serverTimezone)})` : ''}
             </p>
           </div>
           <Button
             size="sm"
             onClick={handleRefreshModels}
             disabled={isLoadingModels}
-            title="Query provider API for active models"
+            title="Ask the provider which models it offers"
             icon={<RefreshCw className={`w-3.5 h-3.5 text-accent-400 ${isLoadingModels ? 'animate-spin' : ''}`} />}
           >
-            {isLoadingModels ? 'Fetching Models...' : 'Refresh Models'}
+            {isLoadingModels ? 'Looking Up Models...' : 'Look Up Models'}
           </Button>
         </div>
 
-        {/* Default Primary Model */}
+        {/* Model */}
         <div>
           <div className="flex items-center justify-between mb-1">
             <label id="ai-model-label" htmlFor="ai-model" className="block text-xs font-medium text-fg-soft">
-              Default Primary Model
+              AI Model
             </label>
             {isCustomModel && (
               <button
                 type="button"
                 onClick={() => {
                   setIsCustomModel(false);
-                  const validModels = availableModels.filter(
-                    (m) => !fallbackList.includes(m.id)
-                  );
-                  if (validModels.length > 0) {
-                    handlePrimaryModelChange(validModels[0].id);
-                  } else if (availableModels.length > 0) {
+                  if (availableModels.length > 0) {
                     handlePrimaryModelChange(availableModels[0].id);
                   }
                 }}
@@ -290,10 +280,10 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               fieldClassName={`${SELECT_FIELD_CLASS} font-mono`}
               id="ai-model"
               labelledBy="ai-model-label"
-              label="Default Primary Model"
+              label="AI Model"
               searchable
               options={[
-                ...availableModels.filter((m) => m.id === aiModel || !fallbackList.includes(m.id)).map(aiModelOption),
+                ...availableModels.map(aiModelOption),
                 { value: '__custom__', label: 'Custom model name...', pinned: true },
               ]}
               value={availableModels.some((m) => m.id === aiModel) ? aiModel : '__custom__'}
@@ -317,21 +307,9 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
           )}
 
           <p className="text-[11px] text-fg-muted mt-1">
-            Queried first for all log inspection requests.
+            Used for every analysis, alert diagnosis and follow-up question. LogShed asks it for a low reasoning effort where the model takes one.
           </p>
         </div>
-
-        <ModelChainEditor
-          key={chainEditorKey}
-          size="roomy"
-          heading="Fallback Models (Sequential Order)"
-          emptyText="No fallback models configured. Add a model below to enable automatic failover."
-          fallbacks={fallbackList}
-          primaryModel={aiModel}
-          availableModels={availableModels}
-          onChange={(next) => updateFallbackModels(next.join(', '))}
-          onPromoteFirst={promoteFirstFallback}
-        />
 
         {/* AI System Instructions Card */}
         <div className="sm:col-span-2 pt-3 border-t border-line-subtle space-y-2">

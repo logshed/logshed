@@ -11,7 +11,7 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -156,86 +156,6 @@ def _one_cycle_sleeps() -> tuple[list[float], object]:
             raise asyncio.CancelledError
 
     return waits, _sleep
-
-
-class TestModelRefreshWorker:
-
-    MODELS = [{"id": "gpt-6.1-sol", "name": "gpt-6.1-sol", "description": None, "supports_thinking": True, "is_deprecated": False}]
-
-    async def _run_one_cycle(self, db_file: Path, fetch: AsyncMock) -> list[float]:
-        waits, fake_sleep = _one_cycle_sleeps()
-        with patch("app.main.asyncio.sleep", side_effect=fake_sleep), \
-                patch("app.services.ai_engine.fetch_available_models", fetch):
-            await asyncio.wait_for(main_mod._model_refresh_worker(db_file), timeout=5)
-        return waits
-
-    def _cache(self, db_file: Path, provider: str):
-        conn = get_connection(db_file)
-        row = conn.execute("SELECT value FROM system_settings WHERE key = ?", (f"ai_models_cache_{provider}",)).fetchone()
-        conn.close()
-        return json.loads(row[0]) if row else None
-
-    async def test_a_cycle_refreshes_the_active_provider_and_caches_its_models(self, startup_env):
-        _store_settings(startup_env, {
-            "ai_provider": ("openai", False),
-            "ai_api_key_openai": ("sk-test-key", True),
-            "ai_base_url_openai": ("https://api.openai.com/v1", False),
-        })
-        fetch = AsyncMock(return_value=self.MODELS)
-
-        waits = await self._run_one_cycle(startup_env, fetch)
-
-        assert waits == [60, 12 * 3600]
-        fetch.assert_awaited_once_with("openai", api_key="sk-test-key", base_url="https://api.openai.com/v1")
-        assert self._cache(startup_env, "openai") == self.MODELS
-
-    async def test_openrouter_is_refreshed_at_its_own_address_whatever_base_url_is_stored(self, startup_env):
-        _store_settings(startup_env, {
-            "ai_provider": ("openrouter", False),
-            "ai_api_key_openrouter": ("openrouter-test-" + "key", True),
-            "ai_base_url": ("http://ollama.lan:11434/v1", False),
-            "ai_base_url_openrouter": ("http://evil.example/v1", False),
-        })
-        fetch = AsyncMock(return_value=self.MODELS)
-
-        await self._run_one_cycle(startup_env, fetch)
-
-        fetch.assert_awaited_once_with("openrouter", api_key="openrouter-test-key", base_url="https://openrouter.ai/api/v1")
-
-    async def test_a_provider_without_a_key_is_not_queried(self, startup_env):
-        _store_settings(startup_env, {"ai_provider": ("gemini", False)})
-        fetch = AsyncMock(return_value=self.MODELS)
-
-        waits = await self._run_one_cycle(startup_env, fetch)
-
-        fetch.assert_not_awaited()
-        assert waits == [60, 12 * 3600]
-        assert self._cache(startup_env, "gemini") is None
-
-    async def test_an_openai_compatible_server_is_queried_without_a_key(self, startup_env):
-        _store_settings(startup_env, {
-            "ai_provider": ("openai_compatible", False),
-            "ai_base_url_openai_compatible": ("http://host.docker.internal:11434/v1", False),
-        })
-        fetch = AsyncMock(return_value=[{**self.MODELS[0], "id": "llama3.2", "name": "llama3.2"}])
-
-        await self._run_one_cycle(startup_env, fetch)
-
-        fetch.assert_awaited_once_with("openai_compatible", api_key=None, base_url="http://host.docker.internal:11434/v1")
-        assert [m["id"] for m in self._cache(startup_env, "openai_compatible")] == ["llama3.2"]
-
-    async def test_a_failed_refresh_keeps_the_old_cache_and_the_worker_running(self, startup_env):
-        _store_settings(startup_env, {
-            "ai_provider": ("anthropic", False),
-            "ai_api_key_anthropic": ("sk-ant-test", True),
-            "ai_models_cache_anthropic": (json.dumps(self.MODELS), False),
-        })
-        fetch = AsyncMock(side_effect=RuntimeError("provider unavailable"))
-
-        waits = await self._run_one_cycle(startup_env, fetch)
-
-        assert waits == [60, 12 * 3600]
-        assert self._cache(startup_env, "anthropic") == self.MODELS
 
 
 class TestDatabaseNewerThanApp:
