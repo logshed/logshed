@@ -207,6 +207,20 @@ class TestNotifierUnit:
         assert valid is False
         assert "private" in (err or "")
 
+    def test_validate_allows_nostr_url_with_public_relay_and_keeps_blocking_bad_relays(self):
+        secret_key = "1" * 64
+        assert validate_notification_url(f"nostr://{secret_key}?relay=wss://relay.damus.io") == (True, None)
+        assert validate_notification_url(f"nostr://{secret_key}") == (True, None)
+        valid, err = validate_notification_url(f"nostr://{secret_key}?relay=ws://169.254.169.254")
+        assert valid is False
+        assert "169.254.169.254" in (err or "")
+        assert secret_key not in (err or "")
+
+    def test_validate_does_not_echo_non_network_host_on_resolution_failure(self):
+        valid, err = validate_notification_url("gotify://unresolvable-single-label-token/app-token")
+        assert valid is False
+        assert "unresolvable-single-label-token" not in (err or "")
+
     def test_validate_ssrf_loopback_targets_rejected(self):
         valid, err = validate_notification_url("json://127.0.0.1:8080/hook")
         assert valid is False

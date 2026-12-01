@@ -208,6 +208,7 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
     # (for example notica://host/token). These hosts are checked when they look like a network
     # host, and an unresolvable one is not an error.
     fixed_plugin_hosts: list[str] = []
+    has_non_host_plugin = False
 
     for server in ap_obj:
         shost = getattr(server, "host", None)
@@ -227,10 +228,17 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
                 fixed_plugin_hosts.append(shost)
             continue
 
+        # Nostr puts the secret key in server.host; its destinations are server.relays (checked below).
+        if getattr(server, "secure_protocol", None) == "nostr" or isinstance(
+            getattr(server, "relays", None), (list, tuple)
+        ):
+            has_non_host_plugin = True
+            continue
+
         if shost and shost not in hosts_to_verify:
             hosts_to_verify.append(shost)
 
-    if not hosts_to_verify and hostname:
+    if not hosts_to_verify and not has_non_host_plugin and hostname:
         hosts_to_verify.append(hostname)
 
     # Hosts a plugin connects to besides its main one, written in the URL: the email smtp= server and
@@ -316,17 +324,25 @@ def _check_host_target(
         return _check_ip_address_safety(ip_obj, allow_private)
 
     # Hostname is not an IP literal; resolve via socket.getaddrinfo
+    unresolvable_msg = (
+        f"Unable to resolve destination hostname '{host_target}'"
+        if _looks_like_network_host(host_target)
+        else "Unable to resolve destination hostname."
+    )
     try:
         addr_info = socket.getaddrinfo(clean_target, None)
     except (socket.gaierror, socket.herror, OSError, Exception) as dns_err:
-        logger.debug(f"Could not resolve host '{host_target}' during validation: {dns_err}")
+        if _looks_like_network_host(host_target):
+            logger.debug(f"Could not resolve host '{host_target}' during validation: {dns_err}")
+        else:
+            logger.debug(f"Could not resolve destination host during validation: {dns_err}")
         if not require_resolution:
             return True, None
-        return False, f"Unable to resolve destination hostname '{host_target}'"
+        return False, unresolvable_msg
     if not addr_info:
         if not require_resolution:
             return True, None
-        return False, f"Unable to resolve destination hostname '{host_target}'"
+        return False, unresolvable_msg
     for addr in addr_info:
         resolved_ip_str = addr[4][0]
         try:
