@@ -10,8 +10,10 @@ export interface CompiledSearchQuery {
   lowered: string;
   /** Words, phrases and column filters, without boolean keywords or brackets */
   terms: string[];
-  /** The query as an expression, or null when its operators are incomplete (every term must match) */
+  /** The query as an expression, or null when history search would read it as plain words */
   expr: SearchNode | null;
+  /** The query's words as history search reads an invalid query: split at spaces, quotes and * removed */
+  plainWords: string[];
   /** True when the query uses AND, OR or NOT */
   hasOperators: boolean;
 }
@@ -125,7 +127,12 @@ export function compileSearchQuery(query?: string): CompiledSearchQuery {
   const terms = tokens.filter((t) => t !== '(' && t !== ')' && !isSearchOperator(t));
   const hasOperators = tokens.some(isSearchOperator);
   const expr = lowered && isValidSearchExpression(lowered, tokens) ? parseSearchTokens(tokens) : null;
-  return { lowered, terms, expr, hasOperators };
+  // escape_fts_tokens in backend/app/core/utils.py
+  const plainWords = lowered
+    .split(/\s+/)
+    .map((word) => word.replace(/["'*\0]/g, ''))
+    .filter(Boolean);
+  return { lowered, terms, expr, hasOperators, plainWords };
 }
 
 // Word characters as the FTS5 unicode61 tokenizer of history search reads them: letters, digits and
@@ -171,7 +178,7 @@ function termWords(raw: string): { words: string[]; prefix: boolean } {
 class LogWords {
   private cache = new Map<string, string[]>();
   constructor(private readonly log: LogEntry) {}
-  get(field: 'message' | 'app_name' | 'source_alias' | 'source_ip'): string[] {
+  get(field: 'message' | 'app_name' | 'source_alias'): string[] {
     let words = this.cache.get(field);
     if (!words) {
       words = searchWords(this.log[field] || '');
@@ -181,7 +188,9 @@ class LogWords {
   }
 }
 
-const FREE_TERM_FIELDS = ['message', 'app_name', 'source_alias', 'source_ip'] as const;
+// The fields history search indexes. The sender's address is not one: a host without an alias
+// has its address as its name, and a host with one is found by its alias.
+const FREE_TERM_FIELDS = ['message', 'app_name', 'source_alias'] as const;
 
 /**
  * One word, "phrase" or column filter (app:, host:, source:, msg: and their long forms) against a
@@ -196,10 +205,7 @@ function matchesSearchTerm(term: string, logWords: LogWords): boolean {
       if (words.length === 0) return true;
       if (col === 'app_name' || col === 'app') return wordsOccur(logWords.get('app_name'), words, prefix);
       if (col === 'message' || col === 'msg') return wordsOccur(logWords.get('message'), words, prefix);
-      return (
-        wordsOccur(logWords.get('source_alias'), words, prefix) ||
-        wordsOccur(logWords.get('source_ip'), words, prefix)
-      );
+      return wordsOccur(logWords.get('source_alias'), words, prefix);
     }
   }
 
@@ -241,6 +247,15 @@ export function matchesSearchQuery(
     return evaluateSearchNode(compiled.expr, matchTerm);
   }
 
-  // 3. Incomplete operators, as while typing ("error OR"): every remaining term must match
-  return compiled.terms.length > 0 && compiled.terms.every(matchTerm);
+  // 3. A query history search cannot run as an expression ("error OR" while typing, "NOT error", an
+  // unbalanced quote) is searched as plain words: each word must occur, AND, OR and NOT included,
+  // with no column filters
+  return (
+    compiled.plainWords.length > 0 &&
+    compiled.plainWords.every((word) => {
+      const words = searchWords(word);
+      const prefix = word.length >= MIN_AUTO_PREFIX_LENGTH;
+      return words.length === 0 || FREE_TERM_FIELDS.some((field) => wordsOccur(logWords.get(field), words, prefix));
+    })
+  );
 }

@@ -49,12 +49,15 @@ describe('matchesSearchQuery Helper Function', () => {
     expect(matchesSearchQuery(baseLog, undefined)).toBe(true);
   });
 
-  it('performs case-insensitive substring matching on message, app_name, source_alias, and source_ip', () => {
+  it('matches the message, app and host name in any case, but not the address of a host with a name', () => {
     expect(matchesSearchQuery(baseLog, 'timeout')).toBe(true);
     expect(matchesSearchQuery(baseLog, 'TIMEOUT')).toBe(true);
     expect(matchesSearchQuery(baseLog, 'NGINX')).toBe(true);
     expect(matchesSearchQuery(baseLog, 'homelab')).toBe(true);
-    expect(matchesSearchQuery(baseLog, '192.168.1.50')).toBe(true);
+    // History search does not index the address, so a reload would not find the row either
+    expect(matchesSearchQuery(baseLog, '192.168.1.50')).toBe(false);
+    expect(matchesSearchQuery(baseLog, 'host:192.168.1.50')).toBe(false);
+    expect(matchesSearchQuery({ ...baseLog, source_alias: '192.168.1.50' }, 'host:192.168.1.50')).toBe(true);
     expect(matchesSearchQuery(baseLog, 'unrelated-keyword')).toBe(false);
   });
 
@@ -202,12 +205,16 @@ describe('matchesSearchQuery AND, OR and NOT like history search', () => {
     expect(compileSearchQuery('error (5)').expr).not.toBeNull();
   });
 
-  it('falls back to requiring every word when the operators are incomplete, as while typing', () => {
-    // Trailing or leading operators and empty brackets are not valid expressions
-    expect(matchesSearchQuery(makeLog('disk error'), compileSearchQuery('error OR'))).toBe(true);
-    expect(matchesSearchQuery(makeLog('cron job ran'), compileSearchQuery('NOT cron'))).toBe(true);
+  it('reads a query that is not a valid expression as plain words, operators included, as history search does', () => {
+    // Trailing or leading operators and unbalanced brackets are not valid expressions
+    expect(matchesSearchQuery(makeLog('disk error'), compileSearchQuery('error OR'))).toBe(false);
+    expect(matchesSearchQuery(makeLog('error or warning'), compileSearchQuery('error OR'))).toBe(true);
+    expect(matchesSearchQuery(makeLog('cron job ran'), compileSearchQuery('NOT cron'))).toBe(false);
+    expect(matchesSearchQuery(makeLog('not a cron job'), compileSearchQuery('NOT cron'))).toBe(true);
     expect(matchesSearchQuery(makeLog('disk error'), compileSearchQuery('(error'))).toBe(true);
     expect(matchesSearchQuery(makeLog('disk error'), compileSearchQuery('error OR OR timeout'))).toBe(false);
+    // No column filters in plain words: app:nginx is the words app and nginx
+    expect(matchesSearchQuery(makeLog('nginx up'), compileSearchQuery('app:nginx OR'))).toBe(false);
   });
 });
 

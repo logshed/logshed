@@ -7,7 +7,7 @@ import datetime
 import time
 import logging
 import sqlite3
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -147,25 +147,21 @@ async def log_histogram(
     )
 
 
-@router.get("/stream")
-async def stream_logs(
-    request: Request,
-    severity_max: Optional[int] = Query(None, ge=0, le=7),
-    source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
-    app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
-    max_events: Optional[int] = Query(None, description="Max events to stream before closing (useful for tests/bounded streams)"),
-    user: dict = Depends(get_current_user),
-):
+def live_stream_filter(
+    alias_index: AliasIndex,
+    severity_max: Optional[int],
+    source: Optional[list[str]],
+    app_name: Optional[list[str]],
+) -> Optional[Callable[[dict], bool]]:
     """
-    Server-Sent Events (SSE) endpoint to stream real-time incoming logs to the browser.
+    The live stream's filter for these query values, or None when they filter nothing. It selects
+    what a history search with the same values selects (log_query.build_where), on the stream's
+    events rather than stored rows, and runs in the broadcaster's worker thread.
     """
-    check_ui_filter_value_counts(source=source, app_name=app_name)
-    alias_index = await run_db_query(AliasIndex.load)
     parsed_sources = set(alias_index.expand(source))
     parsed_apps = set(parse_multi_values(app_name))
 
     def accept(entry: dict) -> bool:
-        """The stream's filters (run by the broadcaster in a worker thread)."""
         if severity_max is not None and entry.get("severity", 6) > severity_max:
             return False
         if parsed_sources:
@@ -181,8 +177,26 @@ async def stream_logs(
         return True
 
     filtered = severity_max is not None or bool(parsed_sources) or bool(parsed_apps)
+    return accept if filtered else None
+
+
+@router.get("/stream")
+async def stream_logs(
+    request: Request,
+    severity_max: Optional[int] = Query(None, ge=0, le=7),
+    source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
+    app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    max_events: Optional[int] = Query(None, description="Max events to stream before closing (useful for tests/bounded streams)"),
+    user: dict = Depends(get_current_user),
+):
+    """
+    Server-Sent Events (SSE) endpoint to stream real-time incoming logs to the browser.
+    """
+    check_ui_filter_value_counts(source=source, app_name=app_name)
+    alias_index = await run_db_query(AliasIndex.load)
+    accept = live_stream_filter(alias_index, severity_max, source, app_name)
     try:
-        queue = await sse_manager.subscribe(accept=accept if filtered else None)
+        queue = await sse_manager.subscribe(accept=accept)
     except SSESubscriberLimitError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
 
