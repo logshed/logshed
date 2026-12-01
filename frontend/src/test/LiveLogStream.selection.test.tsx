@@ -814,13 +814,44 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();
   });
 
+  it('Create Alert Rule shows its form filled in, and keeps a name typed the moment it appears', async () => {
+    const drawer = await openDrawer('Nginx upstream connection timeout', 101);
+    // Opened outside act, as in a browser: type into the form as soon as it appears, before any
+    // passive effect has run
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = g.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    let nameInput: HTMLInputElement | null = null;
+    let shownWith = '';
+    try {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          nameInput = screen.queryByPlaceholderText('e.g. Critical Auth Failure Spike') as HTMLInputElement | null;
+          if (!nameInput) return;
+          observer.disconnect();
+          shownWith = nameInput.value;
+          fireEvent.change(nameInput, { target: { value: 'My nginx alert' } });
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        within(drawer).getByRole('button', { name: /Create Alert Rule/i }).click();
+      });
+    } finally {
+      g.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    // Let any pending effects run
+    await act(async () => {});
+    expect(shownWith).toBe('Alert on nginx');
+    expect(nameInput).toHaveValue('My nginx alert');
+  });
+
   it('Create Drop Rule opens on top of the drawer, which stays on the same log', async () => {
     const drawer = await openDrawer('Nginx upstream connection timeout', 101);
     fireEvent.click(within(drawer).getByRole('button', { name: /Create Drop Rule/i }));
     const dialog = await screen.findByRole('dialog', { name: /Drop Rule/i });
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();
-    // The form fills itself in right after it opens
-    await waitFor(() => expect(within(dialog).getByDisplayValue('Drop nginx Chatter')).toBeInTheDocument());
+    // The form is filled in when it opens
+    expect(within(dialog).getByDisplayValue('Drop nginx Chatter')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Drop Rule/i })).toBeNull());
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();

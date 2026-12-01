@@ -1,4 +1,4 @@
-import React, { useId, useState, useEffect, useMemo } from 'react';
+import React, { useId, useState, useLayoutEffect, useMemo } from 'react';
 import { Sparkles, RefreshCw, ExternalLink, TextSelect, RotateCcw } from 'lucide-react';
 import { AlertRule, AlertRuleCreate, AlertRuleType, AlertRuleUpdate, NotificationChannel } from '../../types.ts';
 import { createAlertRule, previewAlertRule, resetAlertRuleCounter, updateAlertRule } from '../../api/alerts.ts';
@@ -110,7 +110,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     setFormIsRegex(next);
   };
 
-  useEffect(() => {
+  // Fill the form on open. A layout effect, so it is filled before it is first shown and nothing
+  // typed at once is overwritten.
+  useLayoutEffect(() => {
     if (!isOpen) {
       setShowDiscardConfirm(false);
       return;
