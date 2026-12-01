@@ -621,8 +621,18 @@ export function streamDiagnosis(body: Body): Response {
     send({ stage: 'init', model } satisfies AiDiagnosisStreamEvent);
     await sleep(300);
     send({ stage: 'calling', model } satisfies AiDiagnosisStreamEvent);
-    await sleep(1800 + Math.random() * 1200);
-    send({ stage: 'complete', result: diagnose(body) } satisfies AiDiagnosisStreamEvent);
+    await sleep(900 + Math.random() * 600);
+    const result = diagnose(body);
+    const answer = [
+      `## Summary\n${result.summary}`,
+      `## Root Cause Analysis\n${result.root_cause}`,
+      `## Actionable Remediation\n${result.remediation}`,
+    ].join('\n\n');
+    for (const word of answer.match(/\S+\s*/g) || []) {
+      send({ stage: 'delta', content: word } satisfies AiDiagnosisStreamEvent);
+      await sleep(15 + Math.random() * 30);
+    }
+    send({ stage: 'complete', result } satisfies AiDiagnosisStreamEvent);
   });
 }
 

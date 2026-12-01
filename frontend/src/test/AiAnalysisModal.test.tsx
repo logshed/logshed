@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AiAnalysisModal, MAX_USER_CONTEXT_LENGTH } from '../components/ai/AiAnalysisModal.tsx';
-import { LogEntry } from '../types.ts';
+import { AiDiagnosisResponse, AiDiagnosisStreamEvent, LogEntry } from '../types.ts';
 import * as aiApi from '../api/ai.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardUtil from '../utils/clipboard.ts';
@@ -882,6 +882,159 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       });
     });
   });
+  describe('a streamed answer', () => {
+    type OnEvent = (event: AiDiagnosisStreamEvent) => void;
+
+    /** diagnoseLogs held open: the test sends its events and settles it. */
+    const holdDiagnosis = () => {
+      const held: { send: OnEvent; resolve: (r: AiDiagnosisResponse) => void; reject: (e: Error) => void } = {
+        send: () => {}, resolve: () => {}, reject: () => {},
+      };
+      vi.spyOn(aiApi, 'diagnoseLogs').mockImplementation((req) => new Promise((resolve, reject) => {
+        held.send = req.onEvent!;
+        held.resolve = resolve;
+        held.reject = reject;
+      }));
+      return held;
+    };
+
+    const send = async (held: ReturnType<typeof holdDiagnosis>, ...chunks: string[]) => {
+      await act(async () => {
+        for (const content of chunks) held.send({ stage: 'delta', content });
+      });
+    };
+
+    const cardTitles = () => screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+
+    const startRun = async () => {
+      render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
+      await screen.findByPlaceholderText('Redacted prompt...');
+      const held = holdDiagnosis();
+      fireEvent.click(screen.getByRole('button', { name: /Run AI Analysis/i }));
+      await waitFor(() => expect(aiApi.diagnoseLogs).toHaveBeenCalledTimes(1));
+      await act(async () => held.send({ stage: 'calling', model: 'gemini-3.7-flash' }));
+      return held;
+    };
+
+    it('fills the cards in order as their headings arrive, then shows the saved result', async () => {
+      const held = await startRun();
+      // Nothing has arrived yet: the form stays, with its progress line
+      expect(screen.getByPlaceholderText('Redacted prompt...')).toBeInTheDocument();
+
+      await send(held, '## Summary\n', 'The upstream ', 'DNS server');
+      expect(screen.queryByPlaceholderText('Redacted prompt...')).not.toBeInTheDocument();
+      expect(screen.getByText('Writing the answer...')).toBeInTheDocument();
+      expect(cardTitles()).toEqual(['Summary']);
+      expect(screen.getByText('The upstream DNS server')).toBeInTheDocument();
+      expect(screen.queryByText('Total Tokens:')).not.toBeInTheDocument();
+      expect(screen.queryByText('Back to Preview & Edit')).not.toBeInTheDocument();
+      expect(screen.queryByText('Follow-up Discussion')).not.toBeInTheDocument();
+
+      // A heading still being written is not shown in the card before it
+      await send(held, ' refused.\n\n## Root Ca');
+      expect(cardTitles()).toEqual(['Summary']);
+      expect(screen.queryByText(/Root Ca/)).not.toBeInTheDocument();
+
+      await send(held, 'use\nPort 53 is ', 'blocked.\n\n## Actionable Remediation\n', '```bash\nsudo ufw allow 53');
+      expect(cardTitles()).toEqual(['Summary', 'Root Cause Analysis', 'Actionable Remediation']);
+      expect(screen.getByText('Port 53 is blocked.')).toBeInTheDocument();
+      // A code block still open shows as one
+      expect(screen.getByText('sudo ufw allow 53').closest('pre')).not.toBeNull();
+
+      await act(async () => held.resolve(makeAiDiagnosisResponse({
+        summary: 'Saved summary.',
+        root_cause: 'Saved cause.',
+        remediation: 'Saved fix.',
+        model_used: 'gemini-3.7-flash',
+        tokens_used: 330,
+        audit_id: 12,
+      })));
+
+      // What is left on screen is exactly the stored result
+      expect(await screen.findByText('Saved summary.')).toBeInTheDocument();
+      expect(screen.getByText('Saved cause.')).toBeInTheDocument();
+      expect(screen.getByText('Saved fix.')).toBeInTheDocument();
+      expect(screen.queryByText('The upstream DNS server refused.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Writing the answer...')).not.toBeInTheDocument();
+      expect(screen.getByText('330')).toBeInTheDocument();
+      expect(screen.getByText('Back to Preview & Edit')).toBeInTheDocument();
+      expect(screen.getByText('Follow-up Discussion')).toBeInTheDocument();
+    });
+
+    it('shows an answer without the headings in Summary', async () => {
+      const held = await startRun();
+      await send(held, 'The DNS server ', 'refused the query.');
+      expect(cardTitles()).toEqual(['Summary']);
+      expect(screen.getByText('The DNS server refused the query.')).toBeInTheDocument();
+    });
+
+    it('goes back to the form with the error when the answer fails part way, and keeps none of it', async () => {
+      const held = await startRun();
+      await send(held, '## Summary\nThe upstream DNS');
+      expect(screen.getByText('The upstream DNS')).toBeInTheDocument();
+
+      await act(async () => held.reject(new Error('Gemini timed out')));
+
+      expect(await screen.findByText('Gemini timed out')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Redacted prompt...')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Run AI Analysis/i })).toBeEnabled();
+      expect(screen.queryByText('The upstream DNS')).not.toBeInTheDocument();
+      expect(cardTitles()).toEqual([]);
+    });
+
+    it('brings the error into view when the form comes back after a failure part way', async () => {
+      const original = Element.prototype.scrollIntoView;
+      const scrollSpy = vi.fn();
+      Element.prototype.scrollIntoView = scrollSpy as unknown as typeof Element.prototype.scrollIntoView;
+      try {
+        const held = await startRun();
+        await send(held, '## Summary\nThe upstream DNS');
+        await act(async () => held.reject(new Error('Gemini timed out')));
+        const error = await screen.findByText('Gemini timed out');
+        await waitFor(() => expect(scrollSpy.mock.contexts).toContain(error));
+        const call = scrollSpy.mock.contexts.indexOf(error);
+        expect(scrollSpy.mock.calls[call][0]).toEqual({ block: 'nearest' });
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+    });
+
+    it('drops a streamed answer when the dialog is closed', async () => {
+      const onClose = vi.fn();
+      const { rerender } = render(<AiAnalysisModal isOpen={true} onClose={onClose} selectedLogs={sampleLogs} />);
+      await screen.findByPlaceholderText('Redacted prompt...');
+      const held = holdDiagnosis();
+      fireEvent.click(screen.getByRole('button', { name: /Run AI Analysis/i }));
+      await waitFor(() => expect(aiApi.diagnoseLogs).toHaveBeenCalledTimes(1));
+      await send(held, '## Summary\nThe upstream DNS');
+
+      rerender(<AiAnalysisModal isOpen={false} onClose={onClose} selectedLogs={sampleLogs} />);
+      // A late chunk from the closed run is ignored
+      await send(held, ' server refused.');
+      rerender(<AiAnalysisModal isOpen={true} onClose={onClose} selectedLogs={sampleLogs} />);
+
+      expect(await screen.findByPlaceholderText('Redacted prompt...')).toBeInTheDocument();
+      expect(screen.queryByText(/The upstream DNS/)).not.toBeInTheDocument();
+    });
+
+    it('scrolls to the top once, when the first text arrives, not again when the result replaces it', async () => {
+      const original = Element.prototype.scrollIntoView;
+      const scrollSpy = vi.fn();
+      Element.prototype.scrollIntoView = scrollSpy as unknown as typeof Element.prototype.scrollIntoView;
+      try {
+        const held = await startRun();
+        expect(scrollSpy).not.toHaveBeenCalled();
+        await send(held, '## Summary\nThe upstream DNS');
+        await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1));
+        await act(async () => held.resolve(makeAiDiagnosisResponse({ summary: 'Saved summary.', audit_id: 12 })));
+        await screen.findByText('Saved summary.');
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+    });
+  });
+
   describe('scroll position when the result arrives', () => {
     let scrollSpy: ReturnType<typeof vi.fn>;
     const original = Element.prototype.scrollIntoView;

@@ -74,9 +74,11 @@ export type AiPreviewRequest = G.AiPreviewRequest;
 export type AiPreviewResponse = G.AiPreviewResponse;
 
 export interface AiDiagnosisStreamEvent {
-  stage: 'init' | 'calling' | 'complete' | 'error';
+  stage: 'init' | 'calling' | 'delta' | 'complete' | 'error';
   model?: string;
   message?: string;
+  /** A chunk of the answer's text (`delta`) */
+  content?: string;
   result?: AiDiagnosisResponse;
 }
 

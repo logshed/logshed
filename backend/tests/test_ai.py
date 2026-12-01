@@ -446,6 +446,7 @@ Multiple transaction queries deadlock on shared index.
                 timeout=DEFAULT_AI_TIMEOUT,
                 max_tokens=None,
                 label="Google Gemini",
+                on_delta=None,
             )
 
     @pytest.mark.asyncio
@@ -482,6 +483,7 @@ Multiple transaction queries deadlock on shared index.
                 timeout=45.0,
                 max_tokens=None,
                 label="OpenAI endpoint",
+                on_delta=None,
             )
 
     @pytest.mark.asyncio
@@ -515,6 +517,7 @@ Multiple transaction queries deadlock on shared index.
                 prompt=prompt_sent,
                 system_prompt=None,
                 timeout=45.0,
+                on_delta=None,
             )
 
     @pytest.mark.asyncio
@@ -681,6 +684,7 @@ Multiple transaction queries deadlock on shared index.
                 timeout=DEFAULT_AI_TIMEOUT,
                 max_tokens=None,
                 label="OpenAI endpoint",
+                on_delta=None,
             )
 
 
@@ -1642,15 +1646,13 @@ class TestAiOneModelPerRequest:
 
     @pytest.mark.asyncio
     async def test_diagnose_logs_stream_sse_events(self, populated_db, auth_client):
-        """Streaming diagnose endpoint emits SSE events for init, calling and complete."""
+        """The streaming diagnose endpoint sends init, calling, a delta per text chunk, then complete with the saved result."""
+        chunks = ["## Summary\nStreamed ", "summary\n\n## Root Cause\nStreamed cause", "\n\n## Actionable Remediation\nStreamed fix"]
+
         async def fake_dispatch(**kwargs):
-            return (
-                "## Summary\nStreamed summary\n\n## Root Cause\nStreamed cause\n\n## Actionable Remediation\nStreamed fix",
-                120,
-                35,
-                0,
-                155,
-            )
+            for chunk in chunks:
+                await kwargs["on_delta"](chunk)
+            return ("".join(chunks), 120, 35, 0, 155)
 
         with patch("app.services.ai_engine.call_openai", side_effect=fake_dispatch):
             res = await auth_client.post(
@@ -1661,11 +1663,37 @@ class TestAiOneModelPerRequest:
             assert "text/event-stream" in res.headers["content-type"]
 
             events = _parse_sse(res.text)
-            assert [e.get("stage") for e in events] == ["init", "calling", "complete"]
+            assert [e.get("stage") for e in events] == ["init", "calling", "delta", "delta", "delta", "complete"]
             assert "fallback_models" not in events[0]
+            assert [e["content"] for e in events if e["stage"] == "delta"] == chunks
             complete_event = events[-1]
             assert complete_event["result"]["model_used"] == "gemini-3.7-flash"
             assert complete_event["result"]["summary"] == "Streamed summary"
+            assert complete_event["result"]["remediation"] == "Streamed fix"
+            assert complete_event["result"]["tokens_used"] == 155
+
+        conn = sqlite3.connect(populated_db)
+        try:
+            row = conn.execute(
+                "SELECT response_text FROM ai_audit_log WHERE id = ?", (complete_event["result"]["audit_id"],)
+            ).fetchone()
+        finally:
+            conn.close()
+        assert row[0] == "".join(chunks)
+
+    @pytest.mark.asyncio
+    async def test_the_plain_diagnose_endpoint_does_not_stream(self, populated_db, auth_client):
+        """Only the stream endpoint has a viewer to send chunks to; /diagnose asks the model for the whole answer."""
+        seen = []
+
+        async def fake_dispatch(**kwargs):
+            seen.append(kwargs.get("on_delta"))
+            return ("## Summary\nS\n\n## Root Cause\nC\n\n## Actionable Remediation\nF", 10, 5, 0, 15)
+
+        with patch("app.services.ai_engine.call_openai", side_effect=fake_dispatch):
+            res = await auth_client.post("/api/ai/diagnose", json={"log_ids": [1]})
+        assert res.status_code == 200
+        assert seen == [None]
 
 
 class TestAiModelDiscovery:
@@ -3792,19 +3820,19 @@ class TestClaudeRequestsThroughTheRealSdk:
         }
 
     @classmethod
-    def _stream_body(cls, model: str) -> bytes:
+    def _stream_body(cls, model: str, stop_reason: str = "end_turn") -> bytes:
         start = cls._message(model) | {"content": [], "stop_reason": None}
         events = [
             ("message_start", {"type": "message_start", "message": start}),
             ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
             ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Streamed answer"}}),
             ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 5}}),
+            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None}, "usage": {"output_tokens": 5}}),
             ("message_stop", {"type": "message_stop"}),
         ]
         return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events).encode()
 
-    def _patched_client(self, sent: list):
+    def _patched_client(self, sent: list, stop_reason: str = "end_turn"):
         """Patch the engine's AsyncAnthropic with the real class on a transport that records each request."""
         import anthropic
         import httpx2
@@ -3813,7 +3841,8 @@ class TestClaudeRequestsThroughTheRealSdk:
             body = json.loads(request.content)
             sent.append((request, body))
             if body.get("stream"):
-                return httpx2.Response(200, content=self._stream_body(body["model"]), headers={"content-type": "text/event-stream"})
+                content = self._stream_body(body["model"], stop_reason)
+                return httpx2.Response(200, content=content, headers={"content-type": "text/event-stream"})
             return httpx2.Response(200, json=self._message(body["model"]))
 
         def make_client(**kwargs):
@@ -3845,6 +3874,43 @@ class TestClaudeRequestsThroughTheRealSdk:
         _request, body = sent[0]
         assert body["stream"] is True
         assert "thinking" not in body and "temperature" not in body
+
+    @pytest.mark.asyncio
+    async def test_a_watched_analysis_streams_each_chunk_and_counts_usage(self):
+        sent: list = []
+        events: list[dict] = []
+        with self._patched_client(sent):
+            result = await ai_engine.execute_ai_analysis(
+                provider="anthropic", model="claude-sonnet-5-5", api_key="ant-key", base_url=None,
+                source_alias="router", app_name="dnsmasq", redacted_logs="log", log_count=1, on_progress=events.append,
+            )
+        assert [e["stage"] for e in events] == ["calling", "delta"]
+        assert events[1]["content"] == "Streamed answer"
+        assert (result.raw_response, result.tokens_in, result.tokens_out, result.tokens_used) == ("Streamed answer", 10, 5, 15)
+        _request, body = sent[0]
+        assert body["stream"] is True
+        assert body["system"] == ai_engine.DEFAULT_SYSTEM_PROMPT
+        assert body["messages"] == [{"role": "user", "content": result.prompt_sent}]
+
+    @pytest.mark.asyncio
+    async def test_an_unwatched_analysis_is_not_streamed(self):
+        sent: list = []
+        with self._patched_client(sent):
+            await ai_engine.execute_ai_analysis(
+                provider="anthropic", model="claude-sonnet-5-5", api_key="ant-key", base_url=None,
+                source_alias="router", app_name="dnsmasq", redacted_logs="log", log_count=1,
+            )
+        assert "stream" not in sent[0][1]
+
+    @pytest.mark.asyncio
+    async def test_a_streamed_analysis_that_ends_in_a_refusal_fails(self):
+        events: list[dict] = []
+        with self._patched_client([], stop_reason="refusal"):
+            with pytest.raises(ai_engine.AiRefusalError):
+                await ai_engine.call_anthropic(
+                    api_key="ant-key", model="claude-sonnet-5-5", prompt="logs", on_delta=events.append,
+                )
+        assert events == ["Streamed answer"]
 
 
 class TestOpenAiStyleRequestsThroughTheRealSdk:
@@ -3948,6 +4014,41 @@ class TestOpenAiStyleRequestsThroughTheRealSdk:
         assert ["reasoning_effort" in body for _request, body in sent] == [True, False, True, False]
 
     @pytest.mark.asyncio
+    async def test_a_watched_analysis_streams_each_chunk_and_counts_usage(self):
+        sent: list = []
+        events: list[dict] = []
+        base_url = resolve_ai_provider_settings({"ai_provider": "gemini"})["base_url"]
+        with self._patched_client(sent):
+            result = await ai_engine.execute_ai_analysis(
+                provider="gemini", model="gemini-3.7-flash", api_key="g-key", base_url=base_url,
+                source_alias="router", app_name="dnsmasq", redacted_logs="log", log_count=1, on_progress=events.append,
+            )
+        assert [e["stage"] for e in events] == ["calling", "delta"]
+        assert events[1]["content"] == "Streamed answer"
+        assert (result.raw_response, result.tokens_in, result.tokens_out, result.tokens_used) == ("Streamed answer", 10, 5, 15)
+        request, body = sent[0]
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
+        assert body["reasoning_effort"] == "low"
+        assert body["messages"] == [
+            {"role": "system", "content": ai_engine.DEFAULT_SYSTEM_PROMPT},
+            {"role": "user", "content": result.prompt_sent},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_watched_analysis_is_retried_without_a_refused_effort(self):
+        sent: list = []
+        deltas: list[str] = []
+        with self._patched_client(sent, refuse_effort=True):
+            text, *_ = await ai_engine.call_openai(
+                api_key="k", model="llama3.2", prompt="p", base_url="http://ollama.lan:11434/v1",
+                system_prompt="Custom system", on_delta=deltas.append,
+            )
+        assert text == "Streamed answer" and deltas == ["Streamed answer"]
+        assert [("reasoning_effort" in body, body["stream"]) for _request, body in sent] == [(True, True), (False, True)]
+        assert sent[1][1]["messages"][0] == {"role": "system", "content": "Custom system"}
+
+    @pytest.mark.asyncio
     async def test_openrouter_requests_carry_an_answer_limit(self):
         sent: list = []
         with self._patched_client(sent):
@@ -3959,8 +4060,14 @@ class TestOpenAiStyleRequestsThroughTheRealSdk:
                 provider="openrouter", model="google/gemini-3.7-flash", api_key="or-key",
                 base_url="https://openrouter.ai/api/v1", messages=[{"role": "user", "content": "q"}],
             )
-        assert [body["max_tokens"] for _request, body in sent] == [16_000, 16_000]
-        assert [body["reasoning_effort"] for _request, body in sent] == ["low", "low"]
+            await ai_engine.execute_ai_analysis(
+                provider="openrouter", model="google/gemini-3.7-flash", api_key="or-key",
+                base_url="https://openrouter.ai/api/v1", source_alias="r", app_name="a", redacted_logs="log", log_count=1,
+                on_progress=lambda _event: None,
+            )
+        assert [body["max_tokens"] for _request, body in sent] == [16_000, 16_000, 16_000]
+        assert [body["reasoning_effort"] for _request, body in sent] == ["low", "low", "low"]
+        assert [bool(body.get("stream")) for _request, body in sent] == [False, True, True]
 
     @pytest.mark.asyncio
     async def test_a_timeout_is_reported_as_a_timeout(self):

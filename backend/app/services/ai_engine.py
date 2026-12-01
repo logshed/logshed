@@ -734,13 +734,26 @@ async def call_openai(
     timeout: float = DEFAULT_AI_TIMEOUT,
     max_tokens: Optional[int] = None,
     label: str = OPENAI_STYLE_LABEL,
+    on_delta: Optional[Callable[[str], Any]] = None,
 ) -> tuple[str, int, int, int, int]:
     """
     Dispatch request to OpenAI or OpenAI-compatible endpoint (e.g. Gemini, OpenRouter, Ollama, vLLM)
     via the openai SDK with configurable base_url. `timeout` bounds the whole call, the SDK's own
-    retries included.
+    retries included. With `on_delta`, the answer is streamed and each text chunk passed to it.
     """
     effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
+    if on_delta is not None:
+        return await dispatch_multi_turn_openai(
+            api_key=api_key,
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            system_prompt=effective_system_prompt,
+            base_url=base_url,
+            timeout=timeout,
+            on_delta=on_delta,
+            max_tokens=max_tokens,
+            label=label,
+        )
 
     async with _openai_session(api_key, base_url, timeout, label) as client:
         create_kwargs: dict[str, Any] = {
@@ -841,12 +854,23 @@ async def call_anthropic(
     prompt: str,
     system_prompt: Optional[str] = None,
     timeout: float = DEFAULT_AI_TIMEOUT,
+    on_delta: Optional[Callable[[str], Any]] = None,
 ) -> tuple[str, int, int, int, int]:
     """
-    Dispatch request to Anthropic Claude via the anthropic SDK.
+    Dispatch request to Anthropic Claude via the anthropic SDK. With `on_delta`, the answer is
+    streamed and each text chunk passed to it.
     Returns (text, tokens_in, tokens_out, tokens_thoughts, tokens_used).
     """
     effective_system_prompt = (system_prompt and system_prompt.strip()) or DEFAULT_SYSTEM_PROMPT
+    if on_delta is not None:
+        return await dispatch_multi_turn_anthropic(
+            api_key=api_key,
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            system_prompt=effective_system_prompt,
+            timeout=timeout,
+            on_delta=on_delta,
+        )
     create_kwargs = _anthropic_request_kwargs(model, effective_system_prompt, [{"role": "user", "content": prompt}])
 
     async with _anthropic_session(api_key, timeout) as client:
@@ -932,7 +956,11 @@ async def execute_ai_analysis(
     timeout: float = DEFAULT_AI_TIMEOUT,
     on_progress: Optional[Callable[[dict], Any]] = None,
 ) -> AiAnalysisResult:
-    """Run an AI analysis of the redacted logs on the configured provider and model."""
+    """
+    Run an AI analysis of the redacted logs on the configured provider and model. With
+    `on_progress` (a viewer is waiting), the answer is streamed: a "calling" event, then a "delta"
+    event for each text chunk.
+    """
     entry = _provider_entry(provider, api_key)
     redacted_logs = truncate_logs_to_budget(redacted_logs)
 
@@ -955,10 +983,16 @@ async def execute_ai_analysis(
     logger.info(f"AI analysis calling model '{model}'...")
     await _notify(on_progress, {"stage": "calling", "model": model, "message": f"Querying model {model}..."})
 
+    on_delta = None
+    if on_progress is not None:
+        async def on_delta(text: str) -> None:
+            await _notify(on_progress, {"stage": "delta", "content": text})
+
     # Looked up at call time, so tests can patch call_openai and call_anthropic
     if entry.sdk == "anthropic":
         result = await call_anthropic(
-            api_key=api_key, model=model, prompt=prompt, system_prompt=system_prompt, timeout=timeout
+            api_key=api_key, model=model, prompt=prompt, system_prompt=system_prompt, timeout=timeout,
+            on_delta=on_delta,
         )
     else:
         result = await call_openai(
@@ -970,6 +1004,7 @@ async def execute_ai_analysis(
             timeout=timeout,
             max_tokens=entry.max_tokens,
             label=_error_label(entry),
+            on_delta=on_delta,
         )
     raw_text, tokens_in, tokens_out, tokens_thoughts, tokens_used = result
 

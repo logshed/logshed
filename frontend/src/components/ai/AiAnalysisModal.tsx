@@ -27,6 +27,7 @@ import { CopyButton } from '../common/CopyButton.tsx';
 import { usePromptPreview } from './usePromptPreview.ts';
 import { TokenUsage } from './TokenUsage.tsx';
 import { buttonClass } from '../common/Button.tsx';
+import { splitStreamedDiagnosis } from '../../utils/aiDiagnosis.ts';
 import { LABEL_CLASS, controlClass } from '../common/Field.tsx';
 
 // Same limit as AI_USER_CONTEXT_MAX_CHARS in backend/app/models.py
@@ -100,11 +101,14 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
     stage: 'init',
   });
   const [analysisResult, setAnalysisResult] = useState<AiDiagnosisResponse | null>(null);
+  // The answer's text as it streams in, until the finished result replaces it
+  const [streamText, setStreamText] = useState<string>('');
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [isFollowUpSending, setIsFollowUpSending] = useState<boolean>(false);
 
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const analysisErrorRef = useRef<HTMLDivElement | null>(null);
 
   // Each preview and diagnosis run gets an id and an AbortController, so a run that finishes
   // after the modal was closed (or reopened for other logs) is cancelled and its result ignored.
@@ -126,12 +130,22 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
   useEffect(() => cancelInFlightRuns, []);
 
+  const isStreamingAnswer = !analysisResult && streamText !== '';
+  const showResult = analysisResult !== null || isStreamingAnswer;
+
   // The result replaces the form in the same scrolling dialog body, which keeps its scroll position,
-  // so on a phone the user would land part way down the result. Show it from the top instead.
-  // An error keeps the position, because it is shown next to the Run button.
+  // so on a phone the user would land part way down the result. Show it from the top instead, once,
+  // when the first text arrives (the finished result then replaces it without moving the view).
   useEffect(() => {
-    if (analysisResult) contentRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [analysisResult]);
+    if (showResult) contentRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [showResult]);
+
+  // An error is shown next to the Run button. Usually that is where the user is, and 'nearest' does not
+  // move the view; after an answer failed part way, the form comes back scrolled to the top, so bring
+  // the error into view.
+  useEffect(() => {
+    if (analysisError) analysisErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [analysisError]);
 
   const handleGoToSettings = () => {
     onClose();
@@ -156,6 +170,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       prompt.reset();
       setIsFollowUpSending(false);
       setAnalysisResult(null);
+      setStreamText('');
       setAnalysisError(null);
       setStreamProgress({ stage: 'init' });
       setElapsedSeconds(0);
@@ -378,6 +393,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
     try {
       setIsDiagnosing(true);
       setAnalysisError(null);
+      setStreamText('');
       setStreamProgress({
         stage: 'init',
         currentModel: model,
@@ -400,7 +416,11 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
         client_utc_offset_minutes,
         onEvent: (evt) => {
           if (isStale()) return;
-          if (evt.stage === 'calling') {
+          if (evt.stage === 'delta' && evt.content) {
+            const chunk = evt.content;
+            setStreamText((prev) => prev + chunk);
+          } else if (evt.stage === 'calling') {
+            setStreamText('');
             setStreamProgress((prev) => ({
               ...prev,
               stage: 'calling',
@@ -420,10 +440,12 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       setAnalysisResult(res);
     } catch (err: any) {
       if (isStale() || isAbortError(err)) return;
+      // Nothing was saved, so the partial answer goes and the form comes back with the error
       setAnalysisError(err.message || 'AI diagnosis request failed.');
     } finally {
       if (!isStale()) {
         setIsDiagnosing(false);
+        setStreamText('');
         diagnoseAbortRef.current = null;
       }
     }
@@ -484,7 +506,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
           </div>
         )}
 
-        {preview && !analysisResult && (
+        {preview && !showResult && (
           <div className="space-y-3">
             {/* AI Disabled / Unconfigured Advisory Banner */}
             {isAiUnavailable && (
@@ -763,7 +785,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
             </div>
 
             {analysisError && (
-              <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg text-danger-300">
+              <div ref={analysisErrorRef} className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg text-danger-300">
                 {analysisError}
               </div>
             )}
@@ -817,8 +839,8 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
           </div>
         )}
 
-        {/* Structured AI Analysis Result */}
-        {analysisResult && (
+        {/* Structured AI Analysis Result: filled in as the answer streams, then replaced by the saved result */}
+        {showResult && (
           <div className="space-y-4">
             {/* Header info - 2-row layout */}
             <div className="bg-canvas p-3 rounded-lg border border-line space-y-2">
@@ -836,96 +858,123 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0 max-w-full font-mono text-[11px] bg-surface border border-line px-2 py-0.5 rounded-sm text-fg-soft">
                   <span className="text-fg-muted text-[10px] uppercase font-semibold">Model:</span>
-                  <span className="text-accent-400 font-medium min-w-0 break-all">{analysisResult.model_used}</span>
+                  <span className="text-accent-400 font-medium min-w-0 break-all">
+                    {analysisResult ? analysisResult.model_used : streamProgress.currentModel || model}
+                  </span>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] font-mono text-fg-muted gap-2">
-                <span>
-                  Total Tokens: <span className="text-fg-strong font-semibold">{analysisResult.tokens_used.toLocaleString()}</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <TokenUsage
-                    tokensIn={analysisResult.tokens_in}
-                    tokensOut={analysisResult.tokens_out}
-                    tokensThoughts={analysisResult.tokens_thoughts}
-                  />
+              {analysisResult ? (
+                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] font-mono text-fg-muted gap-2">
+                  <span>
+                    Total Tokens: <span className="text-fg-strong font-semibold">{analysisResult.tokens_used.toLocaleString()}</span>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <TokenUsage
+                      tokensIn={analysisResult.tokens_in}
+                      tokensOut={analysisResult.tokens_out}
+                      tokensThoughts={analysisResult.tokens_thoughts}
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] font-mono text-fg-muted gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <RefreshCw className="w-3.5 h-3.5 text-accent-400 animate-spin" />
+                    <span>Writing the answer...</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-accent-400" />
+                    <span>Elapsed: {formatElapsed(elapsedSeconds)}</span>
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Summary */}
-            <div className="bg-canvas p-3 rounded-lg border border-line">
-              <h3 className="text-[11px] font-semibold text-accent-400 uppercase tracking-wider mb-1">
-                Summary
-              </h3>
-              <MarkdownRenderer content={analysisResult.summary} />
-            </div>
+            <DiagnosisCards result={analysisResult} streamText={streamText} />
 
-            {/* Root Cause */}
-            <div className="bg-canvas p-3 rounded-lg border border-line">
-              <h3 className="text-[11px] font-semibold text-warning-400 uppercase tracking-wider mb-1">
-                Root Cause Analysis
-              </h3>
-              <MarkdownRenderer content={analysisResult.root_cause} />
-            </div>
+            {analysisResult && (
+              <>
+                {/* Follow-up Discussion */}
+                {analysisResult.audit_id != null && (
+                  <div className="bg-surface/60 p-3 rounded-lg border border-line">
+                    <h3 className="text-[11px] font-semibold text-accent-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Follow-up Discussion
+                    </h3>
+                    <AiFollowUpThread
+                      auditId={analysisResult.audit_id}
+                      provider={provider}
+                      model={model}
+                      onSendingChange={setIsFollowUpSending}
+                    />
+                  </div>
+                )}
 
-            {/* Actionable Remediation */}
-            <div className="bg-canvas p-3 rounded-lg border border-line">
-              <h3 className="text-[11px] font-semibold text-success-400 uppercase tracking-wider mb-1">
-                Actionable Remediation
-              </h3>
-              <MarkdownRenderer content={analysisResult.remediation} />
-            </div>
+                {/* AI Advisory Disclaimer */}
+                <div className="p-3 bg-canvas/80 border border-line/80 rounded-lg flex items-start gap-2.5 text-fg-muted text-[11px] leading-relaxed">
+                  <AlertCircle className="w-4 h-4 text-warning-400/90 shrink-0 mt-0.5" />
+                  <span>
+                    AI root-cause analyses and remediation commands are advisory only. Always verify proposed commands and configurations before executing on systems. API calls consume tokens billed to your provider.
+                  </span>
+                </div>
 
-            {/* Follow-up Discussion */}
-            {analysisResult.audit_id != null && (
-              <div className="bg-surface/60 p-3 rounded-lg border border-line">
-                <h3 className="text-[11px] font-semibold text-accent-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Follow-up Discussion
-                </h3>
-                <AiFollowUpThread
-                  auditId={analysisResult.audit_id}
-                  provider={provider}
-                  model={model}
-                  onSendingChange={setIsFollowUpSending}
-                />
-              </div>
+                {/* Action Buttons */}
+                <div className="flex items-center justify-between pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisResult(null)}
+                    disabled={isFollowUpSending}
+                    title={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}
+                    className="text-xs text-fg-muted hover:text-fg underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-fg-muted"
+                  >
+                    Back to Preview & Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3.5 py-2 text-xs bg-raised-strong hover:bg-raised-max text-fg rounded-lg transition cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </>
             )}
-
-            {/* AI Advisory Disclaimer */}
-            <div className="p-3 bg-canvas/80 border border-line/80 rounded-lg flex items-start gap-2.5 text-fg-muted text-[11px] leading-relaxed">
-              <AlertCircle className="w-4 h-4 text-warning-400/90 shrink-0 mt-0.5" />
-              <span>
-                AI root-cause analyses and remediation commands are advisory only. Always verify proposed commands and configurations before executing on systems. API calls consume tokens billed to your provider.
-              </span>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setAnalysisResult(null)}
-                disabled={isFollowUpSending}
-                title={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}
-                className="text-xs text-fg-muted hover:text-fg underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-fg-muted"
-              >
-                Back to Preview & Edit
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3.5 py-2 text-xs bg-raised-strong hover:bg-raised-max text-fg rounded-lg transition cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
           </div>
         )}
       </div>
     </Modal>
+  );
+};
+
+const DIAGNOSIS_CARDS = [
+  { key: 'summary', shown: 'hasSummary', title: 'Summary', titleClass: 'text-accent-400' },
+  { key: 'root_cause', shown: 'hasRootCause', title: 'Root Cause Analysis', titleClass: 'text-warning-400' },
+  { key: 'remediation', shown: 'hasRemediation', title: 'Actionable Remediation', titleClass: 'text-success-400' },
+] as const;
+
+/**
+ * The diagnosis cards: all three for a finished result; while the answer streams, each from the
+ * moment its heading arrives, so the dialog grows downward as the model writes.
+ */
+const DiagnosisCards: React.FC<{ result: AiDiagnosisResponse | null; streamText: string }> = ({ result, streamText }) => {
+  const streamed = result ? null : splitStreamedDiagnosis(streamText);
+  return (
+    <>
+      {DIAGNOSIS_CARDS.map((card) => {
+        if (streamed && !streamed[card.shown]) return null;
+        const content = result ? result[card.key] : streamed![card.key];
+        return (
+          <div key={card.key} className="bg-canvas p-3 rounded-lg border border-line">
+            <h3 className={`text-[11px] font-semibold ${card.titleClass} uppercase tracking-wider mb-1`}>
+              {card.title}
+            </h3>
+            <MarkdownRenderer content={content} />
+          </div>
+        );
+      })}
+    </>
   );
 };
 

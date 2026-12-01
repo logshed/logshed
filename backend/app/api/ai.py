@@ -480,8 +480,8 @@ async def diagnose_logs_stream(
     user: dict = Depends(get_current_user),
 ):
     """
-    Executes full on-demand AI root-cause diagnosis, streaming SSE progress events
-    (init, calling, complete, error) to provide immediate live feedback to operators.
+    Executes full on-demand AI root-cause diagnosis, streaming SSE events (init, calling, a delta
+    for each chunk of the answer's text, then complete with the saved result, or error).
     Enforces rate limiting (10 req/min per user/session).
     """
     _check_ai_rate_limit(request, user)

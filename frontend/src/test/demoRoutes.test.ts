@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { splitStreamedDiagnosis } from '../utils/aiDiagnosis.ts';
 
 const apiDir = path.resolve(__dirname, '../api');
 
@@ -41,12 +42,30 @@ describe('browser demo routes', () => {
   let hasRoute: (method: string, path: string) => boolean;
   let escapeRegExp: (text: string) => string;
   let handle: (method: string, url: URL, body: null) => unknown;
+  let streamDiagnosis: typeof import('../demo/server.ts').streamDiagnosis;
   beforeAll(async () => {
     vi.useFakeTimers();
-    ({ hasRoute, escapeRegExp, handle } = await import('../demo/server.ts'));
+    ({ hasRoute, escapeRegExp, handle, streamDiagnosis } = await import('../demo/server.ts'));
   });
   afterAll(() => {
     vi.useRealTimers();
+  });
+
+  it('streams its diagnosis in chunks that the dialog splits into the finished result', async () => {
+    const text = streamDiagnosis({ log_ids: [] }).text();
+    // The demo's log trickle never stops, so run a minute of timers rather than all of them
+    await vi.advanceTimersByTimeAsync(60_000);
+    const events = (await text).split('\n\n').filter(Boolean).map((frame) => JSON.parse(frame.replace(/^data: /, '')));
+    const stages = events.map((e) => e.stage);
+    expect(stages.slice(0, 2)).toEqual(['init', 'calling']);
+    expect(stages.at(-1)).toBe('complete');
+    const deltas = events.filter((e) => e.stage === 'delta');
+    expect(deltas.length).toBeGreaterThan(20);
+    const { summary, root_cause, remediation } = splitStreamedDiagnosis(deltas.map((e) => e.content).join(''));
+    const result = events.at(-1).result;
+    expect({ summary, root_cause, remediation }).toEqual({
+      summary: result.summary, root_cause: result.root_cause, remediation: result.remediation,
+    });
   });
 
   it('reads a believable number of paths from src/api', () => {
