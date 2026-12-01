@@ -1,0 +1,197 @@
+"""
+The environment variables LogShed reads, against the lists that tell users about them.
+
+docs/CONFIGURATION.md lists every variable the backend or entrypoint.sh reads, and nothing else.
+.env.example, unraid-template.xml and the settings list in docs/spec/architecture.md hold a chosen
+few (AGENTS.md, "New Settings"), so for them the check is only that each name they hold is read.
+"""
+
+import ast
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+APP_DIR = REPO_ROOT / "backend" / "app"
+NAME = r"[A-Z][A-Z0-9_]*"
+
+# Read but deliberately left out of docs/CONFIGURATION.md, with the reason.
+NOT_DOCUMENTED = {
+    "HOSTNAME": "set by Docker to the container's short ID, so LogShed skips its own logs",
+    "TMPDIR": "where SQLite falls back to for temporary files; LogShed only reads where they go",
+    "TRUST_DOCKER_NETWORKS": "silent legacy alias of TRUST_DOCKER_PROXIES",
+    "TRUST_DOCKER_GATEWAY": "silent legacy alias of TRUST_DOCKER_PROXIES",
+}
+
+# Documented but read by a library rather than LogShed's own code.
+READ_BY_LIBRARIES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
+
+# The helpers that read a variable whose name their caller passes in.
+ENV_READ_HELPERS = {"env_bool"}
+
+
+def _is_os_environ(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "environ") or (
+        isinstance(node, ast.Name) and node.id == "environ"
+    )
+
+
+def _literal(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(NAME, node.value):
+        return node.value
+    return None
+
+
+def _python_reads(tree: ast.AST, path: Path) -> tuple[set[str], list[str]]:
+    """Variable names a module reads, and the places that read one whose name is not written out."""
+    names: set[str] = set()
+    unnamed: list[str] = []
+
+    def where(node: ast.AST) -> str:
+        return f"{path.relative_to(REPO_ROOT)}:{node.lineno}"
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            reads_first_arg = (
+                (isinstance(func, ast.Attribute) and func.attr == "get" and _is_os_environ(func.value))
+                or (isinstance(func, ast.Attribute) and func.attr == "getenv")
+                or (isinstance(func, ast.Name) and func.id in ENV_READ_HELPERS | {"getenv"})
+            )
+            if reads_first_arg and node.args:
+                name = _literal(node.args[0])
+                if name:
+                    names.add(name)
+                else:
+                    unnamed.append(where(node))
+            for kw in node.keywords:
+                # resolve_setting(env_var="NAME", env_aliases=["OLD_NAME", ...])
+                if kw.arg == "env_var" and _literal(kw.value):
+                    names.add(_literal(kw.value))
+                elif kw.arg == "env_aliases" and isinstance(kw.value, ast.List):
+                    names.update(n for n in map(_literal, kw.value.elts) if n)
+        elif isinstance(node, ast.Subscript) and _is_os_environ(node.value):
+            name = _literal(node.slice)
+            if name:
+                names.add(name)
+            else:
+                unnamed.append(where(node))
+        elif isinstance(node, ast.Compare) and any(_is_os_environ(c) for c in node.comparators):
+            name = _literal(node.left)
+            if name:
+                names.add(name)
+    return names, unnamed
+
+
+def _entrypoint_reads(text: str) -> set[str]:
+    """Names entrypoint.sh uses before it first sets them itself (PUID=${PUID:-1000} reads PUID)."""
+    names: set[str] = set()
+    assigned: set[str] = set()
+    for line in text.splitlines():
+        code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
+        assignment = re.match(rf"\s*(?:export\s+|local\s+)?({NAME})=(.*)", code)
+        value = assignment.group(2) if assignment else code
+        for name in re.findall(rf"\$\{{?({NAME})", value):
+            if name not in assigned:
+                names.add(name)
+        if assignment:
+            assigned.add(assignment.group(1))
+    return names
+
+
+def read_variables() -> set[str]:
+    names: set[str] = set()
+    unnamed: list[str] = []
+    for path in sorted(APP_DIR.rglob("*.py")):
+        found, places = _python_reads(ast.parse(path.read_text(encoding="utf-8")), path)
+        names |= found
+        unnamed += places
+    # The helpers and resolve_setting itself read the name they are given; every other read names
+    # its variable, so this test can see it.
+    helpers = {"backend/app/core/config.py"}
+    unexplained = [p for p in unnamed if p.rsplit(":", 1)[0] not in helpers]
+    assert not unexplained, f"environment read with a name this test cannot see: {unexplained}"
+    return names | _entrypoint_reads((REPO_ROOT / "entrypoint.sh").read_text(encoding="utf-8"))
+
+
+def configuration_md_variables() -> set[str]:
+    """The names in the first column of docs/CONFIGURATION.md's variable tables."""
+    names: set[str] = set()
+    for line in (REPO_ROOT / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `"):
+            names.update(re.findall(rf"`({NAME})`", line.split("|")[1]))
+    return names
+
+
+def spec_variables() -> set[str]:
+    """The variables named in docs/spec/architecture.md's configuration section (1.1)."""
+    text = (REPO_ROOT / "docs" / "spec" / "architecture.md").read_text(encoding="utf-8")
+    section = text.split("### 1.1 ", 1)[1].split("\n### ", 1)[0]
+    names: set[str] = set()
+    for line in section.splitlines():
+        head = re.match(r"- ((?:`[A-Z][A-Z0-9_]*`(?: and | / )?)+) - ", line)
+        if head:
+            names.update(re.findall(rf"`({NAME})`", head.group(1)))
+        for env in re.findall(r"\(Env: ([^)]*)", line):
+            # "Env: `NAME`, legacy aliases: `OLD`, `OLDER`, default: ..." (lower-case aliases are skipped)
+            names.update(re.findall(rf"`({NAME})`", env.split("default:", 1)[0]))
+    names.update(re.findall(rf"`({NAME})`", section.split("*Storage Compatibility Note:*", 1)[1].split("\n", 1)[0]))
+    return names
+
+
+def env_example_variables() -> set[str]:
+    text = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    return set(re.findall(rf"^#?\s*({NAME})=", text, re.MULTILINE))
+
+
+def template_variables() -> set[str]:
+    root = ET.parse(REPO_ROOT / "unraid-template.xml").getroot()
+    return {c.get("Target") for c in root.iter("Config") if c.get("Type") == "Variable"}
+
+
+def test_the_scan_finds_variables_from_each_kind_of_read():
+    """The parsers above still recognise each way LogShed reads a variable."""
+    names = read_variables()
+    assert {
+        "DATA_DIR",  # os.environ.get
+        "COOKIE_SECURE",  # env_bool
+        "DOCKER_READ_TIMEOUT",  # "NAME" in os.environ
+        "TRUSTED_PROXIES",  # resolve_setting(env_var=...)
+        "LOGSHED_AI_THINKING_BUDGET",  # resolve_setting(env_aliases=[...])
+        "PUID",  # entrypoint.sh
+    } <= names
+    assert not {"CURRENT_OWNER", "DOCKER_GID", "REFUSE_ROOT"} & names  # entrypoint.sh's own variables
+    assert {"PUID", "PGID", "LOGSHED_AI_TIMEOUT", "DOCKER_HOST"} <= configuration_md_variables()
+    assert {"PUID", "PGID", "LOGSHED_AI_TIMEOUT", "TRUST_DOCKER_GATEWAY", "DB_PATH"} <= spec_variables()
+    assert {"DOCKER_HOST", "SYSLOG_PORT"} <= env_example_variables()
+    assert {"PUID", "TZ"} <= template_variables()
+
+
+def test_configuration_md_lists_every_variable_read():
+    missing = read_variables() - configuration_md_variables() - set(NOT_DOCUMENTED)
+    assert not missing, f"read by LogShed but not in docs/CONFIGURATION.md's tables: {sorted(missing)}"
+
+
+def test_configuration_md_lists_only_variables_read():
+    stale = configuration_md_variables() - read_variables() - READ_BY_LIBRARIES
+    assert not stale, f"in docs/CONFIGURATION.md's tables but read nowhere: {sorted(stale)}"
+
+
+def test_variables_left_out_of_configuration_md_are_still_read():
+    gone = set(NOT_DOCUMENTED) - read_variables()
+    assert not gone, f"NOT_DOCUMENTED names variables that are no longer read: {sorted(gone)}"
+
+
+def test_spec_settings_list_names_only_variables_read():
+    stale = spec_variables() - read_variables()
+    assert not stale, f"in docs/spec/architecture.md section 1.1 but read nowhere: {sorted(stale)}"
+
+
+def test_env_example_names_only_variables_read():
+    stale = env_example_variables() - read_variables()
+    assert not stale, f"in .env.example but read nowhere: {sorted(stale)}"
+
+
+def test_unraid_template_names_only_variables_read():
+    stale = template_variables() - read_variables()
+    assert not stale, f"in unraid-template.xml but read nowhere: {sorted(stale)}"
