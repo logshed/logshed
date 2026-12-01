@@ -195,6 +195,14 @@ describe('StartupGate and RecoveryScreen', () => {
     expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
   });
 
+  it('opens LogShed when another tab already retried and the upgrade has finished', async () => {
+    const health = vi.spyOn(systemApi, 'fetchHealth').mockResolvedValueOnce(FAILED);
+    health.mockResolvedValue({ status: 'ok' });
+    vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue({ status: 'ok', backup_available: false });
+    renderGate();
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
   it('words the progress as the status page does', () => {
     expect(upgradeProgressText({ stage: 'backup', done: 512 * 1024 ** 2, total: 2 * 1024 ** 3, from_schema: 2, target_schema: 3 })).toBe(
       'Backing up the database: 512 MB of 2 GB (25%)'
