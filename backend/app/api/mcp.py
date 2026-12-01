@@ -83,6 +83,18 @@ _sse_token_cache: dict[int, tuple[float, dict[str, Any]]] = {}
 
 QUERY_TOKEN_WARNING_INTERVAL_SECONDS = 600.0
 _last_query_token_warning = 0.0
+_legacy_sse_warned = False
+
+
+def _warn_legacy_sse_once() -> None:
+    """Log one deprecation warning per process when a client uses the legacy SSE transport."""
+    global _legacy_sse_warned
+    if not _legacy_sse_warned:
+        _legacy_sse_warned = True
+        logger.warning(
+            "Legacy MCP SSE transport (/api/v1/mcp/sse) is deprecated and will be removed in LogShed 2.0.0. "
+            "Switch your MCP client to Streamable HTTP at /api/v1/mcp."
+        )
 
 QUERY_TOKEN_DESCRIPTION = (
     "Refused by default; accepted only when MCP_ALLOW_QUERY_TOKEN=true, for clients that cannot send headers. "
@@ -543,9 +555,9 @@ async def handle_mcp_streamable_http_root(
     return await _dispatch_streamable_http(request, token)
 
 
-# Streamable HTTP routes on /mcp/sse (POST and DELETE)
-@router.post("/sse")
-@router.delete("/sse")
+# Streamable HTTP routes on /mcp/sse (POST and DELETE; kept for clients configured with /sse)
+@router.post("/sse", include_in_schema=False)
+@router.delete("/sse", include_in_schema=False)
 async def handle_mcp_streamable_http_sse(
     request: Request,
     token: Optional[str] = Query(None, description=QUERY_TOKEN_DESCRIPTION),
@@ -554,7 +566,7 @@ async def handle_mcp_streamable_http_sse(
     return await _dispatch_streamable_http(request, token)
 
 
-@router.get("/sse")
+@router.get("/sse", include_in_schema=False)
 async def handle_mcp_sse(
     request: Request,
     token: Optional[str] = Query(None, description=QUERY_TOKEN_DESCRIPTION),
@@ -562,7 +574,7 @@ async def handle_mcp_sse(
     """
     Handle incoming SSE transport stream for Model Context Protocol.
     Supports both Streamable HTTP standalone GET event streams (mcp-session-id present)
-    and legacy SSE transport connections (mcp-session-id absent).
+    and legacy SSE transport connections (mcp-session-id absent; deprecated, removed in 2.0.0).
     """
     # 1. Verify enable_mcp setting
     if not get_cached_setting("enable_mcp", False):
@@ -585,6 +597,7 @@ async def handle_mcp_sse(
         return AlreadySentResponse()
 
     # 4. Otherwise connect the legacy SSE stream, bound to the token that opened it
+    _warn_legacy_sse_once()
     server = get_mcp_server()
     sse = get_sse_transport()
     session = _SseSession(token_id=int(token_info["id"]))
@@ -606,8 +619,8 @@ async def handle_mcp_sse(
     return AlreadySentResponse()
 
 
-@router.post("/messages")
-@router.post("/messages/")
+@router.post("/messages", include_in_schema=False)
+@router.post("/messages/", include_in_schema=False)
 async def handle_mcp_messages(
     request: Request,
     token: Optional[str] = Query(None, description=QUERY_TOKEN_DESCRIPTION),

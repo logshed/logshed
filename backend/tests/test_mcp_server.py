@@ -2169,3 +2169,60 @@ class TestToolsCallServices:
         route_modules = {"app.api.external_v1", "app.api.logs", "app.api.alerts"}
         used = {getattr(value, "__module__", None) for value in vars(server_mod).values()}
         assert not used & route_modules
+
+
+class TestLegacySseDeprecation:
+    """Legacy SSE routes are hidden from OpenAPI and log one deprecation warning when used."""
+
+    @pytest.mark.asyncio
+    async def test_legacy_sse_routes_hidden_from_openapi_schema(self, client: AsyncClient, auth_headers: dict):
+        res = await client.get("/openapi.json", headers=auth_headers)
+        assert res.status_code == 200
+        paths = res.json()["paths"]
+        assert "/mcp" in paths
+        assert "/api/v1/mcp" in paths
+        assert "/api/v1/mcp/sse" not in paths
+        assert "/api/v1/mcp/messages" not in paths
+
+    @pytest.mark.asyncio
+    async def test_legacy_sse_logs_one_time_deprecation_warning(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch, caplog
+    ):
+        monkeypatch.setattr(mcp_api_mod, "_legacy_sse_warned", False)
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, ["logs:read"])
+
+        with caplog.at_level("WARNING", logger="app.api.mcp"):
+            first = await LegacySseClient(token["raw"]).connect()
+            try:
+                assert first.status == 200
+            finally:
+                await first.close()
+            second = await LegacySseClient(token["raw"]).connect()
+            try:
+                assert second.status == 200
+            finally:
+                await second.close()
+
+        warnings = [r.getMessage() for r in caplog.records if "Legacy MCP SSE transport" in r.getMessage()]
+        assert len(warnings) == 1
+        assert "/api/v1/mcp" in warnings[0]
+        assert "2.0.0" in warnings[0]
+
+    @pytest.mark.asyncio
+    async def test_streamable_http_does_not_log_legacy_sse_warning(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch, caplog
+    ):
+        monkeypatch.setattr(mcp_api_mod, "_legacy_sse_warned", False)
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, ["logs:read"])
+        accept = {
+            **bearer(token["raw"]),
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        with caplog.at_level("WARNING", logger="app.api.mcp"):
+            res = await client.post("/api/v1/mcp", json=INIT_PAYLOAD, headers=accept)
+            assert res.status_code == 200
+        warnings = [r.getMessage() for r in caplog.records if "Legacy MCP SSE transport" in r.getMessage()]
+        assert warnings == []

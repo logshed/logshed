@@ -87,14 +87,14 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
 
   const configuredAppUrl = settings?.app_url?.trim().replace(/\/+$/, '');
   const origin = configuredAppUrl || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080');
-  const sseUrl = `${origin}/api/v1/mcp/sse`;
+  const mcpUrl = `${origin}/api/v1/mcp`;
 
   const claudeProxyConfigSnippet = JSON.stringify(
     {
       mcpServers: {
         logshed: {
           command: 'mcp-proxy',
-          args: ['--transport=sse', sseUrl],
+          args: ['--transport=streamablehttp', mcpUrl],
           env: {
             API_ACCESS_TOKEN: 'ls_live_YOUR_TOKEN_HERE',
           },
@@ -109,7 +109,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
     {
       mcpServers: {
         logshed: {
-          url: sseUrl,
+          url: mcpUrl,
           headers: {
             Authorization: 'Bearer ls_live_YOUR_TOKEN_HERE',
           },
@@ -182,28 +182,28 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
 
         {mcpRunning ? (
           <div className="space-y-5">
-            {/* SSE Endpoint Field */}
+            {/* Streamable HTTP Endpoint Field */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label htmlFor="mcp-sse-url" className={LABEL_TEXT_CLASS}>
-                  SSE Endpoint URL
+                <label htmlFor="mcp-endpoint-url" className={LABEL_TEXT_CLASS}>
+                  MCP Endpoint URL
                 </label>
                 <span className="text-[11px] text-fg-muted">
-                  Network SSE Transport
+                  Streamable HTTP Transport
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <TextField
-                  id="mcp-sse-url"
+                  id="mcp-endpoint-url"
                   type="text"
                   readOnly
-                  value={sseUrl}
+                  value={mcpUrl}
                   mono
                   className="flex-1 select-all"
                 />
                 <CopyButton
-                  text={sseUrl}
-                  title="Copy SSE URL"
+                  text={mcpUrl}
+                  title="Copy MCP URL"
                   variant="button"
                   className="shrink-0"
                   copiedLabelClassName="text-success-400"
@@ -248,10 +248,10 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
                 note={<>Note: Requires <code className="text-fg-muted font-mono">mcp-proxy</code> installed locally (Python package: <code className="text-fg-muted font-mono">uv tool install mcp-proxy</code> or <code className="text-fg-muted font-mono">pipx install mcp-proxy</code>; the npm package of the same name will not work).</>}
               />
 
-              {/* 2. Cursor / Windsurf / Antigravity Remote SSE */}
+              {/* 2. Cursor / Windsurf / Antigravity Remote Streamable HTTP */}
               <ConfigSnippet
                 title="Cursor / Windsurf / Antigravity"
-                subtitle="(Remote SSE / Streamable HTTP)"
+                subtitle="(Remote Streamable HTTP)"
                 instruction={<>Add to <code className="text-fg-soft font-mono">.cursor/mcp.json</code> or your client settings:</>}
                 snippet={cursorConfigSnippet}
               />

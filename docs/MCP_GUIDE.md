@@ -11,7 +11,7 @@ This guide explains how to connect AI assistants (such as Claude Desktop, Cursor
 - [Quick Start Setup (3 Steps)](#quick-start-setup-3-steps)
 - [Client Configuration Guides](#client-configuration-guides)
   - [Claude Desktop (Remote Server / Proxmox / NAS)](#claude-desktop-remote-server--proxmox--nas)
-  - [Cursor / Windsurf / Antigravity (Remote Streamable HTTP & SSE)](#cursor--windsurf--antigravity-remote-streamable-http--sse)
+  - [Cursor / Windsurf / Antigravity (Remote Streamable HTTP)](#cursor--windsurf--antigravity-remote-streamable-http)
   - [Claude Desktop (Same-Machine Docker)](#claude-desktop-same-machine-docker)
 - [Available MCP Tools Reference](#available-mcp-tools-reference)
 - [Built-In Resources & Prompts](#built-in-resources--prompts)
@@ -108,7 +108,7 @@ Connecting your AI assistant takes less than a minute:
 ### Step 1: Enable the MCP Server in LogShed
 1. Navigate to **Settings > API & MCP Access** in the LogShed web dashboard.
 2. Under the **Model Context Protocol (MCP)** card, tick **Enable Model Context Protocol**, then click **Save Changes** in the bar that appears.
-3. The card updates to **Active** and displays your instance's network SSE URL (for example, `http://192.168.1.50:8080/api/v1/mcp/sse`).
+3. The card updates to **Active** and displays your instance's Streamable HTTP MCP URL (for example, `http://192.168.1.50:8080/api/v1/mcp`).
 
 ### Step 2: Generate an API Token
 1. In the same tab, click **Generate API Token** (or **Generate Token** in the External API card).
@@ -135,8 +135,8 @@ Depending on where your AI assistant runs relative to your LogShed server, choos
 
 LogShed serves MCP over three transports:
 
-- **Streamable HTTP** at `/mcp` (also `/api/v1/mcp`): the API token is checked on every request. An open event stream (`GET` with `mcp-session-id`) is closed when its token is revoked or loses `logs:read`.
-- **Legacy SSE**: `GET /api/v1/mcp/sse` opens the event stream and `POST /api/v1/mcp/messages?session_id=...` sends messages. The session is bound to the token that opened it. A message posted without a token is accepted only while that token still exists, has not expired, still has `logs:read` and is within its rate limit; a message posted with a different token is refused. Revoking the token closes its open SSE streams, and so does an edit that removes `logs:read`; other edits (a rename or a scope change) apply to the next message.
+- **Streamable HTTP** at `/api/v1/mcp` (also `/mcp`): the standard transport for network MCP clients. The API token is checked on every request. An open event stream (`GET` with `mcp-session-id`) is closed when its token is revoked or loses `logs:read`.
+- **Legacy SSE (deprecated, scheduled for removal in LogShed 2.0.0)**: `GET /api/v1/mcp/sse` opens the event stream and `POST /api/v1/mcp/messages?session_id=...` sends messages. Existing clients keep working through 1.x with a one-time deprecation warning in the LogShed log; switch to Streamable HTTP at `/api/v1/mcp`. The session is bound to the token that opened it. A message posted without a token is accepted only while that token still exists, has not expired, still has `logs:read` and is within its rate limit; a message posted with a different token is refused. Revoking the token closes its open SSE streams, and so does an edit that removes `logs:read`; other edits (a rename or a scope change) apply to the next message.
 - A request body over 1 MiB gets `413` on every HTTP transport; MCP messages are a few KB.
 - **stdio** (`python -m app.cli mcp`, see [Claude Desktop (Same-Machine Docker)](#claude-desktop-same-machine-docker)): runs inside the container and needs no token.
 
@@ -146,7 +146,7 @@ Network clients must send the token in the `Authorization: Bearer <token>` heade
 
 Use this method when Claude Desktop runs on your laptop or workstation and LogShed runs remotely on a server (such as Proxmox VE, unRAID, TrueNAS, or a separate Docker host).
 
-Because Claude Desktop communicates strictly through local command-line processes, it uses the Python [`mcp-proxy`](https://github.com/sparfenyuk/mcp-proxy) on your workstation to bridge local standard I/O to LogShed's remote network SSE endpoint. `mcp-proxy` reads the token from its `API_ACCESS_TOKEN` environment variable and sends it as an `Authorization: Bearer` header:
+Because Claude Desktop communicates strictly through local command-line processes, it uses the Python [`mcp-proxy`](https://github.com/sparfenyuk/mcp-proxy) on your workstation to bridge local standard I/O to LogShed's remote Streamable HTTP endpoint. `mcp-proxy` reads the token from its `API_ACCESS_TOKEN` environment variable and sends it as an `Authorization: Bearer` header:
 
 1. Install `mcp-proxy` from PyPI on your workstation with [`uv`](https://docs.astral.sh/uv/) (or `pipx install mcp-proxy`):
    ```bash
@@ -164,8 +164,8 @@ Because Claude Desktop communicates strictly through local command-line processe
        "logshed": {
          "command": "mcp-proxy",
          "args": [
-           "--transport=sse",
-           "http://<YOUR_LOGSHED_IP_OR_HOST>:8080/api/v1/mcp/sse"
+           "--transport=streamablehttp",
+           "http://<YOUR_LOGSHED_IP_OR_HOST>:8080/api/v1/mcp"
          ],
          "env": {
            "API_ACCESS_TOKEN": "ls_live_YOUR_ACTUAL_TOKEN_HERE"
@@ -178,20 +178,20 @@ Because Claude Desktop communicates strictly through local command-line processe
 
 ---
 
-### Cursor / Windsurf / Antigravity (Remote Streamable HTTP & SSE)
+### Cursor / Windsurf / Antigravity (Remote Streamable HTTP)
 
-Use this method for modern AI coding editors with native network MCP support (such as Cursor, Windsurf, or Google Antigravity). These clients connect directly over HTTP without intermediary proxy tools. LogShed supports both standard Streamable HTTP (at `/mcp`) and Server-Sent Events (at `/api/v1/mcp/sse`).
+Use this method for modern AI coding editors with native network MCP support (such as Cursor, Windsurf, or Google Antigravity). These clients connect directly over Streamable HTTP at `/api/v1/mcp` (also served at `/mcp`) without intermediary proxy tools.
 
 1. Open your project or global MCP configuration:
    - In Cursor: Go to **Cursor Settings > Features > MCP**, or edit `.cursor/mcp.json`.
-   - In Windsurf: Go to **Settings > Model Context Protocol**.
+   - In Windsurf: Go to **Settings > Model Context Protocol** (Windsurf accepts either `"url"` or `"serverUrl"`).
    - In Antigravity CLI: Add to your active MCP configuration file.
 2. Add the following configuration:
    ```json
    {
      "mcpServers": {
        "logshed": {
-         "url": "http://<YOUR_LOGSHED_IP_OR_HOST>:8080/mcp",
+         "url": "http://<YOUR_LOGSHED_IP_OR_HOST>:8080/api/v1/mcp",
          "headers": {
            "Authorization": "Bearer ls_live_YOUR_ACTUAL_TOKEN_HERE"
          }
@@ -199,7 +199,6 @@ Use this method for modern AI coding editors with native network MCP support (su
      }
    }
    ```
-   *(For clients requiring dedicated SSE endpoints, use `http://<YOUR_LOGSHED_IP_OR_HOST>:8080/api/v1/mcp/sse`)*
 3. Save and refresh the server list.
 
 ---

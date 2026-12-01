@@ -351,11 +351,11 @@ describe('ApiTokensTab Component', () => {
     expect(mcpToggle).toBeChecked();
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.getByText(/Automated AI Redaction Notice/i)).toBeInTheDocument();
-    expect(screen.getByDisplayValue(/api\/v1\/mcp\/sse/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue(/\/api\/v1\/mcp$/)).toBeInTheDocument();
 
     // Verify all 3 collapsible options are present and collapsed by default
     const claudeProxyBtn = screen.getByRole('button', { name: /Remote via mcp-proxy/i });
-    const cursorBtn = screen.getByRole('button', { name: /Remote SSE/i });
+    const cursorBtn = screen.getByRole('button', { name: /Remote Streamable HTTP/i });
     const claudeDockerBtn = screen.getByRole('button', { name: /Local Docker Stdio/i });
 
     expect(claudeProxyBtn).toBeInTheDocument();
@@ -456,7 +456,7 @@ describe('ApiTokensTab Component', () => {
     expect(screen.getAllByText(/AI Assistant \/ MCP/i).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('uses configured app_url for SSE endpoint and client snippet when present', async () => {
+  it('uses configured app_url for MCP endpoint and client snippets when present', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
     render(
@@ -472,12 +472,17 @@ describe('ApiTokensTab Component', () => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByDisplayValue('https://logs.example.com/api/v1/mcp/sse')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('https://logs.example.com/api/v1/mcp')).toBeInTheDocument();
 
-    // Expand Cursor SSE accordion to verify snippet uses app_url
-    const cursorBtn = screen.getByRole('button', { name: /Remote SSE/i });
+    // Expand Cursor Streamable HTTP accordion to verify snippet uses app_url
+    const cursorBtn = screen.getByRole('button', { name: /Remote Streamable HTTP/i });
     fireEvent.click(cursorBtn);
-    expect(screen.getByText((content) => content.includes('https://logs.example.com/api/v1/mcp/sse'))).toBeInTheDocument();
+    expect(screen.getByText((content) => content.includes('https://logs.example.com/api/v1/mcp'))).toBeInTheDocument();
+
+    // Expand Claude Desktop mcp-proxy accordion to verify --transport=streamablehttp
+    const proxyBtn = screen.getByRole('button', { name: /Remote via mcp-proxy/i });
+    fireEvent.click(proxyBtn);
+    expect(screen.getByText((content) => content.includes('--transport=streamablehttp'))).toBeInTheDocument();
   });
 
   it('shows a token create error inside the generate modal', async () => {
