@@ -22,7 +22,7 @@ from app.core.migrations import MIGRATIONS, run_migrations
 from app.services import day_store, log_store
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_legacy_rows
 
 _UTC = datetime.timezone.utc
 START = datetime.datetime(2026, 3, 27, 20, 0, tzinfo=_UTC)
@@ -82,12 +82,7 @@ def _configure(path: Path) -> None:
 
 
 def _insert_legacy(path: Path, rows: list[dict]) -> None:
-    with open_db(path) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-            "VALUES (:timestamp, :received_at, :source_ip, :source_alias, :app_name, :facility, :severity, :message, :raw)",
-            rows,
-        )
+    insert_legacy_rows(path, *rows)
     index_pending_logs(path)
 
 

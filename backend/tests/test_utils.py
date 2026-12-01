@@ -216,19 +216,15 @@ class TestFormerDockerAliases:
     @staticmethod
     def _conn(tmp_path):
         from app.core.migrations import get_connection, run_migrations
+        from tests.db_helpers import insert_legacy_rows
 
         db_file = tmp_path / "former.db"
         run_migrations(db_file)
-        conn = get_connection(db_file)
-        conn.executemany(
-            """
-            INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
-            VALUES ('2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '10.0.0.9', ?, 'web', 1, 6, ?, ?)
-            """,
-            [("old-docker", "container", "container"), ("10.0.0.9", "syslog", "syslog")],
-        )
-        conn.commit()
-        return conn
+        insert_legacy_rows(db_file, *(
+            {"timestamp": "2026-11-01T00:00:00Z", "source_ip": "10.0.0.9", "source_alias": alias, "app_name": "web", "message": msg}
+            for alias, msg in (("old-docker", "container"), ("10.0.0.9", "syslog"))
+        ))
+        return get_connection(db_file)
 
     @staticmethod
     def _filtered(conn) -> list[str]:

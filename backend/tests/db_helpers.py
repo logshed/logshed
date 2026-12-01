@@ -75,3 +75,42 @@ def fts_matches(db_path, term: str) -> int:
         with open_db(day_file, connect=lambda p: sqlite3.connect(p)) as conn:
             total += conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH ?", (term,)).fetchone()[0]
     return total
+
+
+_LEGACY_COLUMNS = ("timestamp", "received_at", "source_ip", "source_alias", "app_name", "facility", "severity", "message", "raw")
+
+
+def insert_legacy_rows(db_path, *rows: dict) -> None:
+    """
+    Store rows in the legacy logs table by plain SQL, as 1.3.x stored them (the one way tests make
+    legacy rows: the log store writes only day files). Each row holds the row fields; a missing
+    received_at is the timestamp, raw is the message, and the rest get the column defaults.
+    """
+    defaults = {"source_ip": "", "source_alias": "", "app_name": "", "facility": 1, "severity": 6, "message": ""}
+    values = []
+    for row in rows:
+        full = {**defaults, **row}
+        full.setdefault("received_at", full["timestamp"])
+        full.setdefault("raw", full["message"])
+        values.append(tuple(full[c] for c in _LEGACY_COLUMNS))
+    with open_db(db_path) as conn:
+        conn.executemany(
+            f"INSERT INTO logs ({', '.join(_LEGACY_COLUMNS)}) VALUES ({', '.join('?' * len(_LEGACY_COLUMNS))})",
+            values,
+        )
+
+
+def make_upgraded_with_legacy(db_path, *rows: dict) -> None:
+    """
+    A database as an upgrade from 1.3.x leaves it: built to schema 3, given `rows` in the logs
+    table (insert_legacy_rows), then migrated to the latest schema, so the catalogue's legacy
+    entry has the rows' figures.
+    """
+    from unittest import mock
+
+    import app.core.migrations as migrations_mod
+
+    with mock.patch.object(migrations_mod, "MIGRATIONS", migrations_mod.MIGRATIONS[:3]):
+        migrations_mod.run_migrations(db_path)
+    insert_legacy_rows(db_path, *rows)
+    migrations_mod.run_migrations(db_path, backup=False)

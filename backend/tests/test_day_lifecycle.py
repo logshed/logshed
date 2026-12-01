@@ -23,7 +23,7 @@ from app.main import create_app
 from app.services import day_store, log_store, retention, storage_metrics
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
-from tests.db_helpers import open_db, stored_logs
+from tests.db_helpers import open_db, stored_logs, make_upgraded_with_legacy
 
 _UTC = datetime.timezone.utc
 D1, D2, D3 = "2026-03-27", "2026-03-28", "2026-03-29"
@@ -298,15 +298,11 @@ class TestRetention:
 
 
 def _upgraded_with_legacy(path: Path, rows: list[tuple[str, str]]) -> None:
-    with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-        run_migrations(path)
-    with open_db(path) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-            "VALUES (?, ?, '10.0.0.1', 'nas', 'kernel', 1, 6, ?, ?)",
-            [(ts, ts, msg + " " + "x" * 2000, msg) for ts, msg in rows],
-        )
-    run_migrations(path, backup=False)
+    make_upgraded_with_legacy(path, *(
+        {"timestamp": ts, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "kernel",
+         "message": msg + " " + "x" * 2000, "raw": msg}
+        for ts, msg in rows
+    ))
 
 
 class TestLegacyTableEnd:

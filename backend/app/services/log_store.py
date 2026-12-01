@@ -15,7 +15,6 @@ searches newest first, and ``fts_indexer`` keeps the full-text index up to date.
 
 import bisect
 import collections
-import contextlib
 import dataclasses
 import datetime
 import functools
@@ -57,27 +56,6 @@ logger = logging.getLogger(__name__)
 # Writing
 # ---------------------------------------------------------------------------
 
-_INSERT_COLUMNS = "timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw"
-_ROW_PLACEHOLDER = "(?, ?, ?, ?, ?, ?, ?, ?, ?)"
-# Rows per multi-row INSERT: 9 parameters each stays far below SQLite's parameter limit
-INSERT_CHUNK_ROWS = 500
-
-
-def row_values(entry: dict) -> list:
-    """Values for one stored row, in column order, with the defaults a missing field gets."""
-    return [
-        entry.get("timestamp"),
-        entry.get("received_at"),
-        entry.get("source_ip", ""),
-        entry.get("source_alias", ""),
-        entry.get("app_name", ""),
-        entry.get("facility", 1),
-        entry.get("severity", 6),
-        entry.get("message", ""),
-        entry.get("raw", ""),
-    ]
-
-
 # Counted up before and after every change to stored logs (deletes, prunes, relabels), so the
 # volume chart's remembered counts (_HISTOGRAM_CACHE) are never reused across a change
 _change_generation = 0
@@ -105,90 +83,34 @@ def _changes_logs(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _writes_day_files(conn: sqlite3.Connection) -> bool:
-    """True from schema 4 on: new logs go to day files. Older schemas (in tests) write the logs table."""
+    """True from schema 4 on: new logs go to day files. Older schemas (in tests) have only the logs table."""
     return day_store.has_catalogue(conn)
 
 
 def insert_rows(conn: sqlite3.Connection, entries: list[dict]) -> None:
     """
-    Store entries (dicts with the row fields) and set each entry's "id". From schema 4 the rows
-    go to the day file of their received_at day (UTC), each file's rows committed together;
-    entries that already have an id (stored by an earlier attempt) are skipped, so a batch can
-    be retried after a failure part way. On an older schema they go to the logs table in
-    multi-row INSERTs, and the caller commits or rolls back the whole batch.
+    Store entries (dicts with the row fields) and set each entry's "id". The rows go to the day
+    file of their received_at day (UTC), each file's rows committed together; entries that
+    already have an id (stored by an earlier attempt) are skipped, so a batch can be retried
+    after a failure part way.
     """
-    if _writes_day_files(conn):
-        day_store.write_rows(conn, entries)
-        day_store.note_reported_hosts(conn, entries)
-        return
-    cursor = conn.cursor()
-    for i in range(0, len(entries), INSERT_CHUNK_ROWS):
-        chunk = entries[i:i + INSERT_CHUNK_ROWS]
-        placeholders = ", ".join([_ROW_PLACEHOLDER] * len(chunk))
-        params: list = []
-        for entry in chunk:
-            params.extend(row_values(entry))
-        cursor.execute(f"INSERT INTO logs ({_INSERT_COLUMNS}) VALUES {placeholders} RETURNING id", params)
-        returned_rows = cursor.fetchall()
-        if len(returned_rows) != len(chunk):
-            raise RuntimeError(
-                f"Returned ID count ({len(returned_rows)}) does not match chunk size ({len(chunk)})"
-            )
-        for entry, (row_id,) in zip(chunk, returned_rows):
-            entry["id"] = row_id
+    day_store.write_rows(conn, entries)
+    day_store.note_reported_hosts(conn, entries)
 
 
 def insert_rows_one_by_one(
     conn: sqlite3.Connection, entries: list[dict], repair: Callable[[dict], None]
 ) -> tuple[list[dict], list[tuple[dict, Exception]]]:
     """
-    Store entries one at a time, each in its own savepoint, so one bad row does not stop the
-    rest: a row that fails with UnicodeEncodeError is repaired (repair changes the entry in
-    place) and tried once more, and a row that still fails is skipped. A busy or locked database
-    (OperationalError) rolls back and is raised; with day files, the files committed before it
-    keep their rows and ids, so a retry with insert_rows stores each row once. Returns the
-    stored entries and the skipped entries with their errors.
+    Store entries one at a time, so one bad row does not stop the rest: a row that fails with
+    UnicodeEncodeError is repaired (repair changes the entry in place) and tried once more, and a
+    row that still fails is skipped. A busy or locked database (OperationalError) is raised; the
+    files committed before it keep their rows and ids, so a retry with insert_rows stores each
+    row once. Returns the stored entries and the skipped entries with their errors.
     """
-    if _writes_day_files(conn):
-        stored, skipped = day_store.write_rows_one_by_one(conn, entries, repair)
-        day_store.note_reported_hosts(conn, stored)
-        return stored, skipped
-    stored: list[dict] = []
-    skipped: list[tuple[dict, Exception]] = []
-    try:
-        if conn.in_transaction:
-            conn.rollback()
-        conn.execute("BEGIN IMMEDIATE")
-        for entry in entries:
-            conn.execute("SAVEPOINT log_row")
-            try:
-                try:
-                    entry["id"] = _insert_one(conn, entry)
-                except UnicodeEncodeError:
-                    repair(entry)
-                    entry["id"] = _insert_one(conn, entry)
-                stored.append(entry)
-            except sqlite3.OperationalError:
-                raise
-            except Exception as row_error:
-                conn.execute("ROLLBACK TO log_row")
-                skipped.append((entry, row_error))
-            conn.execute("RELEASE log_row")
-        conn.commit()
-    except BaseException:
-        with contextlib.suppress(Exception):
-            conn.rollback()
-        for entry in stored:
-            entry.pop("id", None)
-        raise
+    stored, skipped = day_store.write_rows_one_by_one(conn, entries, repair)
+    day_store.note_reported_hosts(conn, stored)
     return stored, skipped
-
-
-def _insert_one(conn: sqlite3.Connection, entry: dict) -> int:
-    rows = conn.execute(
-        f"INSERT INTO logs ({_INSERT_COLUMNS}) VALUES {_ROW_PLACEHOLDER} RETURNING id", row_values(entry)
-    ).fetchall()
-    return rows[0][0]
 
 
 @_changes_logs
@@ -232,7 +154,7 @@ def relabel_host(
             total += day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
         finally:
             day_store.refresh_figures(conn, day)
-    if not _has_legacy_table(conn):
+    if not day_store.has_legacy_table(conn):
         return total
     if only_alias is not None:
         alias_sql, alias_params = "+source_alias = ?", (only_alias,)
@@ -397,13 +319,8 @@ def _pause() -> None:
     time.sleep(0.005)
 
 
-def has_legacy_table(conn: sqlite3.Connection) -> bool:
-    """Whether logs.db still holds the logs table kept from before 1.4.0."""
-    return _has_legacy_table(conn)
-
-
-def _has_legacy_table(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logs'").fetchone() is not None
+# Whether logs.db still holds the logs table kept from before 1.4.0, for callers outside the store
+has_legacy_table = day_store.has_legacy_table
 
 
 def _keyset_alias_backfill(
@@ -483,7 +400,7 @@ def relabel_docker_app(
             day_store.set_names(day_conn, "app_id", day_sql, (source_ip, raw_name, *host_params), target_name, batch_size, _pause)
         finally:
             day_store.refresh_figures(conn, day)
-    if not _has_legacy_table(conn):
+    if not day_store.has_legacy_table(conn):
         return
     cursor = conn.cursor()
     if source_alias:
@@ -686,7 +603,7 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
                     )
                 finally:
                     day_store.refresh_figures(conn, part.day)
-    if not _has_legacy_table(conn):
+    if not day_store.has_legacy_table(conn):
         return deleted
     conn.execute("BEGIN IMMEDIATE")
     with conn:
@@ -738,7 +655,7 @@ def count_prunable(conn: sqlite3.Connection, cutoff_iso: str) -> int:
     older than the cutoff, and the legacy rows older than it.
     """
     total = sum(rows for _day, rows in _expired_days(conn, cutoff_iso)) if _writes_day_files(conn) else 0
-    if _has_legacy_table(conn):
+    if day_store.has_legacy_table(conn):
         total += conn.execute(f"SELECT COUNT(*) FROM logs WHERE {_PRUNABLE_WHERE}", {"cutoff": cutoff_iso}).fetchone()[0]
     return total
 
@@ -764,7 +681,7 @@ def prune(
             between_batches()
         # A reported host name not seen since the cutoff has no stored log left to name
         day_store.forget_reported_hosts(conn, "last_seen_us < ?", (iso_to_us(cutoff_iso),))
-    if not _has_legacy_table(conn):
+    if not day_store.has_legacy_table(conn):
         return total
     cursor = conn.cursor()
     delete_query = f"DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE {_PRUNABLE_WHERE} LIMIT :batch)"
@@ -786,7 +703,7 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
     dropped them. Only from schema 4, where new logs go to day files; the space comes back with
     a VACUUM of logs.db, which the caller runs.
     """
-    if not _writes_day_files(conn) or not _has_legacy_table(conn):
+    if not _writes_day_files(conn) or not day_store.has_legacy_table(conn):
         return False
     from app.services.system_settings import delete_settings
 
@@ -1975,7 +1892,7 @@ def files(conn: sqlite3.Connection) -> list[StoredFile]:
         # Sizes from the disk, so they are right even when the refresh above could not run
         size = day_store.file_bytes(db_path.parent / file_name) if db_path is not None else 0
         found.append(StoredFile(day, file_name, state, row_count, size, None))
-    if _has_legacy_table(conn):
+    if day_store.has_legacy_table(conn):
         newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
         found.append(StoredFile(LEGACY_DAY, "logs.db", "legacy", None, None, newest))
     return found
@@ -1983,7 +1900,7 @@ def files(conn: sqlite3.Connection) -> list[StoredFile]:
 
 def legacy_count(conn: sqlite3.Connection) -> Optional[int]:
     """How many logs the legacy table holds, or None when it is gone."""
-    if not _has_legacy_table(conn):
+    if not day_store.has_legacy_table(conn):
         return None
     return conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
 

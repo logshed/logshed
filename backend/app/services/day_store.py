@@ -263,7 +263,8 @@ def has_catalogue(conn: sqlite3.Connection) -> bool:
     ).fetchone() is not None
 
 
-def _legacy_table_exists(conn: sqlite3.Connection) -> bool:
+def has_legacy_table(conn: sqlite3.Connection) -> bool:
+    """Whether logs.db still holds the logs table kept from before 1.4.0 (the legacy table)."""
     return conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logs'"
     ).fetchone() is not None
@@ -313,7 +314,7 @@ def parts(conn: sqlite3.Connection) -> list[Part]:
     4) the logs table is the only one.
     """
     if not has_catalogue(conn):
-        legacy = _legacy_part(conn) if _legacy_table_exists(conn) else None
+        legacy = _legacy_part(conn) if has_legacy_table(conn) else None
         return [legacy] if legacy else []
     db_path = main_path(conn)
     found: list[Part] = []
@@ -322,7 +323,7 @@ def parts(conn: sqlite3.Connection) -> list[Part]:
     ).fetchall()
     for day, state, row_count, min_id, max_id, min_ts, max_ts in rows:
         if day == day_files.LEGACY_DAY:
-            if _legacy_table_exists(conn):
+            if has_legacy_table(conn):
                 part = _legacy_part(conn)
                 if part:
                     found.append(part)

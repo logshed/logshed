@@ -27,7 +27,7 @@ from app.core.sse import SSELogEvent
 from app.core.utils import AliasIndex
 from app.main import create_app
 from app.services import log_store
-from tests.db_helpers import open_db, store_logs, stored_logs
+from tests.db_helpers import open_db, store_logs, stored_logs, insert_legacy_rows
 
 IP = "192.168.1.60"
 TS = "2026-11-14T10:00:00+00:00"
@@ -70,12 +70,7 @@ def _row(message: str, alias: str, kind: int, app: str = "app", ip: str = IP) ->
 
 
 def _legacy_row(db_file: Path, message: str, alias: str) -> None:
-    with open_db(db_file) as conn:
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)"
-            " VALUES (?, ?, ?, ?, 'app', 1, 6, ?, ?)",
-            (TS, TS, IP, alias, message, message),
-        )
+    insert_legacy_rows(db_file, {"timestamp": TS, "source_ip": IP, "source_alias": alias, "app_name": "app", "message": message})
 
 
 async def _messages(client: AsyncClient, headers: dict, **params) -> list[str]:

@@ -14,7 +14,7 @@ from app.core.migrations import run_migrations
 from app.services import day_store, log_store
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
-from tests.db_helpers import open_db, store_logs, stored_logs
+from tests.db_helpers import open_db, store_logs, stored_logs, insert_legacy_rows
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 
@@ -122,7 +122,7 @@ def test_insert_rows_gives_increasing_ids_and_keeps_every_field(db):
 
 
 def test_insert_rows_over_one_chunk(db):
-    entries = [_row(_ts(i % 60, day=1 + i // 60)) for i in range(log_store.INSERT_CHUNK_ROWS + 3)]
+    entries = [_row(_ts(i % 60, day=1 + i // 60)) for i in range(day_store.INSERT_CHUNK_ROWS + 3)]
     with open_db(db, sqlite3.Row) as conn:
         log_store.insert_rows(conn, entries)
     with open_db(db, sqlite3.Row) as conn:
@@ -341,13 +341,7 @@ def test_delete_everything_keeps_rows_written_after_it_starts(db):
 
 def _legacy_rows(db, *rows: dict) -> None:
     """Rows in the legacy logs table, as 1.3.x stored them."""
-    with open_db(db) as conn:
-        for row in rows:
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, severity, message, raw) "
-                "VALUES (:timestamp, :received_at, :source_ip, :source_alias, :app_name, :severity, :message, :raw)",
-                row,
-            )
+    insert_legacy_rows(db, *rows)
 
 
 def test_prune_deletes_only_indexed_legacy_rows_older_than_the_cutoff(db):

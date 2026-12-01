@@ -13,7 +13,7 @@ import app.core.migrations as migrations_mod
 from app.core import backup as db_backup
 from app.core import day_files
 from app.core.migrations import MIGRATIONS, backup_plan, run_migrations
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_legacy_rows
 
 
 def _make_v3(path: Path) -> None:
@@ -23,12 +23,10 @@ def _make_v3(path: Path) -> None:
 
 def _insert_legacy(path: Path, *rows: tuple[str, str]) -> None:
     """Rows (timestamp, message) in the logs table, as 1.3.x stored them."""
-    with open_db(path) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-            "VALUES (?, ?, '10.0.0.1', 'nas', 'kernel', 1, 6, ?, ?)",
-            [(ts, ts, msg, msg) for ts, msg in rows],
-        )
+    insert_legacy_rows(path, *(
+        {"timestamp": ts, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "kernel", "message": msg}
+        for ts, msg in rows
+    ))
 
 
 def _catalogue(path: Path) -> list[dict]:
