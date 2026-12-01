@@ -8,7 +8,7 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 import openai
@@ -18,7 +18,6 @@ from httpx import ASGITransport, AsyncClient
 
 from app.core import pipeline as pipeline_mod
 from app.core.migrations import run_migrations
-from app.core.net_guard import GuardedOpenAIHttpClient
 from app.core.rate_limiter import ai_rate_limiter, login_rate_limiter
 from app.core.security import (
     decrypt_value,
@@ -320,9 +319,7 @@ Multiple transaction queries deadlock on shared index.
                 api_key="sk-test",
                 base_url="http://localhost:11434/v1",
                 timeout=DEFAULT_AI_TIMEOUT,
-                http_client=ANY,
             )
-            assert isinstance(mock_openai_cls.call_args.kwargs["http_client"], GuardedOpenAIHttpClient)
 
     @pytest.mark.asyncio
     async def test_dispatch_openai_reasoning_model_sets_effort(self):
@@ -3893,6 +3890,53 @@ class TestAiModelRefreshBaseUrlScope:
         assert settings["ai_providers_config"]["openai_compatible"]["ai_api_key"] == ""
 
 
+class TestAiBaseUrlHostNames:
+    """A base URL whose host name resolves to a link-local or cloud metadata address is refused before use."""
+
+    _MODELS = [{"id": "m1", "name": "m1", "supports_thinking": False}]
+
+    @staticmethod
+    def _resolver():
+        async def _resolve(host: str) -> list[str]:
+            return {"meta.example": ["93.184.215.14", "169.254.169.254"], "llm.example": ["93.184.215.14"]}.get(host, [])
+
+        return patch("app.core.net_guard.resolve_host_addresses", side_effect=_resolve)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"ai_provider": "openai_compatible", "ai_base_url": "http://meta.example/v1"},
+            {"ai_providers_config": {"openai_compatible": {"ai_base_url": "http://meta.example/v1"}}},
+        ],
+    )
+    async def test_saving_is_refused_and_nothing_is_stored(self, auth_client, fields):
+        with self._resolver():
+            res = await auth_client.post("/api/settings", json=fields)
+        assert res.status_code == 422
+        assert "link-local or cloud metadata" in res.json()["detail"]
+        settings = (await auth_client.get("/api/settings")).json()
+        assert settings["ai_providers_config"]["openai_compatible"]["ai_base_url"] in (None, "")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("url", ["http://llm.example/v1", "http://ollama.lan:11434/v1"])
+    async def test_public_and_unresolvable_names_are_saved(self, auth_client, url):
+        with self._resolver():
+            res = await auth_client.post("/api/settings", json={"ai_provider": "openai_compatible", "ai_base_url": url})
+        assert res.status_code == 200
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("url", ["http://meta.example/v1", "http://169.254.169.254/v1"])
+    async def test_model_refresh_with_a_typed_base_url_is_refused_before_any_request(self, auth_client, url):
+        mock_fetch = AsyncMock(return_value=self._MODELS)
+        with self._resolver(), patch("app.api.ai.fetch_available_models", new=mock_fetch):
+            res = await auth_client.post(
+                "/api/ai/models/refresh?provider=openai_compatible", json={"api_key": "k", "base_url": url}
+            )
+        assert res.status_code == 422
+        mock_fetch.assert_not_awaited()
+
+
 class TestNoLegacyDispatchAliases:
     """The dispatch_*_request aliases and shutdown_regex_executor are gone."""
 
@@ -4245,7 +4289,6 @@ class TestOpenAiCompatibleProviders:
         assert len(calls) == 3
         for kwargs in calls:
             assert kwargs["default_headers"] == {"HTTP-Referer": "https://logshed.dev", "X-OpenRouter-Title": "LogShed"}
-            assert isinstance(kwargs["http_client"], GuardedOpenAIHttpClient)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

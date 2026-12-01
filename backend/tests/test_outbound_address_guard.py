@@ -1,29 +1,33 @@
 """
-One address policy (app.core.net_guard) decides which outbound connections are refused:
+One address policy (app.core.net_guard) decides which outbound addresses are refused when saved:
 
 - Docker hosts and AI provider base URLs: cloud metadata and link-local addresses;
 - notification destinations: those, loopback addresses, and private addresses when
   allow_private_notification_targets is off.
 
 Every IPv4 address is also checked in its IPv6 forms (IPv4-mapped, IPv4-compatible, NAT64).
-Each policy is checked for IP literals and for a host name that resolves to the address.
-The tests patch socket.getaddrinfo and anyio.connect_tcp, so no real connection is opened.
+Each policy is checked for IP literals and for a host name that resolves to the address (the
+tests patch socket.getaddrinfo). The connection itself is not checked, and LogShed patches
+nothing process-wide to do so.
 """
 
 import ipaddress
-import json
-import logging
 import socket
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import anyio
-import httpx
-import openai
+import apprise.utils.http as apprise_http
 import pytest
+import requests.sessions
 
-from app.collectors.docker_collector import _build_client
-from app.models import AiProviderConfig, SettingsUpdateRequest
-from app.services import ai_engine
+from app.core.net_guard import (
+    AI_PROVIDERS,
+    DOCKER_HOSTS,
+    is_blocked_address,
+    is_blocked_docker_address,
+    resolves_to_blocked_address,
+    url_resolves_to_blocked_address,
+)
+from app.models import AiModelRefreshRequest, AiProviderConfig, SettingsUpdateRequest
 from app.services.notifier import _check_ip_address_safety, validate_notification_url
 
 PUBLIC_IP = "93.184.215.14"
@@ -71,59 +75,6 @@ def _install_resolver(monkeypatch, answers: dict[str, str]) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo)
 
 
-class _FakeStream:
-    """A minimal anyio byte stream that answers one HTTP request."""
-
-    def __init__(self, response: bytes):
-        self._response = response
-        self._raw_socket = MagicMock()
-
-    async def send(self, item: bytes) -> None:
-        return None
-
-    async def receive(self, max_bytes: int = 65536) -> bytes:
-        if self._response:
-            data, self._response = self._response, b""
-            return data
-        raise anyio.EndOfStream
-
-    async def aclose(self) -> None:
-        return None
-
-    def extra(self, attribute, default=None):
-        return default
-
-
-def _http_response(body: bytes, content_type: str = "application/json") -> bytes:
-    head = f"HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {len(body)}\r\n\r\n"
-    return head.encode("ascii") + body
-
-
-MODELS_RESPONSE = _http_response(
-    json.dumps({"object": "list", "data": [{"id": "llama3", "object": "model", "created": 0, "owned_by": "local"}]}).encode()
-)
-PING_RESPONSE = _http_response(b"OK", "text/plain")
-
-
-def _install_connect(monkeypatch, response: bytes) -> list[tuple[str, int]]:
-    """Patch anyio.connect_tcp: record the address a socket would be opened to (resolving names as it would)."""
-    connected: list[tuple[str, int]] = []
-
-    async def _fake_connect_tcp(remote_host, remote_port, *, local_host=None, **kwargs):
-        infos = socket.getaddrinfo(str(remote_host), remote_port, type=socket.SOCK_STREAM)
-        connected.append((str(infos[0][4][0]), int(remote_port)))
-        return _FakeStream(response)
-
-    monkeypatch.setattr(anyio, "connect_tcp", _fake_connect_tcp)
-    return connected
-
-
-@pytest.fixture
-def no_sdk_retry_wait(monkeypatch):
-    """The OpenAI SDK retries connection errors after a backoff; tests do not wait it out."""
-    monkeypatch.setattr(openai._base_client.BaseClient, "_calculate_retry_timeout", lambda *args, **kwargs: 0)
-
-
 def _private_targets(allowed: bool):
     def _setting(key, default=None):
         if key == "allow_private_notification_targets":
@@ -138,14 +89,10 @@ class TestAddressTable:
 
     @pytest.mark.parametrize("address", ADDRESSES)
     def test_docker_hosts(self, address):
-        from app.core.net_guard import is_blocked_docker_address
-
         assert is_blocked_docker_address(address) is ADDRESS_TABLE[address][0]
 
     @pytest.mark.parametrize("address", ADDRESSES)
     def test_ai_providers(self, address):
-        from app.core.net_guard import AI_PROVIDERS, is_blocked_address
-
         assert is_blocked_address(address, AI_PROVIDERS) is ADDRESS_TABLE[address][1]
 
     @pytest.mark.parametrize("address", ADDRESSES)
@@ -169,33 +116,15 @@ class TestHostNameResolvingToEachAddress:
     """A host name is checked by the addresses it resolves to."""
 
     @pytest.mark.parametrize("address", ADDRESSES)
-    async def test_docker_host_connect(self, monkeypatch, address):
+    async def test_docker_host(self, monkeypatch, address):
         _install_resolver(monkeypatch, {"docker.example": address})
-        connected = _install_connect(monkeypatch, PING_RESPONSE)
-
-        async with _build_client("http://docker.example:2375/v1.43", None) as client:
-            if ADDRESS_TABLE[address][0]:
-                with pytest.raises(httpx.ConnectError):
-                    await client.get("/_ping")
-                assert connected == []
-            else:
-                resp = await client.get("/_ping")
-                assert resp.status_code == 200
-                assert connected == [(address, 2375)]
+        assert await resolves_to_blocked_address("docker.example", DOCKER_HOSTS) is ADDRESS_TABLE[address][0]
 
     @pytest.mark.parametrize("address", ADDRESSES)
-    async def test_ai_base_url_connect(self, monkeypatch, no_sdk_retry_wait, address):
+    async def test_ai_base_url(self, monkeypatch, address):
         _install_resolver(monkeypatch, {"ai.example": address})
-        connected = _install_connect(monkeypatch, MODELS_RESPONSE)
-
-        if ADDRESS_TABLE[address][1]:
-            with pytest.raises(Exception):
-                await ai_engine.fetch_available_models("openai_compatible", base_url="http://ai.example:11434/v1")
-            assert connected == []
-        else:
-            models = await ai_engine.fetch_available_models("openai_compatible", base_url="http://ai.example:11434/v1")
-            assert [m["id"] for m in models] == ["llama3"]
-            assert connected == [(address, 11434)]
+        blocked = await url_resolves_to_blocked_address("http://ai.example:11434/v1", AI_PROVIDERS)
+        assert blocked is ADDRESS_TABLE[address][1]
 
     @pytest.mark.parametrize("address", ADDRESSES)
     def test_notification_url(self, monkeypatch, address):
@@ -211,9 +140,36 @@ class TestHostNameResolvingToEachAddress:
             valid, _ = validate_notification_url("json://hooks.example/hook")
         assert valid is not ADDRESS_TABLE[address][3]
 
+    async def test_a_name_that_does_not_resolve_passes(self, monkeypatch):
+        _install_resolver(monkeypatch, {})
+        assert await resolves_to_blocked_address("down.example", DOCKER_HOSTS) is False
+        assert await url_resolves_to_blocked_address("http://down.example/v1", AI_PROVIDERS) is False
+
+    async def test_an_empty_url_passes(self):
+        assert await url_resolves_to_blocked_address(None, AI_PROVIDERS) is False
+        assert await url_resolves_to_blocked_address("", AI_PROVIDERS) is False
+
+
+class TestDockerHostForms:
+    """The Docker check takes the host as written in a URL: brackets and an IPv6 zone are dropped."""
+
+    @pytest.mark.parametrize(
+        "host",
+        ["169.254.169.254", "169.254.1.1", "fe80::1", "fe80::1%eth0", "100.100.100.200",
+         "fd00:ec2::254", "::ffff:169.254.169.254", "[fe80::2]"],
+    )
+    def test_blocked(self, host):
+        assert is_blocked_docker_address(host) is True
+
+    @pytest.mark.parametrize(
+        "host", ["127.0.0.1", "::1", "192.168.1.20", "10.0.0.5", "172.17.0.1", "203.0.113.10", "docker.lan"]
+    )
+    def test_allowed(self, host):
+        assert is_blocked_docker_address(host) is False
+
 
 class TestAiBaseUrl:
-    """AI base URLs: refused when saved as a metadata address, checked when connecting."""
+    """AI base URLs given as an IP literal are refused by the request models."""
 
     @pytest.mark.parametrize(
         "url",
@@ -225,11 +181,12 @@ class TestAiBaseUrl:
             "http://[fe80::1]:11434/v1",
         ],
     )
-    def test_metadata_and_link_local_base_urls_are_refused_when_saved(self, url):
+    def test_metadata_and_link_local_base_urls_are_refused(self, url):
+        for model in (AiProviderConfig, SettingsUpdateRequest):
+            with pytest.raises(ValueError, match="link-local or cloud metadata"):
+                model(ai_base_url=url)
         with pytest.raises(ValueError, match="link-local or cloud metadata"):
-            AiProviderConfig(ai_base_url=url)
-        with pytest.raises(ValueError, match="link-local or cloud metadata"):
-            SettingsUpdateRequest(ai_base_url=url)
+            AiModelRefreshRequest(base_url=url)
 
     @pytest.mark.parametrize(
         "url",
@@ -238,52 +195,16 @@ class TestAiBaseUrl:
     def test_local_private_and_public_base_urls_are_accepted(self, url):
         assert AiProviderConfig(ai_base_url=url).ai_base_url == url
         assert SettingsUpdateRequest(ai_base_url=url).ai_base_url == url
+        assert AiModelRefreshRequest(base_url=url).base_url == url
 
-    async def test_blocked_analysis_names_the_reason_and_logs_the_host(self, monkeypatch, no_sdk_retry_wait, caplog):
-        caplog.set_level(logging.ERROR)
-        _install_resolver(monkeypatch, {"ai.example": "169.254.169.254"})
-        connected = _install_connect(monkeypatch, MODELS_RESPONSE)
 
-        with pytest.raises(Exception, match="link-local or cloud metadata"):
-            await ai_engine.call_openai(
-                api_key="sk-test", model="llama3", prompt="hello", base_url="http://ai.example:11434/v1"
-            )
-        assert connected == []
-        assert any(
-            "ai.example" in rec.getMessage() and "169.254.169.254" in rec.getMessage() for rec in caplog.records
-        )
+class TestNothingPatchedProcessWide:
+    """The address checks run where an address is saved; libraries keep their own behaviour."""
 
-    async def test_follow_up_questions_are_checked_too(self, monkeypatch, no_sdk_retry_wait):
-        _install_resolver(monkeypatch, {"ai.example": "fd00:ec2::254"})
-        connected = _install_connect(monkeypatch, MODELS_RESPONSE)
+    def test_the_resolver_requests_and_apprise_are_left_as_they_are(self):
+        import app.services.notifier  # noqa: F401  (loading it must change nothing)
 
-        with pytest.raises(Exception):
-            await ai_engine.dispatch_multi_turn_openai(
-                api_key="sk-test",
-                model="llama3",
-                messages=[{"role": "user", "content": "hello"}],
-                system_prompt="system",
-                base_url="http://ai.example:11434/v1",
-            )
-        assert connected == []
-
-    async def test_requests_still_go_through_a_configured_proxy(self, monkeypatch):
-        monkeypatch.setenv("HTTP_PROXY", "http://proxy.lan:3128")
-        monkeypatch.delenv("NO_PROXY", raising=False)
-        monkeypatch.delenv("no_proxy", raising=False)
-        _install_resolver(monkeypatch, {"proxy.lan": "192.168.1.2", "ai.example": PUBLIC_IP})
-        connected = _install_connect(monkeypatch, MODELS_RESPONSE)
-
-        models = await ai_engine.fetch_available_models("openai_compatible", base_url="http://ai.example:11434/v1")
-        assert [m["id"] for m in models] == ["llama3"]
-        assert connected == [("192.168.1.2", 3128)]
-
-    async def test_hosts_in_no_proxy_connect_directly_and_are_checked(self, monkeypatch, no_sdk_retry_wait):
-        monkeypatch.setenv("HTTP_PROXY", "http://proxy.lan:3128")
-        monkeypatch.setenv("NO_PROXY", "ai.example")
-        _install_resolver(monkeypatch, {"proxy.lan": "192.168.1.2", "ai.example": "169.254.169.254"})
-        connected = _install_connect(monkeypatch, MODELS_RESPONSE)
-
-        with pytest.raises(Exception):
-            await ai_engine.fetch_available_models("openai_compatible", base_url="http://ai.example:11434/v1")
-        assert connected == []
+        assert socket.getaddrinfo.__module__ == "socket"
+        assert requests.sessions.SessionRedirectMixin.get_redirect_target.__module__ == "requests.sessions"
+        pool = getattr(apprise_http, "_DNS_POOL", None)
+        assert pool is None or type(pool).__module__.startswith("concurrent.futures")

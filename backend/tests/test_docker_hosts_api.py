@@ -796,7 +796,7 @@ class TestDockerHostsFixes:
         async def _fake_resolve(host: str) -> list[str]:
             return ["169.254.169.254"] if host == "metadata.internal" else []
 
-        with patch("app.api.docker_hosts._resolve_host_addresses", side_effect=_fake_resolve):
+        with patch("app.core.net_guard.resolve_host_addresses", side_effect=_fake_resolve):
             res = await client.post(
                 "/api/docker/hosts/test", json={"url": "tcp://metadata.internal:2375"}, headers=auth_headers
             )

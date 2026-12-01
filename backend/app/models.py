@@ -211,6 +211,9 @@ class LogCountResponse(BaseModel):
 # Settings Models
 # ---------------------------------------------------------------------------
 
+AI_BASE_URL_BLOCKED_MESSAGE = "ai_base_url must not point to a link-local or cloud metadata address"
+
+
 class AiProviderConfig(BaseModel):
     """Configuration and state for an individual AI provider."""
     has_api_key: bool = False
@@ -233,7 +236,7 @@ class AiProviderConfig(BaseModel):
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 raise ValueError("ai_base_url must be a valid HTTP or HTTPS URL")
             if parsed.hostname and is_blocked_address(parsed.hostname, AI_PROVIDERS):
-                raise ValueError("ai_base_url must not point to a link-local or cloud metadata address")
+                raise ValueError(AI_BASE_URL_BLOCKED_MESSAGE)
             return v_clean
         return v
 
@@ -818,6 +821,11 @@ class AiModelRefreshRequest(BaseModel):
     """Optional request payload for testing or refreshing models with a new API key."""
     api_key: Optional[str] = None
     base_url: Optional[str] = None
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, v: Optional[str]) -> Optional[str]:
+        return AiProviderConfig.validate_ai_base_url(v)
 
 
 class AiConversationMessage(BaseModel):

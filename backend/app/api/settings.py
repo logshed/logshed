@@ -34,10 +34,11 @@ from app.core.config import (
     get_cached_setting,
     parse_bool,
 )
+from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
 from app.core.security import encrypt_value, keeps_stored_secret, mask_secret
 from app.core.utils import get_server_timezone_name, note_docker_alias_change, parse_iso_to_utc_datetime
 
-from app.models import MessageResponse, SettingsResponse, SettingsUpdateRequest, AiProviderConfig
+from app.models import AI_BASE_URL_BLOCKED_MESSAGE, MessageResponse, SettingsResponse, SettingsUpdateRequest, AiProviderConfig
 from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT
 from app.services.ai_service import is_ai_enabled
 from app.services.daily_digest import is_daily_digest_enabled
@@ -249,6 +250,12 @@ async def update_settings(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Retention days must be between 1 and {max_days}",
             )
+
+    # The model refuses blocked IP literals; a host name is checked by the addresses it resolves to now
+    base_urls = {req.ai_base_url, *(cfg.ai_base_url for cfg in (req.ai_providers_config or {}).values())}
+    for base_url in base_urls:
+        if await url_resolves_to_blocked_address(base_url, AI_BASE_URL_POLICY):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=AI_BASE_URL_BLOCKED_MESSAGE)
 
     old_docker_alias_box: list[Optional[str]] = [None]
     cleared_providers: list[str] = []

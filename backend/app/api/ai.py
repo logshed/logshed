@@ -19,10 +19,12 @@ from app.core.ai_providers import (
     stored_provider_setting,
 )
 from app.core.config import is_debug_or_dev
+from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
 from app.core.rate_limiter import ai_rate_limiter
 from app.core.redactor import redact
 from app.core.security import SESSION_COOKIE_NAME, keeps_stored_secret
 from app.models import (
+    AI_BASE_URL_BLOCKED_MESSAGE,
     AiConversationHistoryResponse,
     AiConversationMessage,
     AiDiagnosisRequest,
@@ -251,6 +253,8 @@ async def refresh_available_models(
     if provider_has_fixed_base_url(clean_provider):
         # A provider with its own address is called there whatever the request names.
         payload_base_url = None
+    if await url_resolves_to_blocked_address(payload_base_url, AI_BASE_URL_POLICY):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=AI_BASE_URL_BLOCKED_MESSAGE)
     # The stored key belongs to the stored endpoint: never send it to a different host.
     foreign_base_url = payload_base_url is not None and payload_base_url.rstrip("/") != (stored_base_url or "").strip().rstrip("/")
 

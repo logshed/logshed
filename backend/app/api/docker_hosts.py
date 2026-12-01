@@ -7,7 +7,6 @@ import asyncio
 import datetime
 import logging
 import os
-import socket
 import sqlite3
 import ssl
 import time
@@ -30,7 +29,7 @@ from app.collectors.docker_pool import TLS_HOSTNAME_HINT, is_tls_hostname_mismat
 from app.collectors.syslog import reload_active_alias_caches
 from app.core.config import refresh_settings_cache
 from app.core.day_files import KIND_DOCKER
-from app.core.net_guard import is_blocked_docker_address, parse_ip
+from app.core.net_guard import DOCKER_HOSTS, is_blocked_docker_address, parse_ip, resolves_to_blocked_address
 from app.core.security import decrypt_value, encrypt_value
 from app.core.utils import note_docker_alias_change
 from app.services.alias_rename import (
@@ -58,7 +57,6 @@ _BLOCKED_TARGET_MESSAGE = "Docker URL points to a link-local or cloud metadata a
 _SOCKET_NOT_ALLOWED_MESSAGE = (
     "Unix socket path must end in docker.sock or be listed in the DOCKER_ALLOWED_SOCKETS environment variable."
 )
-_RESOLVE_TIMEOUT_SECONDS = 3.0
 
 
 def _allowed_socket_paths() -> set[str]:
@@ -100,19 +98,6 @@ def _validate_docker_url_str(v: Optional[str]) -> Optional[str]:
     raise ValueError("Docker URL scheme must be unix://, tcp://, http://, or https://.")
 
 
-async def _resolve_host_addresses(host: str) -> list[str]:
-    """Resolve a host name off the event loop; an unresolvable name yields no addresses."""
-    loop = asyncio.get_running_loop()
-    try:
-        infos = await asyncio.wait_for(
-            loop.getaddrinfo(host, None, type=socket.SOCK_STREAM),
-            timeout=_RESOLVE_TIMEOUT_SECONDS,
-        )
-    except (OSError, UnicodeError, asyncio.TimeoutError):
-        return []
-    return [str(info[4][0]) for info in infos]
-
-
 async def _ensure_url_target_allowed(url: Optional[str]) -> None:
     """Reject network URLs whose host name resolves to a link-local or metadata address."""
     if not url or not url.startswith(("tcp://", "http://", "https://")):
@@ -121,8 +106,7 @@ async def _ensure_url_target_allowed(url: Optional[str]) -> None:
     if not host or parse_ip(host) is not None:
         # IP literals are already checked by _validate_docker_url_str
         return
-    addresses = await _resolve_host_addresses(host)
-    if any(is_blocked_docker_address(addr) for addr in addresses):
+    if await resolves_to_blocked_address(host, DOCKER_HOSTS):
         raise HTTPException(status_code=422, detail=_BLOCKED_TARGET_MESSAGE)
 
 

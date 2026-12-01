@@ -1,8 +1,8 @@
 """
 Security edge cases that the main suites only cover with IP literals or not at all:
 
-- notification redirect targets given as host names (resolved through a patched resolver),
-  unresolvable names, localhost names, blocked ports, other schemes and missing hosts;
+- notification destinations given as host names with several addresses, or a LAN name
+  (resolved through a patched resolver);
 - the fallbacks of mask_notification_url for URLs Apprise cannot parse;
 - the Docker TLS context with a CA, a client certificate and key, host name checks off,
   and bad PEM input (certificates are generated in a fixture).
@@ -16,7 +16,6 @@ import ssl
 from unittest.mock import patch
 
 import pytest
-import requests
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -24,7 +23,7 @@ from cryptography.x509.oid import NameOID
 
 from app.collectors import docker_collector
 from app.collectors.docker_collector import create_docker_ssl_context
-from app.services.notifier import _validate_redirect_url, mask_notification_url
+from app.services.notifier import mask_notification_url, validate_notification_url
 
 
 def _install_resolver(monkeypatch, answers: dict[str, list[str]]) -> None:
@@ -59,91 +58,24 @@ def _private_targets(allowed: bool):
     return patch("app.core.config.get_cached_setting", side_effect=_setting)
 
 
-class TestNotificationRedirectTargets:
-    """_validate_redirect_url checks where a notification request is redirected to."""
+class TestNotificationUrlHostNames:
+    """validate_notification_url checks every address a destination's host name resolves to."""
 
-    @pytest.mark.parametrize(
-        "address, word",
-        [
-            ("169.254.169.254", "metadata"),
-            ("fd00:ec2::254", "metadata"),
-            ("100.100.100.200", "metadata"),
-            ("127.0.0.1", "loopback"),
-            ("::1", "loopback"),
-        ],
-    )
-    def test_host_name_resolving_to_a_blocked_address_is_refused(self, monkeypatch, address, word):
-        _install_resolver(monkeypatch, {"hooks.example": [address]})
-        with _private_targets(True):
-            is_safe, err = _validate_redirect_url("https://hooks.example/next")
-        assert is_safe is False
-        assert word in err.lower()
-
-    def test_any_blocked_address_in_the_answer_is_refused(self, monkeypatch):
+    def test_one_blocked_address_among_several_refuses_the_url(self, monkeypatch):
         _install_resolver(monkeypatch, {"hooks.example": ["93.184.215.14", "169.254.169.254"]})
         with _private_targets(True):
-            is_safe, _ = _validate_redirect_url("https://hooks.example/next")
+            is_safe, err = validate_notification_url("json://hooks.example/hook")
         assert is_safe is False
+        assert "169.254.169.254" in err
 
-    def test_private_address_follows_the_private_targets_setting(self, monkeypatch):
+    def test_a_lan_name_follows_the_private_targets_setting(self, monkeypatch):
         _install_resolver(monkeypatch, {"gotify.lan": ["192.168.1.20"]})
         with _private_targets(True):
-            assert _validate_redirect_url("http://gotify.lan/message") == (True, None)
+            assert validate_notification_url("json://gotify.lan/message") == (True, None)
         with _private_targets(False):
-            is_safe, err = _validate_redirect_url("http://gotify.lan/message")
+            is_safe, err = validate_notification_url("json://gotify.lan/message")
         assert is_safe is False
-        assert "private" in err.lower()
-
-    def test_public_host_name_is_allowed(self, monkeypatch):
-        _install_resolver(monkeypatch, {"hooks.example": ["93.184.215.14"]})
-        with _private_targets(False):
-            assert _validate_redirect_url("https://hooks.example/next") == (True, None)
-
-    def test_unresolvable_host_name_is_refused(self, monkeypatch):
-        _install_resolver(monkeypatch, {})
-        is_safe, err = _validate_redirect_url("https://missing.example/next")
-        assert is_safe is False
-        assert "unable to resolve" in err.lower()
-
-    @pytest.mark.parametrize("url", ["http://localhost/admin", "http://LOCALHOST./admin", "http://api.localhost:8080/"])
-    def test_localhost_names_are_refused_without_a_lookup(self, monkeypatch, url):
-        _install_resolver(monkeypatch, {})
-        is_safe, err = _validate_redirect_url(url)
-        assert is_safe is False
-        assert "loopback" in err.lower()
-
-    @pytest.mark.parametrize("port", [2375, 2376])
-    def test_docker_ports_are_refused(self, port):
-        is_safe, err = _validate_redirect_url(f"http://93.184.215.14:{port}/containers/json")
-        assert is_safe is False
-        assert str(port) in err
-
-    @pytest.mark.parametrize("url", ["ftp://93.184.215.14/file", "file:///etc/passwd", "gopher://hooks.example/"])
-    def test_other_schemes_are_refused(self, url):
-        is_safe, err = _validate_redirect_url(url)
-        assert is_safe is False
-        assert "scheme" in err.lower()
-
-    @pytest.mark.parametrize("url", ["", "http:///path-only"])
-    def test_empty_url_or_missing_host_is_refused(self, url):
-        is_safe, err = _validate_redirect_url(url)
-        assert is_safe is False
-        assert err
-
-    def test_requests_refuses_to_follow_a_blocked_redirect(self, monkeypatch):
-        """The patched requests redirect hook raises before a blocked Location is followed."""
-        _install_resolver(monkeypatch, {"hooks.example": ["93.184.215.14"], "evil.example": ["169.254.169.254"]})
-        resp = requests.Response()
-        resp.status_code = 302
-        resp.url = "https://hooks.example/send"
-        resp.headers["location"] = "https://evil.example/latest/meta-data"
-
-        with _private_targets(True):
-            with pytest.raises(requests.exceptions.InvalidURL, match="evil.example"):
-                requests.Session().get_redirect_target(resp)
-
-            resp.headers["location"] = "/relative/next"
-            assert requests.Session().get_redirect_target(resp) == "/relative/next"
+        assert "private" in err
 
 
 class TestNotificationUrlMaskingFallbacks:

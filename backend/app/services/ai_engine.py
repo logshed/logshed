@@ -30,7 +30,6 @@ from openai import APIConnectionError, AsyncOpenAI, APITimeoutError, BadRequestE
 
 from app.core.ai_providers import default_model_for, get_ai_provider, normalize_provider_id, provider_base_url
 from app.core.config import AI_THINKING_LEVELS, DEFAULT_AI_THINKING_LEVEL, DEFAULT_AI_TIMEOUT, is_debug_or_dev
-from app.core.net_guard import GuardedOpenAIHttpClient
 from app.core.redactor import redact
 from app.core.utils import format_utc_offset
 
@@ -482,12 +481,10 @@ def _is_openrouter_url(base_url: Optional[str]) -> bool:
 
 
 def _openai_client(api_key: str, base_url: str, timeout: Optional[float] = None) -> AsyncOpenAI:
-    """openai SDK client for a base URL: connects through the outbound address check, and adds
-    OpenRouter's attribution headers when the base URL is OpenRouter's."""
+    """openai SDK client for a base URL, with OpenRouter's attribution headers when the base URL is OpenRouter's."""
     kwargs: dict[str, Any] = {"api_key": api_key, "base_url": base_url}
     if timeout is not None:
         kwargs["timeout"] = timeout
-    kwargs["http_client"] = GuardedOpenAIHttpClient()
     if _is_openrouter_url(base_url):
         kwargs["default_headers"] = dict(OPENROUTER_ATTRIBUTION_HEADERS)
     return AsyncOpenAI(**kwargs)

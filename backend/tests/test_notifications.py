@@ -178,6 +178,11 @@ class TestNotifierUnit:
         assert valid is False
         assert "metadata" in (err or "").lower()
 
+        # A scoped IPv6 address (zone ID written %25 in a URL) is still link-local
+        valid, err = validate_notification_url("json://[fe80::1%25eth0]/hook")
+        assert valid is False
+        assert "link-local" in (err or "").lower()
+
     def test_validate_ssrf_loopback_targets_rejected(self):
         valid, err = validate_notification_url("json://127.0.0.1:8080/hook")
         assert valid is False
@@ -199,30 +204,6 @@ class TestNotifierUnit:
         valid, err = validate_notification_url("gotify://unresolvable-domain-987654321.invalid/token")
         assert valid is False
         assert "unable to resolve destination hostname" in (err or "").lower()
-
-    def test_redirect_to_blocked_ips_rejected(self):
-        from app.services.notifier import _validate_redirect_url
-        is_safe, err = _validate_redirect_url("http://169.254.169.254/latest/meta-data")
-        assert is_safe is False
-        assert "metadata" in (err or "").lower()
-
-        is_safe, err = _validate_redirect_url("http://127.0.0.1:8080/admin")
-        assert is_safe is False
-        assert "loopback" in (err or "").lower()
-
-        is_safe, err = _validate_redirect_url("http://[::127.0.0.1]:8080/admin")
-        assert is_safe is False
-        assert "loopback" in (err or "").lower()
-
-        is_safe, err = _validate_redirect_url("http://[::169.254.169.254]/meta")
-        assert is_safe is False
-        assert "metadata" in (err or "").lower()
-
-    def test_redirect_with_non_numeric_port_rejected(self):
-        from app.services.notifier import _validate_redirect_url
-        is_safe, err = _validate_redirect_url("https://example.com:BOTTOKEN/path")
-        assert is_safe is False
-        assert "invalid port" in (err or "").lower()
 
     def test_validate_ssrf_docker_ports_rejected(self):
         valid, err = validate_notification_url("json://192.168.1.50:2375/v1.41/containers/json")
@@ -700,58 +681,6 @@ class TestNotifierDestinationHardening:
         assert valid is True, err
         assert "2130706433" not in seen_hosts
 
-    def _rebinding_patches(self):
-        """Resolve to a public IP while validating and to 127.0.0.1 afterwards (DNS rebinding)."""
-        import socket as socket_mod
-        import app.services.notifier as notifier_mod
-
-        state = {"validating": 0}
-        real_validate = notifier_mod.validate_notification_url
-
-        def tracking_validate(url):
-            state["validating"] += 1
-            try:
-                return real_validate(url)
-            finally:
-                state["validating"] -= 1
-
-        def resolver(host, port, *args, **kwargs):
-            return _fake_addrinfo(_PUBLIC_IP if state["validating"] else "127.0.0.1", port)
-
-        return (
-            patch.object(notifier_mod, "validate_notification_url", side_effect=tracking_validate),
-            patch("_socket.getaddrinfo", side_effect=resolver),
-            patch.object(socket_mod.socket, "connect", side_effect=ConnectionRefusedError("refused in test")),
-        )
-
-    def test_dispatch_refuses_destination_that_rebinds_to_loopback(self, caplog):
-        import logging
-        from app.services.notifier import _sync_send_notification
-
-        p_validate, p_resolver, p_connect = self._rebinding_patches()
-        with p_validate, p_resolver, p_connect as mock_connect:
-            with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-                ok = _sync_send_notification(["json://rebind.example.com:8080/hook"], "Alert", "Body")
-
-        assert ok is False
-        connected = [c.args[0] for c in mock_connect.call_args_list]
-        assert not any(addr[0] == "127.0.0.1" for addr in connected), connected
-        assert any("at connect time" in r.getMessage() for r in caplog.records)
-
-    def test_channel_test_refuses_destination_that_rebinds_to_loopback(self, caplog):
-        import logging
-        from app.services.notifier import _sync_test_channel
-
-        p_validate, p_resolver, p_connect = self._rebinding_patches()
-        with p_validate, p_resolver, p_connect as mock_connect:
-            with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-                ok, _msg = _sync_test_channel("json://rebind.example.com:8080/hook", "Test", "Body")
-
-        assert ok is False
-        connected = [c.args[0] for c in mock_connect.call_args_list]
-        assert not any(addr[0] == "127.0.0.1" for addr in connected), connected
-        assert any("at connect time" in r.getMessage() for r in caplog.records)
-
     def test_dispatch_still_connects_to_public_destination(self):
         import socket as socket_mod
         from app.services.notifier import _sync_send_notification
@@ -762,15 +691,50 @@ class TestNotifierDestinationHardening:
 
         assert (_PUBLIC_IP, 8080) in [c.args[0] for c in mock_connect.call_args_list]
 
-    def test_connect_time_check_only_applies_inside_notification_dispatch(self):
-        import socket as socket_mod
+    @staticmethod
+    def _answer_with_a_redirect(seen: list):
+        """HTTPAdapter.send stand-in: the first request is redirected (307) to another public address."""
+        import requests
 
-        with patch("_socket.getaddrinfo", side_effect=lambda host, port, *a, **k: _fake_addrinfo("127.0.0.1", port)):
-            from app.services.notifier import _sync_send_notification
+        def fake_send(self, request, **kwargs):
+            seen.append(request.url)
+            resp = requests.Response()
+            resp.request = request
+            resp.url = request.url
+            resp._content = b""
+            resp.status_code = 307 if len(seen) == 1 else 200
+            if len(seen) == 1:
+                resp.headers["Location"] = "http://93.184.215.15/next"
+            return resp
 
-            _sync_send_notification([], "t", "b")
-            # Outside a dispatch (and after one), loopback lookups still work for the rest of LogShed
-            assert socket_mod.getaddrinfo("localhost", 80)[0][4][0] == "127.0.0.1"
+        return patch("requests.adapters.HTTPAdapter.send", fake_send)
+
+    @pytest.mark.parametrize("path", ["dispatch", "test_channel"])
+    def test_sends_do_not_follow_redirects(self, path):
+        from app.services.notifier import _sync_send_notification, _sync_test_channel
+
+        seen: list = []
+        with self._answer_with_a_redirect(seen):
+            if path == "dispatch":
+                ok = _sync_send_notification([f"json://{_PUBLIC_IP}/hook"], "t", "b")
+            else:
+                ok = _sync_test_channel(f"json://{_PUBLIC_IP}/hook", "t", "b")[0]
+        assert ok is False
+        assert seen == [f"http://{_PUBLIC_IP}/hook"]
+
+    def test_a_url_with_redirect_yes_follows_them(self):
+        from app.services.notifier import _sync_send_notification
+
+        seen: list = []
+        with self._answer_with_a_redirect(seen):
+            ok = _sync_send_notification([f"json://{_PUBLIC_IP}/hook?redirect=yes"], "t", "b")
+        assert ok is True
+        assert seen == [f"http://{_PUBLIC_IP}/hook", "http://93.184.215.15/next"]
+
+    def test_sends_use_apprise_default_send_mode(self):
+        from app.services.notifier import _new_dispatch_apprise
+
+        assert _new_dispatch_apprise().asset.async_mode is True
 
     @pytest.mark.asyncio
     async def test_test_channel_validates_off_the_event_loop(self):
@@ -819,261 +783,3 @@ class TestNotifierDestinationHardening:
         for record in records:
             assert "SuperSecretToken123" not in record.getMessage()
             assert not record.exc_info
-
-
-_PROXY_ENV_NAMES = (
-    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
-)
-
-
-class TestNotifierProxyHandling:
-    """Sends through an administrator-configured HTTP proxy are not refused."""
-
-    @pytest.fixture(autouse=True)
-    def _clean_proxy_env(self, monkeypatch):
-        import app.services.notifier as notifier_mod
-
-        for name in _PROXY_ENV_NAMES:
-            monkeypatch.delenv(name, raising=False)
-        monkeypatch.setattr(notifier_mod, "_proxy_notice_logged", False, raising=False)
-
-    @staticmethod
-    def _resolver(answers: dict):
-        def resolver(host, port, *args, **kwargs):
-            if isinstance(host, bytes):
-                host = host.decode("ascii")
-            return _fake_addrinfo(answers.get(host, host), port)
-        return resolver
-
-    @staticmethod
-    def _private_targets_off():
-        def _setting(key, default=None):
-            if key == "allow_private_notification_targets":
-                return False
-            return default
-        return patch("app.core.config.get_cached_setting", side_effect=_setting)
-
-    def test_send_through_loopback_proxy_is_attempted(self, monkeypatch, caplog):
-        import logging
-        import socket as socket_mod
-        from app.services.notifier import _sync_send_notification
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
-        resolver = self._resolver({"hooks.example.com": _PUBLIC_IP})
-        with patch("_socket.getaddrinfo", side_effect=resolver):
-            with patch.object(socket_mod.socket, "connect", side_effect=ConnectionRefusedError("refused")) as mock_connect:
-                with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-                    _sync_send_notification(["jsons://hooks.example.com/hook"], "Alert", "Body")
-
-        connected = [c.args[0] for c in mock_connect.call_args_list]
-        assert ("127.0.0.1", 3128) in connected, connected
-        assert not any("at connect time" in r.getMessage() for r in caplog.records)
-
-    @pytest.mark.parametrize("env_name", ["HTTP_PROXY", "http_proxy"])
-    def test_private_proxy_host_name_lookup_is_not_blocked(self, monkeypatch, env_name):
-        import socket as socket_mod
-        from app.services.notifier import _pinned_destination_guard
-
-        monkeypatch.setenv(env_name, "http://proxy.lan:3128")
-        resolver = self._resolver({"proxy.lan": "192.168.1.5"})
-        with patch("_socket.getaddrinfo", side_effect=resolver), self._private_targets_off():
-            with _pinned_destination_guard():
-                results = socket_mod.getaddrinfo("proxy.lan", 3128)
-        assert results[0][4][0] == "192.168.1.5"
-
-    def test_proxy_exemption_covers_only_the_proxy_endpoint(self, monkeypatch):
-        import socket as socket_mod
-        from app.services.notifier import BlockedNotificationDestinationError, _pinned_destination_guard
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.lan:3128")
-        resolver = self._resolver({"proxy.lan": "192.168.1.5", "other.lan": "192.168.1.6"})
-        with patch("_socket.getaddrinfo", side_effect=resolver), self._private_targets_off():
-            with _pinned_destination_guard():
-                with pytest.raises(BlockedNotificationDestinationError):
-                    socket_mod.getaddrinfo("proxy.lan", 8080)
-                with pytest.raises(BlockedNotificationDestinationError):
-                    socket_mod.getaddrinfo("other.lan", 3128)
-
-    def test_lookup_in_apprise_dns_pool_is_checked_inside_the_guard(self):
-        """Apprise resolves some names in its own thread pool, which does not copy the caller's context itself."""
-        import socket as socket_mod
-        from apprise.utils.http import HTTPPolicy
-        from app.services.notifier import BlockedNotificationDestinationError, _pinned_destination_guard
-
-        resolver = self._resolver({"relay.example.com": "127.0.0.1"})
-        with patch("_socket.getaddrinfo", side_effect=resolver), self._private_targets_off():
-            with _pinned_destination_guard():
-                with pytest.raises(socket_mod.gaierror) as refused:
-                    HTTPPolicy().resolve("relay.example.com", 443)
-            # Outside a send the pool resolves as Apprise wrote it
-            answers = HTTPPolicy().resolve("relay.example.com", 443)
-        assert isinstance(refused.value.__cause__, BlockedNotificationDestinationError)
-        assert answers[0][4][0] == "127.0.0.1"
-
-    @pytest.mark.parametrize("pool", [None, object()], ids=["missing", "no-submit"])
-    def test_loading_carries_on_with_a_warning_when_apprise_has_no_dns_pool_to_wrap(
-        self, monkeypatch, caplog, pool
-    ):
-        """An Apprise update that moves its private DNS pool must not stop LogShed from starting."""
-        import logging
-        import apprise.utils.http as apprise_http
-        import app.services.notifier as notifier_mod
-
-        if pool is None:
-            monkeypatch.delattr(apprise_http, "_DNS_POOL")
-        else:
-            monkeypatch.setattr(apprise_http, "_DNS_POOL", pool)
-        monkeypatch.setattr(notifier_mod, "_dns_pool_wrapped", True)
-        with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-            notifier_mod._carry_context_into_apprise_dns_pool()
-            # Import runs before LogShed's log handlers exist, so the warning waits for startup
-            assert not [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
-            notifier_mod.log_dns_pool_notice_if_unwrapped()
-        assert getattr(apprise_http, "_DNS_POOL", None) is pool
-        warnings = [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
-        assert len(warnings) == 1
-        assert warnings[0].levelno == logging.WARNING
-
-    def test_no_dns_pool_notice_at_startup_when_the_pool_is_wrapped(self, caplog):
-        import logging
-        import app.services.notifier as notifier_mod
-
-        with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-            notifier_mod.log_dns_pool_notice_if_unwrapped()
-        assert not [r for r in caplog.records if "_DNS_POOL" in r.getMessage()]
-
-    def test_nostr_relay_from_a_relay_list_is_checked_inside_the_guard(self, caplog):
-        """
-        A relay named in a recipient's relay list is resolved in Apprise's DNS pool. A public address
-        passes Apprise's own filter, so LogShed's blocked ports are what stops this one.
-        """
-        import logging
-        import socket as socket_mod
-        from apprise.plugins.nostr.relay import NostrRelay
-        from apprise.utils.socket import AppriseSocketError
-        from app.services.notifier import _BLOCKED_PORTS, _pinned_destination_guard
-
-        blocked_port = sorted(_BLOCKED_PORTS)[0]
-        relay = NostrRelay(f"ws://relay.example.com:{blocked_port}", key=None, public_only=True)
-        resolver = self._resolver({"relay.example.com": _PUBLIC_IP})
-        with patch("_socket.getaddrinfo", side_effect=resolver), \
-                patch.object(socket_mod.socket, "connect", side_effect=AssertionError("connected")) as connect:
-            with caplog.at_level(logging.WARNING, logger="app.services.notifier"), _pinned_destination_guard():
-                with pytest.raises(AppriseSocketError, match="no usable public address"):
-                    relay.connect()
-        assert connect.call_count == 0
-        assert any(f"port {blocked_port} at connect time" in r.getMessage() for r in caplog.records)
-
-    def test_no_proxy_destination_keeps_the_connect_time_check(self, monkeypatch, caplog):
-        """A destination in NO_PROXY connects directly, so a rebinding answer is still refused."""
-        import logging
-        import socket as socket_mod
-        import app.services.notifier as notifier_mod
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
-        monkeypatch.setenv("NO_PROXY", "rebind.example.com")
-        state = {"validating": 0}
-        real_validate = notifier_mod.validate_notification_url
-
-        def tracking_validate(url):
-            state["validating"] += 1
-            try:
-                return real_validate(url)
-            finally:
-                state["validating"] -= 1
-
-        def resolver(host, port, *args, **kwargs):
-            if host == "rebind.example.com":
-                return _fake_addrinfo(_PUBLIC_IP if state["validating"] else "127.0.0.1", port)
-            return _fake_addrinfo(host, port)
-
-        with patch.object(notifier_mod, "validate_notification_url", side_effect=tracking_validate), \
-                patch("_socket.getaddrinfo", side_effect=resolver), \
-                patch.object(socket_mod.socket, "connect", side_effect=ConnectionRefusedError("refused")) as mock_connect:
-            with caplog.at_level(logging.WARNING, logger="app.services.notifier"):
-                ok = notifier_mod._sync_send_notification(["jsons://rebind.example.com/hook"], "Alert", "Body")
-
-        assert ok is False
-        connected = [c.args[0] for c in mock_connect.call_args_list]
-        assert ("127.0.0.1", 3128) not in connected, connected
-        assert not any(addr[0] == "127.0.0.1" for addr in connected), connected
-        assert any("at connect time" in r.getMessage() for r in caplog.records)
-
-    def test_proxy_use_is_logged_once(self, monkeypatch, caplog):
-        import logging
-        import socket as socket_mod
-        from app.services.notifier import _sync_send_notification
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://user:s3cret@127.0.0.1:3128")
-        resolver = self._resolver({"hooks.example.com": _PUBLIC_IP})
-        with patch("_socket.getaddrinfo", side_effect=resolver), \
-                patch.object(socket_mod.socket, "connect", side_effect=ConnectionRefusedError("refused")):
-            with caplog.at_level(logging.INFO, logger="app.services.notifier"):
-                _sync_send_notification(["jsons://hooks.example.com/hook"], "Alert", "Body")
-                _sync_send_notification(["jsons://hooks.example.com/hook"], "Alert", "Body")
-
-        notices = [
-            r for r in caplog.records
-            if r.levelno == logging.INFO and "proxy" in r.getMessage() and "DNS rebinding" in r.getMessage()
-        ]
-        assert len(notices) == 1
-        assert "s3cret" not in notices[0].getMessage()
-
-    def test_no_proxy_configured_means_no_exemption(self):
-        import socket as socket_mod
-        from app.services.notifier import BlockedNotificationDestinationError, _pinned_destination_guard
-
-        with patch("_socket.getaddrinfo", side_effect=self._resolver({})):
-            with _pinned_destination_guard():
-                with pytest.raises(BlockedNotificationDestinationError):
-                    socket_mod.getaddrinfo("127.0.0.1", 3128)
-
-
-class TestProxyNoticeAtStartup:
-    """The proxy notice is logged at startup, not only at the first notification."""
-
-    @pytest.fixture(autouse=True)
-    def _clean_proxy_env(self, monkeypatch):
-        import app.services.notifier as notifier_mod
-
-        for name in _PROXY_ENV_NAMES:
-            monkeypatch.delenv(name, raising=False)
-        monkeypatch.setattr(notifier_mod, "_proxy_notice_logged", False, raising=False)
-
-    @staticmethod
-    def _notices(caplog) -> list[str]:
-        return [r.getMessage() for r in caplog.records if "Notifications use the HTTP proxy" in r.getMessage()]
-
-    def test_logs_the_notice_once_when_a_proxy_is_set(self, monkeypatch, caplog):
-        import logging
-
-        from app.services.notifier import log_proxy_notice_if_configured
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.lan:3128")
-        with caplog.at_level(logging.INFO, logger="app.services.notifier"):
-            log_proxy_notice_if_configured()
-            log_proxy_notice_if_configured()
-        notices = self._notices(caplog)
-        assert len(notices) == 1
-        assert "proxy.lan:3128" in notices[0]
-
-    def test_logs_nothing_without_a_proxy(self, caplog):
-        import logging
-
-        from app.services.notifier import log_proxy_notice_if_configured
-
-        with caplog.at_level(logging.INFO, logger="app.services.notifier"):
-            log_proxy_notice_if_configured()
-        assert self._notices(caplog) == []
-
-    @pytest.mark.asyncio
-    async def test_startup_logs_the_notice(self, monkeypatch, caplog):
-        import logging
-
-        from app.main import create_app, lifespan
-
-        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.lan:3128")
-        with caplog.at_level(logging.INFO, logger="app.services.notifier"):
-            async with lifespan(create_app()):
-                assert len(self._notices(caplog)) == 1
