@@ -260,6 +260,29 @@ describe('Console selection and the log drawer', () => {
     });
   });
 
+  it('ticks every row when Select All is clicked the moment the rows first appear', async () => {
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    // Outside act, React renders the first page as a browser does: its passive effects wait for a
+    // later task, while a MutationObserver sees the rows at once. Click Select All right then.
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = g.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!screen.queryByText('Nginx upstream connection timeout')) return;
+          observer.disconnect();
+          screen.getByRole('button', { name: /^Select All$/i }).click();
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+    } finally {
+      g.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    expect(screen.getByText('4 logs selected')).toBeInTheDocument();
+  });
+
   it('preserves user modifications in Create Drop Rule modal when a new log arrives', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
