@@ -244,6 +244,14 @@ export function matchesSearchQuery(
   const logWords = new LogWords(log);
   const matchTerm = (term: string) => matchesSearchTerm(term, logWords);
   if (compiled.expr) {
+    // Terms with no letters or digits (a lone '-') are empty FTS5 phrases: beside a real word they
+    // match anything, on their own nothing
+    const termValue = (term: string) => {
+      const colon = term.indexOf(':');
+      const columnFilter = colon > 0 && !term.startsWith('"') && !term.startsWith("'") && SEARCH_COLUMNS.has(term.slice(0, colon));
+      return columnFilter ? term.slice(colon + 1) : term;
+    };
+    if (!compiled.terms.some((term) => termWords(termValue(term)).words.length > 0)) return false;
     return evaluateSearchNode(compiled.expr, matchTerm);
   }
 
