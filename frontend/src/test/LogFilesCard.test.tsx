@@ -4,7 +4,7 @@ import * as settingsApi from '../api/settings.ts';
 import { LOG_FILES_SHOWN, LogFilesCard } from '../components/storage/LogFilesCard.tsx';
 import { dbSplitLabel } from '../components/storage/StorageCard.tsx';
 import { LogFileItem, StorageMetricsResponse } from '../types.ts';
-import { makeStorageMetricsResponse } from './apiFixtures.ts';
+import { makeStorageMetricsResponse, makeSystemSettings } from './apiFixtures.ts';
 
 function dayFile(day: string, state = 'sealed', logs = 1000): LogFileItem {
   return {
@@ -37,7 +37,7 @@ describe('LogFilesCard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     // The server's zone: London is on GMT in November, BST in summer
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ retention_days: 14, server_timezone: 'Europe/London' } as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ retention_days: 14, server_timezone: 'Europe/London' }));
   });
 
   it('lists the newest days first with logs, size, state and expiry in server time', async () => {

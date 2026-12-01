@@ -7,8 +7,8 @@ import { NotificationsCard } from '../components/settings/NotificationsCard.tsx'
 import { ApiTokensTab } from '../components/settings/ApiTokensTab.tsx';
 import * as notifApi from '../api/notifications.ts';
 import * as tokensApi from '../api/tokens.ts';
-import type { ApiToken, MaintenanceSchedule } from '../types.ts';
-import { makeMaintenanceSchedule } from './apiFixtures.ts';
+import type { ApiToken, MaintenanceSchedule, NotificationChannel } from '../types.ts';
+import { makeMaintenanceSchedule, makeNotificationChannel } from './apiFixtures.ts';
 
 // Form dialogs ask before Escape, X or Cancel throws away what was typed, as the alert rule dialog does
 
@@ -219,7 +219,7 @@ describe('Notification target dialog', () => {
   });
   it('does not ask on the next open after Escape during a save that then succeeds', async () => {
     await renderCard();
-    let finish: (value: never) => void = () => {};
+    let finish: (value: NotificationChannel) => void = () => {};
     vi.spyOn(notifApi, 'createNotificationChannel').mockReturnValue(new Promise((resolve) => (finish = resolve)));
     fireEvent.click(screen.getByText('New Target'));
     fireEvent.change(screen.getByPlaceholderText(/e.g. Homelab Discord/), { target: { value: 'Ops Telegram' } });
@@ -227,7 +227,7 @@ describe('Notification target dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Target' }));
     escape();
     expect(unsavedPrompt()).toBeInTheDocument();
-    finish({ id: 8, name: 'Ops Telegram', url: 'tgram://***', is_enabled: true } as never);
+    finish(makeNotificationChannel({ id: 8, name: 'Ops Telegram', url: 'tgram://***', is_enabled: true }));
     await waitFor(() => expect(targetDialog()).toBeNull());
 
     fireEvent.click(screen.getByText('New Target'));

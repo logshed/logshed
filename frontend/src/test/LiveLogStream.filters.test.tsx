@@ -12,7 +12,7 @@ import { LogEntry } from '../types.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { chooseOption, shownValue, toolbarSelect } from './selectDropdownHelpers.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
-import { makeLogListResult } from './apiFixtures.ts';
+import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -402,7 +402,7 @@ describe('Console time presets and saved views', () => {
   it('applying a saved view fetches once and keeps its relative time', async () => {
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([
       { id: 9, name: 'Recent nginx', query_params: { query: 'nginx', from: '1h' }, is_pinned: false, created_at: '2026-10-01T00:00:00Z' },
-    ] as any);
+    ]);
     const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
@@ -432,14 +432,14 @@ describe('LiveLogStream capped host list and Today preset', () => {
         <LiveLogStream onDiagnoseAi={vi.fn()} />
       </AliasContext.Provider>
     );
-  const facets = (truncated: boolean) => ({
+  const facets = (truncated: boolean) => (makeLogFacetsResponse({
     sources: ['host-a'],
     apps: ['nginx'],
     host_to_apps: { 'host-a': ['nginx'] },
     app_to_hosts: { nginx: ['host-a'] },
     truncated,
     limit: 500,
-  });
+  }));
 
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
@@ -463,7 +463,7 @@ describe('LiveLogStream capped host list and Today preset', () => {
 
 
   it('shows the capped note in the host list when the facets were truncated', async () => {
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(true) as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(true));
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
     await act(async () => {});
@@ -472,7 +472,7 @@ describe('LiveLogStream capped host list and Today preset', () => {
   });
 
   it('shows no capped note when the facets were not truncated', async () => {
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(false) as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(false));
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
     await act(async () => {});
@@ -481,7 +481,7 @@ describe('LiveLogStream capped host list and Today preset', () => {
   });
 
   it('sends from=since_midnight when Today is chosen', async () => {
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(false) as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(facets(false));
     const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
@@ -519,17 +519,17 @@ describe('Console filter controls', () => {
       mk(5, 'mid', 'yy'),
       mk(6, 'alpha', 'bb'),
     ];
-    const volumeFacets = {
+    const volumeFacets = makeLogFacetsResponse({
       sources: ['alpha', 'mid', 'zeta', 'idle-host'],
       apps: ['aa', 'bb', 'cc', 'dd', 'ee', 'ff', 'gg', 'yy', 'zz'],
       host_to_apps: {},
       app_to_hosts: {},
-    };
+    });
 
     beforeEach(() => {
       mockSettings({});
       mockLogs(volumeLogs);
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(volumeFacets as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(volumeFacets);
     });
 
     it('ranks host and app chips by buffer volume (ties alphabetical), top 6 each, with group labels', async () => {
@@ -550,15 +550,15 @@ describe('Console filter controls', () => {
     });
 
     describe('host and app chips as a drill-down', () => {
-      const mappedFacets = {
+      const mappedFacets = makeLogFacetsResponse({
         ...volumeFacets,
         host_to_apps: { zeta: ['zz', 'aa'], mid: ['yy', 'cc'], alpha: ['bb'] },
         app_to_hosts: { zz: ['zeta'], aa: ['zeta'], yy: ['mid'], cc: ['mid'], bb: ['alpha'] },
-      };
+      });
       const chip = (testId: string, name: string) =>
         screen.getAllByTestId(testId).find((el) => el.textContent === name) as HTMLButtonElement;
       const start = async () => {
-        vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(mappedFacets as any);
+        vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(mappedFacets);
         renderStream();
         await screen.findByText('msg 1 from zz');
         // Wait for the ranking, not just the chips: unranked, zz is not among the top 6
@@ -686,17 +686,17 @@ describe('Pinned saved views on the Quick Filters bar', () => {
     MockEventSource.instances = [];
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({}));
     vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
       host_to_apps: {},
       app_to_hosts: {},
-    } as any);
+    }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
-    vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue(views.map((v) => ({ ...v })) as any);
+    vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue(views.map((v) => ({ ...v })));
   });
 
   it('shows pinned views first on the bar, before the Hosts group, and leaves unpinned views out', async () => {
@@ -761,10 +761,15 @@ describe('Pinned saved views on the Quick Filters bar', () => {
   });
 
   it('a rename from the Views menu updates the pinned chip at once, without loading the list again', async () => {
-    vi.spyOn(savedViewsApi, 'updateSavedView').mockImplementation(async (id, data) => ({
-      ...views.find((v) => v.id === id)!,
-      ...data,
-    }) as any);
+    vi.spyOn(savedViewsApi, 'updateSavedView').mockImplementation(async (id, data) => {
+      const view = views.find((v) => v.id === id)!;
+      return {
+        ...view,
+        name: data.name ?? view.name,
+        query_params: data.query_params ?? view.query_params,
+        is_pinned: data.is_pinned ?? view.is_pinned,
+      };
+    });
     renderStream();
     await screen.findAllByTestId('quick-filter-view');
     fireEvent.click(screen.getByRole('button', { name: /Saved views menu/i }));
@@ -787,15 +792,15 @@ describe('LiveLogStream passes the facets limit to the capped-list note', () => 
     vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({}));
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['host-a'],
       apps: ['nginx'],
       host_to_apps: { 'host-a': ['nginx'] },
       app_to_hosts: { nginx: ['host-a'] },
       truncated: true,
       limit: 300,
-    } as any);
+    }));
   });
 
   it('shows the limit from the facets response', async () => {

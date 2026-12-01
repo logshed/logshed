@@ -6,7 +6,7 @@ import * as aiApi from '../api/ai.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardUtil from '../utils/clipboard.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
-import { makeAiDiagnosisResponse, makeAiModelInfo, makeAiModelsResponse, makeAiPreviewResponse } from './apiFixtures.ts';
+import { makeAiConversationMessage, makeAiDiagnosisResponse, makeAiModelInfo, makeAiModelsResponse, makeAiPreviewResponse, makeSystemSettings } from './apiFixtures.ts';
 
 const modelDropdown = (name: 'Primary Model' | 'AI Provider' | 'Add Fallback Model') =>
   screen.getByRole('button', { name: new RegExp(`^${name} `) });
@@ -920,7 +920,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
   });
 
   it('switching to OpenRouter takes its saved model and key from the settings', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'gemini-3.7-flash',
       retention_days: 14,
@@ -928,7 +928,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       ai_providers_config: {
         openrouter: { has_api_key: true, ai_api_key: '********', ai_model: 'openai/gpt-6-luna', ai_fallback_models: '', ai_base_url: null },
       },
-    } as never);
+    }));
     vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => (makeAiModelsResponse({
       provider: provider ?? 'gemini',
       models:
@@ -1127,11 +1127,11 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
 
     it('does not jump to the top when a follow-up answer arrives', async () => {
       vi.spyOn(aiApi, 'sendAiFollowUp').mockResolvedValue({
-        message: { id: 2, role: 'assistant', content: 'Port 53.', created_at: '2026-09-04T08:01:00Z' },
+        message: makeAiConversationMessage({ id: 2, role: 'assistant', content: 'Port 53.', created_at: '2026-09-04T08:01:00Z' }),
         tokens_in: 1, tokens_out: 1, tokens_thoughts: 0, tokens_used: 2,
         model_used: 'gemini-3.7-flash', fallback_used: false, fallback_attempts: [],
         turn_count: 1, max_turns: 10,
-      } as any);
+      });
       vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({
         audit_id: 12,
         messages: [],
@@ -1312,7 +1312,7 @@ describe('AiAnalysisModal situational context limit', () => {
       cached_at: null,
       is_live: true,
     }));
-    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue({
+    vi.spyOn(aiApi, 'previewAiPrompt').mockResolvedValue(makeAiPreviewResponse({
       redacted_prompt: 'prompt',
       estimated_tokens: 10,
       provider: 'gemini',
@@ -1321,7 +1321,7 @@ describe('AiAnalysisModal situational context limit', () => {
       source_alias: 'router',
       app_name: 'app',
       system_prompt: 'sys',
-    } as any);
+    }));
   });
 
   it('limits the context box to the same length the server accepts', async () => {

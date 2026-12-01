@@ -11,7 +11,7 @@ import type { SettingsResponseData } from '../api/settings.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { ApiError } from '../api/client.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
-import { makeAlertHistoryItem, makeAlertHistoryResponse, makeAlertPreset, makeAlertRule, makeAlertTestResponse, makeDropRule, makeMaintenanceSchedule, makeMaintenanceWindowResponse } from './apiFixtures.ts';
+import { makeAlertHistoryItem, makeAlertHistoryResponse, makeAlertPreset, makeAlertRule, makeAlertTestResponse, makeDropRule, makeLogFacetsResponse, makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 const mockRules: AlertRule[] = [
   makeAlertRule({
@@ -427,7 +427,7 @@ describe('AlertsPanel Component', () => {
   });
 
   it('prompts confirmation modal when deleting a single incident history item', async () => {
-    const deleteSpy = vi.spyOn(alertsApi, 'deleteAlertHistoryItem').mockResolvedValue({ success: true } as any);
+    const deleteSpy = vi.spyOn(alertsApi, 'deleteAlertHistoryItem').mockResolvedValue({ status: 'ok' });
 
     render(<AlertsPanel />);
 
@@ -1548,22 +1548,22 @@ describe('AlertsPanel maintenance end-time presets', () => {
     const uiEnd = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
     const apiEnd = new Date(Date.now() + 5 * 3600 * 1000).toISOString();
     const sessions = [
-      { session_id: 'ui-1', reason: 'Web Console', log_handling: 'silence_alerts', initiated_by: 'web_ui', expires_at: uiEnd },
-      { session_id: 'api-1', reason: 'Nightly backup', log_handling: 'silence_alerts', initiated_by: 'api_token', expires_at: apiEnd },
+      makeMaintenanceSessionDetail({ session_id: 'ui-1', reason: 'Web Console', log_handling: 'silence_alerts', initiated_by: 'web_ui', expires_at: uiEnd }),
+      makeMaintenanceSessionDetail({ session_id: 'api-1', reason: 'Nightly backup', log_handling: 'silence_alerts', initiated_by: 'api_token', expires_at: apiEnd }),
     ];
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: apiEnd,
       sessions,
       active_sessions_count: 2,
-    } as any);
+    }));
     const extendedEnd = new Date(new Date(uiEnd).getTime() + 3600 * 1000).toISOString();
-    const extendSpy = vi.spyOn(alertsApi, 'extendMaintenanceSession').mockResolvedValue({
+    const extendSpy = vi.spyOn(alertsApi, 'extendMaintenanceSession').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: apiEnd,
-      sessions: [{ ...sessions[0], expires_at: extendedEnd }, sessions[1]],
+      sessions: [makeMaintenanceSessionDetail({ ...sessions[0], expires_at: extendedEnd }), sessions[1]],
       active_sessions_count: 2,
-    } as any);
+    }));
     const setSpy = vi.spyOn(alertsApi, 'setMaintenanceWindow');
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
@@ -1591,7 +1591,7 @@ describe('AlertsPanel hand-offs', () => {
     vi.spyOn(notificationsApi, 'fetchNotificationChannels').mockResolvedValue(mockChannels);
     vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue(mockDropRules);
     vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ sources: [], apps: ['nginx', 'sshd'], host_to_apps: {}, app_to_hosts: {} } as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({ sources: [], apps: ['nginx', 'sshd'], host_to_apps: {}, app_to_hosts: {} }));
   });
 
   it('opens the Console from the incident with the loaded rule window', async () => {
@@ -1674,13 +1674,13 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
 
   it('stops one session and refreshes the history', async () => {
     const end = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
-    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue({
+    vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({
       active: true,
       until: end,
-      sessions: [{ session_id: 'ui-1', reason: 'Web Console', log_handling: 'silence_alerts', initiated_by: 'web_ui', expires_at: end }],
+      sessions: [makeMaintenanceSessionDetail({ session_id: 'ui-1', reason: 'Web Console', log_handling: 'silence_alerts', initiated_by: 'web_ui', expires_at: end })],
       active_sessions_count: 1,
-    } as any);
-    const stopSpy = vi.spyOn(alertsApi, 'deleteMaintenanceSession').mockResolvedValue({ active: false, until: null, sessions: [] } as any);
+    }));
+    const stopSpy = vi.spyOn(alertsApi, 'deleteMaintenanceSession').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null, sessions: [] }));
     render(<AlertsPanel />);
     fireEvent.click(screen.getByRole('button', { name: /Maintenance/i }));
     await waitFor(() => expect(alertsApi.fetchAlertHistory).toHaveBeenCalled());
@@ -1695,7 +1695,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
 
   it('clears all history after the question is confirmed', async () => {
     vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
-    const clearSpy = vi.spyOn(alertsApi, 'clearAlertHistory').mockResolvedValue({ status: 'ok' } as any);
+    const clearSpy = vi.spyOn(alertsApi, 'clearAlertHistory').mockResolvedValue({ status: 'ok' });
     window.history.pushState(null, '', '/rules/history');
     render(<AlertsPanel />);
     expect((await screen.findAllByText('SSH Brute-Force Detection')).length).toBeGreaterThan(0);

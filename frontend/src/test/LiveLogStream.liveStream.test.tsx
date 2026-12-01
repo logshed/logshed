@@ -15,7 +15,7 @@ import { chooseOption, toolbarSelect } from './selectDropdownHelpers.ts';
 import { announceNearLimit } from '../utils/nearLimit.ts';
 import { SKIPPED_NOTE_MS } from '../components/logs/useSkippedNote.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
-import { makeLogListResult } from './apiFixtures.ts';
+import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -482,12 +482,12 @@ describe('LiveLogStream loading, connection and selection', () => {
       limit: 500,
       offset: 0,
     }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
       host_to_apps: {},
       app_to_hosts: {},
-    } as any);
+    }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
   });
 
@@ -827,14 +827,14 @@ describe('Focus on the log an alert link points at', () => {
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
     virtualizerControl.scrollToIndex = vi.fn();
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({}));
     vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: sampleLogs.length, limit: 500, offset: 0 }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: ['homelab-host', 'opnsense-router'],
       apps: ['nginx'],
       host_to_apps: {},
       app_to_hosts: {},
-    } as any);
+    }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([]);

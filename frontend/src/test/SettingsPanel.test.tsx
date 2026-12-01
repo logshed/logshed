@@ -1531,11 +1531,11 @@ describe('SettingsPanel Component', () => {
 
     it('tells the user when the API key was cleared because the endpoint changed', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
-      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue({
+      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({
         status: 'ok',
         ai_api_key_cleared: true,
         ai_api_key_cleared_providers: ['openai_compatible'],
-      } as any);
+      }));
       render(<SettingsPanel />);
 
       await waitFor(() => {

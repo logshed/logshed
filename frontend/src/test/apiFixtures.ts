@@ -4,7 +4,7 @@
 // renames or retypes then fails `tsc` here once, rather than in each test that mocks a response.
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
-  AlertRule, AlertTestResponse, LogContextResponse, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, DailyDigestRunResponse, DockerEndpoint,
+  AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
   MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
@@ -185,5 +185,15 @@ export const makeLogContextResponse = (fields: Partial<LogContextResponse> = {})
 
 export const makeConfigPlanItem = (fields: Partial<ConfigPlanItem> = {}): ConfigPlanItem => ({
   label: '', action: 'add', note: null,
+  ...fields,
+});
+
+export const makeNotificationChannel = (fields: Partial<NotificationChannel> = {}): NotificationChannel => ({
+  id: 1, name: '', url: '', is_enabled: true, created_at: '', updated_at: '',
+  ...fields,
+});
+
+export const makeAiConversationMessage = (fields: Partial<AiConversationMessage> = {}): AiConversationMessage => ({
+  id: 1, role: 'assistant', content: '', tokens_used: 0, model: '', created_at: '',
   ...fields,
 });

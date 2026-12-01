@@ -8,7 +8,7 @@ import * as settingsApi from '../api/settings.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { formatAgo } from '../utils/formatters.ts';
 import { DockerEndpoint, HostAlias } from '../types.ts';
-import { makeDockerEndpoint } from './apiFixtures.ts';
+import { makeDockerEndpoint, makeSystemSettings } from './apiFixtures.ts';
 
 const NOW = new Date('2026-11-15T12:00:00Z');
 
@@ -47,7 +47,7 @@ describe('Last seen on Settings -> Sources', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     vi.setSystemTime(NOW);
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'UTC' } as never);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'UTC' }));
   });
 
   afterEach(() => {

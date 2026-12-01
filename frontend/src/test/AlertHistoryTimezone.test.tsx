@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { AlertHistoryTab } from '../components/alerts/tabs/AlertHistoryTab.tsx';
 import * as settingsApi from '../api/settings.ts';
 import { AlertHistoryItem } from '../types.ts';
-import { makeAlertHistoryItem } from './apiFixtures.ts';
+import { makeAlertHistoryItem, makeSystemSettings } from './apiFixtures.ts';
 
 const item: AlertHistoryItem = makeAlertHistoryItem({
   id: 1,
@@ -18,7 +18,7 @@ describe('AlertHistoryTab time zone', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('shows trigger times in the server time zone, not browser time', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'Pacific/Kiritimati' } as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'Pacific/Kiritimati' }));
     render(
       <AlertHistoryTab
         historyItems={[item]}

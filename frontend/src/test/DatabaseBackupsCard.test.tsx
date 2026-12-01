@@ -10,7 +10,7 @@ import {
   expiryLabel,
 } from '../components/storage/DatabaseBackupsCard.tsx';
 import { BackupItem, BackupJob } from '../types.ts';
-import { makeBackupItem, makeBackupJob } from './apiFixtures.ts';
+import { makeBackupItem, makeBackupJob, makeSystemSettings } from './apiFixtures.ts';
 
 const PRE: BackupItem = {
   filename: 'logshed-backup-pre-v3-to-v4-20261113T080000Z.tar.gz',
@@ -57,12 +57,12 @@ function renderCard(props: Partial<React.ComponentProps<typeof DatabaseBackupsCa
 describe('DatabaseBackupsCard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_provider: 'gemini',
       ai_model: 'm',
       retention_days: 14,
       server_timezone: 'UTC',
-    } as any);
+    }));
     vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [PRE, MANUAL], total_size_bytes: PRE.size_bytes + MANUAL.size_bytes });
     vi.spyOn(backupsApi, 'fetchBackupJob').mockResolvedValue(IDLE);
   });

@@ -9,13 +9,13 @@ import { formatDate, formatMaintenanceTime } from '../utils/formatters.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as notifApi from '../api/notifications.ts';
 import { AlertHistoryItem, AlertRule, MaintenanceWindowResponse, PrunePreview } from '../types.ts';
-import { makeAlertHistoryItem, makeAlertRule, makePrunePreview, makeMaintenanceWindowResponse } from './apiFixtures.ts';
+import { makeAlertHistoryItem, makeAlertRule, makeMaintenanceWindowResponse, makePrunePreview, makeSystemSettings } from './apiFixtures.ts';
 
 // UTC+14 all year, so 10:00 UTC is midnight of the next day there, whatever the runner's zone
 const SERVER_TZ = 'Pacific/Kiritimati';
 
 const mockServerTimezone = () =>
-  vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: SERVER_TZ } as any);
+  vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: SERVER_TZ }));
 
 describe('times shown in the server time zone', () => {
   afterEach(() => {

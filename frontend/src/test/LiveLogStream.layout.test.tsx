@@ -8,7 +8,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as logsApi from '../api/logs.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { MockEventSource, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
-import { makeLogListResult } from './apiFixtures.ts';
+import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -27,7 +27,7 @@ describe('Console layout and time display', () => {
   });
 
   it('does not render the redundant Maximize2 row action button', async () => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ ai_enabled: true } as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ ai_enabled: true }));
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
     await waitFor(() => {
@@ -200,7 +200,7 @@ describe('Console empty states', () => {
 
     it('prefers the filters message even when the database has no logs', async () => {
       mockSettings({});
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       window.history.replaceState(null, '', '/?severity=2');
       mockLogs([]);
       renderStream();
@@ -219,7 +219,7 @@ describe('Console empty states', () => {
 
     it('shows "Waiting for new logs..." after Clear buffer', async () => {
       mockSettings({});
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       renderStream();
       await waitForRows();
       fireEvent.click(screen.getByTitle(/Clear screen buffer/i));
@@ -229,7 +229,7 @@ describe('Console empty states', () => {
 
     it('shows the listening port from settings in the first-run card', async () => {
       mockSettings({ syslog_port: 5140 });
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       mockLogs([]);
       const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);
       renderStream({});
@@ -247,7 +247,7 @@ describe('Console empty states', () => {
     it('shows the first-run card on a new install, where the facets already list the Primary Docker host', async () => {
       mockSettings({});
       // Configured hosts are listed before they log; only apps come from stored rows
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ ...emptyFacets, sources: ['docker'] } as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({ ...emptyFacets, sources: ['docker'] }));
       mockLogs([]);
       renderStream({});
 
@@ -255,8 +255,9 @@ describe('Console empty states', () => {
     });
 
     it('shows the first-run card when the database has no logs at all', async () => {
-      mockSettings({});
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets as any);
+      // Settings cannot be read, so the card names the default port
+      vi.spyOn(settingsApi, 'fetchSettings').mockRejectedValue(new Error('unavailable'));
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       mockLogs([]);
       const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);
       const onOpenSourcesSettings = vi.fn();
@@ -283,7 +284,7 @@ describe('Console empty states', () => {
 
     it('replaces the first-run card with the stream once a live log arrives', async () => {
       mockSettings({});
-      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets as any);
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       mockLogs([]);
       renderStream();
       await screen.findByText('No logs yet');

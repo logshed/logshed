@@ -4,6 +4,7 @@ import { TopSourcesCard } from '../components/storage/TopSourcesCard.tsx';
 import * as systemApi from '../api/system.ts';
 import * as settingsApi from '../api/settings.ts';
 import { TopSources } from '../types.ts';
+import { makeSystemSettings } from './apiFixtures.ts';
 
 const FIGURES: TopSources = {
   as_of: '2026-11-15T12:05:00+00:00',
@@ -18,7 +19,7 @@ const FIGURES: TopSources = {
 
 describe('Top sources card', () => {
   beforeEach(() => {
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'UTC' } as never);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'UTC' }));
   });
 
   afterEach(() => {

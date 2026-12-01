@@ -491,7 +491,7 @@ describe('Saving a drop rule with no message pattern', () => {
   });
 
   it('does not ask when the rule has a message pattern', async () => {
-    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({} as never);
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue(makeDropRule({}));
     render(
       <CreateDropRuleModal isOpen={true} onClose={vi.fn()} initialSource="truenas" initialMessage="smartd ok" availableSources={[]} availableApps={[]} />
     );

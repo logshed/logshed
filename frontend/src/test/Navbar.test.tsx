@@ -530,7 +530,7 @@ describe('Navbar maintenance and health handling', () => {
     ['MCP client', '(MCP)'],
     ['api_token: Backup', '(API: Backup)'],
   ])('maps initiated_by %s to %s in the banner', (initiatedBy, expected) => {
-    const text = getMaintenanceBannerText({
+    const text = getMaintenanceBannerText(makeMaintenanceWindowResponse({
       active: true,
       until: '2026-09-26T14:30:00Z',
       active_sessions_count: 1,
@@ -545,7 +545,7 @@ describe('Navbar maintenance and health handling', () => {
           expires_at: '2026-09-26T14:30:00Z',
         },
       ],
-    } as any);
+    }));
     expect(text).toContain(expected);
     expect(text).not.toContain('API: web_ui');
     expect(text).not.toContain('API: mcp');

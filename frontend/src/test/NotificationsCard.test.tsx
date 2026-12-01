@@ -326,7 +326,7 @@ describe('NotificationsCard Component', () => {
 
   it('asks the settings page to reload after the digest channel is deleted', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValue([discordChannel]);
-    vi.mocked(notifApi.deleteNotificationChannel).mockResolvedValue({ status: 'ok' } as any);
+    vi.mocked(notifApi.deleteNotificationChannel).mockResolvedValue({ status: 'ok' });
     const onSettingsSaved = vi.fn();
 
     render(

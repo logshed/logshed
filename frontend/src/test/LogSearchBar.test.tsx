@@ -246,7 +246,7 @@ describe('LogSearchBar search button and saved view errors', () => {
   it('shows an inline error when deleting a saved view fails', async () => {
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([
       { id: 1, name: 'Errors', query_params: {}, is_pinned: false, created_at: '2026-09-18T10:00:00Z' },
-    ] as any);
+    ]);
     vi.spyOn(savedViewsApi, 'deleteSavedView').mockRejectedValue(new Error('Delete failed on server'));
     render(<LogSearchBar filters={{}} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Saved views menu/i }));
@@ -258,7 +258,7 @@ describe('LogSearchBar search button and saved view errors', () => {
   it('shows an inline error when pinning a saved view fails', async () => {
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([
       { id: 1, name: 'Errors', query_params: {}, is_pinned: false, created_at: '2026-09-18T10:00:00Z' },
-    ] as any);
+    ]);
     vi.spyOn(savedViewsApi, 'updateSavedView').mockRejectedValue(new Error('Pin failed on server'));
     render(<LogSearchBar filters={{}} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Saved views menu/i }));

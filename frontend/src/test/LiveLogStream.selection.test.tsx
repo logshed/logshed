@@ -14,7 +14,7 @@ import * as notificationsApi from '../api/notifications.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
-import { makeDockerEndpoint, makeLogListResult } from './apiFixtures.ts';
+import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -784,10 +784,10 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     virtualizerControl.edgeRows = null;
     virtualizerControl.headOnly = false;
     vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs, dockerLog, goneDockerLog, unnamedLog, levelLog], total: 8, limit: 500, offset: 0 }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({ sources: ['homelab-host'], apps: ['nginx'], host_to_apps: {}, app_to_hosts: {} } as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({ sources: ['homelab-host'], apps: ['nginx'], host_to_apps: {}, app_to_hosts: {} }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([endpoint]);
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({} as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({}));
     vi.spyOn(notificationsApi, 'fetchNotificationChannels').mockResolvedValue([]);
   });
 
@@ -806,7 +806,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();
 
-    const create = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue({ id: 9 } as any);
+    const create = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue(makeAlertRule({ id: 9 }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create Rule' }));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Alert on nginx', filter_app: 'nginx', filter_host: 'homelab-host' }))
@@ -871,7 +871,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
   });
 
   it('Add Host Alias opens the alias dialog with the address, saves, and reloads the names', async () => {
-    const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue({} as any);
+    const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({}));
     const drawer = await openDrawer('Unnamed sender line', 203);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add Host Alias' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add Host Alias' });
@@ -895,7 +895,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
 
   it('Modify Host Alias keeps the alias\'s notes when it saves', async () => {
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '192.168.1.1', alias: 'opnsense-router', notes: 'rack 2' } as any]);
-    const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue({} as any);
+    const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({}));
     const drawer = await openDrawer('Default deny rule matched WAN block', 103);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Modify Host Alias' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - 192.168.1.1' });
@@ -924,7 +924,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
   });
 
   it('saving the Docker host dialog closes it and leaves the drawer', async () => {
-    const update = vi.spyOn(dockerHostsApi, 'updateDockerEndpoint').mockResolvedValue({ ...endpoint } as any);
+    const update = vi.spyOn(dockerHostsApi, 'updateDockerEndpoint').mockResolvedValue({ ...endpoint });
     const drawer = await openDrawer('Container log line', 201);
     fireEvent.click(await within(drawer).findByRole('button', { name: 'Edit Docker Host' }));
     const dialog = await screen.findByRole('dialog', { name: /Docker Host/ });
@@ -959,7 +959,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
   });
 
   it('the drawer shows a new alias as soon as it is saved', async () => {
-    vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue({} as any);
+    vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({}));
     const aliases = vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     const ctx = { aliasVersion: 0, bumpAliasVersion: vi.fn() };
     const { rerender } = render(

@@ -8,12 +8,12 @@ import * as settingsApi from '../api/settings.ts';
 import * as logsApi from '../api/logs.ts';
 import * as aliasesApi from '../api/aliases.ts';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
-import { LogEntry } from '../types.ts';
+import { LogEntry, SystemSettings } from '../types.ts';
 import { AliasContext, AliasContextValue } from '../context/AliasContext.tsx';
 
 
 import { virtualizerControl } from './liveLogStreamVirtualizer.ts';
-import { makeLogFacetsResponse, makeLogListResult } from './apiFixtures.ts';
+import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 
 export { virtualizerControl };
 
@@ -204,12 +204,12 @@ export function setupStreamMocks() {
       limit: 500,
       offset: 0,
     }));
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(makeLogFacetsResponse({
       sources: [],
       apps: [],
       host_to_apps: {},
       app_to_hosts: {},
-    } as any);
+    }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
   });
@@ -220,7 +220,7 @@ export function setupStreamMocks() {
 
 /** Database facets, plus helpers for settings, logs, rows, chips and the phone layout. */
 export function setupConsoleControlsMocks() {
-  const dbFacets = {
+  const dbFacets = makeLogFacetsResponse({
     sources: ['homelab-host', 'opnsense-router'],
     apps: ['nginx', 'postgres', 'docker', 'filterlog'],
     host_to_apps: {
@@ -233,8 +233,8 @@ export function setupConsoleControlsMocks() {
       postgres: ['homelab-host'],
       filterlog: ['opnsense-router'],
     },
-  };
-  const emptyFacets = { sources: [], apps: [], host_to_apps: {}, app_to_hosts: {} };
+  });
+  const emptyFacets = makeLogFacetsResponse();
 
   const renderStream = (props: Partial<React.ComponentProps<typeof LiveLogStream>> = {}) =>
     render(
@@ -243,8 +243,8 @@ export function setupConsoleControlsMocks() {
       </AliasContext.Provider>
     );
 
-  const mockSettings = (settings: Record<string, unknown>) =>
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(settings as any);
+  const mockSettings = (settings: Partial<SystemSettings>) =>
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings(settings));
 
   const mockLogs = (logs: LogEntry[]) =>
     vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs, total: logs.length, limit: 500, offset: 0 }));
@@ -275,7 +275,7 @@ export function setupConsoleControlsMocks() {
     virtualizerControl.headOnly = false;
     setMobile(false);
     mockLogs([...sampleLogs]);
-    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(dbFacets as any);
+    vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(dbFacets);
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
   });

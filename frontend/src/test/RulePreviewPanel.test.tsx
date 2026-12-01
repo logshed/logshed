@@ -9,6 +9,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as aliasesApi from '../api/aliases.ts';
 import { ApiError } from '../api/client.ts';
 import { LogEntry, RulePreviewResponse } from '../types.ts';
+import { makeSystemSettings } from './apiFixtures.ts';
 
 const NOW = Date.parse('2026-11-15T18:00:00Z');
 
@@ -88,7 +89,7 @@ describe('previewSummary', () => {
 describe('RulePreviewPanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'UTC' } as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'UTC' }));
   });
 
   it('shows the count, the timeouts, the newest matches and the note, and hides them once the rule changes', async () => {
@@ -153,7 +154,7 @@ describe('RulePreviewPanel', () => {
 describe('Check last 24h in the rule dialogs', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'UTC' } as any);
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'UTC' }));
     vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([]);
   });
 
