@@ -249,9 +249,10 @@ export function matchesSearchQuery(
 
   // 3. A query history search cannot run as an expression ("error OR" while typing, "NOT error", an
   // unbalanced quote) is searched as plain words: each word must occur, AND, OR and NOT included,
-  // with no column filters
+  // with no column filters. A word with no letters or digits (a lone bracket) matches anything beside
+  // a real word, and nothing on its own, as an empty FTS5 phrase does
   return (
-    compiled.plainWords.length > 0 &&
+    compiled.plainWords.some((word) => searchWords(word).length > 0) &&
     compiled.plainWords.every((word) => {
       const words = searchWords(word);
       const prefix = word.length >= MIN_AUTO_PREFIX_LENGTH;
