@@ -9,7 +9,7 @@ Tests for Advanced System Settings:
 """
 
 import logging
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 import pytest
 import pytest_asyncio
@@ -197,17 +197,16 @@ class TestThreeTierResolution:
         monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "30.0")
         monkeypatch.setenv("SYSLOG_MAX_TCP_CONNECTIONS", "500")
 
-        db_settings = {"docker_source_alias": "custom_docker"}
+        db_settings = {"app_url": "https://logs.example.com"}
         resolved = resolve_all_system_settings(db_settings)
 
         assert resolved["ai_timeout"] == 30.0
         assert resolved["syslog_max_tcp_connections"] == 500
-        assert resolved["docker_source_alias"] == "custom_docker"
+        assert resolved["app_url"] == "https://logs.example.com"
         assert "ai_thinking_level" not in resolved
-        assert resolved["app_url"] == ""
+        # The local Docker host's settings live in its Docker host row only
+        assert not {"enable_docker", "docker_source_alias", "docker_exclude_containers"} & set(resolved)
         assert resolved["allow_private_notification_targets"] is True
-        assert resolved["enable_docker"] is True
-        assert resolved["docker_exclude_containers"] == ""
         assert resolved["trusted_proxies"] == ""
         assert resolved["trust_docker_proxies"] is False
         assert resolved["cookie_secure"] is False
@@ -564,9 +563,6 @@ class TestSettingsApi:
             "ai_timeout",
             "app_url",
             "allow_private_notification_targets",
-            "enable_docker",
-            "docker_exclude_containers",
-            "docker_source_alias",
             "trusted_proxies",
             "trust_docker_proxies",
             "cookie_secure",
@@ -575,6 +571,7 @@ class TestSettingsApi:
         ]
         for key in expected_keys:
             assert key in data, f"Key {key} missing from GET /api/settings response"
+        assert not {"enable_docker", "docker_source_alias", "docker_exclude_containers"} & set(data)
 
     @pytest.mark.asyncio
     async def test_post_settings_updates_advanced_settings(
@@ -588,9 +585,6 @@ class TestSettingsApi:
             "ai_timeout": 65.5,
             "app_url": "https://logs.internal.net",
             "allow_private_notification_targets": False,
-            "enable_docker": False,
-            "docker_exclude_containers": "cadvisor,promtail",
-            "docker_source_alias": "prod_docker",
             "trusted_proxies": "10.10.0.0/16, 172.20.0.1",
             "trust_docker_proxies": True,
             "cookie_secure": True,
@@ -609,9 +603,6 @@ class TestSettingsApi:
         assert data["ai_timeout"] == 65.5
         assert data["app_url"] == "https://logs.internal.net"
         assert data["allow_private_notification_targets"] is False
-        assert data["enable_docker"] is False
-        assert data["docker_exclude_containers"] == "cadvisor,promtail"
-        assert data["docker_source_alias"] == "prod_docker"
         assert data["trusted_proxies"] == "10.10.0.0/16, 172.20.0.1"
         assert data["trust_docker_proxies"] is True
         assert data["cookie_secure"] is True
@@ -637,21 +628,20 @@ class TestSettingsApi:
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
         db_file = tmp_path / "logs.db"
 
-        # Update only enable_docker
-        res = await client.post("/api/settings", json={"enable_docker": False})
+        # Update only cookie_secure
+        res = await client.post("/api/settings", json={"cookie_secure": True})
         assert res.status_code == 200
         assert res.json()["status"] == "ok"
 
-        # Verify only enable_docker was written to SQLite system_settings
+        # Verify only cookie_secure was written to SQLite system_settings
         with open_db(db_file) as conn:
             rows = dict(conn.execute("SELECT key, value FROM system_settings").fetchall())
-            assert "enable_docker" in rows
-            assert rows["enable_docker"] == "0"
+            assert rows["cookie_secure"] == "1"
             assert "syslog_max_tcp_connections" not in rows
             assert "syslog_tcp_inactivity_timeout" not in rows
 
         # Verify cached setting updated
-        assert get_cached_setting("enable_docker") is False
+        assert get_cached_setting("cookie_secure") is True
         assert get_cached_setting("syslog_max_tcp_connections") == 250
 
     @pytest.mark.asyncio
@@ -686,13 +676,6 @@ class TestSettingsApi:
         assert res.status_code == 422
 
         res = await client.post("/api/settings", json={"trusted_proxies": "192.168.1.0/35"})
-        assert res.status_code == 422
-
-        # docker_source_alias must be 1-64 chars
-        res = await client.post("/api/settings", json={"docker_source_alias": ""})
-        assert res.status_code == 422
-
-        res = await client.post("/api/settings", json={"docker_source_alias": "a" * 65})
         assert res.status_code == 422
 
     @pytest.mark.asyncio
@@ -1109,21 +1092,6 @@ class TestSettingsAiBaseUrlAndKey:
         assert (await client.post("/api/settings", json=body(""))).status_code == 200
         assert _stored_settings(tmp_path)["ai_api_key_anthropic"] == ""
 
-    @pytest.mark.asyncio
-    async def test_docker_source_alias_is_stored_without_surrounding_whitespace(
-        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
-    ):
-        """The stored alias equals the stripped value the Docker backfill uses."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        res = await client.post("/api/settings", json={"docker_source_alias": "  myalias  "})
-        assert res.status_code == 200
-        assert _stored_settings(tmp_path)["docker_source_alias"] == "myalias"
-        with open_db(tmp_path / "logs.db") as conn:
-            row = conn.execute("SELECT source_alias FROM docker_endpoints WHERE id = 1").fetchone()
-        assert row[0] == "myalias"
-        assert (await client.get("/api/settings")).json()["docker_source_alias"] == "myalias"
-
-
 class TestSettingsReloadErrorsAndReads:
 
     @pytest.mark.asyncio
@@ -1140,55 +1108,6 @@ class TestSettingsReloadErrorsAndReads:
         assert res.status_code == 200
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "syslog limit boom" in r.getMessage() + str(r.exc_text or r.exc_info)]
         assert errors, caplog.text
-
-    @pytest.mark.asyncio
-    async def test_docker_pool_reload_error_is_logged(
-        self, client: AsyncClient, auth_cookie: dict, caplog
-    ):
-        """A failing Docker pool reload is logged with its traceback, not swallowed."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        pool = MagicMock()
-        pool.set_primary_enabled = AsyncMock()
-        pool.reload_endpoint = AsyncMock(side_effect=RuntimeError("pool reload boom"))
-        with patch("app.main.get_docker_pool", return_value=pool), \
-             caplog.at_level(logging.ERROR, logger="app.api.settings"):
-            res = await client.post("/api/settings", json={"docker_exclude_containers": "a,b"})
-        assert res.status_code == 200
-        errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "pool reload boom" in r.getMessage() + str(r.exc_text or r.exc_info)]
-        assert errors, caplog.text
-
-    @pytest.mark.asyncio
-    async def test_enabling_docker_starts_endpoint_one_only_once(
-        self, client: AsyncClient, auth_cookie: dict
-    ):
-        """Enabling Docker records the local host switch and starts endpoint 1 exactly once."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        pool = MagicMock()
-        pool.set_primary_enabled = AsyncMock()
-        pool.reload_endpoint = AsyncMock()
-        with patch("app.main.get_docker_pool", return_value=pool):
-            res = await client.post("/api/settings", json={"enable_docker": True})
-        assert res.status_code == 200
-        pool.set_primary_enabled.assert_awaited_once_with(True)
-        pool.reload_endpoint.assert_awaited_once()
-        assert pool.reload_endpoint.await_args.args[0] == 1
-
-    @pytest.mark.asyncio
-    async def test_exclude_change_with_pool_already_enabled_still_reloads_endpoint_one(
-        self, client: AsyncClient, auth_cookie: dict
-    ):
-        """A settings change that does not toggle Docker still reloads endpoint 1."""
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        pool = MagicMock()
-        pool.set_primary_enabled = AsyncMock()
-        pool.reload_endpoint = AsyncMock()
-        with patch("app.main.get_docker_pool", return_value=pool):
-            res = await client.post(
-                "/api/settings", json={"enable_docker": True, "docker_exclude_containers": "x"}
-            )
-        assert res.status_code == 200
-        pool.reload_endpoint.assert_awaited_once()
-        assert pool.reload_endpoint.await_args.args[0] == 1
 
     @pytest.mark.asyncio
     async def test_get_settings_does_not_write_clamped_retention(

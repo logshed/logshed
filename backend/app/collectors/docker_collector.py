@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.collectors.syslog import RE_LOGFMT_LEVEL, RE_LOGFMT_MSG, VALKEY_SEVERITY, AliasCache
-from app.core.config import env_bool, env_docker_disabled, get_db_path
+from app.core.config import env_docker_disabled, get_db_path
 from app.core.day_files import KIND_DOCKER
 from app.core.migrations import get_connection
 from app.core.pipeline import (
@@ -147,19 +147,9 @@ def _parse_docker_host(
            - For unix sockets: ("http://localhost/v1.43", "/var/run/docker.sock")
            - For tcp: ("http://proxy:2375/v1.43", None) or ("https://proxy:2376/v1.43", None)
     """
-    # enable_docker (setting, then ENABLE_DOCKER) belongs to the local host from DOCKER_HOST. An
-    # explicit docker_host is another endpoint, which only the caller's enable_docker can turn off.
-    if enable_docker is None:
-        if docker_host is not None:
-            enable_docker = True
-        else:
-            try:
-                from app.core.config import get_cached_setting
-                enable_docker = bool(get_cached_setting("enable_docker", True))
-            except Exception:
-                enable_docker = env_bool("ENABLE_DOCKER", True)
-
-    if not enable_docker:
+    # ENABLE_DOCKER=false turns off the local host from DOCKER_HOST only. An explicit docker_host
+    # is another endpoint, which only the caller's enable_docker can turn off.
+    if enable_docker is False:
         return "", None
 
     if docker_host is None:
@@ -1100,22 +1090,11 @@ class DockerTailer:
             self.alias_cache = AliasCache(effective_db_path)
             self._owns_alias_cache = True
 
-        from app.core.config import get_cached_setting, get_docker_host
-        self.enable_docker = (
-            enable_docker
-            if enable_docker is not None
-            else bool(get_cached_setting("enable_docker", True))
-        )
-        self.exclude_containers = (
-            exclude_containers
-            if exclude_containers is not None
-            else str(get_cached_setting("docker_exclude_containers", ""))
-        )
-        self.source_alias = (
-            source_alias
-            if source_alias is not None
-            else str(get_cached_setting("docker_source_alias", "docker"))
-        )
+        from app.core.config import get_docker_host
+        # The pool passes each host's row; these defaults are a local host with nothing set
+        self.enable_docker = enable_docker if enable_docker is not None else True
+        self.exclude_containers = exclude_containers if exclude_containers is not None else ""
+        self.source_alias = source_alias if source_alias is not None else "docker"
         self.endpoint_id = endpoint_id
         self.name = name
         self.url = url.strip() if (url and url.strip()) else get_docker_host()

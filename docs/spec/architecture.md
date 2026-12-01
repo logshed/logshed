@@ -71,13 +71,12 @@ The runtime operational and advanced settings are:
 - `ai_timeout`: Outbound AI request timeout in seconds (Env: `LOGSHED_AI_TIMEOUT`, default: `45.0`).
 - `app_url`: Public base instance URL for action links in push notifications (alert notifications link to `<app_url>/rules/history?id=<history id>`, which opens that incident) (Env: `APP_URL`, legacy alias: `app_url`, default: `""`).
 - `allow_private_notification_targets`: Permit notification webhooks to target LAN/RFC1918 IPs and `.local`/`.internal`/`.lan` hosts (Env: `ALLOW_PRIVATE_NOTIFICATION_TARGETS`, default: `True`).
-- `enable_docker`: Switch for the local Docker host (endpoint 1, "Primary Docker"), kept in step with that endpoint's `enabled` flag (Env: `ENABLE_DOCKER`, default: `True`; `false` in the environment keeps endpoint 1 off whatever is stored). It does not affect other Docker hosts, which each follow their own `enabled` flag.
-- `docker_exclude_containers`: Comma-separated container names/IDs to ignore (Env: `DOCKER_EXCLUDE_CONTAINERS`, default: `""`).
-- `docker_source_alias`: Source attribution alias for Docker logs (Env: `DOCKER_SOURCE_ALIAS`, default: `"docker"`).
 - `trusted_proxies`: Comma-separated proxy IPs or CIDR blocks for client IP resolution (Env: `TRUSTED_PROXIES`, default: `""`); loopback is a proxy only when listed. Recommended over `trust_docker_proxies`.
 - `trust_docker_proxies`: Trusts every address in `172.16.0.0/12` to set `X-Forwarded-For` (Env: `TRUST_DOCKER_PROXIES`, legacy aliases: `TRUST_DOCKER_NETWORKS`, `TRUST_DOCKER_GATEWAY`, default: `False`). If clients can reach LogShed through the Docker userland proxy or hairpin NAT, they appear as the bridge gateway and can spoof their address to avoid the per-address login limit. Prefer `TRUSTED_PROXIES=<reverse proxy container IP>`. LogShed logs a warning at startup while this option is in effect.
 - `cookie_secure`: Force `Secure` flag on session cookies behind SSL proxies stripping `X-Forwarded-Proto` (Env: `COOKIE_SECURE`, default: `False`).
 - `syslog_max_tcp_connections`: Maximum concurrent Syslog TCP connections (Env: `SYSLOG_MAX_TCP_CONNECTIONS`, default: `250`).
 - `syslog_tcp_inactivity_timeout`: Syslog TCP client inactivity timeout in seconds (Env: `SYSLOG_TCP_INACTIVITY_TIMEOUT`, default: `0.0` - disabled).
+
+The local Docker host (endpoint 1, "Primary Docker") keeps its switch, alias and excluded containers in its `docker_endpoints` row only, like every other Docker host, and they change through `PUT /api/docker/hosts/1` (Settings > Sources). `ENABLE_DOCKER`, `DOCKER_SOURCE_ALIAS` and `DOCKER_EXCLUDE_CONTAINERS` fill that row when the database is created; after that only `ENABLE_DOCKER=false` still counts, keeping endpoint 1 off whatever the row says. Other Docker hosts each follow their own `enabled` flag.
 
 Sensitive configuration - AI provider, AI API key (Fernet-encrypted), AI base URL, AI model, custom system prompt, internal log level, version update check toggle, and active retention days - is managed through the primary Application Settings tab.

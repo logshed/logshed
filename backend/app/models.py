@@ -263,9 +263,6 @@ class SettingsResponse(BaseModel):
     ai_timeout: float = 45.0
     app_url: str = ""
     allow_private_notification_targets: bool = True
-    enable_docker: bool = True
-    docker_exclude_containers: str = ""
-    docker_source_alias: str = "docker"
     trusted_proxies: str = ""
     trust_docker_proxies: bool = False
     cookie_secure: bool = False
@@ -352,18 +349,6 @@ class SettingsUpdateRequest(BaseModel):
     allow_private_notification_targets: Optional[bool] = Field(
         None,
         description="Whether notification channels are permitted to target private LAN endpoints.",
-    )
-    enable_docker: Optional[bool] = Field(
-        None,
-        description="Enable container log tailing via Docker socket or proxy.",
-    )
-    docker_exclude_containers: Optional[str] = Field(
-        None,
-        description="Comma-separated container names or IDs to exclude from log ingestion.",
-    )
-    docker_source_alias: Optional[str] = Field(
-        None,
-        description="Source attribution alias assigned to logs ingested from Docker (1-64 characters).",
     )
     trusted_proxies: Optional[str] = Field(
         None,
@@ -483,16 +468,6 @@ class SettingsUpdateRequest(BaseModel):
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 raise ValueError("app_url must be a valid HTTP or HTTPS URL or empty")
             return clean.rstrip("/")
-        return v
-
-    @field_validator("docker_source_alias")
-    @classmethod
-    def validate_docker_source_alias(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None:
-            clean = v.strip()
-            if not (1 <= len(clean) <= 64):
-                raise ValueError("docker_source_alias must be between 1 and 64 characters")
-            return clean
         return v
 
     @field_validator("trusted_proxies")

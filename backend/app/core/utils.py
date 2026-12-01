@@ -235,12 +235,11 @@ def parse_multi_values(values: Optional[list[str]]) -> list[str]:
 FORMER_DOCKER_ALIASES_KEY = "former_docker_aliases"
 
 # Every source_alias that marks a row as Docker output: the alias of each Docker host (enabled or
-# not), the primary Docker alias setting, each former Docker alias and the built-in "docker". This
+# not), each former Docker alias and the built-in "docker". This
 # one statement is the definition: SQL uses it in IN and NOT IN, and load_docker_source_aliases runs
 # it. Only non-empty text is returned, so a damaged setting can never put NULL into NOT IN.
 DOCKER_ALIASES_SQL = (
     "SELECT trim(source_alias) FROM docker_endpoints WHERE trim(source_alias) != ''"
-    " UNION SELECT trim(value) FROM system_settings WHERE key = 'docker_source_alias' AND trim(value) != ''"
     " UNION SELECT trim(value) FROM json_each(COALESCE((SELECT value FROM system_settings"
     f" WHERE key = '{FORMER_DOCKER_ALIASES_KEY}' AND json_valid(value) AND json_type(value) = 'array'), '[]'))"
     " WHERE type = 'text' AND trim(value) != ''"
@@ -310,8 +309,7 @@ def note_docker_alias_change(conn: Any, old_alias: Optional[str], new_alias: Opt
 def load_docker_source_aliases(conn: Any) -> set[str]:
     """
     Return the source_alias values that mark a log row as Docker container output (the rows of
-    DOCKER_ALIASES_SQL): every Docker host alias, the primary Docker alias setting, the former
-    Docker aliases and "docker".
+    DOCKER_ALIASES_SQL): every Docker host alias, the former Docker aliases and "docker".
 
     Syslog and Docker rows from the same machine share a source_ip, so this set is what
     keeps them apart. Matching is exact (as in SQL `IN`), never case-insensitive.

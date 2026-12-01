@@ -41,7 +41,6 @@ class TestDockerCollectorPool:
         """Pool starts tailers for enabled endpoints and stops cleanly."""
         pool = DockerCollectorPool(assembler=assembler, db_path=test_db)
         assert not pool.is_running
-        assert pool.primary_enabled
 
         with patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
             mock_run.side_effect = asyncio.CancelledError
@@ -155,7 +154,7 @@ class TestDockerCollectorPool:
     async def test_primary_switch_only_affects_local_host(
         self, test_db: Path, assembler: KeyedMultilineAssembler
     ):
-        """Turning enable_docker off stops the local host (id 1) and leaves other hosts running."""
+        """Turning the local host (id 1) off stops it and leaves other hosts running."""
         self._add_remote(test_db)
         pool = DockerCollectorPool(assembler=assembler, db_path=test_db)
         ep1 = {"id": 1, "name": "Primary Docker", "url": "unix:///var/run/docker.sock", "enabled": 1}
@@ -165,14 +164,10 @@ class TestDockerCollectorPool:
             await pool.start()
             assert set(pool.get_tailers()) == {1, 2}
 
-            await pool.set_primary_enabled(False)
-            await pool.reload_endpoint(1, ep1)
-            assert not pool.primary_enabled
+            await pool.reload_endpoint(1, {**ep1, "enabled": 0})
             assert set(pool.get_tailers()) == {2}
 
-            await pool.set_primary_enabled(True)
             await pool.reload_endpoint(1, ep1)
-            assert pool.primary_enabled
             assert set(pool.get_tailers()) == {1, 2}
 
             await pool.stop()
@@ -187,7 +182,6 @@ class TestDockerCollectorPool:
             conn.execute("UPDATE docker_endpoints SET enabled = 0 WHERE id = 1")
             conn.commit()
         pool = DockerCollectorPool(assembler=assembler, db_path=test_db)
-        await pool.set_primary_enabled(False)
 
         with patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
             mock_run.side_effect = _run_until_cancelled

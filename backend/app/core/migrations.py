@@ -20,6 +20,7 @@ Before the pending steps of an existing database run, the database is backed up 
 the `backup_before_migration` setting when the variable is not set).
 """
 
+import json
 import logging
 import os
 import sqlite3
@@ -772,15 +773,64 @@ _RETIRED_AI_SETTINGS_SQL = (
 )
 
 
+# The local Docker host's settings, kept until 1.4.x both here and in its docker_endpoints row (id 1)
+_DOCKER_HOST_SETTINGS = ("enable_docker", "docker_source_alias", "docker_exclude_containers")
+
+
+def _keep_docker_host_settings_in_its_row(conn: sqlite3.Connection) -> None:
+    """
+    Delete the copies of the local Docker host's settings in system_settings: its row in
+    docker_endpoints (id 1) is the one store from 1.5.0. Host 1 collected only while both its row
+    and enable_docker were on, so a switch that was off turns the row off. A stored alias that is
+    not the row's was also counted as a Docker alias (the source kind of legacy rows), so it joins
+    the former Docker aliases while the legacy logs table exists.
+    """
+    placeholders = ", ".join("?" * len(_DOCKER_HOST_SETTINGS))
+    stored = dict(
+        conn.execute(
+            f"SELECT key, value FROM system_settings WHERE key IN ({placeholders});", _DOCKER_HOST_SETTINGS
+        ).fetchall()
+    )
+    row = conn.execute("SELECT source_alias FROM docker_endpoints WHERE id = 1;").fetchone()
+    if row is not None:
+        if not parse_bool(stored.get("enable_docker"), True):
+            conn.execute("UPDATE docker_endpoints SET enabled = 0 WHERE id = 1;")
+        alias = (stored.get("docker_source_alias") or "").strip()
+        legacy = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logs';"
+        ).fetchone()
+        if alias and alias != "docker" and alias != (row[0] or "").strip() and legacy:
+            former_row = conn.execute(
+                "SELECT value FROM system_settings WHERE key = 'former_docker_aliases';"
+            ).fetchone()
+            try:
+                former = json.loads(former_row[0]) if former_row and former_row[0] else []
+            except ValueError:
+                former = []
+            if not isinstance(former, list):
+                former = []
+            if alias not in former:
+                conn.execute(
+                    "INSERT INTO system_settings (key, value, updated_at, is_encrypted) "
+                    "VALUES ('former_docker_aliases', ?, datetime('now'), 0) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+                    (json.dumps([*former, alias]),),
+                )
+    conn.execute(f"DELETE FROM system_settings WHERE key IN ({placeholders});", _DOCKER_HOST_SETTINGS)
+
+
 def migrate_v5(conn: sqlite3.Connection) -> None:
     """
     Execute Migration 5 (LogShed 1.5.0):
     - the AI settings 1.5.0 no longer reads are deleted: fallback model chains and the thinking
       level. A stored Google Gemini setup keeps its provider, key and model: Gemini is now called
-      at its OpenAI-compatible address, which takes the same model names.
+      at its OpenAI-compatible address, which takes the same model names;
+    - the local Docker host's settings are kept only in its docker_endpoints row: the copies in
+      system_settings are deleted, after an enable_docker that was off turns the row off.
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
+    _keep_docker_host_settings_in_its_row(conn)
 
 
 MIGRATIONS = [
@@ -839,7 +889,7 @@ class MigrationNeeds:
 _V4_EXTRA_SPACE = 16 * 1024**2
 
 # Steps not listed need nothing beyond the default (a full backup, no extra space).
-# v4 changes no log row (new logs go to day files), and v5 only settings, so their backups leave
+# v4 changes no log row (new logs go to day files), and v5 only settings and Docker host 1, so their backups leave
 # the logs out.
 MIGRATION_NEEDS: dict[int, MigrationNeeds] = {
     4: MigrationNeeds(extra_space=lambda db_size: _V4_EXTRA_SPACE, backup_without_logs=True),

@@ -3,7 +3,6 @@ System settings API endpoints for LogShed.
 Provides secure storage with encryption at rest for API keys.
 """
 
-import asyncio
 import datetime
 import logging
 from typing import Optional
@@ -36,13 +35,12 @@ from app.core.config import (
 )
 from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
 from app.core.security import encrypt_value, keeps_stored_secret, mask_secret
-from app.core.utils import get_server_timezone_name, note_docker_alias_change, parse_iso_to_utc_datetime
+from app.core.utils import get_server_timezone_name, parse_iso_to_utc_datetime
 
 from app.models import AI_BASE_URL_BLOCKED_MESSAGE, MessageResponse, SettingsResponse, SettingsUpdateRequest, AiProviderConfig
 from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT
 from app.services.ai_service import is_ai_enabled
 from app.services.daily_digest import is_daily_digest_enabled
-from app.services.docker_endpoints import load_docker_endpoints
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 logger = logging.getLogger(__name__)
@@ -208,9 +206,6 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         ai_timeout=resolved["ai_timeout"],
         app_url=resolved["app_url"],
         allow_private_notification_targets=resolved["allow_private_notification_targets"],
-        enable_docker=resolved["enable_docker"],
-        docker_exclude_containers=resolved["docker_exclude_containers"],
-        docker_source_alias=resolved["docker_source_alias"],
         trusted_proxies=resolved["trusted_proxies"],
         trust_docker_proxies=resolved["trust_docker_proxies"],
         cookie_secure=resolved["cookie_secure"],
@@ -253,22 +248,12 @@ async def update_settings(
         if await url_resolves_to_blocked_address(base_url, AI_BASE_URL_POLICY):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=AI_BASE_URL_BLOCKED_MESSAGE)
 
-    old_docker_alias_box: list[Optional[str]] = [None]
     cleared_providers: list[str] = []
 
     def _save_settings(conn):
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         cursor = conn.cursor()
-
-        if req.docker_source_alias is not None:
-            cursor.execute("SELECT source_alias FROM docker_endpoints WHERE id = 1")
-            ep1_row = cursor.fetchone()
-            if ep1_row:
-                old_docker_alias_box[0] = ep1_row[0]
-            if not ep1_row or ep1_row[0] != req.docker_source_alias:
-                from app.api.aliases import raise_if_alias_used_by_syslog
-                raise_if_alias_used_by_syslog(conn, req.docker_source_alias)
 
         updates: list[tuple[str, str, int]] = []
 
@@ -345,15 +330,6 @@ async def update_settings(
 
         if req.allow_private_notification_targets is not None:
             updates.append(("allow_private_notification_targets", "1" if req.allow_private_notification_targets else "0", 0))
-
-        if req.enable_docker is not None:
-            updates.append(("enable_docker", "1" if req.enable_docker else "0", 0))
-
-        if req.docker_exclude_containers is not None:
-            updates.append(("docker_exclude_containers", req.docker_exclude_containers, 0))
-
-        if req.docker_source_alias is not None:
-            updates.append(("docker_source_alias", req.docker_source_alias, 0))
 
         if req.trusted_proxies is not None:
             updates.append(("trusted_proxies", req.trusted_proxies, 0))
@@ -500,34 +476,6 @@ async def update_settings(
                 (key, val, now, is_enc),
             )
 
-        # Synchronize Docker settings to docker_endpoints ID 1 (authoritative source of truth)
-        if (
-            req.enable_docker is not None
-            or req.docker_exclude_containers is not None
-            or req.docker_source_alias is not None
-        ):
-            cursor.execute(
-                """
-                UPDATE docker_endpoints SET
-                    enabled = CASE WHEN ? IS NOT NULL THEN ? ELSE enabled END,
-                    exclude_containers = CASE WHEN ? IS NOT NULL THEN ? ELSE exclude_containers END,
-                    source_alias = CASE WHEN ? IS NOT NULL THEN ? ELSE source_alias END,
-                    updated_at = ?
-                WHERE id = 1
-                """,
-                (
-                    1 if req.enable_docker else (0 if req.enable_docker is not None else None),
-                    1 if req.enable_docker else 0,
-                    req.docker_exclude_containers,
-                    req.docker_exclude_containers,
-                    req.docker_source_alias,
-                    req.docker_source_alias,
-                    now,
-                ),
-            )
-        if req.docker_source_alias is not None and old_docker_alias_box[0] != req.docker_source_alias:
-            note_docker_alias_change(conn, old_docker_alias_box[0], req.docker_source_alias)
-
         conn.commit()
 
     await run_db_query(_save_settings)
@@ -560,61 +508,6 @@ async def update_settings(
                 syslog_server.update_limits(max_connections=max_tcp, inactivity_timeout=inact_to)
         except Exception:
             logger.exception("Failed to apply syslog limits after saving settings")
-
-    if (
-        req.enable_docker is not None
-        or req.docker_exclude_containers is not None
-        or req.docker_source_alias is not None
-    ):
-        try:
-            from app.main import get_docker_pool
-            docker_pool = get_docker_pool()
-            if docker_pool is not None:
-                # enable_docker switches the local host (endpoint 1) only; other hosts keep running.
-                if req.enable_docker is not None:
-                    await docker_pool.set_primary_enabled(req.enable_docker)
-
-                def _get_ep1(conn):
-                    rows = load_docker_endpoints(conn, endpoint_id=1)
-                    return rows[0] if rows else None
-
-                ep1_data = await run_db_query(_get_ep1)
-                if ep1_data:
-                    await docker_pool.reload_endpoint(1, ep1_data)
-        except Exception:
-            logger.exception("Failed to apply Docker settings to the collector pool after saving settings")
-
-    if req.docker_source_alias is not None:
-        prev_alias = old_docker_alias_box[0]
-        new_alias = req.docker_source_alias.strip() or "docker"
-        if prev_alias and prev_alias != new_alias:
-            from app.api.docker_hosts import _batch_update_docker_aliases
-            from app.services.alias_rename import follow_reported_names
-            from app.collectors.docker_collector import effective_source_ip
-            from app.collectors.syslog import reload_active_alias_caches
-
-            await asyncio.to_thread(reload_active_alias_caches)
-
-            def _run_docker_batch(conn):
-                try:
-                    # This request never changes host 1's URL, so its current URL is the one
-                    # historical rows were stamped with (e.g. tcp://socket-proxy:2375).
-                    url_row = conn.execute("SELECT url FROM docker_endpoints WHERE id = 1").fetchone()
-                    old_source_ip = effective_source_ip(url_row[0] if url_row else None, prev_alias, 1)
-                    _batch_update_docker_aliases(
-                        conn,
-                        source_ip=old_source_ip,
-                        target_alias=new_alias,
-                        old_alias=prev_alias,
-                        batch_size=1000,
-                    )
-                    follow_reported_names(conn, taken=new_alias, freed=prev_alias)
-                except Exception as exc:
-                    logger.error(
-                        f"Background retroactive Docker alias update failed for primary Docker ({prev_alias} -> {new_alias}): {exc}"
-                    )
-
-            background_tasks.add_task(run_db_query, _run_docker_batch)
 
     return SettingsUpdateResponse(
         status="ok",

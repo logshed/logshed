@@ -185,7 +185,6 @@ def test_settings_cache_cost(tmp_path: Path, monkeypatch):
         ("ai_api_key_openai", encrypt_value("sk-test-openai"), 1),
         ("ai_api_key_anthropic", encrypt_value("sk-ant-test"), 1),
         ("ai_api_key_gemini", encrypt_value("gem-test"), 1),
-        ("docker_source_alias", "docker", 0),
         ("app_url", "http://logshed.local:8080", 0),
     ]:
         conn.execute(
@@ -195,19 +194,19 @@ def test_settings_cache_cost(tmp_path: Path, monkeypatch):
     conn.commit()
     conn.close()
     config.invalidate_settings_cache()
-    config.get_cached_setting("docker_source_alias")
+    config.get_cached_setting("app_url")
 
     count = 200_000
     start = time.perf_counter()
     for _ in range(count):
-        config.get_cached_setting("docker_source_alias", "docker")
+        config.get_cached_setting("app_url", "")
     hit_seconds = time.perf_counter() - start
 
     reloads = 200
     start = time.perf_counter()
     for _ in range(reloads):
         config.invalidate_settings_cache()
-        config.get_cached_setting("docker_source_alias", "docker")
+        config.get_cached_setting("app_url", "")
     reload_seconds = time.perf_counter() - start
     config.invalidate_settings_cache()
     print(

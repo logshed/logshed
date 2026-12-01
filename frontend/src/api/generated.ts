@@ -1233,9 +1233,6 @@ export interface SettingsResponse {
   ai_timeout: number;
   app_url: string;
   allow_private_notification_targets: boolean;
-  enable_docker: boolean;
-  docker_exclude_containers: string;
-  docker_source_alias: string;
   trusted_proxies: string;
   trust_docker_proxies: boolean;
   cookie_secure: boolean;
@@ -1277,12 +1274,6 @@ export interface SettingsUpdateRequest {
   app_url?: string | null;
   /** Whether notification channels are permitted to target private LAN endpoints. */
   allow_private_notification_targets?: boolean | null;
-  /** Enable container log tailing via Docker socket or proxy. */
-  enable_docker?: boolean | null;
-  /** Comma-separated container names or IDs to exclude from log ingestion. */
-  docker_exclude_containers?: string | null;
-  /** Source attribution alias assigned to logs ingested from Docker (1-64 characters). */
-  docker_source_alias?: string | null;
   /** Comma-separated trusted reverse proxy IP addresses or CIDR ranges. */
   trusted_proxies?: string | null;
   /** Whether to trust Docker bridge networks (172.16.0.0/12) as reverse proxies. */

@@ -170,7 +170,7 @@ class TestTheThreePathsAgree:
         assert found == {"ui": [1], "v1": [1], "preview": 1}
 
     @pytest.mark.asyncio
-    async def test_logs_named_by_the_docker_alias_setting_are_docker_output(self, client, token_headers, reset_env):
+    async def test_logs_named_by_the_local_docker_hosts_alias_are_docker_output(self, client, token_headers, reset_env):
         _seed(
             reset_env,
             [
@@ -179,12 +179,7 @@ class TestTheThreePathsAgree:
             ],
         )
         with open_db(reset_env) as conn:
-            conn.execute("DELETE FROM docker_endpoints")
-            conn.execute(
-                "INSERT INTO system_settings (key, value, updated_at, is_encrypted)"
-                " VALUES ('docker_source_alias', 'nas-docker', '2026-11-01', 0)"
-                " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-            )
+            conn.execute("UPDATE docker_endpoints SET source_alias = 'nas-docker' WHERE id = 1")
             conn.commit()
         found = await _ids_by_path(client, token_headers, {"source": ["10.0.0.5"]})
         assert found == {"ui": [1], "v1": [1], "preview": 1}

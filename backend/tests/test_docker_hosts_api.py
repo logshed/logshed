@@ -192,12 +192,16 @@ class TestDockerHostsApi:
         assert updated["source_alias"] == "my-docker"
         assert updated["exclude_containers"] == "containerA,containerB"
 
-        # Check system_settings sync
+        # Host 1's row is the only store: nothing is copied to system_settings
         db_file = tmp_path / "docker_hosts_test.db"
         with open_db(db_file) as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT value FROM system_settings WHERE key = 'docker_source_alias'")
-            assert cur.fetchone()[0] == "my-docker"
+            row = conn.execute("SELECT source_alias, exclude_containers FROM docker_endpoints WHERE id = 1").fetchone()
+            assert tuple(row) == ("my-docker", "containerA,containerB")
+            copies = conn.execute(
+                "SELECT count(*) FROM system_settings"
+                " WHERE key IN ('enable_docker', 'docker_source_alias', 'docker_exclude_containers')"
+            ).fetchone()[0]
+            assert copies == 0
 
     @pytest.mark.asyncio
     async def test_update_endpoint_retroactively_updates_historical_logs(
@@ -445,12 +449,10 @@ class TestDockerHostsFixes:
 
                 resp = await client.put("/api/docker/hosts/1", json={"enabled": False}, headers=auth_headers)
                 assert resp.status_code == 200
-                assert pool.primary_enabled is False
                 assert set(pool.get_tailers()) == {2}
 
                 resp = await client.put("/api/docker/hosts/1", json={"enabled": True}, headers=auth_headers)
                 assert resp.status_code == 200
-                assert pool.primary_enabled is True
                 assert set(pool.get_tailers()) == {1, 2}
             finally:
                 await pool.stop()
@@ -619,21 +621,27 @@ class TestDockerHostsFixes:
         assert _log_aliases(db_file, "socket-proxy") == ["new-main", "new-main"]
 
     @pytest.mark.asyncio
-    async def test_primary_alias_backfill_via_settings_for_socket_proxy(
+    async def test_settings_save_leaves_the_local_hosts_settings_alone(
         self, client: AsyncClient, auth_headers: dict, tmp_path: Path
     ):
-        """The settings page alias change backfills rows from a socket-proxy primary host."""
+        """The local host's alias, switch and exclusions are changed only through its Docker host row."""
         db_file = tmp_path / "docker_hosts_test.db"
         with open_db(db_file) as conn:
             conn.execute("UPDATE docker_endpoints SET url = 'tcp://socket-proxy:2375', source_alias = 'old-main' WHERE id = 1")
             conn.commit()
-        _seed_logs(db_file, [("socket-proxy", "old-main", "a"), ("10.9.9.9", "old-main", "syslog")])
+        _seed_logs(db_file, [("socket-proxy", "old-main", "a")])
 
-        resp = await client.post("/api/settings", json={"docker_source_alias": "new-main"}, headers=auth_headers)
+        resp = await client.post(
+            "/api/settings",
+            json={"docker_source_alias": "new-main", "enable_docker": False, "docker_exclude_containers": "x"},
+            headers=auth_headers,
+        )
         assert resp.status_code == 200
-        assert _log_aliases(db_file, "socket-proxy") == ["new-main"]
-        # Unrelated syslog rows are left alone
-        assert _log_aliases(db_file, "10.9.9.9") == ["old-main"]
+        with open_db(db_file) as conn:
+            row = conn.execute("SELECT source_alias, enabled, exclude_containers FROM docker_endpoints WHERE id = 1").fetchone()
+        assert tuple(row) == ("old-main", 1, "")
+        assert _log_aliases(db_file, "socket-proxy") == ["old-main"]
+        assert "docker_source_alias" not in (await client.get("/api/settings", headers=auth_headers)).json()
 
     @pytest.mark.asyncio
     async def test_alias_backfill_for_second_unix_socket_endpoint(
@@ -715,7 +723,7 @@ class TestDockerHostsFixes:
 
         resp = await client.put(f"/api/docker/hosts/{host_id}", json={"source_alias": "TOWER"}, headers=auth_headers)
         assert resp.status_code == 409
-        resp = await client.post("/api/settings", json={"docker_source_alias": "Tower"}, headers=auth_headers)
+        resp = await client.put("/api/docker/hosts/1", json={"source_alias": "Tower"}, headers=auth_headers)
         assert resp.status_code == 409
         # Requests that leave the alias unchanged still work
         resp = await client.put(f"/api/docker/hosts/{host_id}", json={"enabled": False}, headers=auth_headers)
@@ -1084,10 +1092,10 @@ class TestFormerDockerHostLogsStayDocker:
         assert resp.status_code == 200
         assert self._former(db_file) == ["nas-box"]
 
-        # The primary host renamed from Settings
-        assert (await client.post("/api/settings", json={"docker_source_alias": "main"}, headers=auth_headers)).status_code == 200
+        # The local host renamed
+        assert (await client.put("/api/docker/hosts/1", json={"source_alias": "main"}, headers=auth_headers)).status_code == 200
         assert self._former(db_file) == ["nas-box"]  # "docker" always counts as Docker, so it is not listed
-        assert (await client.post("/api/settings", json={"docker_source_alias": "main-2"}, headers=auth_headers)).status_code == 200
+        assert (await client.put("/api/docker/hosts/1", json={"source_alias": "main-2"}, headers=auth_headers)).status_code == 200
         assert self._former(db_file) == ["nas-box", "main"]
 
     @pytest.mark.asyncio

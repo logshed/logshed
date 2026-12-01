@@ -77,7 +77,7 @@ SPLIT_AT = 300
 
 def _configure(path: Path) -> None:
     with open_db(path) as conn:
-        conn.execute("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('docker_source_alias', 'dock1', datetime('now'))")
+        conn.execute("UPDATE docker_endpoints SET source_alias = 'dock1' WHERE id = 1")
         conn.execute("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.2', 'router', datetime('now'))")
 
 

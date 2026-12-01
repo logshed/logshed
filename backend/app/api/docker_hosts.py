@@ -27,7 +27,6 @@ from app.collectors.docker_collector import (
 )
 from app.collectors.docker_pool import TLS_HOSTNAME_HINT, is_tls_hostname_mismatch
 from app.collectors.syslog import reload_active_alias_caches
-from app.core.config import refresh_settings_cache
 from app.core.day_files import KIND_DOCKER
 from app.core.net_guard import DOCKER_HOSTS, is_blocked_docker_address, parse_ip, resolves_to_blocked_address
 from app.core.security import decrypt_value, encrypt_value
@@ -492,33 +491,6 @@ async def update_docker_endpoint(
             if row["source_alias"] and not alias_in_use(conn, row["source_alias"], except_endpoint_id=endpoint_id):
                 followed_box[0] = follow_alias_rename(conn, row["source_alias"], alias_val)
 
-        # Synchronize primary endpoint updates back to system_settings
-        if endpoint_id == 1:
-            cur.execute(
-                """
-                INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                VALUES ('enable_docker', ?, ?, 0)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-                """,
-                (str(enabled_val), now_iso),
-            )
-            cur.execute(
-                """
-                INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                VALUES ('docker_source_alias', ?, ?, 0)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-                """,
-                (alias_val, now_iso),
-            )
-            cur.execute(
-                """
-                INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                VALUES ('docker_exclude_containers', ?, ?, 0)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-                """,
-                (excl_val, now_iso),
-            )
-
         conn.commit()
 
         return {
@@ -539,17 +511,11 @@ async def update_docker_endpoint(
         }
 
     updated = await run_db_query(_update)
-    if endpoint_id == 1:
-        await refresh_settings_cache()
     await reload_after_alias_rename(followed_box[0])
 
     from app.main import get_docker_pool
     pool = get_docker_pool()
     if pool:
-        # Host 1 enabled is stored as enable_docker, as in POST /api/settings; it switches
-        # only the local host, so the other hosts keep running.
-        if endpoint_id == 1 and payload.enabled is not None:
-            await pool.set_primary_enabled(bool(updated["enabled"]))
         await pool.reload_endpoint(endpoint_id, updated)
 
     # If source_alias was modified, retroactively update matching historical logs

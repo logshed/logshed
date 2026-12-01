@@ -1611,3 +1611,69 @@ class TestAlertRuleScopeUpgrade:
         stored = dict(conn.execute("SELECT name, is_regex FROM alert_rules").fetchall())
         conn.close()
         assert stored == {"words": 0, "alternation": 1, "escape": 1, "windows path": 0, "empty": 0, "star": 0}
+
+
+class TestLocalDockerHostSettingsMoveToItsRow:
+    """Up to 1.4.x the local Docker host's settings were kept in system_settings and in its row."""
+
+    KEYS = ("enable_docker", "docker_source_alias", "docker_exclude_containers")
+
+    @staticmethod
+    def _old(path: Path, schema: int, monkeypatch, settings: dict, row_enabled: int = 1) -> None:
+        _migrate_to(path, schema, monkeypatch)
+        with open_db(path) as conn:
+            conn.execute(
+                "UPDATE docker_endpoints SET source_alias = 'nas-docker', exclude_containers = 'cadvisor', enabled = ? WHERE id = 1",
+                (row_enabled,),
+            )
+            for key, value in settings.items():
+                conn.execute(
+                    "INSERT OR REPLACE INTO system_settings (key, value, updated_at, is_encrypted) VALUES (?, ?, datetime('now'), 0)",
+                    (key, value),
+                )
+            conn.commit()
+
+    def _after(self, path: Path) -> tuple[tuple, dict]:
+        run_migrations(path)
+        with open_db(path) as conn:
+            row = tuple(conn.execute(
+                "SELECT enabled, source_alias, exclude_containers FROM docker_endpoints WHERE id = 1"
+            ).fetchone())
+            stored = dict(conn.execute("SELECT key, value FROM system_settings").fetchall())
+        return row, stored
+
+    @pytest.mark.parametrize("schema", [3, 4])
+    def test_a_switch_that_was_off_turns_the_row_off_and_the_copies_go(self, tmp_path: Path, monkeypatch, schema):
+        p = tmp_path / "old.db"
+        self._old(p, schema, monkeypatch, {
+            "enable_docker": "0", "docker_source_alias": "nas-docker", "docker_exclude_containers": "cadvisor",
+        })
+        row, stored = self._after(p)
+        assert row == (0, "nas-docker", "cadvisor")
+        assert not set(self.KEYS) & set(stored)
+        assert "former_docker_aliases" not in stored
+
+    @pytest.mark.parametrize("switch", ["1", None])
+    def test_a_switch_that_was_on_or_unset_leaves_the_row_as_it_was(self, tmp_path: Path, monkeypatch, switch):
+        for row_enabled in (0, 1):
+            p = tmp_path / f"old-{row_enabled}.db"
+            self._old(p, 4, monkeypatch, {} if switch is None else {"enable_docker": switch}, row_enabled=row_enabled)
+            row, stored = self._after(p)
+            assert row == (row_enabled, "nas-docker", "cadvisor")
+            assert not set(self.KEYS) & set(stored)
+
+    def test_a_stored_alias_the_row_does_not_have_stays_a_docker_name(self, tmp_path: Path, monkeypatch):
+        from app.core.utils import load_docker_source_aliases
+
+        p = tmp_path / "old.db"
+        self._old(p, 4, monkeypatch, {"docker_source_alias": " old-docker ", "former_docker_aliases": '["gone"]'})
+        _row, stored = self._after(p)
+        assert stored["former_docker_aliases"] == '["gone", "old-docker"]'
+        with open_db(p) as conn:
+            assert {"old-docker", "nas-docker", "gone", "docker"} == load_docker_source_aliases(conn)
+
+    def test_the_built_in_name_is_not_listed_as_former(self, tmp_path: Path, monkeypatch):
+        p = tmp_path / "old.db"
+        self._old(p, 4, monkeypatch, {"docker_source_alias": "docker"})
+        _row, stored = self._after(p)
+        assert "former_docker_aliases" not in stored

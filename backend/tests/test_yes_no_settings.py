@@ -65,7 +65,6 @@ class TestEnableDockerOff:
             await asyncio.Event().wait()
 
         with patch.dict("os.environ", {"ENABLE_DOCKER": "off"}), \
-                patch("app.collectors.docker_pool.get_cached_setting", return_value=True), \
                 patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
             mock_run.side_effect = _idle
             await pool.start()
@@ -73,8 +72,7 @@ class TestEnableDockerOff:
             await pool.stop()
 
     def test_env_off_gives_no_local_docker_url(self):
-        with patch.dict("os.environ", {"ENABLE_DOCKER": "off", "DOCKER_HOST": "unix:///var/run/docker.sock"}), \
-                patch("app.core.config.get_cached_setting", return_value=True):
+        with patch.dict("os.environ", {"ENABLE_DOCKER": "off", "DOCKER_HOST": "unix:///var/run/docker.sock"}):
             assert _parse_docker_host() == ("", None)
 
     def test_first_run_seeds_the_local_host_off_for_env_off(self, tmp_path: Path):

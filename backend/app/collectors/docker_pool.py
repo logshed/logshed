@@ -13,7 +13,7 @@ from typing import Any, Optional, Union
 
 from app.collectors.docker_collector import DockerTailer, create_docker_ssl_context
 from app.collectors.syslog import AliasCache
-from app.core.config import env_docker_disabled, get_cached_setting, get_db_path
+from app.core.config import env_docker_disabled, get_db_path
 from app.core.pipeline import KeyedMultilineAssembler
 from app.core.security import decrypt_value
 from app.services.docker_endpoints import load_docker_endpoints, public_endpoint
@@ -79,23 +79,17 @@ class DockerCollectorPool:
         self._tailers: dict[int, DockerTailer] = {}
         self._tasks: dict[int, asyncio.Task] = {}
         self._running: bool = False
-        # enable_docker is the switch of the local host (id 1) only; other hosts follow their own row.
-        self._primary_enabled: bool = bool(get_cached_setting("enable_docker", True))
         self._lock = asyncio.Lock()
 
     @property
     def is_running(self) -> bool:
         return self._running
 
-    @property
-    def primary_enabled(self) -> bool:
-        return self._primary_enabled
-
     def _endpoint_enabled(self, row: dict[str, Any]) -> bool:
-        """Whether an endpoint should collect: its own flag, and enable_docker and ENABLE_DOCKER for host 1."""
+        """Whether an endpoint should collect: its own flag, and for the local host (id 1) also ENABLE_DOCKER."""
         enabled = bool(row.get("enabled", 1))
         if int(row["id"]) == 1:
-            enabled = enabled and self._primary_enabled and not env_docker_disabled()
+            enabled = enabled and not env_docker_disabled()
         return enabled
 
     def get_tailer(self, endpoint_id: int = 1) -> Optional[DockerTailer]:
@@ -255,17 +249,6 @@ class DockerCollectorPool:
                     logger.info(f"Reloaded Docker tailer '{tailer.name}' (id={endpoint_id})")
                 except Exception as exc:
                     logger.error(f"Failed to reload Docker tailer (id={endpoint_id}): {exc}")
-
-    async def set_primary_enabled(self, enabled: bool) -> None:
-        """Record enable_docker, the switch of the local host (id 1) only.
-
-        Other Docker hosts keep collecting: each follows its own enabled flag. Callers apply
-        the change with reload_endpoint(1, ...).
-        """
-        async with self._lock:
-            if self._primary_enabled != enabled:
-                self._primary_enabled = enabled
-                logger.info(f"Local Docker host (id=1) collection set to: {enabled}")
 
     async def get_statuses(self) -> list[dict[str, Any]]:
         """Collect live connection statuses and metrics for all configured hosts."""

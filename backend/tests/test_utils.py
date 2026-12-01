@@ -256,9 +256,9 @@ class TestFormerDockerAliases:
         finally:
             conn.close()
 
-    def test_docker_and_the_primary_alias_setting_are_docker_names_in_sql_too(self, tmp_path):
-        # A host once called "docker" (or named by the primary Docker alias setting) leaves rows
-        # under that name after it is deleted; no former alias records either name.
+    def test_docker_is_a_docker_name_in_sql_too(self, tmp_path):
+        # A host once called "docker" leaves rows under that name after it is deleted; no former
+        # alias records it. A system_settings row of that name (stored before 1.5.0) is not read.
         from app.core.utils import DOCKER_ALIASES_SQL, load_docker_source_aliases
 
         conn = self._conn(tmp_path)
@@ -269,9 +269,9 @@ class TestFormerDockerAliases:
                 " VALUES ('docker_source_alias', ' old-docker ', '', 0)"
             )
             conn.commit()
-            assert self._filtered(conn) == ["syslog"]
+            assert self._filtered(conn) == ["container", "syslog"]
             sql_names = {r[0] for r in conn.execute(DOCKER_ALIASES_SQL)}
-            assert sql_names == load_docker_source_aliases(conn) == {"docker", "old-docker"}
+            assert sql_names == load_docker_source_aliases(conn) == {"docker"}
         finally:
             conn.close()
 
