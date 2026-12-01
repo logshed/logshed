@@ -242,7 +242,8 @@ def execute_prune(
     db_path: str | Path, retention_days: int = 14, index_pending: bool = True
 ) -> dict:
     """
-    Executes iterative batch pruning, FTS5 index compaction, WAL checkpointing,
+    Executes iterative batch pruning, FTS5 index compaction, compaction of sparse sealed day
+    files, WAL checkpointing,
     expiry of database backups older than 30 days, and updates storage metrics.
 
     Returns a dict with:
@@ -299,6 +300,10 @@ def execute_prune(
             merge_fts_index(conn)
         except sqlite3.Error as e:
             logger.warning(f"FTS5 compaction warning: {e}")
+
+        # 2b. Compact the sealed day files that deletes left sparse and that were not compacted
+        # straight after the delete (yesterday's, or skipped while another operation ran)
+        log_store.compact_sparse_sealed_files(conn)
 
         # 3. Checkpoint and truncate WAL
         try:

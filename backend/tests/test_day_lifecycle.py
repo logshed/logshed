@@ -20,7 +20,8 @@ from app.core import pipeline as pipeline_mod
 from app.core.migrations import MIGRATIONS, run_migrations
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
-from app.services import day_store, log_store, retention, storage_metrics
+from app.models import LogDeleteRequest
+from app.services import day_store, log_deletion, log_store, operation_guard, retention, storage_metrics
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
 from tests.db_helpers import open_db, stored_logs, make_upgraded_with_legacy
@@ -584,3 +585,186 @@ class TestReviewFixes:
         assert [r["message"] for r in stored_logs(db)] == ["disk full"]
         (aside,) = db.parent.glob(f"{stray.name}.unlisted-*")
         assert aside.read_bytes() == b"not ours"
+
+
+class TestSealedPartialDeleteCompaction:
+    def _seed_day(self, db: Path, day: str, count: int = 2000, seal: bool = True) -> Path:
+        rows = [
+            _row(
+                day,
+                i % 24,
+                host="noisy-host" if i % 2 == 0 else "quiet-host",
+                app="noisy-app" if i % 2 == 0 else "quiet-app",
+                message=f"req {i} GET /api/v1/items/{i} status=200 latency={i % 99}ms user=svc{i % 17} payload",
+            )
+            for i in range(count)
+        ]
+        _write(db, rows)
+        index_pending_logs(db)
+        if seal:
+            with open_db(db) as conn:
+                assert day_store.seal(conn, day) is True
+        return day_files.day_path(db, day)
+
+    def _delete_noisy(self, db: Path) -> None:
+        with open_db(db) as conn:
+            assert log_store.delete(conn, LogFilter(sources=("noisy-host",)), batch_size=500, between_batches=lambda: None) == 1000
+
+    def _freelist(self, path: Path) -> int:
+        return day_store.connection(path).execute("PRAGMA freelist_count").fetchone()[0]
+
+    def test_delete_leaves_compaction_to_a_separate_step(self, db):
+        path = self._seed_day(db, D1)
+        self._delete_noisy(db)
+        assert self._freelist(path) > 0
+
+    def test_sparse_sealed_file_is_compacted_and_catalogue_updated(self, db):
+        path = self._seed_day(db, D1)
+        size_before = day_store.file_bytes(path)
+        self._delete_noisy(db)
+
+        with open_db(db) as conn:
+            assert log_store.compact_sparse_sealed_files(conn) == [D1]
+
+        size_after = day_store.file_bytes(path)
+        assert size_after < size_before * 0.65
+        entry = _catalogue(db)[D1]
+        assert entry["state"] == "sealed"
+        assert entry["row_count"] == 1000
+        assert entry["size_bytes"] == size_after
+        assert self._freelist(path) == 0
+        with open_db(db, sqlite3.Row) as conn:
+            total, _ = log_store.search(conn, LogFilter(query="payload"), fetch=5, count_limit=2000)
+            assert total == 1000
+            # Nothing left to compact the second time
+            assert log_store.compact_sparse_sealed_files(conn) == []
+
+    def test_small_delete_below_threshold_is_not_compacted(self, db):
+        path = self._seed_day(db, D1)
+        ids = tuple(r[0] for r in day_store.connection(path).execute("SELECT id FROM logs ORDER BY id LIMIT 5").fetchall())
+        with open_db(db) as conn:
+            assert log_store.delete(conn, LogFilter(log_ids=ids), batch_size=500, between_batches=lambda: None) == 5
+            assert log_store.compact_sparse_sealed_files(conn) == []
+
+    def test_open_day_file_is_not_compacted(self, db):
+        path = self._seed_day(db, D1, seal=False)
+        self._delete_noisy(db)
+        with open_db(db) as conn:
+            assert log_store.compact_sparse_sealed_files(conn) == []
+        assert self._freelist(path) > 0
+
+    def test_yesterdays_sealed_file_waits_for_a_later_run(self, db):
+        yesterday = (datetime.datetime.now(_UTC).date() - datetime.timedelta(days=1)).isoformat()
+        path = self._seed_day(db, yesterday)
+        self._delete_noisy(db)
+        with open_db(db) as conn:
+            assert log_store.compact_sparse_sealed_files(conn) == []
+        assert self._freelist(path) > 0
+
+    def test_low_disk_headroom_skips_compaction_with_a_warning(self, db, caplog):
+        path = self._seed_day(db, D1)
+        self._delete_noisy(db)
+        with mock.patch.object(retention, "check_vacuum_headroom", side_effect=retention.InsufficientDiskSpaceError("disk full")):
+            with caplog.at_level("WARNING"), open_db(db) as conn:
+                assert log_store.compact_sparse_sealed_files(conn) == []
+        assert "Skipping compaction of sealed day file" in caplog.text
+        assert self._freelist(path) > 0
+
+    def test_failed_fts_optimize_rolls_back_transaction_on_cached_connection(self, db, caplog):
+        path = self._seed_day(db, D1)
+        self._delete_noisy(db)
+        real_conn = day_store.connection(path)
+
+        class _FailOptimizeProxy:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def execute(self, sql, *args, **kwargs):
+                if "VALUES('optimize')" in sql:
+                    # Simulate SQLite starting an implicit transaction before failing mid-optimize
+                    self._inner.execute("BEGIN")
+                    raise sqlite3.OperationalError("database is locked")
+                return self._inner.execute(sql, *args, **kwargs)
+
+        proxy = _FailOptimizeProxy(real_conn)
+        with caplog.at_level("WARNING"), open_db(db) as conn, mock.patch.object(day_store, "connection", return_value=proxy):
+            assert log_store.compact_sparse_sealed_files(conn) == []
+        assert real_conn.in_transaction is False
+        assert real_conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+        assert "Could not compact the sealed day file" in caplog.text
+
+    def test_blocked_post_vacuum_checkpoint_warns_and_still_compacts(self, db, caplog):
+        path = self._seed_day(db, D1)
+        self._delete_noisy(db)
+        real_conn = day_store.connection(path)
+
+        class _BusyTruncateProxy:
+            def __init__(self, inner):
+                self._inner = inner
+                self._truncates = 0
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def execute(self, sql, *args, **kwargs):
+                if sql == "PRAGMA wal_checkpoint(TRUNCATE)":
+                    self._truncates += 1
+                    if self._truncates == 2:
+                        return mock.Mock(fetchone=lambda: (1, 10, 0))
+                return self._inner.execute(sql, *args, **kwargs)
+
+        proxy = _BusyTruncateProxy(real_conn)
+        with caplog.at_level("WARNING"), open_db(db) as conn, mock.patch.object(day_store, "connection", return_value=proxy):
+            assert day_store.compact_if_sparse(conn, D1) is True
+        assert "it is left until they finish" in caplog.text
+
+    def test_nightly_prune_compacts_sparse_sealed_files(self, db):
+        path = self._seed_day(db, D1)
+        self._delete_noisy(db)
+        retention.execute_prune(db, retention_days=3650, index_pending=False)
+        assert self._freelist(path) == 0
+        assert _catalogue(db)[D1]["size_bytes"] == day_store.file_bytes(path)
+
+    @pytest.mark.asyncio
+    async def test_delete_request_compacts_in_the_background_under_the_operation_lock(self, db):
+        path = self._seed_day(db, D1)
+        started: list = []
+        real_start = log_deletion.start_day_file_compaction
+
+        def _spy(db_path):
+            task = real_start(db_path)
+            started.append(task)
+            # The lock is held until the compaction finishes
+            with pytest.raises(operation_guard.OperationInProgressError):
+                with operation_guard.operation_guard("prune"):
+                    pass
+            return task
+
+        with mock.patch.object(log_deletion, "start_day_file_compaction", side_effect=_spy):
+            result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["noisy-host"]), batch_size=500)
+        assert result["deleted_count"] == 1000
+        assert len(started) == 1 and started[0] is not None
+        assert await started[0] == [D1]
+        assert self._freelist(path) == 0
+        with operation_guard.operation_guard("prune"):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_delete_while_another_operation_runs_leaves_compaction_to_the_prune(self, db, caplog):
+        path = self._seed_day(db, D1)
+        with caplog.at_level("INFO"), operation_guard.operation_guard("backup"):
+            result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["noisy-host"]), batch_size=500)
+        assert result["deleted_count"] == 1000
+        assert "the nightly prune compacts the day files" in caplog.text
+        assert self._freelist(path) > 0
+
+    @pytest.mark.asyncio
+    async def test_delete_that_removes_nothing_starts_no_compaction(self, db):
+        self._seed_day(db, D1)
+        with mock.patch.object(log_deletion, "start_day_file_compaction") as start:
+            result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["no-such-host"]), batch_size=500)
+        assert result["deleted_count"] == 0
+        start.assert_not_called()

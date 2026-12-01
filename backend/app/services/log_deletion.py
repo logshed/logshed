@@ -11,13 +11,14 @@ import asyncio
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pipeline import wait_for_ingest_write
 from app.models import LogDeleteRequest
 from app.services import log_store
 from app.services.log_query import LogFilter
+from app.services.operation_guard import OperationInProgressError, start_exclusive
 from app.services.storage_metrics import note_logs_deleted
 
 logger = logging.getLogger(__name__)
@@ -163,7 +164,7 @@ async def execute_delete_logs_async(
     if fts_worker is not None:
         await fts_worker.pause_indexing()
     try:
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             execute_delete_logs,
             db_path,
             criteria,
@@ -173,3 +174,36 @@ async def execute_delete_logs_async(
     finally:
         if fts_worker is not None:
             fts_worker.resume_indexing()
+    if result["deleted_count"] > 0:
+        start_day_file_compaction(db_path)
+    return result
+
+
+def compact_sparse_day_files(db_path: Union[str, Path]) -> list[str]:
+    """Compact the sealed day files that deletes left sparse (log_store.compact_sparse_sealed_files)."""
+    db_path_obj = Path(db_path)
+    conn = get_connection(db_path_obj)
+    try:
+        compacted = log_store.compact_sparse_sealed_files(conn)
+    finally:
+        conn.close()
+    if compacted:
+        try:
+            from app.services.storage_metrics import record_metrics
+            record_metrics(db_path_obj)
+        except Exception as e:
+            logger.warning(f"Failed to record storage metrics after compacting day files: {e}")
+    return compacted
+
+
+def start_day_file_compaction(db_path: Union[str, Path]) -> Optional["asyncio.Future[list[str]]"]:
+    """
+    After a delete, compact the sealed day files it left sparse in the background, under the
+    shared operation lock, so the delete's request does not wait for it and no prune, compaction
+    or backup runs meanwhile. When one already runs, the nightly prune compacts them instead.
+    """
+    try:
+        return start_exclusive("compact-day-files", lambda: asyncio.to_thread(compact_sparse_day_files, db_path))
+    except OperationInProgressError:
+        logger.info("A prune, compaction or backup is running, so the nightly prune compacts the day files this delete left sparse.")
+        return None

@@ -976,6 +976,11 @@ def stored_count(conn: sqlite3.Connection, day: str, state: str) -> int:
     return day_conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0] if day_conn is not None else 0
 
 
+# A sealed day file is compacted (VACUUM) after a partial delete once at least this share of its
+# pages are on the freelist.
+SEALED_VACUUM_FREE_RATIO = 0.25
+
+
 def refresh_figures(conn: sqlite3.Connection, day: str) -> None:
     """Rewrite a sealed day's figures and counts after a targeted delete or relabel changed its rows."""
     db_path = main_path(conn)
@@ -994,6 +999,80 @@ def refresh_figures(conn: sqlite3.Connection, day: str) -> None:
         state = write.execute("SELECT state FROM log_files WHERE day = ?", (day,)).fetchone()
         if state is not None and state[0] == "sealed":
             _write_figures(write, day, found, file_bytes(path), seal=False)
+
+
+def compact_if_sparse(
+    conn: sqlite3.Connection,
+    day: str,
+    min_free_ratio: float = SEALED_VACUUM_FREE_RATIO,
+    safe_margin_bytes: int = 100 * 1024 * 1024,
+) -> bool:
+    """
+    Compact a sealed day file with VACUUM when a delete left at least min_free_ratio of its pages
+    on the freelist. Checks free disk headroom first; skips with a warning when space is too low.
+    Updates the catalogue's stored file size afterwards. Returns True if the file was compacted.
+    """
+    db_path = main_path(conn)
+    if db_path is None:
+        return False
+    state = conn.execute("SELECT state FROM log_files WHERE day = ?", (day,)).fetchone()
+    if state is None or state[0] != "sealed":
+        return False
+    path = day_files.day_path(db_path, day)
+    day_conn = connection(path)
+    if day_conn is None:
+        return False
+
+    page_count = day_conn.execute("PRAGMA page_count").fetchone()[0]
+    freelist_count = day_conn.execute("PRAGMA freelist_count").fetchone()[0]
+    if page_count <= 0 or (freelist_count / page_count) < min_free_ratio:
+        return False
+
+    from app.services.retention import InsufficientDiskSpaceError, check_vacuum_headroom
+
+    try:
+        check_vacuum_headroom(path, safe_margin_bytes=safe_margin_bytes)
+    except InsufficientDiskSpaceError as e:
+        logger.warning("Skipping compaction of sealed day file %s after delete: %s", day, e)
+        return False
+
+    before_bytes = file_bytes(path)
+    if day_conn.in_transaction:
+        day_conn.commit()
+    day_conn.execute("PRAGMA busy_timeout=60000;")
+    try:
+        day_conn.execute("INSERT INTO logs_fts(logs_fts) VALUES('optimize')")
+        day_conn.commit()
+        day_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        day_conn.execute("VACUUM")
+        # A blocked TRUNCATE has already copied every frame it could (as PASSIVE would); the rest
+        # of the WAL stays until the readers finish and a later checkpoint takes it.
+        checkpoint_row = day_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if checkpoint_row and checkpoint_row[0] == 1:
+            logger.warning(
+                "The WAL of sealed day file %s could not be emptied after compacting it, as readers were "
+                "still active (log_pages=%s, checkpointed_pages=%s); it is left until they finish.",
+                day,
+                checkpoint_row[1],
+                checkpoint_row[2],
+            )
+    finally:
+        if day_conn.in_transaction:
+            with contextlib.suppress(sqlite3.Error):
+                day_conn.rollback()
+        with contextlib.suppress(sqlite3.Error):
+            day_conn.execute("PRAGMA busy_timeout=5000;")
+
+    after_bytes = file_bytes(path)
+    refresh_figures(conn, day)
+    logger.info(
+        "Compacted sealed day file %s after delete: %d -> %d bytes (%d bytes reclaimed)",
+        day,
+        before_bytes,
+        after_bytes,
+        max(0, before_bytes - after_bytes),
+    )
+    return True
 
 
 def refresh_open_figures(conn: sqlite3.Connection) -> None:

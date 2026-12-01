@@ -509,6 +509,34 @@ def _delete_in_parts(
     return deleted
 
 
+def compact_sparse_sealed_files(conn: sqlite3.Connection) -> list[str]:
+    """
+    Compact, one at a time, each sealed day file before yesterday (UTC) whose deletes have left at
+    least day_store.SEALED_VACUUM_FREE_RATIO of its pages free; return the days compacted. Run
+    after a delete (in the background) and by the nightly prune, both under the shared operation
+    lock. Today's and yesterday's files are left: a batch still waiting in the ingest queue may be
+    written to them, and VACUUM holds the file's write lock. A failure is only logged: the logs
+    are already deleted and the file still goes when it expires.
+    """
+    if not _writes_day_files(conn):
+        return []
+    yesterday = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)).isoformat()
+    days = [
+        row[0]
+        for row in conn.execute(
+            "SELECT day FROM log_files WHERE state = 'sealed' AND day < ? ORDER BY day", (yesterday,)
+        ).fetchall()
+    ]
+    compacted: list[str] = []
+    for day in days:
+        try:
+            if day_store.compact_if_sparse(conn, day):
+                compacted.append(day)
+        except (OSError, sqlite3.Error) as e:
+            logger.warning("Could not compact the sealed day file of %s: %s", day, e)
+    return compacted
+
+
 def _delete_emptied_files(conn: sqlite3.Connection, days: list[str]) -> None:
     """
     Delete the files of these days that a delete left with no logs, as the prune would when they
