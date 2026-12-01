@@ -80,6 +80,7 @@ from app.services.daily_digest import DailyDigestWorker
 from app.services.fts_indexer import FTSIndexWorker
 from app.services.retention import PruneWorker
 from app.services.storage_metrics import StorageMetricsWorker
+from app.services.system_settings import persist_retention_override
 from app.services.top_sources import TopSourcesWorker
 from app.version import APP_VERSION
 
@@ -361,7 +362,7 @@ async def _start_services(db_path) -> None:
 
     # Save MAX_RETENTION_DAYS as the stored retention (a settings read never writes)
     try:
-        await run_db_query(settings.persist_retention_override, custom_db_path=Path(db_path))
+        await run_db_query(persist_retention_override, custom_db_path=Path(db_path))
     except Exception as e:
         logger.warning(f"Could not save the MAX_RETENTION_DAYS retention override: {e}")
 

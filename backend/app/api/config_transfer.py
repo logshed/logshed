@@ -469,15 +469,15 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
 
 
 async def _apply_settings(cfg: ConfigFile, plan: SectionPlan, result: SectionResult, user: dict, bg: BackgroundTasks) -> None:
-    from app.api.settings import update_settings
+    from app.services.system_settings import save_settings
 
     try:
         channels = await run_db_query(_channel_ids)
         req = _settings_request(cfg, channels, result)
         if req is None:
             return
-        saved = await update_settings(req, background_tasks=bg, user=user)
-        for provider in saved.ai_api_key_cleared_providers:
+        saved = await save_settings(req)
+        for provider in saved.cleared_providers:
             result.notes.append(
                 f"The {provider} API key was cleared because the file changes its base URL. Enter the key again if the new endpoint needs one."
             )

@@ -282,6 +282,7 @@ def note_docker_alias_change(conn: Any, old_alias: Optional[str], new_alias: Opt
     caller commits.
     """
     from app.services import log_store
+    from app.services.system_settings import put_setting
 
     old_alias = (old_alias or "").strip()
     new_alias = (new_alias or "").strip()
@@ -292,18 +293,7 @@ def note_docker_alias_change(conn: Any, old_alias: Optional[str], new_alias: Opt
         updated.append(old_alias)
     if updated == former:
         return
-    conn.execute(
-        """
-        INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-        VALUES (?, ?, ?, 0)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """,
-        (
-            FORMER_DOCKER_ALIASES_KEY,
-            json.dumps(updated),
-            datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        ),
-    )
+    put_setting(conn, FORMER_DOCKER_ALIASES_KEY, json.dumps(updated))
 
 
 def load_docker_source_aliases(conn: Any) -> set[str]:

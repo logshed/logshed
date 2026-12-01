@@ -59,6 +59,7 @@ from app.services.rule_preview import (
 )
 from app.core.regex_validator import alert_pattern_looks_like_regex, check_regex_safety, validate_regex_pattern
 from app.core.utils import normalize_pattern_list, parse_iso_to_epoch, parse_iso_to_utc_datetime
+from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
 
@@ -154,15 +155,7 @@ async def set_maintenance_window(
         def _clear(conn):
             from app.services.maintenance_service import disable_maintenance_sessions
             disable_maintenance_sessions(conn, session_id=None)
-            cur = conn.cursor()
-            cur.execute(
-                """
-                INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                VALUES ('maintenance_until', '', ?, 0)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-                """,
-                (now_iso,),
-            )
+            put_setting(conn, "maintenance_until", "", now=now_iso)
             conn.commit()
 
         await run_db_query(_clear)

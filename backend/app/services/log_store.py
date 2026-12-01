@@ -788,6 +788,8 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
     """
     if not _writes_day_files(conn) or not _has_legacy_table(conn):
         return False
+    from app.services.system_settings import delete_settings
+
     former = load_former_docker_aliases(conn)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -800,7 +802,7 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
         conn.execute("DROP TABLE IF EXISTS fts_index_state")
         conn.execute("DELETE FROM log_files WHERE day = ?", (LEGACY_DAY,))
         # Only the legacy rows, which have no source kind, needed the former Docker aliases
-        conn.execute("DELETE FROM system_settings WHERE key = ?", (FORMER_DOCKER_ALIASES_KEY,))
+        delete_settings(conn, [FORMER_DOCKER_ALIASES_KEY])
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:

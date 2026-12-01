@@ -25,6 +25,7 @@ from app.core.utils import parse_iso_to_epoch
 from app.services import log_store
 from app.services.notifier import get_notifier
 from app.services.retention import get_db_footprint_bytes
+from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
 
@@ -291,15 +292,7 @@ async def run_daily_digest(
             ),
         )
         saved_history_id = cur.lastrowid
-        # Update daily_digest_last_run in system_settings
-        cur.execute(
-            """
-            INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-            VALUES ('daily_digest_last_run', ?, ?, 0)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-            """,
-            (now_iso, now_iso),
-        )
+        put_setting(conn, "daily_digest_last_run", now_iso, now=now_iso)
         conn.commit()
         return saved_history_id
 

@@ -28,6 +28,7 @@ from app.services.notifier import (
     mask_notification_url,
     validate_notification_url,
 )
+from app.services.system_settings import clear_setting_if
 
 logger = logging.getLogger(__name__)
 
@@ -201,11 +202,7 @@ async def delete_notification_channel(
         cur.execute("DELETE FROM notification_channels WHERE id = ?", (channel_id,))
         rows_affected = cur.rowcount
         if rows_affected:
-            cur.execute(
-                "UPDATE system_settings SET value = '' "
-                "WHERE key = 'daily_digest_channel_id' AND value = ?",
-                (str(channel_id),),
-            )
+            clear_setting_if(conn, "daily_digest_channel_id", str(channel_id))
         conn.commit()
         return rows_affected
 

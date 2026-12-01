@@ -1035,7 +1035,7 @@ class TestSettingsEncryptionAndKeyManagement:
 
         # Startup saves the override value; a read never does
         from app.api.deps import run_db_query
-        from app.api.settings import persist_retention_override
+        from app.services.system_settings import persist_retention_override
         assert await run_db_query(persist_retention_override) is True
 
         # Step 3: Remove MAX_RETENTION_DAYS (simulating container restart without env var)
@@ -2000,7 +2000,7 @@ class TestRetentionOverridePersistence:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         from app.api.deps import run_db_query
-        from app.api.settings import persist_retention_override
+        from app.services.system_settings import persist_retention_override
 
         db_file = tmp_path / "logs.db"
         self._store(db_file, 7)
@@ -2027,7 +2027,7 @@ class TestRetentionOverridePersistence:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         from app.api.deps import run_db_query
-        from app.api.settings import persist_retention_override
+        from app.services.system_settings import persist_retention_override
 
         monkeypatch.setenv("MAX_RETENTION_DAYS", "21")
         assert await run_db_query(persist_retention_override) is True

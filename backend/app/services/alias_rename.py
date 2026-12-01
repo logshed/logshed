@@ -26,6 +26,7 @@ from app.services import log_store
 from app.services.alert_evaluator import get_alert_evaluator
 from app.services.drop_filter import get_drop_filter
 from app.services.maintenance_service import refresh_maintenance_cache
+from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
 
@@ -145,9 +146,7 @@ def _rename_in_schedules(conn: sqlite3.Connection, old_key: str, new_alias: str)
             sched["target_host"] = new_alias
             changed += 1
     if changed:
-        conn.execute(
-            "UPDATE system_settings SET value = ? WHERE key = 'maintenance_schedules'", (json.dumps(schedules),)
-        )
+        put_setting(conn, "maintenance_schedules", json.dumps(schedules))
     return changed
 
 

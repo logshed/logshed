@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from app.core.utils import get_server_tzinfo, match_wildcard, parse_iso_to_epoch, parse_iso_to_utc_datetime
 from app.models import MaintenanceSchedule, MaintenanceSessionDetail, MaintenanceWindowResponse
+from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
 
@@ -229,15 +230,7 @@ def save_schedules(conn: sqlite3.Connection, schedules: list[MaintenanceSchedule
     """Save maintenance schedules to system_settings."""
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     raw_json = json.dumps([s.model_dump() for s in schedules])
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-        VALUES ('maintenance_schedules', ?, ?, 0)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """,
-        (raw_json, now_iso),
-    )
+    put_setting(conn, "maintenance_schedules", raw_json, now=now_iso)
     conn.commit()
 
 
@@ -646,14 +639,7 @@ def disable_maintenance_sessions(
             (now_iso,),
         )
         terminated = cur.rowcount
-        cur.execute(
-            """
-            INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-            VALUES ('maintenance_until', '', ?, 0)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-            """,
-            (now_iso,),
-        )
+        put_setting(conn, "maintenance_until", "", now=now_iso)
 
     conn.commit()
     sessions = _load_active_sessions(conn, now_iso)

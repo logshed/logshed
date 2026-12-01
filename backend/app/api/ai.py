@@ -58,6 +58,7 @@ from app.services.ai_service import (
     save_follow_up_exchange,
     save_models_cache,
 )
+from app.services.system_settings import put_settings
 
 logger = logging.getLogger(__name__)
 
@@ -295,24 +296,10 @@ async def refresh_available_models(
             if key_from_payload and not foreign_base_url:
                 from app.core.security import encrypt_value
                 enc = encrypt_value(api_key)
-                cur = conn.cursor()
-                cur.execute(
-                    """
-                    INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                    VALUES (?, ?, ?, 1)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, is_encrypted = 1
-                    """,
-                    (f"ai_api_key_{clean_provider}", enc, now_iso),
-                )
+                keys = [f"ai_api_key_{clean_provider}"]
                 if clean_provider == active_db_provider:
-                    cur.execute(
-                        """
-                        INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-                        VALUES ('ai_api_key', ?, ?, 1)
-                        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, is_encrypted = 1
-                        """,
-                        (enc, now_iso),
-                    )
+                    keys.append("ai_api_key")
+                put_settings(conn, [(key, enc, True) for key in keys], now_iso)
                 conn.commit()
             return now_iso
 

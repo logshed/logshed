@@ -1103,7 +1103,7 @@ class TestSettingsReloadErrorsAndReads:
         server = MagicMock()
         server.update_limits.side_effect = RuntimeError("syslog limit boom")
         with patch("app.main.get_syslog_server", return_value=server), \
-             caplog.at_level(logging.ERROR, logger="app.api.settings"):
+             caplog.at_level(logging.ERROR, logger="app.services.system_settings"):
             res = await client.post("/api/settings", json={"syslog_max_tcp_connections": 50})
         assert res.status_code == 200
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "syslog limit boom" in r.getMessage() + str(r.exc_text or r.exc_info)]

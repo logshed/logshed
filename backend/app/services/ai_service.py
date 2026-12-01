@@ -45,6 +45,7 @@ from app.services.ai_engine import (
     format_prompt_log_line,
     truncate_logs_to_budget,
 )
+from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
 
@@ -120,15 +121,7 @@ def read_ai_settings(conn: sqlite3.Connection) -> tuple[dict[str, str], dict[str
 def save_models_cache(conn: sqlite3.Connection, cache_key: str, models_data: list[dict[str, Any]]) -> str:
     """Persist discovered models cache in SQLite system_settings table."""
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        INSERT INTO system_settings (key, value, updated_at, is_encrypted)
-        VALUES (?, ?, ?, 0)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """,
-        (cache_key, json.dumps(models_data), now_iso),
-    )
+    put_setting(conn, cache_key, json.dumps(models_data), now=now_iso)
     conn.commit()
     return now_iso
 
