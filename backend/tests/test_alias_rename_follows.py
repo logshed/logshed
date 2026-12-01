@@ -259,10 +259,10 @@ async def test_active_maintenance_session_follows_and_an_ended_one_does_not(clie
     assert _session_target(env, "running") == "storage"
     assert _session_target(env, "ended") == "nas"
     assert _session_target(env, "wild") == "nas*"
-    # The in-memory cache follows too, so the next error log from the host is dropped
+    # The in-memory cache follows too, so the next log from the host matches targeted maintenance
     cached = {s["session_id"]: s["target_host"] for s in maintenance_service.get_cached_maintenance_sessions()}
     assert cached["running"] == "storage"
-    assert maintenance_service.should_drop_maintenance_error("storage", IP, "app", 3) in {"running", "wild"}
+    assert maintenance_service.in_targeted_maintenance("storage", IP, "app") is True
 
 
 @pytest.mark.asyncio

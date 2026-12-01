@@ -294,7 +294,7 @@ function maintenanceState() {
     schedules: store.schedules, server_time: new Date().toISOString(),
     server_timezone: String(settings.server_timezone), remaining_seconds: until ? Math.round((Date.parse(until) - now) / 1000) : 0,
     active_sessions_count: live.length, sessions: live,
-    log_handling: live.some((x) => x.log_handling === 'drop_errors') ? 'drop_errors' : 'silence_alerts',
+    log_handling: 'silence_alerts',
     silences_all_alerts: live.some((x) => !x.target_app && !x.target_host),
   };
 }

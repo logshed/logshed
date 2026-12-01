@@ -380,19 +380,6 @@ def should_discard(entry: dict) -> bool:
         get_source_activity().note((entry,))
         return True
 
-    from app.services.maintenance_service import record_maintenance_drop, should_drop_maintenance_error
-    maint_session_id = should_drop_maintenance_error(
-        entry.get("source_alias"),
-        entry.get("source_ip"),
-        entry.get("app_name"),
-        entry.get("severity"),
-    )
-    if maint_session_id is not None:
-        record_maintenance_drop(maint_session_id)
-        increment_dropped_by_filter_count(1)
-        get_source_activity().note((entry,))
-        return True
-
     return False
 
 
@@ -408,8 +395,8 @@ def enqueue_entry(entry: dict) -> bool:
 
 def filter_and_enqueue(entry: dict) -> bool:
     """
-    Single path from a complete log entry to the shared queue: drop rules, maintenance
-    drop_errors, then a non-blocking enqueue. Returns True if the entry was queued.
+    Single path from a complete log entry to the shared queue: drop rules, then a non-blocking
+    enqueue. Returns True if the entry was queued.
     """
     if should_discard(entry):
         return False

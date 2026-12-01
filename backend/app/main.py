@@ -310,7 +310,7 @@ async def _maintenance_sweep_worker(db_path) -> None:
     """
     Background worker that closes expired maintenance sessions, flushes per-session
     dropped-log counters, and keeps the in-memory session cache current (30s cadence).
-    Runs once immediately so drop_errors sessions survive a restart.
+    Runs once immediately so active targeted maintenance sessions survive a restart.
     """
     import sqlite3
 

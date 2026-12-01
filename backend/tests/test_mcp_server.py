@@ -612,7 +612,7 @@ class TestPerToolScopes:
         assert (await client.get("/api/v1/mcp/sse", headers=bearer(token["raw"]))).status_code == 403
 
     @pytest.mark.asyncio
-    async def test_full_bundle_and_untargeted_drop_errors(self, client: AsyncClient, auth_headers: dict):
+    async def test_full_bundle_and_deprecated_drop_errors_maps_to_silence_alerts(self, client: AsyncClient, auth_headers: dict):
         await enable_mcp(client, auth_headers)
         token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
         sid = await http_initialize(client, token["raw"])
@@ -623,8 +623,8 @@ class TestPerToolScopes:
         untargeted = await http_call_tool(
             client, token["raw"], sid, 10, "enable_maintenance", {"duration_minutes": 5, "log_handling": "drop_errors"}
         )
-        text = tool_error_text(untargeted)
-        assert "target_app" in text and "REST API" in text
+        assert untargeted["isError"] is False
+        assert untargeted["structuredContent"]["log_handling"] == "silence_alerts"
 
         targeted = await http_call_tool(
             client,
@@ -635,6 +635,7 @@ class TestPerToolScopes:
             {"duration_minutes": 5, "log_handling": "drop_errors", "target_app": "nginx"},
         )
         assert targeted["isError"] is False
+        assert targeted["structuredContent"]["log_handling"] == "silence_alerts"
         assert targeted["structuredContent"]["target_app"] == "nginx"
 
         silence = await http_call_tool(client, token["raw"], sid, 12, "enable_maintenance", {"duration_minutes": 5})
@@ -644,18 +645,17 @@ class TestPerToolScopes:
         assert ended["isError"] is False
 
     @pytest.mark.asyncio
-    async def test_untargeted_drop_errors_refused_in_process_and_over_stdio(self, tmp_path: Path):
+    async def test_drop_errors_applied_as_silence_alerts_in_process_and_over_stdio(self, tmp_path: Path):
         for server in (create_mcp_server(stdio=True), create_mcp_server()):
             tool = server._tool_manager._tools["enable_maintenance"]
             with mcp_access_context(McpAccess(scopes=("*",), token_id=None, token_name="test")):
-                with pytest.raises(McpRefusal, match="target_app or target_host"):
-                    await tool.fn(duration_minutes=5, log_handling="drop_errors")
-                with pytest.raises(McpRefusal, match="target_app or target_host"):
-                    await tool.fn(duration_minutes=5, log_handling="drop_errors", target_app="   ")
-                res = await tool.fn(duration_minutes=5, log_handling="drop_errors", target_host="pve-node1")
-                assert res["target_host"] == "pve-node1"
+                res = await tool.fn(duration_minutes=5, log_handling="drop_errors")
+                assert res["log_handling"] == "silence_alerts"
+                res2 = await tool.fn(duration_minutes=5, log_handling="drop_errors", target_host="pve-node1")
+                assert res2["log_handling"] == "silence_alerts"
+                assert res2["target_host"] == "pve-node1"
         with open_db(tmp_path / "logs.db") as conn:
-            assert conn.execute("SELECT COUNT(*) FROM maintenance_sessions").fetchone()[0] == 2
+            assert conn.execute("SELECT COUNT(*) FROM maintenance_sessions").fetchone()[0] == 4
 
     @pytest.mark.asyncio
     async def test_direct_calls_without_an_authenticated_caller_are_refused(self):
@@ -774,7 +774,7 @@ class TestMCPServer:
             target_app="traefik",
         )
         assert start_res["active"] is True
-        assert start_res["log_handling"] == "drop_errors"
+        assert start_res["log_handling"] == "silence_alerts"
         assert start_res["target_app"] == "traefik"
         session_id = start_res["session_id"]
         assert session_id

@@ -6,8 +6,8 @@ export function isMaintenanceItem(item: AlertHistoryItem): boolean {
   return Boolean(item.maintenance_session_id);
 }
 
-export function maintenanceTypeLabel(type?: string | null): string {
-  return type === 'drop_errors' ? 'Drop errors' : 'Silence alerts';
+export function maintenanceTypeLabel(_type?: string | null): string {
+  return 'Silence alerts';
 }
 
 export function maintenanceEndLabel(item: AlertHistoryItem): string {
@@ -22,10 +22,6 @@ export function maintenanceSummary(item: AlertHistoryItem): string {
   if (item.maintenance_target_app) scope.push(`app ${item.maintenance_target_app}`);
   if (item.maintenance_target_host) scope.push(`host ${item.maintenance_target_host}`);
   parts.push(scope.length > 0 ? scope.join(', ') : 'all apps and hosts');
-  if (item.maintenance_type === 'drop_errors') {
-    const dropped = item.maintenance_dropped_count ?? 0;
-    parts.push(`${dropped.toLocaleString()} log${dropped === 1 ? '' : 's'} dropped`);
-  }
   parts.push(maintenanceEndLabel(item).toLowerCase());
   return parts.join(' - ');
 }

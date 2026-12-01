@@ -819,6 +819,38 @@ def _keep_docker_host_settings_in_its_row(conn: sqlite3.Connection) -> None:
     conn.execute(f"DELETE FROM system_settings WHERE key IN ({placeholders});", _DOCKER_HOST_SETTINGS)
 
 
+def _retire_maintenance_drop_errors(conn: sqlite3.Connection) -> None:
+    """
+    Rewrite active maintenance sessions and saved maintenance schedules from the deprecated
+    `drop_errors` mode to `silence_alerts`. Historical ended sessions keep their stored rows
+    and `dropped_count` column untouched.
+    """
+    conn.execute(
+        "UPDATE maintenance_sessions SET log_handling = 'silence_alerts' "
+        "WHERE is_active = 1 AND log_handling = 'drop_errors';"
+    )
+    row = conn.execute("SELECT value FROM system_settings WHERE key = 'maintenance_schedules';").fetchone()
+    if not row or not row[0]:
+        return
+    try:
+        schedules = json.loads(row[0])
+    except ValueError:
+        return
+    if not isinstance(schedules, list):
+        return
+    changed = False
+    for item in schedules:
+        if isinstance(item, dict) and item.get("log_handling") == "drop_errors":
+            item["log_handling"] = "silence_alerts"
+            changed = True
+    if changed:
+        conn.execute(
+            "UPDATE system_settings SET value = ?, updated_at = datetime('now') "
+            "WHERE key = 'maintenance_schedules';",
+            (json.dumps(schedules),),
+        )
+
+
 def migrate_v5(conn: sqlite3.Connection) -> None:
     """
     Execute Migration 5 (LogShed 1.5.0):
@@ -826,11 +858,14 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
       level. A stored Google Gemini setup keeps its provider, key and model: Gemini is now called
       at its OpenAI-compatible address, which takes the same model names;
     - the local Docker host's settings are kept only in its docker_endpoints row: the copies in
-      system_settings are deleted, after an enable_docker that was off turns the row off.
+      system_settings are deleted, after an enable_docker that was off turns the row off;
+    - active maintenance sessions and saved maintenance schedules using the deprecated `drop_errors`
+      mode are rewritten to `silence_alerts`.
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
     _keep_docker_host_settings_in_its_row(conn)
+    _retire_maintenance_drop_errors(conn)
 
 
 MIGRATIONS = [

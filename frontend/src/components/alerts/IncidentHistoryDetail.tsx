@@ -139,9 +139,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   }, [item.incident_summary, isDigest]);
 
   if (isMaintenanceItem(item)) {
-    const isDropMode = item.maintenance_type === 'drop_errors';
     const inProgress = !item.maintenance_ended_at;
-    const dropped = item.maintenance_dropped_count ?? 0;
     const rows: { label: string; value: string }[] = [
       { label: 'Start', value: formatLocalTimestamp(item.maintenance_started_at || item.triggered_at, true, serverTimezone) },
       {
@@ -153,9 +151,6 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
       { label: 'Target app', value: item.maintenance_target_app || 'All apps' },
       { label: 'Target host', value: item.maintenance_target_host || 'All hosts' },
     ];
-    if (isDropMode) {
-      rows.push({ label: 'Logs dropped', value: dropped.toLocaleString() });
-    }
 
     return (
       <div className="space-y-4 font-sans text-xs" data-testid="maintenance-detail">
@@ -182,13 +177,11 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
             ))}
           </dl>
         </div>
-        {!isDropMode && (
-          <p className="text-fg-muted text-[11px]">
-            {item.maintenance_target_app || item.maintenance_target_host
-              ? 'Logs were stored normally during this window. Since LogShed 1.4.0, logs from its target count towards no alert rule while it runs; other alerts are sent.'
-              : 'Logs were stored normally during this window. Only alert notifications were silenced.'}
-          </p>
-        )}
+        <p className="text-fg-muted text-[11px]">
+          {item.maintenance_target_app || item.maintenance_target_host
+            ? 'Logs were stored normally during this window. Since LogShed 1.4.0, logs from its target count towards no alert rule while it runs; other alerts are sent.'
+            : 'Logs were stored normally during this window. Only alert notifications were silenced.'}
+        </p>
       </div>
     );
   }

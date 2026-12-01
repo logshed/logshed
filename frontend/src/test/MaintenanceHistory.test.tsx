@@ -18,7 +18,7 @@ const baseItem: AlertHistoryItem = makeAlertHistoryItem({
   ai_enrichment: false,
   triggered_at: '2026-10-13T10:00:00Z',
   maintenance_session_id: 'sess-1',
-  maintenance_type: 'drop_errors',
+  maintenance_type: 'silence_alerts',
   maintenance_started_at: '2026-10-13T10:00:00Z',
   maintenance_ended_at: null,
   maintenance_end_reason: null,
@@ -44,8 +44,10 @@ describe('maintenance history helpers', () => {
     ).toBe('Ended early');
   });
 
-  it('summarizes scope and dropped count', () => {
-    expect(maintenanceSummary(baseItem)).toBe('Drop errors - app batch - 12 logs dropped - in progress');
+  it('summarizes scope without dropped count even for legacy drop_errors rows', () => {
+    expect(maintenanceSummary({ ...baseItem, maintenance_type: 'drop_errors' })).toBe(
+      'Silence alerts - app batch - in progress'
+    );
     expect(
       maintenanceSummary({
         ...baseItem,
@@ -59,20 +61,19 @@ describe('maintenance history helpers', () => {
 });
 
 describe('IncidentHistoryDetail maintenance variant', () => {
-  it('shows trigger, type, targets and dropped count for an in-progress window', () => {
-    render(<IncidentHistoryDetail item={baseItem} />);
+  it('shows trigger, type and targets without dropped count', () => {
+    render(<IncidentHistoryDetail item={{ ...baseItem, maintenance_type: 'drop_errors' }} />);
     expect(screen.getByTestId('maintenance-detail')).toBeInTheDocument();
     expect(screen.getByText('Maintenance Window')).toBeInTheDocument();
     expect(screen.getAllByText('In progress').length).toBeGreaterThan(0);
     expect(screen.getByText('Deploy Bot')).toBeInTheDocument();
-    expect(screen.getByText('Drop errors')).toBeInTheDocument();
+    expect(screen.getByText('Silence alerts')).toBeInTheDocument();
     expect(screen.getByText('batch')).toBeInTheDocument();
     expect(screen.getByText('All hosts')).toBeInTheDocument();
-    expect(screen.getByText('Logs dropped')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.queryByText('Logs dropped')).not.toBeInTheDocument();
   });
 
-  it('labels early termination and hides drop count for silence mode', () => {
+  it('labels early termination and explains targeted silence', () => {
     render(
       <IncidentHistoryDetail
         item={{
@@ -87,7 +88,6 @@ describe('IncidentHistoryDetail maintenance variant', () => {
     expect(screen.getByText('Ended early')).toBeInTheDocument();
     expect(screen.getByText('Ended early at')).toBeInTheDocument();
     expect(screen.queryByText('Logs dropped')).not.toBeInTheDocument();
-    // The window had a target (app batch): only its logs were kept from the rules
     expect(screen.getByText(/logs from its target count towards no alert rule while it runs/)).toBeInTheDocument();
   });
 
@@ -115,7 +115,8 @@ describe('AlertHistoryTab maintenance rows', () => {
     );
     expect(screen.getByText('Maintenance')).toBeInTheDocument();
     expect(screen.getByText('Maintenance Window')).toBeInTheDocument();
-    expect(screen.getByText(/12 logs dropped/)).toBeInTheDocument();
+    expect(screen.getByText(/Silence alerts - app batch - in progress/)).toBeInTheDocument();
+    expect(screen.queryByText(/logs dropped/)).not.toBeInTheDocument();
     expect(screen.queryByText('Alert')).not.toBeInTheDocument();
   });
 });

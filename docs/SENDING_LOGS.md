@@ -397,7 +397,7 @@ A malformed body is refused with `400` naming the line, and nothing from it is s
 | `raw` | The original unparsed line | `message` |
 | `facility` | Syslog facility `0` to `23` | `1` |
 
-Each entry is stored as one log entry. Entries are not merged with the previous one (indented lines or lines starting with `at ...` stay separate), and ANSI and control characters are removed from the text. Text that is not valid Unicode, such as a lone surrogate escape like `\ud800` in the JSON, is stored with the replacement character U+FFFD instead. Your drop rules and any maintenance `drop_errors` session apply to ingested entries as they do to syslog.
+Each entry is stored as one log entry. Entries are not merged with the previous one (indented lines or lines starting with `at ...` stay separate), and ANSI and control characters are removed from the text. Text that is not valid Unicode, such as a lone surrogate escape like `\ud800` in the JSON, is stored with the replacement character U+FFFD instead. Your drop rules apply to ingested entries as they do to syslog.
 
 ### Limits
 
@@ -414,7 +414,7 @@ Each entry is stored as one log entry. Entries are not merged with the previous 
 {"status": "ok", "accepted": 2, "dropped": 0}
 ```
 
-`accepted` is the number of entries queued for storage. `dropped` counts entries removed by a drop rule or a maintenance `drop_errors` session, or lost because LogShed's in-memory queue was full. Other status codes: `400` (the body is not valid JSON), `401` (missing or invalid token), `403` (the token lacks `logs:write`), `413`, `422` and `429` as above.
+`accepted` is the number of entries queued for storage. `dropped` counts entries removed by a drop rule, or lost because LogShed's in-memory queue was full. Other status codes: `400` (the body is not valid JSON), `401` (missing or invalid token), `403` (the token lacks `logs:write`), `413`, `422` and `429` as above.
 
 ### Example
 

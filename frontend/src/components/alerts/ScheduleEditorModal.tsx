@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { MaintenanceSchedule } from '../../types.ts';
 import { Modal } from '../common/Modal.tsx';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
-import { DAYS_OF_WEEK, formatScheduleRecurrence } from '../../utils/maintenanceSchedule.ts';
+import { DAYS_OF_WEEK } from '../../utils/maintenanceSchedule.ts';
 import type { ScheduleFields } from './useMaintenance.ts';
-import { DropEveryErrorConfirm, dropsEveryError, MaintenanceScope, MaintenanceScopeFields } from './MaintenanceScopeFields.tsx';
+import { MaintenanceScope, MaintenanceScopeFields } from './MaintenanceScopeFields.tsx';
 import { buttonClass } from '../common/Button.tsx';
 import { CHECKBOX_CLASS, controlClass, LABEL_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
 import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
@@ -37,11 +37,9 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
   const [scheduleFormDayOfMonth, setScheduleFormDayOfMonth] = useState<number>(scheduleToEdit?.day_of_month ?? 1);
   const [scheduleFormEnabled, setScheduleFormEnabled] = useState<boolean>(scheduleToEdit?.enabled ?? true);
   const [scheduleScope, setScheduleScope] = useState<MaintenanceScope>({
-    logHandling: scheduleToEdit?.log_handling ?? 'silence_alerts',
     targetHost: scheduleToEdit?.target_host ?? '',
     targetApp: scheduleToEdit?.target_app ?? '',
   });
-  const [confirmingDrop, setConfirmingDrop] = useState<boolean>(false);
 
   const currentFields = JSON.stringify([
     scheduleFormName,
@@ -57,12 +55,8 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
   const [openingFields] = useState<string>(currentFields);
   const unsaved = useUnsavedChangesPrompt(currentFields !== openingFields, onClose);
 
-  const handleSaveSchedule = async (e?: React.FormEvent, confirmed = false) => {
+  const handleSaveSchedule = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (dropsEveryError(scheduleScope) && !confirmed) {
-      setConfirmingDrop(true);
-      return;
-    }
     const saved = await onSave(
       {
         name: scheduleFormName,
@@ -261,21 +255,6 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
           </button>
         </div>
       </form>
-
-      <DropEveryErrorConfirm
-        isOpen={confirmingDrop}
-        when={`Each time this schedule runs (${formatScheduleRecurrence({
-          recurrence: scheduleFormRecurrence,
-          start_time: scheduleFormStartTime,
-          day_of_week: scheduleFormDayOfWeek,
-          day_of_month: scheduleFormDayOfMonth,
-        } as MaintenanceSchedule)}), for ${scheduleFormDuration} minutes`}
-        onCancel={() => setConfirmingDrop(false)}
-        onConfirm={() => {
-          setConfirmingDrop(false);
-          void handleSaveSchedule(undefined, true);
-        }}
-      />
 
       {unsaved.prompt}
     </Modal>

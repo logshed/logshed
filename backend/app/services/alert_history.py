@@ -28,7 +28,7 @@ HISTORY_SELECT = """
 """
 
 
-def history_item_from_row(r: sqlite3.Row, pending_drops: dict) -> AlertHistoryItem:
+def history_item_from_row(r: sqlite3.Row) -> AlertHistoryItem:
     """Build an API history item from a row of `HISTORY_SELECT`."""
     p_sent = r["prompt_sent"]
     if p_sent and not p_sent.startswith("### System Metadata") and not p_sent.startswith("### Redacted Log Stream") and not p_sent.startswith("### Security"):
@@ -72,20 +72,16 @@ def history_item_from_row(r: sqlite3.Row, pending_drops: dict) -> AlertHistoryIt
         maintenance_trigger=r["m_trigger_label"],
         maintenance_target_app=r["m_target_app"],
         maintenance_target_host=r["m_target_host"],
-        maintenance_dropped_count=(
-            (r["m_dropped_count"] or 0) + pending_drops.get(r["maintenance_session_id"], 0)
-            if r["maintenance_session_id"] else None
-        ),
+        maintenance_dropped_count=(r["m_dropped_count"] or 0) if r["maintenance_session_id"] else None,
     )
 
 
 async def list_alert_history(limit: int, offset: int = 0, rule_id: Optional[int] = None) -> AlertHistoryListResponse:
     """A page of history records, newest first, optionally of one alert rule."""
     def _query(conn):
-        from app.services.maintenance_service import get_pending_dropped_counts, sweep_maintenance_sessions_if_needed
-        # Write only when there are pending drop counts or overdue sessions, so history reads stay read-only
+        from app.services.maintenance_service import sweep_maintenance_sessions_if_needed
+        # Write only when there are overdue sessions, so history reads stay read-only
         sweep_maintenance_sessions_if_needed(conn)
-        pending_drops = get_pending_dropped_counts()
         cur = conn.cursor()
         where_sql = "WHERE h.rule_id = ?" if rule_id is not None else ""
         count_where = "WHERE rule_id = ?" if rule_id is not None else ""
@@ -98,7 +94,7 @@ async def list_alert_history(limit: int, offset: int = 0, rule_id: Optional[int]
             f"{HISTORY_SELECT} {where_sql} ORDER BY h.triggered_at DESC, h.id DESC LIMIT ? OFFSET ?",
             params + [limit, offset],
         )
-        items = [history_item_from_row(r, pending_drops) for r in cur.fetchall()]
+        items = [history_item_from_row(r) for r in cur.fetchall()]
         return items, total
 
     items, total = await run_db_query(_query)
@@ -108,11 +104,10 @@ async def list_alert_history(limit: int, offset: int = 0, rule_id: Optional[int]
 async def get_alert_history_item(history_id: int) -> Optional[AlertHistoryItem]:
     """One history record, or None when it does not exist."""
     def _query(conn):
-        from app.services.maintenance_service import get_pending_dropped_counts, sweep_maintenance_sessions_if_needed
+        from app.services.maintenance_service import sweep_maintenance_sessions_if_needed
         sweep_maintenance_sessions_if_needed(conn)
-        pending_drops = get_pending_dropped_counts()
         row = conn.execute(f"{HISTORY_SELECT} WHERE h.id = ?", (history_id,)).fetchone()
-        return history_item_from_row(row, pending_drops) if row else None
+        return history_item_from_row(row) if row else None
 
     return await run_db_query(_query)
 

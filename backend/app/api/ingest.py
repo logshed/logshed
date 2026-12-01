@@ -283,7 +283,7 @@ async def ingest_logs(
     Limits: the body may be at most INGEST_MAX_BODY_BYTES (default 5 MiB) and hold at most
     10,000 entries (413 otherwise); message and raw are cut to 64 KB each, and source_ip,
     source_alias and app_name to 255 characters. Each record is stored
-    as one log entry (no multiline merging). Drop rules and maintenance drop_errors sessions apply.
+    as one log entry (no multiline merging). Drop rules apply.
     A request with an entry using a reserved identity (source_ip "docker" or "docker:*", or
     source_ip 127.0.0.1 with source_alias "logshed") is rejected with 422 and nothing is stored.
     Timestamps are ISO 8601 strings or Unix times (seconds, or milliseconds above 1e12, as a
@@ -422,7 +422,7 @@ async def ingest_logs(
         })
 
     # Records are complete entries: they skip the syslog multiline assembler and go straight
-    # through the drop rules, maintenance drop_errors sessions and the non-blocking queue.
+    # through the drop rules and the non-blocking queue.
     accepted = sum(1 for entry in entries if filter_and_enqueue(entry))
 
     return {

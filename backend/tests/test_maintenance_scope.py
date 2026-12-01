@@ -41,8 +41,6 @@ def env(tmp_path: Path, monkeypatch):
     login_rate_limiter.reset()
     reset_crypto_cache()
     ms.update_cached_maintenance_sessions([])
-    with ms._dropped_counters_lock:
-        ms._dropped_counters.clear()
     db_file = tmp_path / "logs.db"
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DB_PATH", str(db_file))
@@ -55,8 +53,6 @@ def env(tmp_path: Path, monkeypatch):
     init_alert_evaluator(db_file)
     yield db_file
     ms.update_cached_maintenance_sessions([])
-    with ms._dropped_counters_lock:
-        ms._dropped_counters.clear()
     pipeline_mod._log_queue = None
     login_rate_limiter.reset()
 
@@ -148,7 +144,7 @@ class TestStatusSilencesAll:
             ms.save_schedules(conn, [MaintenanceSchedule(id="b", name="Patch night", **running)])
             assert ms.get_maintenance_status(conn).silences_all_alerts is True
 
-    def test_drop_errors_schedule_shows_its_mode(self, env):
+    def test_drop_errors_schedule_reports_silence_alerts(self, env):
         now = datetime.datetime.now(datetime.timezone.utc)
         with _connection(env) as conn:
             ms.save_schedules(conn, [MaintenanceSchedule(
@@ -156,44 +152,34 @@ class TestStatusSilencesAll:
                 duration_minutes=60, log_handling="drop_errors", target_app="restic",
             )])
             status = ms.get_maintenance_status(conn)
-        assert status.log_handling == "drop_errors"
-        assert status.schedules[0].log_handling == "drop_errors"
+        assert status.log_handling == "silence_alerts"
+        assert status.schedules[0].log_handling == "silence_alerts"
         assert status.schedules[0].target_app == "restic"
 
 
 class TestScheduleWindowsInTheCache:
-    """A schedule's mode and targets reach the in-memory checks, on time."""
+    """A schedule's targets reach the in-memory checks, on time."""
 
     def _schedule(self, start: datetime.datetime, **fields) -> MaintenanceSchedule:
         return MaintenanceSchedule(
             id="s", name="Backup", recurrence="daily", start_time=start.strftime("%H:%M"), duration_minutes=30, **fields
         )
 
-    def test_running_drop_errors_schedule_drops_its_targets_errors(self, env):
+    def test_running_targeted_schedule_matches_in_targeted_maintenance(self, env):
         with _connection(env) as conn:
-            ms.save_schedules(conn, [self._schedule(_utc(minutes=-5), log_handling="drop_errors", target_app="restic")])
+            ms.save_schedules(conn, [self._schedule(_utc(minutes=-5), target_app="restic")])
             ms.refresh_maintenance_cache(conn)
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "restic", 3) == "schedule:s"
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "restic", 6) is None
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "smartd", 3) is None
-        # A schedule's drops are not counted against any session
-        ms.record_maintenance_drop("schedule:s")
-        assert ms.get_pending_dropped_counts() == {}
-
-    def test_schedule_without_a_target_drops_every_error(self, env):
-        with _connection(env) as conn:
-            ms.save_schedules(conn, [self._schedule(_utc(minutes=-5), log_handling="drop_errors")])
-            ms.refresh_maintenance_cache(conn)
-        assert ms.should_drop_maintenance_error("any", "10.0.0.9", "anything", 2) == "schedule:s"
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "restic") is True
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "smartd") is False
 
     def test_schedule_starting_soon_is_cached_ahead_and_waits_for_its_start(self, env, monkeypatch):
         start = (_utc(minutes=1) + datetime.timedelta(seconds=60)).replace(second=0, microsecond=0)
         with _connection(env) as conn:
-            ms.save_schedules(conn, [self._schedule(start, log_handling="drop_errors", target_app="restic")])
+            ms.save_schedules(conn, [self._schedule(start, target_app="restic")])
             ms.refresh_maintenance_cache(conn)
         (window,) = ms.get_cached_maintenance_sessions()
         assert window["starts_at"] == start.isoformat()
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "restic", 3) is None
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "restic") is False
 
         class _Later(datetime.datetime):
             @classmethod
@@ -201,7 +187,7 @@ class TestScheduleWindowsInTheCache:
                 return start + datetime.timedelta(seconds=1)
 
         monkeypatch.setattr(ms.datetime, "datetime", _Later)
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "restic", 3) == "schedule:s"
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "restic") is True
 
     def test_schedule_far_off_is_not_cached(self, env):
         with _connection(env) as conn:
@@ -308,10 +294,10 @@ class TestEvaluatorWithTargetedMaintenance:
 
 
 class TestWebUiStart:
-    """POST /api/alerts/maintenance starts either mode, with targets."""
+    """POST /api/alerts/maintenance accepts silence_alerts and deprecated drop_errors (applied as silence_alerts)."""
 
     @pytest.mark.asyncio
-    async def test_drop_errors_with_targets_is_stored(self, client, headers, env):
+    async def test_drop_errors_with_targets_is_stored_as_silence_alerts(self, client, headers, env):
         res = await client.post(
             "/api/alerts/maintenance",
             json={"until": _utc(minutes=30).isoformat(), "log_handling": "drop_errors", "target_app": " db ", "target_host": "nas"},
@@ -320,12 +306,12 @@ class TestWebUiStart:
         assert res.status_code == 200, res.text
         body = res.json()
         (session,) = body["sessions"]
-        assert (session["log_handling"], session["target_app"], session["target_host"]) == ("drop_errors", "db", "nas")
+        assert (session["log_handling"], session["target_app"], session["target_host"]) == ("silence_alerts", "db", "nas")
         assert body["silences_all_alerts"] is False
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "db", 3) == session["session_id"]
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "db") is True
 
     @pytest.mark.asyncio
-    async def test_drop_errors_without_a_target_is_allowed_from_the_web_ui(self, client, headers):
+    async def test_drop_errors_without_a_target_is_applied_as_silence_alerts(self, client, headers):
         res = await client.post(
             "/api/alerts/maintenance",
             json={"until": _utc(minutes=30).isoformat(), "log_handling": "drop_errors", "target_app": "  "},
@@ -333,9 +319,9 @@ class TestWebUiStart:
         )
         assert res.status_code == 200
         (session,) = res.json()["sessions"]
+        assert session["log_handling"] == "silence_alerts"
         assert session["target_app"] is None and session["target_host"] is None
         assert res.json()["silences_all_alerts"] is True
-        assert ms.should_drop_maintenance_error("any", "10.0.0.9", "anything", 3) == session["session_id"]
 
     @pytest.mark.asyncio
     async def test_a_start_without_the_new_fields_silences_everything_as_before(self, client, headers):
@@ -375,8 +361,8 @@ class TestScheduleSave:
         )
         assert res.status_code == 200, res.text
         (sched,) = res.json()["schedules"]
-        assert (sched["log_handling"], sched["target_app"], sched["target_host"]) == ("drop_errors", "restic", None)
-        assert ms.should_drop_maintenance_error("nas", "10.0.0.5", "restic", 3) == "schedule:s"
+        assert (sched["log_handling"], sched["target_app"], sched["target_host"]) == ("silence_alerts", "restic", None)
+        assert ms.in_targeted_maintenance("nas", "10.0.0.5", "restic") is True
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("extra", [{"log_handling": "nope"}, {"target_host": "h" * 256}])

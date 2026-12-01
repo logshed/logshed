@@ -261,7 +261,6 @@ def isolated_filters(monkeypatch):
 
     monkeypatch.setattr(drop_filter_mod, "_drop_filter", _FakeDropFilter("\x00never\x00"))
     monkeypatch.setattr(maintenance_service, "_active_maintenance_sessions", [])
-    monkeypatch.setattr(maintenance_service, "_dropped_counters", {})
     return drop_filter_mod, maintenance_service
 
 
@@ -315,11 +314,11 @@ class TestIngestPipelinePath:
         assert pipeline_mod.get_dropped_by_filter_count() == 1
 
     @pytest.mark.asyncio
-    async def test_drop_errors_session_drops_http_errors(self, client, write_token, isolated_filters, monkeypatch):
+    async def test_maintenance_window_does_not_drop_http_errors(self, client, write_token, isolated_filters):
         _, maintenance_service = isolated_filters
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
         maintenance_service.update_cached_maintenance_sessions(
-            [{"session_id": "maint-1", "log_handling": "drop_errors", "expires_at": future, "target_app": "db"}]
+            [{"session_id": "maint-1", "log_handling": "silence_alerts", "expires_at": future, "target_app": "db"}]
         )
 
         resp = await client.post(
@@ -332,9 +331,8 @@ class TestIngestPipelinePath:
             headers={"Authorization": f"Bearer {write_token}"},
         )
         assert resp.status_code == 200
-        assert resp.json()["dropped"] == 1
-        assert [e["message"] for e in _queued_entries()] == ["restarted", "upstream down"]
-        assert maintenance_service.get_pending_dropped_counts() == {"maint-1": 1}
+        assert resp.json()["dropped"] == 0
+        assert [e["message"] for e in _queued_entries()] == ["connection refused", "restarted", "upstream down"]
 
     @pytest.mark.asyncio
     async def test_full_queue_counts_as_dropped_without_blocking(self, client, write_token):

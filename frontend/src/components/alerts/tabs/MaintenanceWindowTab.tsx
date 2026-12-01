@@ -19,7 +19,6 @@ import { controlClass } from '../../common/Field.tsx';
 import { Card } from '../../common/Card.tsx';
 import {
   describeMaintenanceScope,
-  DropEveryErrorConfirm,
   MaintenanceScope,
   MaintenanceScopeFields,
 } from '../MaintenanceScopeFields.tsx';
@@ -31,13 +30,9 @@ export interface MaintenanceWindowTabProps {
   isOnDemandActiveNow: boolean;
   customUntil: string;
   setCustomUntil: (val: string) => void;
-  /** The mode and targets of the next session started here. */
+  /** The targets of the next session started here. */
   scope: MaintenanceScope;
   onScopeChange: (next: MaintenanceScope) => void;
-  /** The end of a session that drops errors from every source, waiting for the confirmation. */
-  pendingUntil?: string | null;
-  onConfirmPending?: () => void;
-  onCancelPending?: () => void;
   availableHosts?: string[];
   availableApps?: string[];
   onClearMaintenance: () => void;
@@ -53,10 +48,6 @@ export interface MaintenanceWindowTabProps {
   appUrl?: string;
 }
 
-/** Whole minutes from now until an ISO time (at least 1). */
-const minutesUntil = (iso: string | null): number =>
-  iso ? Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60000)) : 0;
-
 export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
   maintenance,
   isOnDemandActiveNow,
@@ -64,9 +55,6 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
   setCustomUntil,
   scope,
   onScopeChange,
-  pendingUntil = null,
-  onConfirmPending,
-  onCancelPending,
   availableHosts,
   availableApps,
   onClearMaintenance,
@@ -98,7 +86,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
   const startSnippet = `curl -X POST ${resolvedBaseUrl}/api/v1/maintenance/enable \\
   -H "Authorization: Bearer ls_live_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
-  -d '{"duration_minutes": 45, "reason": "Nightly backup", "log_handling": "drop_errors"}'`;
+  -d '{"duration_minutes": 45, "reason": "Nightly backup"}'`;
 
   const stopSnippet = `curl -X POST ${resolvedBaseUrl}/api/v1/maintenance/disable \\
   -H "Authorization: Bearer ls_live_YOUR_TOKEN" \\
@@ -227,12 +215,8 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                         <span className="font-semibold text-fg min-w-0 wrap-anywhere">
                           {sess.reason || 'On-Demand Session'}
                         </span>
-                        <span className={`shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-medium ${
-                          sess.log_handling === 'drop_errors'
-                            ? 'bg-warning-950/60 border border-warning-800 text-warning-300'
-                            : 'bg-info-950/60 border border-info-800 text-info-300'
-                        }`}>
-                          {sess.log_handling === 'drop_errors' ? 'Filtering Errors' : 'Silencing Alerts'}
+                        <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-medium bg-info-950/60 border border-info-800 text-info-300">
+                          Silencing Alerts
                         </span>
                         {!sess.target_app && !sess.target_host && (
                           <span className="text-[10px] text-fg-muted">All sources</span>
@@ -340,10 +324,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                       <span>
                         Duration: <span className="font-mono text-fg-soft">{sched.duration_minutes} min</span>
                       </span>
-                      <span
-                        className={sched.log_handling === 'drop_errors' && !sched.target_app && !sched.target_host ? 'text-warning-300' : undefined}
-                        data-testid="schedule-scope"
-                      >
+                      <span data-testid="schedule-scope">
                         {describeMaintenanceScope(sched)}
                       </span>
                       {sched.next_run && sched.enabled && !sched.is_active && (
@@ -467,13 +448,6 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
           availableApps={availableApps}
         />
       )}
-
-      <DropEveryErrorConfirm
-        isOpen={pendingUntil !== null}
-        when={`For the next ${minutesUntil(pendingUntil)} minutes`}
-        onCancel={() => onCancelPending?.()}
-        onConfirm={() => onConfirmPending?.()}
-      />
     </div>
   );
 };

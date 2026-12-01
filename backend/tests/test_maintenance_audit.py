@@ -3,7 +3,6 @@ Tests for maintenance window audit history: session lifecycle columns, incident 
 per-session drop counting, input limits, retention pruning, and external/MCP exposure.
 """
 
-import asyncio
 import datetime
 import sqlite3
 import threading
@@ -52,8 +51,6 @@ def reset_test_env(tmp_path: Path, monkeypatch):
     sse_manager.reset()
     _last_used_timestamps.clear()
     ms.update_cached_maintenance_sessions([])
-    with ms._dropped_counters_lock:
-        ms._dropped_counters.clear()
 
     db_file = tmp_path / "logs.db"
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -192,12 +189,12 @@ class TestSessionLifecycle:
 
 
 class TestDropCounting:
-    def test_pipeline_drop_is_counted_per_session(self, db_path: Path):
+    def test_pipeline_keeps_error_logs_during_maintenance(self, db_path: Path):
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
             data = ms.create_maintenance_session(
                 conn, duration_minutes=30, log_handling="drop_errors", target_app="batch"
             )
-            session_id = data["session_id"]
+            assert data["log_handling"] == "silence_alerts"
 
         assembler = KeyedMultilineAssembler()
         for i in range(3):
@@ -206,30 +203,9 @@ class TestDropCounting:
                  "severity": 3, "message": "boom", "raw": "boom"}
             ]
             assembler._flush_stream_internal(f"s{i}")
-        # Non-matching app and non-error severity are kept
-        for key, app, sev in (("k1", "other", 3), ("k2", "batch", 6)):
-            assembler._buffers[key] = [
-                {"source_alias": "h1", "source_ip": "10.0.0.1", "app_name": app,
-                 "severity": sev, "message": "x", "raw": "x"}
-            ]
-            assembler._flush_stream_internal(key)
 
-        assert pipeline_mod.get_dropped_by_filter_count() == 3
-        assert ms.get_pending_dropped_counts() == {session_id: 3}
-
-        with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            assert ms.flush_dropped_counts(conn) == 1
-        assert _session_row(db_path, session_id)["dropped_count"] == 3
-        assert _history_rows(db_path, session_id)[0]["trigger_count"] == 3
-        assert ms.get_pending_dropped_counts() == {}
-
-    def test_termination_persists_pending_counts(self, db_path: Path):
-        with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            data = ms.create_maintenance_session(conn, duration_minutes=30, log_handling="drop_errors")
-            for _ in range(4):
-                ms.record_maintenance_drop(data["session_id"])
-            ms.disable_maintenance_sessions(conn, session_id=data["session_id"])
-        assert _session_row(db_path, data["session_id"])["dropped_count"] == 4
+        assert pipeline_mod.get_dropped_by_filter_count() == 0
+        assert pipeline_mod.get_queue().qsize() == 3
 
 
 class TestLimits:
@@ -311,7 +287,7 @@ class TestLimits:
             duration_minutes=1440, reason="r" * 255, log_handling="drop_errors", target_app="a" * 255
         )
         assert res["duration_minutes"] == 1440
-        assert res["log_handling"] == "drop_errors"
+        assert res["log_handling"] == "silence_alerts"
 
 
 class TestRetention:
@@ -354,19 +330,17 @@ class TestExposure:
             headers=api_token_headers,
         )
         session_id = res.json()["session_id"]
-        ms.record_maintenance_drop(session_id)
 
         res = await client.get("/api/v1/alerts/history", headers=api_token_headers)
         assert res.status_code == 200
         item = next(i for i in res.json() if i["maintenance_session_id"] == session_id)
         assert item["rule_name"] == "Maintenance Window"
         assert item["maintenance_trigger"] == "API - Deploy Bot"
-        assert item["maintenance_type"] == "drop_errors"
+        assert item["maintenance_type"] == "silence_alerts"
         assert item["maintenance_target_app"] == "batch"
         assert item["maintenance_target_host"] == "node-1"
         assert item["maintenance_ended_at"] is None
-        # Unflushed in-memory drops are included in the displayed count
-        assert item["maintenance_dropped_count"] == 1
+        assert item["maintenance_dropped_count"] == 0
 
         await client.post(
             "/api/v1/maintenance/disable", json={"session_id": session_id}, headers=api_token_headers
@@ -375,7 +349,7 @@ class TestExposure:
         item = next(i for i in res.json() if i["maintenance_session_id"] == session_id)
         assert item["maintenance_end_reason"] == "terminated"
         assert item["maintenance_ended_at"] is not None
-        assert item["maintenance_dropped_count"] == 1
+        assert item["maintenance_dropped_count"] == 0
 
     @pytest.mark.asyncio
     async def test_stopping_ui_session_ends_maintenance(self, client: AsyncClient, auth_headers: dict):
@@ -459,7 +433,6 @@ class TestExposure:
             data = ms.create_maintenance_session(conn, duration_minutes=30)
             conn.execute("DELETE FROM alert_history WHERE maintenance_session_id = ?", (data["session_id"],))
             conn.commit()
-            ms.record_maintenance_drop(data["session_id"])
             ms.disable_maintenance_sessions(conn, session_id=data["session_id"])
         assert _session_row(db_path, data["session_id"])["end_reason"] == "terminated"
 
@@ -468,7 +441,7 @@ class TestExposure:
         self, client: AsyncClient, auth_headers: dict, db_path: Path
     ):
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            running = ms.create_maintenance_session(conn, duration_minutes=30, log_handling="drop_errors")
+            running = ms.create_maintenance_session(conn, duration_minutes=30)
             ended = ms.create_maintenance_session(conn, duration_minutes=30)
             ms.disable_maintenance_sessions(conn, session_id=ended["session_id"])
             conn.execute(
@@ -484,12 +457,10 @@ class TestExposure:
             remaining = conn.execute("SELECT maintenance_session_id FROM alert_history").fetchall()
         assert [r["maintenance_session_id"] for r in remaining] == [running["session_id"]]
 
-        # The running window still has an audit row to update when it ends
-        for _ in range(3):
-            ms.record_maintenance_drop(running["session_id"])
+        # The running window still has an audit row when it ends
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
             ms.disable_maintenance_sessions(conn, session_id=running["session_id"])
-        assert _history_rows(db_path, running["session_id"])[0]["trigger_count"] == 3
+        assert len(_history_rows(db_path, running["session_id"])) == 1
 
     @pytest.mark.asyncio
     async def test_maintenance_rows_excluded_from_alert_state(
@@ -533,10 +504,9 @@ class TestReadOnlyStatus:
 
     def test_status_performs_no_writes(self, db_path: Path):
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            live = ms.create_maintenance_session(conn, duration_minutes=30, log_handling="drop_errors")
+            live = ms.create_maintenance_session(conn, duration_minutes=30)
             stale = ms.create_maintenance_session(conn, duration_minutes=30)
         _set_expires(db_path, stale["session_id"], -5)
-        ms.record_maintenance_drop(live["session_id"])
 
         conn = get_connection(db_path)
         try:
@@ -547,14 +517,13 @@ class TestReadOnlyStatus:
 
         assert status.active is True
         assert [s.session_id for s in status.sessions] == [live["session_id"]]
-        assert status.log_handling == "drop_errors"
-        # Sweeping and flushing are left to the worker and to create/disable calls
+        assert status.log_handling == "silence_alerts"
+        # Sweeping is left to the worker and to create/disable calls
         assert _session_row(db_path, stale["session_id"])["is_active"] == 1
-        assert ms.get_pending_dropped_counts() == {live["session_id"]: 1}
 
     def test_expired_session_reported_inactive_before_sweep(self, db_path: Path):
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            data = ms.create_maintenance_session(conn, duration_minutes=30, log_handling="drop_errors")
+            data = ms.create_maintenance_session(conn, duration_minutes=30)
         _set_expires(db_path, data["session_id"], -1)
 
         conn = get_connection(db_path)
@@ -581,53 +550,20 @@ class TestReadOnlyStatus:
             conn.close()
 
     @pytest.mark.asyncio
-    async def test_history_shows_flushed_counts_and_expiry(
+    async def test_history_shows_expiry(
         self, client: AsyncClient, auth_headers: dict, db_path: Path
     ):
         with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            live = ms.create_maintenance_session(conn, duration_minutes=30, log_handling="drop_errors")
+            live = ms.create_maintenance_session(conn, duration_minutes=30)
             expired = ms.create_maintenance_session(conn, duration_minutes=30)
         planned_end = _set_expires(db_path, expired["session_id"], -2)
-        for _ in range(2):
-            ms.record_maintenance_drop(live["session_id"])
 
         res = await client.get("/api/alerts/history", headers=auth_headers)
         assert res.status_code == 200
         items = {i["maintenance_session_id"]: i for i in res.json()["items"]}
-        assert items[live["session_id"]]["maintenance_dropped_count"] == 2
+        assert items[live["session_id"]]["maintenance_ended_at"] is None
         assert items[expired["session_id"]]["maintenance_end_reason"] == "expired"
         assert items[expired["session_id"]]["maintenance_ended_at"] == planned_end
-
-        # Pending counts were written through, not only added for display
-        assert ms.get_pending_dropped_counts() == {}
-        assert _session_row(db_path, live["session_id"])["dropped_count"] == 2
-        assert _history_rows(db_path, live["session_id"])[0]["trigger_count"] == 2
-
-
-class TestShutdownFlush:
-    """Drop counts recorded since the last sweep survive a shutdown."""
-
-    @pytest.mark.asyncio
-    async def test_shutdown_flushes_pending_drop_counts(self, db_path: Path, monkeypatch):
-        import app.main as main_mod
-
-        async def _idle_sweep_worker(_db_path) -> None:
-            await asyncio.Event().wait()
-
-        # Keep the 30s sweep worker out of the way so only the shutdown sequence can flush
-        monkeypatch.setattr(main_mod, "_maintenance_sweep_worker", _idle_sweep_worker)
-        with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            data = ms.create_maintenance_session(
-                conn, duration_minutes=30, log_handling="drop_errors", target_app="batch"
-            )
-
-        async with main_mod.lifespan(create_app()):
-            for _ in range(5):
-                ms.record_maintenance_drop(data["session_id"])
-
-        assert ms.get_pending_dropped_counts() == {}
-        assert _session_row(db_path, data["session_id"])["dropped_count"] == 5
-        assert _history_rows(db_path, data["session_id"])[0]["trigger_count"] == 5
 
 
 class TestAtomicCap:

@@ -22,7 +22,7 @@ from app.core.sse import sse_manager
 from app.main import create_app
 from app.services.drop_filter import init_drop_filter
 from app.services.alert_evaluator import init_alert_evaluator
-from app.services.maintenance_service import should_drop_maintenance_error
+from app.services.maintenance_service import in_targeted_maintenance
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +116,7 @@ class TestExternalMaintenanceApi:
         assert session_id is not None
         assert enable_data["active"] is True
         assert enable_data["duration_minutes"] == 30
-        assert enable_data["log_handling"] == "drop_errors"
+        assert enable_data["log_handling"] == "silence_alerts"
         assert enable_data["target_app"] == "postgres"
 
         # 3. Status reflects active session
@@ -125,7 +125,7 @@ class TestExternalMaintenanceApi:
         status_data = res_status2.json()
         assert status_data["active"] is True
         assert status_data["active_sessions_count"] == 1
-        assert status_data["log_handling"] == "drop_errors"
+        assert status_data["log_handling"] == "silence_alerts"
         assert len(status_data["sessions"]) == 1
         assert status_data["sessions"][0]["session_id"] == session_id
 
@@ -232,10 +232,10 @@ class TestExternalMaintenanceApi:
             assert res.json()["terminated_sessions"] == expected
 
     @pytest.mark.asyncio
-    async def test_in_memory_error_drop_filter(
+    async def test_in_memory_targeted_maintenance_check(
         self, client: AsyncClient, api_token_headers: dict, tmp_path: Path
     ):
-        # Enable session with drop_errors scoped to app 'backup-runner'
+        # Enable session with deprecated drop_errors scoped to app 'backup-runner'
         res = await client.post(
             "/api/v1/maintenance/enable",
             json={
@@ -247,29 +247,16 @@ class TestExternalMaintenanceApi:
             headers=api_token_headers,
         )
         assert res.status_code == 200
-        session_id = res.json()["session_id"]
+        assert res.json()["log_handling"] == "silence_alerts"
 
-        # Fast in-memory check without database lookup
-        # Error from backup-runner (severity 3 = ERROR) should be dropped
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "backup-runner", 3) == session_id
-
-        # Critical error from backup-runner (severity 2 = CRITICAL) should be dropped
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "backup-runner", 2) == session_id
-
-        # Error from postgres (different app) should NOT be dropped
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "postgres", 3) is None
-
-        # Informational log from backup-runner (severity 6 = INFO) should NOT be dropped
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "backup-runner", 6) is None
-
-        # Case-insensitive match for backup-runner
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "Backup-Runner", 3) == session_id
+        # Fast in-memory check without database lookup: backup-runner is in targeted maintenance
+        assert in_targeted_maintenance("compute-01", "192.168.1.10", "backup-runner") is True
+        assert in_targeted_maintenance("compute-01", "192.168.1.10", "Backup-Runner") is True
+        assert in_targeted_maintenance("compute-01", "192.168.1.10", "postgres") is False
 
         # Clear session
         await client.post("/api/v1/maintenance/disable", json={}, headers=api_token_headers)
-
-        # After clearing, error from backup-runner is no longer dropped
-        assert should_drop_maintenance_error("compute-01", "192.168.1.10", "backup-runner", 3) is None
+        assert in_targeted_maintenance("compute-01", "192.168.1.10", "backup-runner") is False
 
     @pytest.mark.asyncio
     async def test_invalid_log_handling_rejected(

@@ -528,9 +528,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           setCustomUntil={maint.setCustomUntil}
           scope={maint.scope}
           onScopeChange={maint.setScope}
-          pendingUntil={maint.pendingUntil}
-          onConfirmPending={maint.confirmPendingWindow}
-          onCancelPending={maint.cancelPendingWindow}
           availableHosts={availableHosts}
           availableApps={availableApps}
           onClearMaintenance={() => setIsClearMaintenanceModalOpen(true)}

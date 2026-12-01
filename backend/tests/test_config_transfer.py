@@ -258,7 +258,7 @@ class TestMoveToAnotherServer:
         stored = {r[0]: r[1] for r in _rows(db_b, "SELECT key, value FROM system_settings")}
         assert decrypt_value(stored["ai_api_key_anthropic"]) == AI_KEY
         schedules = json.loads(stored["maintenance_schedules"])
-        assert [(s["name"], s["log_handling"], s["target_host"]) for s in schedules] == [("Nightly backup", "drop_errors", "nas")]
+        assert [(s["name"], s["log_handling"], s["target_host"]) for s in schedules] == [("Nightly backup", "silence_alerts", "nas")]
 
         # The moved token signs in on the new server
         res = await client.get("/api/v1/logs?limit=1", headers={"Authorization": f"Bearer {raw_token}"})

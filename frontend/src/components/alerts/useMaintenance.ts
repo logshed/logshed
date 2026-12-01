@@ -8,7 +8,7 @@ import {
   extendMaintenanceSession,
 } from '../../api/alerts.ts';
 import { formatMaintenanceTime, fromLocalDatetimeInputString } from '../../utils/formatters.ts';
-import { dropsEveryError, EMPTY_MAINTENANCE_SCOPE, MaintenanceScope } from './MaintenanceScopeFields.tsx';
+import { EMPTY_MAINTENANCE_SCOPE, MaintenanceScope } from './MaintenanceScopeFields.tsx';
 
 // The longest delay setTimeout honours (2^31-1 ms, about 24.8 days)
 const MAX_TIMEOUT_MS = 2147483647;
@@ -31,7 +31,7 @@ export interface ScheduleFields {
 const targetOrNull = (value: string): string | null => value.trim() || null;
 
 const scheduleScope = (scope: MaintenanceScope) => ({
-  log_handling: scope.logHandling,
+  log_handling: 'silence_alerts' as const,
   target_app: targetOrNull(scope.targetApp),
   target_host: targetOrNull(scope.targetHost),
 });
@@ -74,10 +74,8 @@ export function useMaintenance({
 }) {
   const [maintenance, setMaintenance] = useState<MaintenanceWindowResponse>(NO_MAINTENANCE);
   const [customUntil, setCustomUntil] = useState<string>('');
-  // The mode and targets of the next session started here
+  // The targets of the next session started here
   const [scope, setScope] = useState<MaintenanceScope>(EMPTY_MAINTENANCE_SCOPE);
-  // The end of a session that drops errors from every source, waiting for its confirmation
-  const [pendingUntil, setPendingUntil] = useState<string | null>(null);
 
   const refreshMaintenance = () => {
     fetchMaintenanceWindow().then(setMaintenance).catch(() => {});
@@ -125,16 +123,11 @@ export function useMaintenance({
     maintenance.on_demand_until || (maintenance.sessions && maintenance.sessions.length > 0)
   );
 
-  const setWindow = async (untilIso: string, confirmed = false) => {
-    if (dropsEveryError(scope) && !confirmed) {
-      setPendingUntil(untilIso);
-      return;
-    }
+  const setWindow = async (untilIso: string) => {
     try {
       const res = await setMaintenanceWindow(untilIso, scheduleScope(scope));
       setMaintenance(res);
       setCustomUntil('');
-      // The next session starts from the default again, so errors are never dropped by accident
       setScope(EMPTY_MAINTENANCE_SCOPE);
       announce(res);
       onHistoryChanged();
@@ -149,14 +142,6 @@ export function useMaintenance({
       });
     }
   };
-
-  const confirmPendingWindow = async () => {
-    const untilIso = pendingUntil;
-    setPendingUntil(null);
-    if (untilIso) await setWindow(untilIso, true);
-  };
-
-  const cancelPendingWindow = () => setPendingUntil(null);
 
   const clearAllSessions = async () => {
     try {
@@ -344,9 +329,6 @@ export function useMaintenance({
     setCustomUntil,
     scope,
     setScope,
-    pendingUntil,
-    confirmPendingWindow,
-    cancelPendingWindow,
     isMaintenanceActiveNow,
     isOnDemandActiveNow,
     setPreset,

@@ -5,7 +5,6 @@ import type { MaintenanceSchedule, MaintenanceWindowResponse } from '../types.ts
 import { copyToClipboard } from '../utils/clipboard.ts';
 import { EMPTY_MAINTENANCE_SCOPE } from '../components/alerts/MaintenanceScopeFields.tsx';
 import { ScheduleEditorModal } from '../components/alerts/ScheduleEditorModal.tsx';
-import { chooseOption } from './selectDropdownHelpers.ts';
 import { makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 
 vi.mock('../api/settings.ts', () => ({
@@ -40,7 +39,7 @@ const MAINTENANCE: MaintenanceWindowResponse = makeMaintenanceWindowResponse({
   silences_all_alerts: true,
   schedules: SCHEDULES,
   sessions: [
-    { session_id: 'aaaa1111bbbb', reason: 'Nightly backup', log_handling: 'drop_errors', target_app: 'restic',
+    { session_id: 'aaaa1111bbbb', reason: 'Nightly backup', log_handling: 'silence_alerts', target_app: 'restic',
       target_host: 'nas01', initiated_by: 'api', expires_at: '2026-11-02T12:00:00Z' },
     makeMaintenanceSessionDetail({ session_id: 'cccc2222dddd', reason: null, log_handling: 'silence_alerts', initiated_by: 'ui',
       expires_at: '2026-11-02T11:00:00Z' }),
@@ -59,8 +58,6 @@ function renderTab(overrides: Partial<React.ComponentProps<typeof MaintenanceWin
     onDeleteSchedule: vi.fn(),
     onDisableSession: vi.fn(),
     onScopeChange: vi.fn(),
-    onConfirmPending: vi.fn(),
-    onCancelPending: vi.fn(),
   };
   render(
     <MaintenanceWindowTab
@@ -92,12 +89,11 @@ describe('formatScheduleRecurrence', () => {
 describe('MaintenanceWindowTab', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('lists active sessions with their mode, scope and actions', () => {
+  it('lists active sessions with their scope and actions', () => {
     const handlers = renderTab();
 
     expect(screen.getByText('Active Concurrent Sessions (2)')).toBeInTheDocument();
-    expect(screen.getByText('Filtering Errors')).toBeInTheDocument();
-    expect(screen.getByText('Silencing Alerts')).toBeInTheDocument();
+    expect(screen.getAllByText('Silencing Alerts')).toHaveLength(2);
     expect(screen.getByText('App: restic')).toBeInTheDocument();
     expect(screen.getByText('Host: nas01')).toBeInTheDocument();
     expect(screen.getByText('On-Demand Session')).toBeInTheDocument();
@@ -231,11 +227,10 @@ describe('MaintenanceWindowTab API snippets', () => {
   });
 });
 
-describe('MaintenanceWindowTab mode and targets', () => {
-  it('changes the mode and targets of the next session', () => {
+describe('MaintenanceWindowTab targets', () => {
+  it('changes the targets of the next session', () => {
     const handlers = renderTab({ availableHosts: ['nas01'], availableApps: ['restic'] });
-    chooseOption(screen.getByLabelText('Mode'), 'Silence alerts and drop error logs');
-    expect(handlers.onScopeChange).toHaveBeenLastCalledWith({ ...EMPTY_MAINTENANCE_SCOPE, logHandling: 'drop_errors' });
+    expect(screen.queryByLabelText('Mode')).toBeNull();
     // Picked from the list: the list closes
     fireEvent.click(screen.getByRole('button', { name: /^Host \(Optional\)/ }));
     fireEvent.click(screen.getByRole('button', { name: /^nas01/, pressed: false }));
@@ -277,44 +272,22 @@ describe('MaintenanceWindowTab mode and targets', () => {
   });
 
   it('says a target only holds back its own alerts', () => {
-    renderTab({ scope: { logHandling: 'drop_errors', targetHost: 'nas01', targetApp: '' } });
+    renderTab({ scope: { targetHost: 'nas01', targetApp: '' } });
     expect(screen.getByTestId('on-demand-scope-help')).toHaveTextContent('count towards no alert rule');
-    expect(screen.getByTestId('on-demand-scope-help')).toHaveTextContent('Its error logs are discarded.');
   });
 
-  it('asks before a session drops error logs from every source', () => {
-    const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    const handlers = renderTab({ pendingUntil: until });
-    const dialog = screen.getByTestId('drop-every-error-confirm');
-    expect(screen.getByRole('heading', { name: 'Drop error logs from every source?' })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(
-      'For the next 60 minutes, error, critical, alert and emergency logs from every host and app are discarded. ' +
-        'They are not stored, not shown in the Console and not counted by alert rules, and cannot be recovered. Other logs are kept.'
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Drop errors from every source' }));
-    expect(handlers.onConfirmPending).toHaveBeenCalled();
-  });
-
-  it('cancels the pending session', () => {
-    const handlers = renderTab({ pendingUntil: new Date(Date.now() + 600000).toISOString() });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(handlers.onCancelPending).toHaveBeenCalled();
-  });
-
-  it('shows each schedule\'s scope, and marks one that drops errors from every source', () => {
+  it('shows each schedule\'s scope', () => {
     renderTab({
       maintenance: {
         ...MAINTENANCE,
         schedules: [
-          schedule({ id: 'a', name: 'Backup', log_handling: 'drop_errors', target_app: 'restic' }),
-          schedule({ id: 'b', name: 'Patch night', log_handling: 'drop_errors' }),
-          schedule({ id: 'c', name: 'Old one' }),
+          schedule({ id: 'a', name: 'Backup', log_handling: 'silence_alerts', target_app: 'restic' }),
+          schedule({ id: 'b', name: 'Old one' }),
         ],
       },
     });
     const scopes = screen.getAllByTestId('schedule-scope').map((el) => el.textContent);
-    expect(scopes).toEqual(['Drops errors from app restic', 'Drops errors from every source', 'Silences every alert']);
-    expect(screen.getAllByTestId('schedule-scope')[1].className).toContain('text-warning-300');
+    expect(scopes).toEqual(['Silences app restic', 'Silences every alert']);
   });
 
   it('says only the targets are held back when no running window covers every source', () => {
@@ -333,16 +306,16 @@ describe('MaintenanceWindowTab mode and targets', () => {
   });
 });
 
-describe('ScheduleEditorModal mode and targets', () => {
+describe('ScheduleEditorModal targets', () => {
   const fill = () => {
     fireEvent.change(screen.getByLabelText('Schedule Name'), { target: { value: 'Backup' } });
   };
 
-  it('saves the mode and targets with the schedule', async () => {
+  it('saves the targets with the schedule', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     render(<ScheduleEditorModal scheduleToEdit={null} onClose={vi.fn()} onSave={onSave} />);
     fill();
-    chooseOption(screen.getByLabelText('Mode'), 'Silence alerts and drop error logs');
+    expect(screen.queryByLabelText('Mode')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^App \(Optional\)/ }));
     const search = screen.getByPlaceholderText('Search or add app...');
     fireEvent.change(search, { target: { value: 'restic' } });
@@ -351,39 +324,21 @@ describe('ScheduleEditorModal mode and targets', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create Schedule' }));
     });
     expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: { logHandling: 'drop_errors', targetHost: '', targetApp: 'restic' } }),
+      expect.objectContaining({ scope: { targetHost: '', targetApp: 'restic' } }),
       null
     );
   });
 
-  it('asks before saving a schedule that drops errors from every source', async () => {
-    const onSave = vi.fn().mockResolvedValue(true);
-    render(<ScheduleEditorModal scheduleToEdit={null} onClose={vi.fn()} onSave={onSave} />);
-    fill();
-    chooseOption(screen.getByLabelText('Mode'), 'Silence alerts and drop error logs');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create Schedule' }));
-    });
-    expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByTestId('drop-every-error-confirm')).toHaveTextContent(
-      'Each time this schedule runs (Weekly on Sunday at 02:00), for 60 minutes, error, critical, alert and emergency logs'
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Drop errors from every source' }));
-    });
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ scope: { logHandling: 'drop_errors', targetHost: '', targetApp: '' } }), null);
-  });
-
-  it('opens a schedule with the mode and targets it has', () => {
+  it('opens a schedule with the targets it has', () => {
     render(
       <ScheduleEditorModal
-        scheduleToEdit={schedule({ name: 'Backup', log_handling: 'drop_errors', target_host: 'nas01' })}
+        scheduleToEdit={schedule({ name: 'Backup', log_handling: 'silence_alerts', target_host: 'nas01' })}
         onClose={vi.fn()}
         onSave={vi.fn()}
       />
     );
     expect(screen.getByRole('button', { name: /^Host \(Optional\) nas01/ })).toBeInTheDocument();
-    expect(screen.getByTestId('schedule-scope-help')).toHaveTextContent('Its error logs are discarded.');
+    expect(screen.getByTestId('schedule-scope-help')).toHaveTextContent('count towards no alert rule');
   });
 });
 

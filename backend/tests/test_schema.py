@@ -1725,3 +1725,76 @@ def test_the_docker_variables_fill_host_one_on_a_new_database_only(tmp_path: Pat
         ).fetchone()[0]
     assert tuple(row) == (0, "nas-docker", "cadvisor")
     assert copies == 0
+
+
+class TestV5MaintenanceDropErrorsMigration:
+    """Migration v5 rewrites active drop_errors sessions and schedules to silence_alerts."""
+
+    @staticmethod
+    def _v4_db(path: Path, monkeypatch) -> None:
+        from app.core import migrations as m
+
+        monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 4])
+        m.run_migrations(path)
+
+    def test_rewrites_active_sessions_and_schedules_keeping_ended_rows_and_dropped_count(
+        self, tmp_path: Path, monkeypatch
+    ):
+        import json
+
+        p = tmp_path / "maint.db"
+        self._v4_db(p, monkeypatch)
+        with open_db(p) as conn:
+            conn.execute(
+                "INSERT INTO maintenance_sessions "
+                "(session_id, initiated_by, reason, log_handling, target_app, created_at, expires_at, is_active, dropped_count) "
+                "VALUES ('active-1', 'web_ui', 'Backup', 'drop_errors', 'restic', '2026-12-01T00:00:00Z', '2099-01-01T00:00:00Z', 1, 0)"
+            )
+            conn.execute(
+                "INSERT INTO maintenance_sessions "
+                "(session_id, initiated_by, reason, log_handling, target_app, created_at, expires_at, is_active, dropped_count) "
+                "VALUES ('ended-1', 'web_ui', 'Old', 'drop_errors', 'restic', '2026-11-01T00:00:00Z', '2026-11-01T01:00:00Z', 0, 7)"
+            )
+            schedules = [
+                {"id": "s1", "name": "Nightly", "enabled": True, "recurrence": "daily", "start_time": "02:00",
+                 "duration_minutes": 30, "log_handling": "drop_errors", "target_app": "restic"},
+                {"id": "s2", "name": "Weekly", "enabled": True, "recurrence": "weekly", "start_time": "03:00",
+                 "duration_minutes": 60, "log_handling": "silence_alerts"},
+            ]
+            conn.execute(
+                "INSERT INTO system_settings (key, value, updated_at, is_encrypted) "
+                "VALUES ('maintenance_schedules', ?, '2026-12-01T00:00:00Z', 0)",
+                (json.dumps(schedules),),
+            )
+            conn.commit()
+
+        monkeypatch.undo()
+        run_migrations(p, backup=False)
+
+        with open_db(p) as conn:
+            rows = {
+                r[0]: (r[1], r[2])
+                for r in conn.execute("SELECT session_id, log_handling, dropped_count FROM maintenance_sessions").fetchall()
+            }
+            sched_raw = conn.execute(
+                "SELECT value FROM system_settings WHERE key = 'maintenance_schedules'"
+            ).fetchone()[0]
+        assert rows["active-1"] == ("silence_alerts", 0)
+        assert rows["ended-1"] == ("drop_errors", 7)
+        saved_schedules = json.loads(sched_raw)
+        assert [s["log_handling"] for s in saved_schedules] == ["silence_alerts", "silence_alerts"]
+
+    def test_damaged_maintenance_schedules_json_does_not_fail_migration(self, tmp_path: Path, monkeypatch):
+        p = tmp_path / "bad-sched.db"
+        self._v4_db(p, monkeypatch)
+        with open_db(p) as conn:
+            conn.execute(
+                "INSERT INTO system_settings (key, value, updated_at, is_encrypted) "
+                "VALUES ('maintenance_schedules', '{not-json', '2026-12-01T00:00:00Z', 0)"
+            )
+            conn.commit()
+
+        monkeypatch.undo()
+        run_migrations(p, backup=False)
+        with open_db(p) as conn:
+            assert get_user_version(conn) == 5

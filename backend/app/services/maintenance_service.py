@@ -219,6 +219,8 @@ def load_schedules(conn: sqlite3.Connection) -> list[MaintenanceSchedule]:
                 # Ensure valid id
                 if "id" not in item or not item["id"]:
                     item["id"] = f"sched_{uuid.uuid4().hex[:8]}"
+                if item.get("log_handling") == "drop_errors":
+                    item = {**item, "log_handling": "silence_alerts"}
                 schedules.append(MaintenanceSchedule(**item))
         return schedules
     except Exception as exc:
@@ -239,7 +241,7 @@ def save_schedules(conn: sqlite3.Connection, schedules: list[MaintenanceSchedule
 _active_maintenance_sessions: list[dict[str, Any]] = []
 _active_sessions_lock = threading.Lock()
 
-# Cached windows of schedules have ids that begin with this; their drops are not counted
+# Cached windows of schedules have ids that begin with this
 SCHEDULE_WINDOW_PREFIX = "schedule:"
 # The sweep refreshes the cache every 30 s, so a schedule window starting within this is cached
 # ahead with its start time, and starts on time
@@ -248,66 +250,9 @@ SCHEDULE_LOOKAHEAD = datetime.timedelta(seconds=120)
 MAX_ACTIVE_MAINTENANCE_SESSIONS = 20
 MAINTENANCE_HISTORY_RULE_NAME = "Maintenance Window"
 
-# Per-session drop counters incremented on the ingestion hot path (no SQLite access)
-# and flushed to maintenance_sessions.dropped_count by flush_dropped_counts().
-_dropped_counters: dict[str, int] = {}
-_dropped_counters_lock = threading.Lock()
-
 
 class MaintenanceSessionLimitError(Exception):
     """Raised when the concurrent active maintenance session cap is reached."""
-
-
-def record_maintenance_drop(session_id: str) -> None:
-    """Increment the in-memory dropped-log counter for a maintenance session (not for a schedule's window)."""
-    if session_id.startswith(SCHEDULE_WINDOW_PREFIX):
-        return
-    with _dropped_counters_lock:
-        _dropped_counters[session_id] = _dropped_counters.get(session_id, 0) + 1
-
-
-def get_pending_dropped_counts() -> dict[str, int]:
-    """Return a copy of drop counts not yet flushed to SQLite."""
-    with _dropped_counters_lock:
-        return dict(_dropped_counters)
-
-
-def flush_dropped_counts(conn: sqlite3.Connection) -> int:
-    """
-    Persist pending per-session drop counters into maintenance_sessions.dropped_count
-    and mirror the running total onto the linked alert_history row.
-    Returns the number of sessions updated. Counts are restored on failure.
-    """
-    with _dropped_counters_lock:
-        pending = dict(_dropped_counters)
-        _dropped_counters.clear()
-    if not pending:
-        return 0
-
-    try:
-        for session_id, count in pending.items():
-            conn.execute(
-                "UPDATE maintenance_sessions SET dropped_count = dropped_count + ? WHERE session_id = ?",
-                (count, session_id),
-            )
-            conn.execute(
-                """
-                UPDATE alert_history
-                SET trigger_count = (
-                    SELECT dropped_count FROM maintenance_sessions WHERE session_id = ?
-                )
-                WHERE maintenance_session_id = ?
-                """,
-                (session_id, session_id),
-            )
-        conn.commit()
-    except sqlite3.Error:
-        conn.rollback()
-        with _dropped_counters_lock:
-            for session_id, count in pending.items():
-                _dropped_counters[session_id] = _dropped_counters.get(session_id, 0) + count
-        raise
-    return len(pending)
 
 
 def get_cached_maintenance_sessions() -> list[dict[str, Any]]:
@@ -424,7 +369,6 @@ def in_targeted_maintenance(
 
 def _sweep_expired_sessions(conn: sqlite3.Connection, now_iso: str) -> None:
     """Mark sessions past their planned end as expired, recording the planned end as ended_at."""
-    flush_dropped_counts(conn)
     conn.execute(
         """
         UPDATE maintenance_sessions
@@ -455,7 +399,7 @@ def _load_active_sessions(conn: sqlite3.Connection, now_iso: str) -> list[dict[s
             "token_id": r["token_id"],
             "initiated_by": r["initiated_by"],
             "reason": r["reason"],
-            "log_handling": r["log_handling"] or "silence_alerts",
+            "log_handling": "silence_alerts",
             "target_app": r["target_app"],
             "target_host": r["target_host"],
             "created_at": r["created_at"],
@@ -467,46 +411,15 @@ def _load_active_sessions(conn: sqlite3.Connection, now_iso: str) -> list[dict[s
 
 def refresh_maintenance_cache(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """
-    Sweep expired sessions, flush drop counters, then reload the active sessions from SQLite
-    into the in-memory cache. This writes, so it belongs to the sweep worker and to the
-    create and disable paths, never to status reads.
+    Sweep expired sessions, then reload the active sessions from SQLite into the in-memory cache.
+    This writes, so it belongs to the sweep worker and to the create and disable paths, never to
+    status reads.
     """
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     _sweep_expired_sessions(conn, now_iso)
     windows = _load_cached_windows(conn, now_iso)
     update_cached_maintenance_sessions(windows)
     return windows
-
-
-def should_drop_maintenance_error(
-    source_alias: Optional[str],
-    source_ip: Optional[str],
-    app_name: Optional[str],
-    severity: Optional[int],
-) -> Optional[str]:
-    """
-    Fast in-memory evaluation for error log dropping during maintenance windows.
-    Zero SQLite lookups per log line.
-    Drops if severity <= 3 (Emergency, Alert, Critical, Error) and matches active session filters.
-    Returns the matching session_id (so the caller can count the drop), or None to keep the log.
-    """
-    if severity is None or severity > 3:
-        return None
-
-    with _active_sessions_lock:
-        active_sessions = _active_maintenance_sessions
-
-    if not active_sessions:
-        return None
-
-    now_epoch = datetime.datetime.now(datetime.timezone.utc).timestamp()
-    for window in active_sessions:
-        if window.get("log_handling") != "drop_errors" or not _window_running(window, now_epoch):
-            continue
-        if _window_targets(window, source_alias, source_ip, app_name):
-            return window.get("session_id")
-
-    return None
 
 
 def create_maintenance_session(
@@ -541,7 +454,10 @@ def create_maintenance_session(
     session_id = str(uuid.uuid4())
     expires_iso = expires_dt.isoformat()
 
-    # Close out expired sessions (and flush their drop counts) before counting
+    # Deprecated drop_errors is always applied as silence_alerts
+    effective_log_handling = "silence_alerts"
+
+    # Close out expired sessions before counting
     _sweep_expired_sessions(conn, now_iso)
 
     if conn.in_transaction:
@@ -569,7 +485,7 @@ def create_maintenance_session(
                 token_id,
                 initiated_by,
                 reason,
-                log_handling,
+                effective_log_handling,
                 target_app,
                 target_host,
                 now_iso,
@@ -596,7 +512,7 @@ def create_maintenance_session(
         "until": expires_iso,
         "duration_minutes": computed_duration,
         "reason": reason,
-        "log_handling": log_handling,
+        "log_handling": effective_log_handling,
         "target_app": target_app,
         "target_host": target_host,
         "initiated_by": initiated_by,
@@ -721,7 +637,6 @@ def get_maintenance_status(conn: sqlite3.Connection) -> MaintenanceWindowRespons
     active_schedule_name: Optional[str] = None
     # A window without a target silences every alert notification; one with a target only its target's logs
     silences_all = on_demand_active
-    has_drop_errors = False
 
     for sched in schedules:
         sched_active, sched_end_dt, next_start_dt = evaluate_schedule(sched, now_local)
@@ -734,8 +649,6 @@ def get_maintenance_status(conn: sqlite3.Connection) -> MaintenanceWindowRespons
             scheduled_active = True
             if not (sched.target_app or sched.target_host):
                 silences_all = True
-            if sched.log_handling == "drop_errors":
-                has_drop_errors = True
             # Compare as UTC instants: datetimes sharing one tzinfo compare by wall clock
             sched_end_utc = sched_end_dt.astimezone(datetime.timezone.utc)
             if active_schedule_end_dt is None or sched_end_utc > active_schedule_end_dt:
@@ -755,15 +668,13 @@ def get_maintenance_status(conn: sqlite3.Connection) -> MaintenanceWindowRespons
         exp_dt = parse_iso_to_utc_datetime(s["expires_at"])
         if exp_dt and exp_dt > now_utc:
             all_end_times.append(exp_dt)
-            if s.get("log_handling") == "drop_errors":
-                has_drop_errors = True
             if not (s.get("target_app") or s.get("target_host")):
                 silences_all = True
             session_details.append(
                 MaintenanceSessionDetail(
                     session_id=s["session_id"],
                     reason=s.get("reason"),
-                    log_handling=s.get("log_handling", "silence_alerts"),
+                    log_handling="silence_alerts",
                     target_app=s.get("target_app"),
                     target_host=s.get("target_host"),
                     initiated_by=s.get("initiated_by", "api_token"),
@@ -787,8 +698,6 @@ def get_maintenance_status(conn: sqlite3.Connection) -> MaintenanceWindowRespons
         reason = "scheduled"
         schedule_name = active_schedule_name
 
-    log_handling = "drop_errors" if has_drop_errors else "silence_alerts"
-
     return MaintenanceWindowResponse(
         active=is_overall_active,
         until=until_iso,
@@ -801,25 +710,23 @@ def get_maintenance_status(conn: sqlite3.Connection) -> MaintenanceWindowRespons
         remaining_seconds=remaining_seconds,
         active_sessions_count=len(session_details),
         sessions=session_details,
-        log_handling=log_handling,
+        log_handling="silence_alerts",
         silences_all_alerts=silences_all,
     )
 
 
-
 def sweep_maintenance_sessions_if_needed(conn: sqlite3.Connection) -> bool:
     """
-    Run the sweep only when there is something to write: pending drop counts, or an active
-    session already past its planned end. Lets history pages show fresh totals without taking
-    the write lock on every read. Returns True when a sweep ran.
+    Run the sweep only when an active session is already past its planned end.
+    Lets history pages show fresh status without taking the write lock on every read.
+    Returns True when a sweep ran.
     """
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    if not get_pending_dropped_counts():
-        overdue = conn.execute(
-            "SELECT 1 FROM maintenance_sessions WHERE is_active = 1 AND expires_at <= ? LIMIT 1",
-            (now_iso,),
-        ).fetchone()
-        if overdue is None:
-            return False
+    overdue = conn.execute(
+        "SELECT 1 FROM maintenance_sessions WHERE is_active = 1 AND expires_at <= ? LIMIT 1",
+        (now_iso,),
+    ).fetchone()
+    if overdue is None:
+        return False
     refresh_maintenance_cache(conn)
     return True

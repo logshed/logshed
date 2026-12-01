@@ -27,13 +27,12 @@ export const formatInitiator = (initiatedBy: string): string => {
 
 export const getMaintenanceBannerText = (maintenance: MaintenanceWindowResponse, timeZone?: string): string => {
   const untilFormatted = formatMaintenanceTime(maintenance.until, timeZone);
-  const isDropErrors = maintenance.log_handling === 'drop_errors';
   // Only windows with a target run: name them, as only their logs are kept from the alert rules
   const targets = runningTargets(maintenance);
   if (targets) {
-    return `Maintenance on ${targets} - ${isDropErrors ? 'errors filtered, ' : ''}its alerts held back until ${untilFormatted}`;
+    return `Maintenance on ${targets} - its alerts held back until ${untilFormatted}`;
   }
-  const actionText = isDropErrors ? 'errors filtered' : 'alerts silenced';
+  const actionText = 'alerts silenced';
 
   const sessions = maintenance.sessions || [];
   const activeCount = maintenance.active_sessions_count ?? sessions.length;

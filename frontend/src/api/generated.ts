@@ -691,11 +691,11 @@ export interface ExternalMaintenanceEnableRequest {
   duration_minutes: number;
   /** Reason for maintenance window */
   reason?: string | null;
-  /** 'silence_alerts' or 'drop_errors' */
+  /** 'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts') */
   log_handling?: string;
-  /** Optional application filter for error dropping */
+  /** Optional application filter (wildcards * and ?) */
   target_app?: string | null;
-  /** Optional host filter for error dropping */
+  /** Optional host filter (wildcards * and ?) */
   target_host?: string | null;
 }
 
@@ -949,7 +949,7 @@ export interface MaintenanceSchedule {
   is_active: boolean | null;
   /** ISO timestamp of next scheduled window start */
   next_run: string | null;
-  /** 'silence_alerts' or 'drop_errors' */
+  /** 'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts') */
   log_handling: string;
   /** Only this app (wildcards * and ?) */
   target_app: string | null;
@@ -983,7 +983,7 @@ export interface MaintenanceSessionExtendRequest {
 export interface MaintenanceWindowRequest {
   /** End time in ISO 8601 format, or null to end every session. */
   until?: string | null;
-  /** 'silence_alerts', or 'drop_errors' to discard error logs (severity 0 to 3) from the targets */
+  /** 'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts') */
   log_handling?: 'silence_alerts' | 'drop_errors';
   /** Only this app (wildcards * and ?); with no target, every log */
   target_app?: string | null;

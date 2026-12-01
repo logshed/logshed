@@ -1293,6 +1293,13 @@ class AlertHistoryListResponse(BaseModel):
 MaintenanceLogHandling = Literal["silence_alerts", "drop_errors"]
 
 
+def _normalize_maintenance_log_handling(value: str, label: str = "log_handling") -> str:
+    """Accept 'silence_alerts' and deprecated 'drop_errors', always applying 'silence_alerts'."""
+    if value not in ("silence_alerts", "drop_errors"):
+        raise ValueError(f"{label} must be either 'silence_alerts' or 'drop_errors'")
+    return "silence_alerts"
+
+
 def _blank_to_none(value: Optional[str]) -> Optional[str]:
     """A maintenance target as stored: trimmed, or None when empty."""
     if value is None:
@@ -1306,7 +1313,7 @@ class MaintenanceWindowRequest(BaseModel):
     until: Optional[str] = Field(None, description="End time in ISO 8601 format, or null to end every session.")
     log_handling: MaintenanceLogHandling = Field(
         "silence_alerts",
-        description="'silence_alerts', or 'drop_errors' to discard error logs (severity 0 to 3) from the targets",
+        description="'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts')",
     )
     target_app: Optional[str] = Field(
         None, max_length=255, description="Only this app (wildcards * and ?); with no target, every log"
@@ -1314,6 +1321,11 @@ class MaintenanceWindowRequest(BaseModel):
     target_host: Optional[str] = Field(
         None, max_length=255, description="Only this host name or IP (wildcards * and ?); with no target, every log"
     )
+
+    @field_validator("log_handling")
+    @classmethod
+    def normalize_log_handling(cls, v: str) -> str:
+        return _normalize_maintenance_log_handling(v)
 
     @field_validator("target_app", "target_host")
     @classmethod
@@ -1339,7 +1351,10 @@ class MaintenanceSchedule(BaseModel):
     is_active: Optional[bool] = Field(False, description="Whether the schedule is active right now")
     next_run: Optional[str] = Field(None, description="ISO timestamp of next scheduled window start")
     # Schedules saved before 1.4.0 have neither: they silence every alert notification
-    log_handling: str = Field("silence_alerts", description="'silence_alerts' or 'drop_errors'")
+    log_handling: str = Field(
+        "silence_alerts",
+        description="'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts')",
+    )
     target_app: Optional[str] = Field(None, description="Only this app (wildcards * and ?)")
     target_host: Optional[str] = Field(None, description="Only this host name or IP (wildcards * and ?)")
 
@@ -1362,10 +1377,9 @@ class MaintenanceSchedulesUpdateRequest(BaseModel):
                     f"start_time of schedule '{schedule.name}' must be a 24-hour time HH:MM (00:00 to 23:59), "
                     f"not '{schedule.start_time}'"
                 )
-            if schedule.log_handling not in ("silence_alerts", "drop_errors"):
-                raise ValueError(
-                    f"log_handling of schedule '{schedule.name}' must be 'silence_alerts' or 'drop_errors'"
-                )
+            schedule.log_handling = _normalize_maintenance_log_handling(
+                schedule.log_handling, label=f"log_handling of schedule '{schedule.name}'"
+            )
             schedule.target_app = _blank_to_none(schedule.target_app)
             schedule.target_host = _blank_to_none(schedule.target_host)
             for field, value in (("target_app", schedule.target_app), ("target_host", schedule.target_host)):
@@ -1410,16 +1424,17 @@ class ExternalMaintenanceEnableRequest(BaseModel):
     """Payload to start an on-demand external maintenance window."""
     duration_minutes: int = Field(..., ge=1, le=1440, description="Duration in minutes (1 - 1440)")
     reason: Optional[str] = Field(None, max_length=255, description="Reason for maintenance window")
-    log_handling: str = Field("silence_alerts", description="'silence_alerts' or 'drop_errors'")
-    target_app: Optional[str] = Field(None, max_length=255, description="Optional application filter for error dropping")
-    target_host: Optional[str] = Field(None, max_length=255, description="Optional host filter for error dropping")
+    log_handling: str = Field(
+        "silence_alerts",
+        description="'silence_alerts' (deprecated 'drop_errors' is accepted and applied as 'silence_alerts')",
+    )
+    target_app: Optional[str] = Field(None, max_length=255, description="Optional application filter (wildcards * and ?)")
+    target_host: Optional[str] = Field(None, max_length=255, description="Optional host filter (wildcards * and ?)")
 
     @field_validator("log_handling")
     @classmethod
     def validate_log_handling(cls, v: str) -> str:
-        if v not in ("silence_alerts", "drop_errors"):
-            raise ValueError("log_handling must be either 'silence_alerts' or 'drop_errors'")
-        return v
+        return _normalize_maintenance_log_handling(v)
 
 
 class ExternalMaintenanceEnableResponse(BaseModel):

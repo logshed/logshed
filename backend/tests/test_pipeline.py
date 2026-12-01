@@ -394,7 +394,6 @@ class TestFilterAndEnqueue:
 
         monkeypatch.setattr(drop_filter_mod, "_drop_filter", _FakeDropFilter("NOISE"))
         monkeypatch.setattr(maintenance_service, "_active_maintenance_sessions", [])
-        monkeypatch.setattr(maintenance_service, "_dropped_counters", {})
         monkeypatch.setattr(pipeline_mod, "_dropped_by_filter_total", 0)
 
     def test_kept_entry_is_queued(self):
@@ -412,20 +411,18 @@ class TestFilterAndEnqueue:
         assert pipeline_mod.filter_and_enqueue(_make_entry(message="NOISE here", source_kind=1)) is False
         assert get_source_activity().last_seen("10.0.0.1", 1) is not None
 
-    def test_maintenance_drop_errors_discards_and_counts(self, monkeypatch):
+    def test_maintenance_window_keeps_error_logs(self, monkeypatch):
         from app.services import maintenance_service
 
         future = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)).isoformat()
-        # Restored at teardown; the setter below fills it as the sweep does
         monkeypatch.setattr(maintenance_service, "_active_maintenance_sessions", [])
         maintenance_service.update_cached_maintenance_sessions(
-            [{"session_id": "m1", "log_handling": "drop_errors", "expires_at": future}]
+            [{"session_id": "m1", "log_handling": "silence_alerts", "expires_at": future}]
         )
-        assert pipeline_mod.filter_and_enqueue(_make_entry(severity=3, message="boom")) is False
+        assert pipeline_mod.filter_and_enqueue(_make_entry(severity=3, message="boom")) is True
         assert pipeline_mod.filter_and_enqueue(_make_entry(severity=6, message="fine")) is True
-        assert get_queue().qsize() == 1
-        assert maintenance_service.get_pending_dropped_counts() == {"m1": 1}
-        assert pipeline_mod.get_dropped_by_filter_count() == 1
+        assert get_queue().qsize() == 2
+        assert pipeline_mod.get_dropped_by_filter_count() == 0
 
     def test_full_queue_counts_drop(self):
         q = get_queue()
