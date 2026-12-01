@@ -144,7 +144,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
             </div>
           ) : (
             <p className="text-xs text-fg-soft">
-              Choose what the window does and, optionally, the host or app it covers, then a duration or an end time to start it.
+              Optionally choose the host or app the window covers, then a duration or an end time to start it.
             </p>
           )}
 
@@ -269,7 +269,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
               <span>Scheduled Maintenance Windows</span>
             </h3>
             <p className="text-xs text-fg-muted mt-0.5">
-              Define daily, weekly, or monthly recurring windows that silence alerts, or drop error logs, from every source or chosen targets.
+              Define daily, weekly, or monthly recurring windows that silence alerts from every source or chosen targets.
             </p>
           </div>
           <button
