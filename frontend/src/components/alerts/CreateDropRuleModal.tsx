@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { ExternalLink, Play, RotateCcw, TextSelect } from 'lucide-react';
 import { DropRule } from '../../types.ts';
 import { createDropRule, updateDropRule, resetDropRuleCounter, testDropRule, previewDropRule } from '../../api/dropRules.ts';
@@ -138,8 +138,9 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
     ? `rule:${ruleToEdit.id}`
     : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}`;
 
-  // Initialize form state only on open or when target rule / initial values change
-  useEffect(() => {
+  // Initialize form state only on open or when target rule / initial values change. A layout effect,
+  // so the form is filled before it is first shown and nothing typed at once is overwritten.
+  useLayoutEffect(() => {
     const wasOpen = prevIsOpenRef.current;
     prevIsOpenRef.current = isOpen;
     const targetChanged = prevTargetKeyRef.current !== currentTargetKey;

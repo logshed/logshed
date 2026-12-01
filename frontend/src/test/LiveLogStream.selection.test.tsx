@@ -283,6 +283,41 @@ describe('Console selection and the log drawer', () => {
     expect(screen.getByText('4 logs selected')).toBeInTheDocument();
   });
 
+  it('keeps a drop rule name typed the moment the form appears', async () => {
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Nginx upstream connection timeout'));
+    await waitFor(() => expect(screen.getByText(/Log Record #101/i)).toBeInTheDocument());
+
+    // The form is lazy loaded, so it renders outside act, as in a browser: type into it as soon as
+    // it appears, before any passive effect has run
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = g.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    let nameInput: HTMLInputElement | null = null;
+    let shownWith = '';
+    try {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          nameInput = screen.queryByPlaceholderText(/e.g. CRON Chatter or Docker Healthchecks/i) as HTMLInputElement | null;
+          if (!nameInput) return;
+          observer.disconnect();
+          shownWith = nameInput.value;
+          fireEvent.change(nameInput, { target: { value: 'Custom Drop Rule Name' } });
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        screen.getByRole('button', { name: /Create Drop Rule/i }).click();
+      });
+    } finally {
+      g.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    // Let any pending effects run
+    await act(async () => {});
+    expect(shownWith).toBe('Drop nginx Chatter');
+    expect(nameInput).toHaveValue('Custom Drop Rule Name');
+  });
+
   it('preserves user modifications in Create Drop Rule modal when a new log arrives', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
 
