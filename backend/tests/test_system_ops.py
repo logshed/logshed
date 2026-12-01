@@ -445,6 +445,14 @@ class TestGenericVacuumErrors:
 
 
 class TestRateLimitHeaders:
+    @pytest.fixture(autouse=True)
+    def empty_ingest_limiter(self):
+        # Every test database starts its tokens at id 1, and the limiter counts per token id in
+        # process memory, so another test's requests in the last minute would count here
+        ingest_mod.ingest_rate_limiter.reset()
+        yield
+        ingest_mod.ingest_rate_limiter.reset()
+
     @pytest.mark.asyncio
     async def test_success_responses_carry_rate_limit_headers(
         self, client: AsyncClient, write_token_headers: dict
