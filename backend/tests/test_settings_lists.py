@@ -47,8 +47,14 @@ def _python_reads(tree: ast.AST, path: Path) -> tuple[set[str], list[str]]:
     names: set[str] = set()
     unnamed: list[str] = []
 
+    functions = [
+        (f.lineno, f.end_lineno, f.name) for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
     def where(node: ast.AST) -> str:
-        return f"{path.relative_to(REPO_ROOT)}:{node.lineno}"
+        inside = [f for f in functions if f[0] <= node.lineno <= f[1]]
+        function = min(inside, key=lambda f: f[1] - f[0])[2] if inside else "<module>"
+        return f"{path.relative_to(REPO_ROOT)}:{function}:{node.lineno}"
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -106,9 +112,9 @@ def read_variables() -> set[str]:
         found, places = _python_reads(ast.parse(path.read_text(encoding="utf-8")), path)
         names |= found
         unnamed += places
-    # The helpers and resolve_setting itself read the name they are given; every other read names
-    # its variable, so this test can see it.
-    helpers = {"backend/app/core/config.py"}
+    # env_bool and resolve_setting read the name their caller gives them (the scan reads it at the
+    # call); every other read names its variable, so this test can see it.
+    helpers = {"backend/app/core/config.py:env_bool", "backend/app/core/config.py:resolve_setting"}
     unexplained = [p for p in unnamed if p.rsplit(":", 1)[0] not in helpers]
     assert not unexplained, f"environment read with a name this test cannot see: {unexplained}"
     return names | _entrypoint_reads((REPO_ROOT / "entrypoint.sh").read_text(encoding="utf-8"))
