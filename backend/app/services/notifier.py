@@ -233,6 +233,15 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
     if not hosts_to_verify and hostname:
         hosts_to_verify.append(hostname)
 
+    # Hosts a plugin connects to besides its main one, written in the URL: the email smtp= server and
+    # the Nostr relay= list. A name that does not resolve passes (it cannot be reached).
+    for host_target in _extra_destination_hosts(ap_obj):
+        if host_target in hosts_to_verify:
+            continue
+        is_safe, err = _check_host_target(host_target, allow_private, require_resolution=False)
+        if not is_safe:
+            return False, err
+
     for host_target in fixed_plugin_hosts:
         if host_target in hosts_to_verify:
             continue
@@ -246,6 +255,29 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
             return False, err
 
     return True, None
+
+
+def _extra_destination_hosts(ap_obj: apprise.Apprise) -> list[str]:
+    """Hosts of each server's smtp_host and relays (Apprise attributes), in order, without repeats."""
+    hosts: list[str] = []
+    for server in ap_obj:
+        candidates: list[str] = []
+        smtp_host = getattr(server, "smtp_host", None)
+        if isinstance(smtp_host, str) and smtp_host.strip():
+            candidates.append(smtp_host.strip())
+        relays = getattr(server, "relays", None)
+        if isinstance(relays, (list, tuple)):
+            for relay in relays:
+                try:
+                    relay_host = urllib.parse.urlsplit(str(relay)).hostname
+                except ValueError:
+                    relay_host = None
+                if relay_host:
+                    candidates.append(relay_host)
+        for host in candidates:
+            if host not in hosts:
+                hosts.append(host)
+    return hosts
 
 
 def _looks_like_network_host(host: str) -> bool:

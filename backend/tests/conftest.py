@@ -142,7 +142,7 @@ def fast_passphrase_kdf():
 # DNS. A notification URL's host (discord.com and the like) resolves to a public address. Names that do not
 # resolve on a real network either, single labels and reserved or local suffixes, still fail. IP literals and
 # localhost go to the real resolver, which answers them without a network. A test that needs other answers
-# patches _socket.getaddrinfo (socket.getaddrinfo would also replace the notifier's guard); either replaces this one.
+# patches _socket.getaddrinfo or socket.getaddrinfo; either replaces this one.
 _PUBLIC_TEST_ADDRESS = "93.184.216.34"
 _UNRESOLVABLE_SUFFIXES = (".invalid", ".test", ".example", ".localdomain", ".lan", ".local", ".internal", ".home.arpa")
 

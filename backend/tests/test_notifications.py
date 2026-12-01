@@ -183,6 +183,30 @@ class TestNotifierUnit:
         assert valid is False
         assert "link-local" in (err or "").lower()
 
+    @pytest.mark.parametrize(
+        "url, blocked",
+        [
+            ("mailtos://user:pass@example.com?smtp=169.254.169.254", "169.254.169.254"),
+            ("mailtos://user:pass@example.com?smtp=127.0.0.1", "127.0.0.1"),
+            ("nostr://" + "1" * 64 + "?relay=ws://169.254.169.254", "169.254.169.254"),
+        ],
+    )
+    def test_validate_checks_the_smtp_server_and_nostr_relays_in_the_url(self, url, blocked):
+        valid, err = validate_notification_url(url)
+        assert valid is False
+        assert blocked in (err or "")
+
+    def test_validate_smtp_server_on_the_lan_follows_the_private_targets_setting(self, monkeypatch):
+        url = "mailtos://user:pass@example.com?smtp=192.168.1.25"
+        assert validate_notification_url(url) == (True, None)
+        monkeypatch.setattr(
+            "app.core.config.get_cached_setting",
+            lambda key, default=None: False if key == "allow_private_notification_targets" else default,
+        )
+        valid, err = validate_notification_url(url)
+        assert valid is False
+        assert "private" in (err or "")
+
     def test_validate_ssrf_loopback_targets_rejected(self):
         valid, err = validate_notification_url("json://127.0.0.1:8080/hook")
         assert valid is False
@@ -730,6 +754,28 @@ class TestNotifierDestinationHardening:
             ok = _sync_send_notification([f"json://{_PUBLIC_IP}/hook?redirect=yes"], "t", "b")
         assert ok is True
         assert seen == [f"http://{_PUBLIC_IP}/hook", "http://93.184.215.15/next"]
+
+    def test_several_targets_are_all_sent_to_and_one_failure_fails_the_send(self):
+        import requests
+        from app.services.notifier import _sync_send_notification
+
+        seen: list = []
+
+        def fake_send(self, request, **kwargs):
+            seen.append(request.url)
+            resp = requests.Response()
+            resp.request = request
+            resp.url = request.url
+            resp._content = b"{}"
+            resp.status_code = 500 if request.url.endswith("/bad") else 200
+            return resp
+
+        urls = [f"json://{_PUBLIC_IP}/good", f"json://{_PUBLIC_IP}/bad", "pover://" + "u" * 30 + "@" + "a" * 30]
+        with patch("requests.adapters.HTTPAdapter.send", fake_send):
+            ok = _sync_send_notification(urls, "Alert", "<p>Body</p>", body_format="html")
+        assert ok is False
+        assert f"http://{_PUBLIC_IP}/good" in seen and f"http://{_PUBLIC_IP}/bad" in seen
+        assert any("pushover" in url for url in seen)
 
     def test_sends_use_apprise_default_send_mode(self):
         from app.services.notifier import _new_dispatch_apprise

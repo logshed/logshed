@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Upgrade Notes
 
 - **`/redoc` opens Swagger UI.** The ReDoc page is gone: `/redoc` now redirects to `/docs`, which documents the same API and can also send requests. Update any bookmark.
+- **Outbound addresses are no longer checked at each connection** (see Security). Notification targets, Docker hosts added in the web UI and AI base URLs are checked when saved, and notification targets again before each send; `DOCKER_HOST` and `DOCKER_ADDITIONAL_HOSTS` are no longer checked at all, as they come from the container's own settings. The start-up log lines about an HTTP proxy and about Apprise's lookup pool are gone with the check.
 - **Notifications no longer follow redirects.** A notification target whose server answers with a redirect (for example from `http://` to `https://`) now fails, and its test says delivery was rejected. Point the URL at the final address, or add `redirect=yes` to it (`?redirect=yes`, or `&redirect=yes` after other options) to follow redirects again; LogShed does not check where they lead.
 
 ### Changed
@@ -30,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 - **Updated dependencies**, including Apprise 2.3 with its fix for GHSA-rmjg-h4cf-m74j.
-- **Outbound addresses are checked when they are saved, not at each connection.** Notification targets, Docker hosts and AI base URLs are still refused when they are, or resolve to, a cloud metadata, link-local or (for notifications) loopback address, and notification targets are checked again before each send. LogShed no longer checks the address each connection reaches, so a host name whose DNS answer changes after the check (DNS rebinding) is not caught. Only a signed-in administrator can set these addresses, and that session already reaches every log and secret LogShed holds, while the check wrapped the process's resolver, HTTP clients and redirect handling and refused some proxied setups. An AI base URL given as a host name is now checked when saved, as Docker hosts and notification targets already were, and so is one typed for a model list refresh.
+- **Outbound addresses are checked when they are saved, not at each connection.** Notification targets, Docker hosts and AI base URLs are still refused when they are, or resolve to, a cloud metadata, link-local or (for notifications) loopback address, and notification targets are checked again before each send. LogShed no longer checks the address each connection reaches, so a host name whose DNS answer changes after the check (DNS rebinding) is not caught. Only a signed-in administrator can set these addresses, and that session already reaches every log and secret LogShed holds, while the check wrapped the process's resolver, HTTP clients and redirect handling and refused some proxied setups. An AI base URL given as a host name is now checked when saved, as Docker hosts and notification targets already were, and so is one typed for a model list refresh; an email URL's `smtp=` server and a Nostr URL's `relay=` hosts are checked with the rest of the URL. Destinations a remote server picks when LogShed connects (an AI provider's redirect, a Matrix server's delegation) are not checked.
 
 ## [1.4.1] - 2026-11-30
 

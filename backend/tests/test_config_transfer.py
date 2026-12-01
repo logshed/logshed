@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from unittest.mock import patch
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -510,6 +511,19 @@ class TestImportEdges:
         doc = _file({"settings": {"ai_providers": {"openai": {"ai_base_url": "https://b.example.com/v1"}}}})
         res = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
         assert any("openai API key was cleared" in n for n in res.json()["sections"][0]["notes"])
+
+    @pytest.mark.asyncio
+    async def test_a_base_url_whose_name_resolves_to_metadata_fails_the_settings_section(self, client, auth_headers):
+        async def _resolve(host: str) -> list[str]:
+            return ["169.254.169.254"] if host == "meta.example" else []
+
+        doc = _file({"settings": {"ai_providers": {"openai_compatible": {"ai_base_url": "http://meta.example/v1"}}}})
+        with patch("app.core.net_guard.resolve_host_addresses", side_effect=_resolve):
+            res = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
+        failed = res.json()["sections"][0]["failed"]
+        assert failed and "link-local or cloud metadata" in failed[0]["error"]
+        settings = (await client.get("/api/settings", headers=auth_headers)).json()
+        assert settings["ai_providers_config"]["openai_compatible"]["ai_base_url"] in (None, "")
 
     @pytest.mark.asyncio
     async def test_key_settings_beyond_the_bounds_are_refused(self, client, auth_headers):
