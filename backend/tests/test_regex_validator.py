@@ -1,5 +1,5 @@
 """
-Tests for regex validator and ReDoS protection utilities.
+Tests for regex validator and bounded user-pattern execution utilities.
 """
 
 import logging
@@ -7,11 +7,10 @@ import re
 import time
 import pytest
 from app.core.regex_validator import (
+    USER_REGEX_MAX_PATTERN_LENGTH,
     check_regex_safety,
     compile_user_pattern,
-    is_catastrophic_backtracking_pattern,
     safe_regex_search,
-    validate_pattern_complexity,
     validate_regex_pattern,
     get_user_regex_timeout_counts,
     reset_user_regex_timeout_stats,
@@ -23,7 +22,7 @@ class TestRegexValidator:
     """Test suite for regex pattern validation and safe bounded execution."""
 
     @pytest.mark.parametrize(
-        "safe_pattern",
+        "pattern",
         [
             r"(GET|POST)+",
             r"(a|b)+",
@@ -34,44 +33,33 @@ class TestRegexValidator:
             r"user_\d+",
             r".*",
             r"[a-zA-Z0-9_-]+",
+            r"(a+)+$",
+            r"(a|a)+$",
         ],
     )
-    def test_safe_patterns_pass_validation(self, safe_pattern: str):
-        """Verify safe patterns (including common alternations) pass validation."""
-        assert is_catastrophic_backtracking_pattern(safe_pattern) is False
-        is_safe, err = check_regex_safety(safe_pattern)
-        assert is_safe is True
+    def test_valid_patterns_pass_validation(self, pattern: str):
+        """Verify syntactically valid patterns within the length limit pass validation."""
+        is_valid, err = check_regex_safety(pattern)
+        assert is_valid is True
         assert err is None
-        validate_pattern_complexity(safe_pattern)
-        validate_regex_pattern(safe_pattern)
-        compiled = compile_user_pattern(safe_pattern)
+        validate_regex_pattern(pattern)
+        compiled = compile_user_pattern(pattern)
         assert compiled is not None
 
-    @pytest.mark.parametrize(
-        "dangerous_pattern",
-        [
-            r"(a+)+",
-            r"(a+)+$",
-            r"([a-z]+)*",
-            r"(a*)+",
-            r"((a)+)+",
-            r"([a-z]+)+",
-            r"(a|b+)+",
-            r"(a+|b)+",
-            r"(a|aa)+",
-            r"([a-z]|[a-z][a-z])+",
-            r"(foo|foobar)+",
-            r"(foo|foobar)*",
-        ],
-    )
-    def test_dangerous_patterns_rejected(self, dangerous_pattern: str):
-        """Verify catastrophic backtracking patterns are rejected."""
-        assert is_catastrophic_backtracking_pattern(dangerous_pattern) is True
-        is_safe, err = check_regex_safety(dangerous_pattern)
-        assert is_safe is False
-        assert "catastrophic backtracking" in (err or "").lower()
+    def test_pattern_exceeding_max_length_is_rejected(self):
+        """Verify patterns longer than the maximum allowed length are refused."""
+        too_long = "a" * (USER_REGEX_MAX_PATTERN_LENGTH + 1)
+        is_valid, err = check_regex_safety(too_long)
+        assert is_valid is False
+        assert "maximum length" in (err or "").lower()
         with pytest.raises(ValueError):
-            validate_pattern_complexity(dangerous_pattern)
+            compile_user_pattern(too_long)
+
+    def test_invalid_syntax_is_rejected(self):
+        """Verify patterns with invalid regex syntax are refused."""
+        is_valid, err = check_regex_safety("[unclosed")
+        assert is_valid is False
+        assert "invalid" in (err or "").lower()
 
     def test_safe_regex_search_matches_and_non_matches(self):
         """Verify safe_regex_search returns accurate boolean match results."""
@@ -85,10 +73,6 @@ class TestRegexValidator:
         pat = re.compile(r"error:\s*\d+", re.IGNORECASE)
         assert safe_regex_search(pat, "System error: 500 occurred") is True
         assert safe_regex_search(pat, "All systems operational") is False
-
-    def test_safe_regex_search_rejects_dangerous_string_pattern(self):
-        """Verify a catastrophic backtracking string pattern is rejected and returns False."""
-        assert safe_regex_search(r"(a+)+$", "a" * 21 + "!") is False
 
     def test_safe_regex_search_empty_input(self):
         """Verify safe_regex_search handles empty string inputs safely."""
@@ -104,52 +88,9 @@ class TestRegexValidator:
 
     def test_safe_regex_search_bounded_timeout(self):
         """Verify execution timeout safely bounds backtracking searches."""
-        # Precompiled pattern bypasses initial string complexity checks
         backtracking_pat = re.compile(r"(a+)+$")
         candidate = "a" * 22 + "!"
-        # Short timeout should terminate or abandon search and return False
         assert safe_regex_search(backtracking_pat, candidate, timeout=0.01) is False
-
-
-# Patterns that slipped past the static detector before 1.3.0
-BYPASS_PATTERNS = [
-    r"(a|a)+$",
-    r"(\w|\d)+$",
-    r"(\s|\W)+$",
-    r"(.*a){20}",
-    r".*.*.*.*=",
-]
-
-
-class TestHardenedStaticDetector:
-    """The static detector refuses the known bypass shapes with a clear message."""
-
-    @pytest.mark.parametrize("pattern", BYPASS_PATTERNS)
-    def test_bypass_patterns_rejected(self, pattern: str):
-        assert is_catastrophic_backtracking_pattern(pattern) is True
-        is_safe, err = check_regex_safety(pattern)
-        assert is_safe is False
-        assert "catastrophic backtracking" in (err or "").lower()
-
-    @pytest.mark.parametrize(
-        "pattern",
-        [
-            r"(\w|-)+",
-            r"(\d|\.)+",
-            r"(\s|,)+",
-            r"(GET|POST|PUT)+",
-            r"(ab|ac)+",
-            r"(.*a){3}",
-            r"error.*disk.*full",
-            r".*.*",
-            r"(\d{1,3}\.){3}\d{1,3}",
-            r"[.*][.*][.*]",
-            r"\.*\.*\.*",
-        ],
-    )
-    def test_ordinary_patterns_still_accepted(self, pattern: str):
-        is_safe, err = check_regex_safety(pattern)
-        assert is_safe is True, err
 
 
 class TestUserPatternTimeout:
@@ -161,14 +102,8 @@ class TestUserPatternTimeout:
         yield
         reset_user_regex_timeout_stats()
 
-    def _compile_bypassing_static_check(self, monkeypatch, pattern: str):
-        import app.core.regex_validator as regex_validator
-
-        monkeypatch.setattr(regex_validator, "is_catastrophic_backtracking_pattern", lambda p: False)
-        return compile_user_pattern(pattern, re.IGNORECASE)
-
-    def test_catastrophic_pattern_returns_no_match_within_bound(self, monkeypatch, caplog):
-        compiled = self._compile_bypassing_static_check(monkeypatch, r"(a|aa)+$")
+    def test_slow_pattern_returns_no_match_within_bound(self, caplog):
+        compiled = compile_user_pattern(r"(a|aa)+$", re.IGNORECASE)
         adversarial = "a" * 16383 + "!"
         assert len(adversarial) == 16384
 
@@ -185,7 +120,7 @@ class TestUserPatternTimeout:
         assert warnings[0].levelno == logging.WARNING
 
     def test_timeout_warning_is_rate_limited_per_rule_but_counted(self, monkeypatch, caplog):
-        compiled = self._compile_bypassing_static_check(monkeypatch, r"(a|aa)+$")
+        compiled = compile_user_pattern(r"(a|aa)+$", re.IGNORECASE)
         monkeypatch.setattr("app.core.regex_validator.USER_REGEX_TIMEOUT", 0.005)
         adversarial = "a" * 4000 + "!"
 
@@ -241,19 +176,6 @@ class TestUserPatternTimeout:
         else:
             monkeypatch.setenv("USER_REGEX_TIMEOUT_MS", raw)
         assert read_user_regex_timeout() == pytest.approx(expected)
-
-
-class TestStaticDetectorCost:
-    """The hardened detector stays cheap on the longest allowed patterns."""
-
-    def test_long_single_atom_alternation_is_checked_quickly(self):
-        letters = [chr(c) for c in range(0x4E00, 0x4E00 + 450)]
-        pattern = "(" + "|".join(letters) + ")+"
-        assert len(pattern) <= 1000
-        started = time.monotonic()
-        is_safe, err = check_regex_safety(pattern)
-        assert time.monotonic() - started < 0.5
-        assert is_safe is True, err
 
 
 class TestRuleTimeoutTracker:

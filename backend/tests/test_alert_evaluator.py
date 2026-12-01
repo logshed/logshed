@@ -210,24 +210,24 @@ class TestCompiledAlertRule:
         assert rule_regex.matches({"message": "Encountered ERROR 400 in service"}) is True
         assert rule_regex.matches({"message": "Encountered ERROR 404 in service"}) is False
 
-        # Vulnerable pattern with catastrophic backtracking fails complexity validation
-        rule_vulnerable = CompiledAlertRule(
+        # Pattern with invalid syntax fails compilation and never matches
+        rule_invalid = CompiledAlertRule(
             id=3,
-            name="Vulnerable Rule",
+            name="Invalid Rule",
             rule_type="threshold",
             channel_id=None,
             filter_app=None,
             filter_severity=None,
-            match_pattern="(a+)+$",
+            match_pattern="[invalid(regex",
             threshold_count=1,
             window_seconds=60,
             cooldown_seconds=60,
             ai_enrichment=False,
             is_enabled=True,
         )
-        assert rule_vulnerable.is_regex is True
-        assert rule_vulnerable.compiled_regex is None
-        assert rule_vulnerable.matches({"message": "aaaaaaaaaaaaa!"}) is False
+        assert rule_invalid.is_regex is True
+        assert rule_invalid.compiled_regex is None
+        assert rule_invalid.matches({"message": "anything"}) is False
 
     def test_disabled_rule_never_matches(self):
         rule = CompiledAlertRule(
@@ -2260,25 +2260,25 @@ class TestAlertEnrichmentAiSettings:
 
 
 class TestInvalidAlertPatternIsNotRevalidated:
-    """A rule whose regex fails validation is marked invalid once, not re-checked per log line."""
+    """A rule whose regex fails compilation is marked invalid once, not re-checked per log line."""
 
-    def test_invalid_rule_never_calls_validator_after_construction(self, monkeypatch):
+    def test_invalid_rule_never_calls_compiler_after_construction(self, monkeypatch):
         import app.core.regex_validator as regex_validator
         import app.services.alert_evaluator as alert_evaluator_mod
 
         calls = {"n": 0}
-        real_validate = regex_validator.validate_pattern_complexity
+        real_compile = regex_validator.compile_user_pattern
 
-        def _counting_validate(pattern):
+        def _counting_compile(pattern, flags=0):
             calls["n"] += 1
-            return real_validate(pattern)
+            return real_compile(pattern, flags)
 
-        monkeypatch.setattr(regex_validator, "validate_pattern_complexity", _counting_validate)
-        monkeypatch.setattr(alert_evaluator_mod, "validate_pattern_complexity", _counting_validate, raising=False)
+        monkeypatch.setattr(regex_validator, "compile_user_pattern", _counting_compile)
+        monkeypatch.setattr(alert_evaluator_mod, "compile_user_pattern", _counting_compile)
 
         rule = CompiledAlertRule(
             id=7, name="Bad", rule_type="pattern", channel_id=None, filter_app=None,
-            filter_severity=None, match_pattern="(a+)+$", threshold_count=1, window_seconds=60,
+            filter_severity=None, match_pattern="[invalid(regex", threshold_count=1, window_seconds=60,
             cooldown_seconds=60, ai_enrichment=False, is_enabled=True,
         )
         calls_after_init = calls["n"]
@@ -2307,14 +2307,13 @@ class TestAlertRuleUserRegexEngine:
         # A match in the raw line still counts when the parsed message differs
         assert rule.matches({"message": "short", "raw": "<3>host app: disk full"}) is True
 
-    def test_catastrophic_pattern_times_out_as_no_match(self, monkeypatch, caplog):
+    def test_slow_pattern_times_out_as_no_match(self, caplog):
         import logging
         import time
 
         import app.core.regex_validator as regex_validator
 
         regex_validator.reset_user_regex_timeout_stats()
-        monkeypatch.setattr(regex_validator, "is_catastrophic_backtracking_pattern", lambda p: False)
         rule = self._rule(r"(a|aa)+$")
         assert rule.compiled_regex is not None
 

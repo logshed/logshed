@@ -394,37 +394,18 @@ class TestAlertsApi:
         assert invalid_res.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_create_alert_rule_redos_patterns_rejected(self, client: AsyncClient, auth_headers: dict):
-        # 1. Pathological nested repetition (a+)+
-        res1 = await client.post(
-            "/api/alerts/rules",
-            json={"name": "ReDoS Rule 1", "rule_type": "pattern", "match_pattern": "(a+)+"},
-            headers=auth_headers,
-        )
-        assert res1.status_code == 400
-        assert "backtracking" in res1.json().get("detail", "").lower()
-
-        # 2. Pathological nested repetition ([a-z]+)*
-        res2 = await client.post(
-            "/api/alerts/rules",
-            json={"name": "ReDoS Rule 2", "rule_type": "pattern", "match_pattern": "([a-z]+)*"},
-            headers=auth_headers,
-        )
-        assert res2.status_code == 400
-        assert "backtracking" in res2.json().get("detail", "").lower()
-
-        # 3. Invalid regex syntax
-        res3 = await client.post(
+    async def test_create_alert_rule_invalid_syntax_rejected(self, client: AsyncClient, auth_headers: dict):
+        # Invalid regex syntax
+        res = await client.post(
             "/api/alerts/rules",
             json={"name": "Bad Syntax Rule", "rule_type": "pattern", "match_pattern": "[invalid(regex"},
             headers=auth_headers,
         )
-        assert res3.status_code == 400
-        assert "invalid" in res3.json().get("detail", "").lower()
+        assert res.status_code == 400
+        assert "invalid" in res.json().get("detail", "").lower()
 
     @pytest.mark.asyncio
-    async def test_update_alert_rule_redos_rejected(self, client: AsyncClient, auth_headers: dict):
-        # Create safe rule
+    async def test_update_alert_rule_invalid_syntax_rejected(self, client: AsyncClient, auth_headers: dict):
         create_res = await client.post(
             "/api/alerts/rules",
             json={"name": "Safe Rule", "rule_type": "pattern", "match_pattern": "Failed login"},
@@ -433,27 +414,26 @@ class TestAlertsApi:
         assert create_res.status_code == 201
         rule_id = create_res.json()["id"]
 
-        # Attempt to update with nested repetition ReDoS pattern
         update_res = await client.put(
             f"/api/alerts/rules/{rule_id}",
-            json={"match_pattern": r"(\w+)*"},
+            json={"match_pattern": "[invalid(regex", "is_regex": True},
             headers=auth_headers,
         )
         assert update_res.status_code == 400
-        assert "backtracking" in update_res.json().get("detail", "").lower()
+        assert "invalid" in update_res.json().get("detail", "").lower()
 
     @pytest.mark.asyncio
-    async def test_test_pattern_endpoint_redos_detected(self, client: AsyncClient, auth_headers: dict):
+    async def test_test_pattern_endpoint_slow_pattern_times_out_within_bound(self, client: AsyncClient, auth_headers: dict):
         payload = {
             "rule_type": "pattern",
-            "match_pattern": r"((a+)+)+",
-            "sample_message": "aaaaaaaaaaaaaaaaaaaa!",
+            "match_pattern": r"(a|a)+$",
+            "sample_message": "a" * 4000 + "!",
         }
         res = await client.post("/api/alerts/test", json=payload, headers=auth_headers)
         assert res.status_code == 200
         data = res.json()
         assert data["matched"] is False
-        assert "backtracking" in (data["error"] or "").lower()
+        assert data["error"] is None
 
 
 class TestAlertRuleCounterReset:
@@ -802,44 +782,6 @@ class TestAlertRuleRegressions:
         monkeypatch.setattr(alerts_api, "run_db_query", _delete_before_update)
         res = await client.put(f"/api/alerts/rules/{rule_id}", json={"name": "Renamed"}, headers=auth_headers)
         assert res.status_code == 404
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("pattern", [r"(a|a)+$", r"(\w|\d)+$", r"(\s|\W)+$", r"(.*a){20}", r".*.*.*.*="])
-    async def test_bypass_patterns_rejected_on_create_update_import_and_test(
-        self, client: AsyncClient, auth_headers: dict, pattern: str
-    ):
-        create_res = await client.post(
-            "/api/alerts/rules", json={"name": "Bypass", "rule_type": "pattern", "match_pattern": pattern}, headers=auth_headers
-        )
-        assert create_res.status_code == 400
-        assert "catastrophic backtracking" in create_res.json()["detail"].lower()
-
-        ok = await client.post(
-            "/api/alerts/rules", json={"name": "Fine", "rule_type": "pattern", "match_pattern": "fine"}, headers=auth_headers
-        )
-        assert ok.status_code == 201
-        update_res = await client.put(
-            f"/api/alerts/rules/{ok.json()['id']}", json={"match_pattern": pattern}, headers=auth_headers
-        )
-        assert update_res.status_code == 400
-
-        import_res = await client.post(
-            "/api/alerts/import",
-            json={"alert_rules": [{"name": "Imported Bypass", "rule_type": "pattern", "match_pattern": pattern}]},
-            headers=auth_headers,
-        )
-        assert import_res.status_code == 200
-        assert import_res.json()["imported"] == 0
-        assert "catastrophic backtracking" in import_res.json()["errors"][0].lower()
-
-        test_res = await client.post(
-            "/api/alerts/test",
-            json={"rule_type": "pattern", "match_pattern": pattern, "sample_message": "aaaa"},
-            headers=auth_headers,
-        )
-        assert test_res.status_code == 200
-        assert test_res.json()["matched"] is False
-        assert "catastrophic backtracking" in test_res.json()["error"].lower()
 
     @pytest.mark.asyncio
     async def test_dry_run_regex_is_case_insensitive(self, client: AsyncClient, auth_headers: dict):

@@ -1,10 +1,10 @@
 """
-Regex validation and ReDoS protection utilities for LogShed.
+Regex validation and bounded execution utilities for LogShed.
 
-User-written patterns (alert rules, drop rules and their test endpoints) are compiled and
-matched with the `regex` package, whose `search(..., timeout=...)` aborts a runaway match
-and raises `TimeoutError`. A static detector still refuses obviously dangerous patterns at
-save time so users get a clear message instead of a silent timeout later.
+User-written patterns (alert rules, drop rules and their test and preview endpoints) are
+compiled and matched with the `regex` package, whose `search(..., timeout=...)` aborts a
+runaway match and raises `TimeoutError`. A rule whose pattern repeatedly times out is
+disabled automatically (`RuleTimeoutTracker`).
 
 LogShed's own internal patterns (parsers, redactor) stay on the standard `re` module.
 """
@@ -63,314 +63,34 @@ def read_user_regex_timeout() -> float:
 # Per-match timeout (seconds) applied to every user pattern search
 USER_REGEX_TIMEOUT: float = read_user_regex_timeout()
 
-# Detect nested repetition antipatterns:
-# e.g. (a+)+, ([a-z]+)*, (a*)+, (a+){2,}, (?:a+)+, (\w+)*
-_NESTED_REPETITION_RE = re.compile(
-    r"""
-    (
-        \((?:\?[:=!<=])?        # Group start: (, (?:, (?=, (?!, (?<=, (?<!
-        (?:[^\(\)]*?            # Inner content without unescaped parenthesis
-            (?:
-                [+*]            # Inner quantifier + or *
-                |\{\d+,\d*\}    # Inner range quantifier {n,} or {n,m}
-            )
-        [^\(\)]*?)
-        \)                      # Group end
-        (?:\+|\*|\{\d+,\d*\})   # Outer quantifier +, *, or {n,m}
-    )
-    """,
-    re.VERBOSE,
-)
-
-# Detect repeated alternations susceptible to catastrophic backtracking.
-# Safe disjoint alternations without repetitions like (GET|POST)+ or (a|b)+ are permitted.
-# Only flag alternations containing nested quantifiers or overlapping repetitions:
-# e.g. (a|b+)+, (a+|b)+, (a|aa)+, ([a-z]|[a-z][a-z])+, (foo|foobar)*
-_ALTERNATION_REPETITION_RE = re.compile(
-    r"""
-    \( (?:\?[:=!<=])?        # Group start
-    (?:
-        # Branch 1: Inner alternation branch containing inner repetition quantifiers
-        [^\(\)]*? (?:[+*]|\{\d+,\d*\}) [^\(\)]*? \| [^\(\)]*?
-        |
-        [^\(\)]*? \| [^\(\)]*? (?:[+*]|\{\d+,\d*\}) [^\(\)]*?
-        |
-        # Branch 2: Alternations with identical prefixes inducing overlap backtracking,
-        # e.g. (a|aa)+, (foo|foobar)+, ([a-z]|[a-z][a-z])+
-        ([^\|\(\)]+) \| \1 [^\|\(\)]+
-        |
-        ([^\|\(\)]+) [^\|\(\)]+ \| \2
-    )
-    \)                       # Group end
-    (?:\+|\*|\{\d+,\d*\})    # Outer quantifier +, *, or {n,m}
-    """,
-    re.VERBOSE,
-)
-
-# Detect deeply nested groups with repetition:
-# e.g. ((a)+)+, (((a+))+)+, ((a+))+
-_NESTED_GROUPS_RE = re.compile(
-    r"""
-    (
-        \(                      # Outer group start
-        [^\(\)]*
-        \((?:\?[:=!<=])?        # Inner group start
-        [^\(\)]+?
-        \)                      # Inner group end
-        (?:[+*]|\{\d+,\d*\})?   # Optional inner quantifier
-        [^\(\)]*
-        \)                      # Outer group end
-        (?:\+|\*|\{\d+,\d*\})   # Outer quantifier +, *, or {n,m}
-    )
-    """,
-    re.VERBOSE,
-)
-
-_NESTED_REPETITION_MESSAGE = (
-    "Regular expression contains nested repetitions susceptible to catastrophic backtracking."
-)
-_REPEATED_WILDCARD_GROUP_MESSAGE = (
-    "Regular expression repeats a group containing .* or .+ ten or more times, "
-    "which is susceptible to catastrophic backtracking."
-)
-_OVERLAPPING_ALTERNATION_MESSAGE = (
-    "Regular expression repeats an alternation whose branches can match the same text, "
-    "which is susceptible to catastrophic backtracking."
-)
-_CONSECUTIVE_WILDCARDS_MESSAGE = (
-    "Regular expression contains three or more .* or .+ wildcards in a row, "
-    "which is susceptible to catastrophic backtracking."
-)
-
-# Group prefixes such as (?:, (?P<name>, (?<name>, (?=, (?!, (?<=, (?<!, (?>, (?i:
-_GROUP_PREFIX_RE = re.compile(r"^\?(?:P?<[A-Za-z_]\w*>|<[=!]|[:=!>]|[a-zA-Z]*(?:-[a-zA-Z]+)?:)")
-_QUANTIFIER_RE = re.compile(r"[+*?]|\{(\d*)(,?)(\d*)\}")
-# A branch made of exactly one single-character atom: escape, character class, dot or literal
-_SINGLE_ATOM_RE = re.compile(r"^(?:\\[^0-9]|\[\^?\]?(?:\\.|[^\]\\])*\]|[^\\\[\]()*+?{}|^$])$")
-_WILDCARD_RUN_RE = re.compile(r"(?:\.[*+][?+]?){3,}")
-# Non-ASCII samples: e-acute, Arabic-Indic digit three, em space, ideographic space, CJK ideograph, Cyrillic Zhe, line separator
-_OVERLAP_SAMPLE_CHARS = [chr(c) for c in range(0x250)] + [
-    "\u00e9", "\u0663", "\u2003", "\u3000", "\u4e2d", "\u0416", "\u2028",
-]
+USER_REGEX_MAX_PATTERN_LENGTH = 1000
 
 
-def _mask_escapes_and_classes(pattern: str) -> str:
-    """
-    Return a same-length copy of the pattern where escaped characters and character class
-    contents are replaced with neutral placeholders, so structural checks only see real
-    regex operators.
-    """
-    out: list[str] = []
-    i = 0
-    n = len(pattern)
-    while i < n:
-        ch = pattern[i]
-        if ch == "\\":
-            out.append("E" * len(pattern[i:i + 2]))
-            i += 2
-            continue
-        if ch == "[":
-            j = i + 1
-            if j < n and pattern[j] == "^":
-                j += 1
-            if j < n and pattern[j] == "]":
-                j += 1
-            while j < n and pattern[j] != "]":
-                j += 2 if pattern[j] == "\\" else 1
-            end = min(j + 1, n)
-            out.append("C" * (end - i))
-            i = end
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def _iter_quantified_groups(pattern: str):
-    """
-    Yield (content, quantifier_match, has_nested_group) for each parenthesised group that is
-    followed by a quantifier. `content` is the original text without a prefix such as `?:`.
-    """
-    masked = _mask_escapes_and_classes(pattern)
-    stack: list[list] = []
-    for idx, ch in enumerate(masked):
-        if ch == "(":
-            if stack:
-                stack[-1][1] = True
-            stack.append([idx, False])
-        elif ch == ")" and stack:
-            start, has_nested = stack.pop()
-            quant_match = _QUANTIFIER_RE.match(masked, idx + 1)
-            if not quant_match:
-                continue
-            content = pattern[start + 1:idx]
-            prefix = _GROUP_PREFIX_RE.match(content)
-            if prefix:
-                content = content[prefix.end():]
-            yield content, quant_match, has_nested
-
-
-def _split_top_level_branches(content: str) -> list[str]:
-    """Split group content on alternation bars that are not escaped or inside a class or subgroup."""
-    masked = _mask_escapes_and_classes(content)
-    branches: list[str] = []
-    depth = 0
-    last = 0
-    for idx, ch in enumerate(masked):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-        elif ch == "|" and depth == 0:
-            branches.append(content[last:idx])
-            last = idx + 1
-    branches.append(content[last:])
-    return branches
-
-
-def _single_atom_sample_matches(atom: str) -> frozenset[str]:
-    """Return the sample characters a single-character atom matches (ignoring case)."""
-    try:
-        atom_re = re.compile(atom, re.IGNORECASE)
-    except re.error:
-        return frozenset()
-    return frozenset(c for c in _OVERLAP_SAMPLE_CHARS if atom_re.fullmatch(c))
-
-
-def _branches_overlap(branches: list[str]) -> bool:
-    """
-    Return True when two alternation branches can match the same text: identical branches,
-    or two single-character atoms (such as \\w and \\d) that share a character.
-    """
-    seen_branches: set[str] = set()
-    seen_chars: set[str] = set()
-    for branch in branches:
-        if branch in seen_branches:
-            return True
-        seen_branches.add(branch)
-        if _SINGLE_ATOM_RE.match(branch):
-            matched = _single_atom_sample_matches(branch)
-            if not seen_chars.isdisjoint(matched):
-                return True
-            seen_chars.update(matched)
-    return False
-
-
-def _is_unbounded(quant_match: "re.Match[str]") -> bool:
-    """Return True for +, * and {n,} / {n,m} quantifiers (anything that repeats a variable count)."""
-    token = quant_match.group(0)
-    if token in ("+", "*"):
-        return True
-    if token == "?":
-        return False
-    return bool(quant_match.group(2))
-
-
-def _find_backtracking_risk(pattern: str) -> Optional[str]:
-    """Return a message describing why the pattern is dangerous, or None when it looks safe."""
-    # Strip escaped characters so literal escaped characters like \\+ or \\( do not trigger false matches
-    stripped = re.sub(r"\\.", "", pattern)
-    if (
-        _NESTED_REPETITION_RE.search(stripped)
-        or _ALTERNATION_REPETITION_RE.search(stripped)
-        or _NESTED_GROUPS_RE.search(stripped)
-        or _max_group_nesting_depth(stripped) >= 4
-    ):
-        return _NESTED_REPETITION_MESSAGE
-
-    for content, quant_match, has_nested in _iter_quantified_groups(pattern):
-        masked_content = _mask_escapes_and_classes(content)
-
-        # (.*a){20}: an exact repeat count of 10 or more over a group holding a wildcard
-        exact_count = quant_match.group(1)
-        if (
-            exact_count
-            and not quant_match.group(2)
-            and int(exact_count) >= 10
-            and re.search(r"\.[*+]", masked_content)
-        ):
-            return _REPEATED_WILDCARD_GROUP_MESSAGE
-
-        # (a|a)+, (\w|\d)+, (\s|\W)+: repeated alternation whose branches can match the same text
-        if (
-            not has_nested
-            and _is_unbounded(quant_match)
-            and "|" in masked_content
-            and _branches_overlap(_split_top_level_branches(content))
-        ):
-            return _OVERLAPPING_ALTERNATION_MESSAGE
-
-    # .*.*.*= : three or more unbounded wildcards in a row (grouping parentheses do not separate them)
-    masked_pattern = _mask_escapes_and_classes(pattern)
-    ungrouped = re.sub(r"\(\?(?:P?<[A-Za-z_]\w*>|:)|[()]", "", masked_pattern)
-    if _WILDCARD_RUN_RE.search(ungrouped):
-        return _CONSECUTIVE_WILDCARDS_MESSAGE
-
-    return None
-
-
-def _max_group_nesting_depth(pattern: str) -> int:
-    """Calculate maximum nesting depth of parentheses, ignoring character classes."""
-    max_depth = 0
-    current_depth = 0
-    in_class = False
-    for ch in pattern:
-        if ch == "[" and not in_class:
-            in_class = True
-        elif ch == "]" and in_class:
-            in_class = False
-        elif not in_class:
-            if ch == "(":
-                current_depth += 1
-                if current_depth > max_depth:
-                    max_depth = current_depth
-            elif ch == ")":
-                current_depth = max(0, current_depth - 1)
-    return max_depth
-
-
-def is_catastrophic_backtracking_pattern(pattern: str) -> bool:
-    """
-    Check if a regex pattern contains nested repetition structures, overlapping alternations
-    in repeated groups, wildcard-heavy repeats, or deeply nested groups vulnerable to
-    catastrophic polynomial or exponential backtracking.
-    """
-    if not pattern:
-        return False
-    return _find_backtracking_risk(pattern) is not None
-
-
-def validate_pattern_complexity(pattern: str) -> None:
-    """
-    Validate pattern complexity and safety against ReDoS attacks.
-    Raises ValueError if the pattern is vulnerable or excessively complex.
-    """
-    if len(pattern) > 1000:
-        raise ValueError("Regular expression pattern exceeds maximum length limit of 1000 characters.")
-    if is_catastrophic_backtracking_pattern(pattern):
-        # Only rejected patterns pay for the second pass that picks the message
-        raise ValueError(_find_backtracking_risk(pattern) or _NESTED_REPETITION_MESSAGE)
+def _validate_pattern_length(pattern: str) -> None:
+    """Raise ValueError when a user pattern exceeds the maximum allowed length."""
+    if len(pattern) > USER_REGEX_MAX_PATTERN_LENGTH:
+        raise ValueError(
+            f"Regular expression pattern exceeds maximum length limit of {USER_REGEX_MAX_PATTERN_LENGTH} characters."
+        )
 
 
 def check_regex_safety(pattern: Optional[str]) -> Tuple[bool, Optional[str]]:
     """
-    Inspect a user-supplied regular expression pattern for validity and safety.
+    Check a user-supplied regular expression pattern for length and syntax validity.
 
     Returns:
-        (is_safe, error_message)
+        (is_valid, error_message)
     """
     if not pattern or not pattern.strip() or pattern.strip() == "*":
         return True, None
 
     trimmed = pattern.strip()
 
-    # 1. Check for pathological nested repetition antipatterns and complexity
     try:
-        validate_pattern_complexity(trimmed)
+        _validate_pattern_length(trimmed)
     except ValueError as exc:
         return False, str(exc)
 
-    # 2. Validate syntax with the engine that runs user patterns
     try:
         regex.compile(trimmed, regex.VERSION0)
     except regex.error as exc:
@@ -407,7 +127,7 @@ def alert_pattern_looks_like_regex(pattern: Optional[str]) -> bool:
 def validate_regex_pattern(pattern: Optional[str]) -> None:
     """
     Validate a user-supplied regular expression pattern.
-    Raises HTTPException(400) if syntax is invalid or vulnerable to catastrophic backtracking.
+    Raises HTTPException(400) if it exceeds the length limit or has invalid syntax.
     """
     is_safe, error_msg = check_regex_safety(pattern)
     if not is_safe:
@@ -437,11 +157,11 @@ def _to_regex_flags(flags: int) -> int:
 
 def compile_user_pattern(pattern: str, flags: int = 0) -> "regex.Pattern":
     """
-    Validate a user-written pattern with the static detector and compile it with the `regex` engine.
+    Check the length limit and compile a user-written pattern with the `regex` engine.
     `flags` takes standard `re` flags (for example re.IGNORECASE).
-    Raises ValueError if the pattern is unsafe, or UserPatternError if the syntax is invalid.
+    Raises ValueError if the pattern is too long, or UserPatternError if the syntax is invalid.
     """
-    validate_pattern_complexity(pattern)
+    _validate_pattern_length(pattern)
     return regex.compile(pattern, _to_regex_flags(flags))
 
 

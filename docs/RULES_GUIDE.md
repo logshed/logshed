@@ -107,8 +107,8 @@ Text matched against the log message and the raw line, ignoring letter case. The
 **Regular expressions:**
 - Backslash codes work as in any regular expression: `\bKilled` matches "Killed" at the start of a word, `error \d+` matches "error " followed by digits, and `foo\.bar` matches a literal dot.
 - **To match a literal backslash, write `\\`** (for example `C:\\Temp` to match `C:\Temp`), or match the text as plain text. A single backslash starts an escape code, so `C:\temp` means "C:", a tab and "emp".
-- A regular expression is checked when you save or import the rule: `C:\Temp` as a regular expression is refused because `\T` is not a valid escape. Plain text is never run as a regular expression, so it is not checked.
-- Patterns that are prone to catastrophic backtracking, such as `(a|a)+` or `(.*a){20}`, are refused when you save or import a rule as a regular expression. Rules saved earlier keep running under the time limit below.
+- A regular expression is checked for length (at most 1,000 characters) and valid syntax when you save or import the rule: `C:\Temp` as a regular expression is refused because `\T` is not a valid escape. Plain text is never run as a regular expression, so it is not checked.
+- Slow patterns are not refused at save time; instead, each match is stopped at the time limit below and a rule that keeps timing out is disabled automatically.
 
 **Rules made before 1.4.0** keep matching as they did: the upgrade sets the checkbox on for each pattern LogShed read as a regular expression (one with any of `* + ? [ ] ( ) { } ^ $ | \`), and off for the rest, including a stored `C:\Temp` that was matched as plain text because it is not a valid regular expression. Rule files exported from 1.3.x, and API requests that leave `is_regex` out, are read the same way.
 

@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The sign-in page says what LogShed is for**: "All your homelab logs. One container.", as on logshed.dev, instead of "Single-Process Log Aggregator & Ops Console".
 - **Apprise 2.3**: More notification services, among them WhatsApp through AWS End User Messaging, Azure Communication Services email (`acs://`) and Instagram direct messages.
 - **A notification to several targets goes to all of them at once**, instead of one after another, so a slow or unreachable target no longer delays the others.
+- **Regular expressions are no longer refused for complexity when saving a rule.** The pattern length limit (1,000 characters) and syntax check stay, and slow patterns remain bounded by the 50 ms per-match timeout (`USER_REGEX_TIMEOUT_MS`), the 20-timeouts-in-5-minutes automatic disable and the preview time cap.
 
 ### Fixed
 - **Quick Filters have room on phones.** On a phone with a filter set, the Quick Filters chips shared a line with Filters, the match count, Reset and the stream controls, and shrank to a faded sliver that looked disabled. The count and Reset now go on a row of their own while filters are set, with a pill for each active filter that removes just that one, so the chips keep their room and stay where they are.

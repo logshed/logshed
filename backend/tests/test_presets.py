@@ -917,9 +917,9 @@ class TestShippedPresetsWithUserRegexEngine:
             json.dumps({
                 "id": "custom_bad",
                 "name": "Custom Bad",
-                "description": "Overlapping alternation",
+                "description": "Invalid regex syntax",
                 "rule_type": "pattern",
-                "match_pattern": r"(\w|\d)+$",
+                "match_pattern": r"[invalid(regex",
                 "threshold_count": 1,
                 "window_seconds": 60,
                 "cooldown_seconds": 300,
@@ -929,7 +929,7 @@ class TestShippedPresetsWithUserRegexEngine:
         )
         res = await client.post("/api/alerts/presets/custom_bad/install", headers=auth_headers)
         assert res.status_code == 400
-        assert "catastrophic backtracking" in res.json()["detail"].lower()
+        assert "invalid" in res.json()["detail"].lower()
 
 
 class TestSystemdSessionDropPreset:

@@ -364,26 +364,6 @@ class TestDropRulesApi:
         assert "Invalid regular expression" in res.json()["detail"]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("redos_pattern", [
-        "(a|aa)+",
-        "([a-z]|[a-z][a-z])+",
-        "((a)+)+",
-        "(a+)+",
-        "([a-z]+)*",
-    ])
-    async def test_catastrophic_backtracking_rejected(self, client: AsyncClient, auth_cookie: dict, redos_pattern: str):
-        client.cookies = auth_cookie
-        res = await client.post(
-            "/api/drop-rules",
-            json={
-                "message_pattern": redos_pattern,
-                "is_regex": True,
-            },
-        )
-        assert res.status_code == 400
-        assert "catastrophic backtracking" in res.json()["detail"].lower()
-
-    @pytest.mark.asyncio
     async def test_dry_run_test_endpoint(self, client: AsyncClient, auth_cookie: dict):
         client.cookies = auth_cookie
         # Match case
@@ -1101,40 +1081,7 @@ class TestDropRuleUpdateRegressions:
 # 6. User regex engine for drop rules
 # ===================================================================
 
-DROP_BYPASS_PATTERNS = [r"(a|a)+$", r"(\w|\d)+$", r"(\s|\W)+$", r"(.*a){20}", r".*.*.*.*="]
-
-
 class TestDropRuleUserRegexEngine:
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("pattern", DROP_BYPASS_PATTERNS)
-    async def test_bypass_patterns_rejected_on_create_update_and_import(
-        self, client: AsyncClient, auth_cookie: dict, pattern: str
-    ):
-        client.cookies = auth_cookie
-        create_res = await client.post("/api/drop-rules", json={"message_pattern": pattern, "is_regex": True})
-        assert create_res.status_code == 400
-        assert "catastrophic backtracking" in create_res.json()["detail"].lower()
-
-        ok = await client.post("/api/drop-rules", json={"message_pattern": "plain", "is_regex": True})
-        assert ok.status_code == 201
-        update_res = await client.put(f"/api/drop-rules/{ok.json()['id']}", json={"message_pattern": pattern})
-        assert update_res.status_code == 400
-
-        import_res = await client.post(
-            "/api/drop-rules/import", json={"drop_rules": [{"message_pattern": pattern, "is_regex": True}]}
-        )
-        assert import_res.status_code == 200
-        assert import_res.json()["imported"] == 0
-        assert "catastrophic backtracking" in import_res.json()["errors"][0].lower()
-
-        test_res = await client.post(
-            "/api/drop-rules/test",
-            json={"message_pattern": pattern, "is_regex": True, "sample_message": "aaaa"},
-        )
-        assert test_res.status_code == 200
-        assert test_res.json()["matched"] is False
-        assert "catastrophic backtracking" in test_res.json()["error"].lower()
 
     @pytest.mark.asyncio
     async def test_dry_run_regex_is_case_insensitive(self, client: AsyncClient, auth_cookie: dict):
@@ -1146,7 +1093,17 @@ class TestDropRuleUserRegexEngine:
         assert res.status_code == 200
         assert res.json() == {"matched": True, "error": None}
 
-    def test_catastrophic_stored_rule_times_out_as_no_match(self, tmp_path: Path, monkeypatch, caplog):
+    @pytest.mark.asyncio
+    async def test_dry_run_slow_pattern_times_out_within_bound(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        res = await client.post(
+            "/api/drop-rules/test",
+            json={"message_pattern": r"(a|a)+$", "is_regex": True, "sample_message": "a" * 4000 + "!"},
+        )
+        assert res.status_code == 200
+        assert res.json() == {"matched": False, "error": None}
+
+    def test_slow_stored_rule_times_out_as_no_match(self, tmp_path: Path, caplog):
         import logging
         import time
 
@@ -1162,7 +1119,6 @@ class TestDropRuleUserRegexEngine:
         conn.close()
 
         regex_validator.reset_user_regex_timeout_stats()
-        monkeypatch.setattr(regex_validator, "is_catastrophic_backtracking_pattern", lambda p: False)
         flt = DropFilter(db_file)
         assert len(flt._rules) == 1
         rule_id = flt._rules[0].id

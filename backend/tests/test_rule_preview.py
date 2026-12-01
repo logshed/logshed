@@ -205,12 +205,12 @@ async def test_alert_rule_route_reads_a_pattern_without_the_choice_as_rules_do(c
 
 
 @pytest.mark.asyncio
-async def test_alert_rule_route_refuses_an_unsafe_pattern_without_reading(client, db, monkeypatch):
+async def test_alert_rule_route_refuses_an_invalid_pattern_without_reading(client, db, monkeypatch):
     def _no_read(*args, **kwargs):
         raise AssertionError("read logs")
 
     monkeypatch.setattr(rule_preview, "run_preview", _no_read)
-    for pattern in ["(a+)+$", "unclosed("]:
+    for pattern in ["unclosed(", "[bad"]:
         res = await client.post("/api/alerts/preview", json={"match_pattern": pattern, "is_regex": True})
         assert res.status_code == 200
         assert res.json()["error"] and res.json()["checked"] == 0
@@ -274,11 +274,11 @@ async def test_drop_rule_route_counts_what_the_rule_would_have_dropped(client, d
 
 
 @pytest.mark.asyncio
-async def test_drop_rule_route_with_a_regex_and_an_unsafe_one(client, db):
+async def test_drop_rule_route_with_a_regex_and_an_invalid_one(client, db):
     store_logs(db, _log(2, "GET /health 200"), _log(1, "GET /healthz 200"))
     res = await client.post("/api/drop-rules/preview", json={"message_pattern": r"/health\b", "is_regex": True})
     assert res.json()["matched"] == 1
-    res = await client.post("/api/drop-rules/preview", json={"message_pattern": "(a*)*$", "is_regex": True})
+    res = await client.post("/api/drop-rules/preview", json={"message_pattern": "unclosed(", "is_regex": True})
     assert res.json()["error"] and res.json()["checked"] == 0
 
 

@@ -224,3 +224,33 @@ def test_broad_rate_rule_throughput(tmp_path: Path):
         f"({len(entries) / seconds:,.0f} entries/s)"
     )
     assert evaluator._rules[0].trigger_count == 0
+
+
+def test_slow_regex_drop_rule_auto_disable_stall(tmp_path: Path):
+    """One (a|a)+$ drop rule under a flood of adversarial lines stalls until auto-disable (~20 x 50 ms)."""
+    db_file = tmp_path / "logs.db"
+    run_migrations(db_file)
+    conn = get_connection(db_file)
+    conn.execute(
+        "INSERT INTO drop_rules (name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, "
+        "dropped_count, display_order, created_at) VALUES ('Slow Regex', NULL, NULL, '(a|a)+$', 1, 1, 0, 1, ?)",
+        (datetime.datetime.now(datetime.timezone.utc).isoformat(),),
+    )
+    conn.commit()
+    conn.close()
+
+    flt = DropFilter(db_file)
+    flood_count = 1000
+    adversarial = "a" * 4000 + "!"
+
+    begin = time.perf_counter()
+    for _ in range(flood_count):
+        assert flt.should_drop("host", "10.0.0.1", "app", adversarial) is None
+    elapsed = time.perf_counter() - begin
+
+    assert flt._rules == []
+    print(
+        f"\nSlow regex drop rule auto-disable benchmark:\n"
+        f"  {flood_count:,} adversarial lines with (a|a)+$: {elapsed * 1000:.0f} ms total before & after auto-disable"
+    )
+    assert elapsed < 3.0
