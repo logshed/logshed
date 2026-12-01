@@ -1,11 +1,19 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { DeleteLogsCard } from '../components/storage/DeleteLogsCard.tsx';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { DeleteLogsCard, PREVIEW_DEBOUNCE_MS } from '../components/storage/DeleteLogsCard.tsx';
 import * as logsApi from '../api/logs.ts';
 import * as settingsApi from '../api/settings.ts';
 
+// Runs the preview debounce at once instead of waiting it out
+const passPreviewDebounce = () => act(() => vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS));
+
 describe('DeleteLogsCard Component', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
     vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue({
       sources: ['server-1', 'server-2'],
@@ -52,6 +60,7 @@ describe('DeleteLogsCard Component', () => {
     // Click 'server-1' option
     const option = await screen.findByText('server-1');
     fireEvent.click(option);
+    await passPreviewDebounce();
 
     await waitFor(() => {
       expect(screen.getByTestId('matched-count-display')).toHaveTextContent('25');
@@ -76,6 +85,7 @@ describe('DeleteLogsCard Component', () => {
     // Click 'All Time' to target all logs
     const allTimeBtn = screen.getByRole('button', { name: 'All Time' });
     fireEvent.click(allTimeBtn);
+    await passPreviewDebounce();
 
     await waitFor(() => {
       expect(screen.getByTestId('matched-count-display')).toHaveTextContent('800');
@@ -151,6 +161,7 @@ describe('DeleteLogsCard Component', () => {
       // Kiritimati is UTC+14 all year
       fireEvent.change(fromInput, { target: { value: '2026-10-13T10:00' } });
       fireEvent.change(toInput, { target: { value: '2026-10-13T12:30' } });
+      await passPreviewDebounce();
 
       await waitFor(() => {
         expect(screen.getByTestId('matched-count-display')).toHaveTextContent('3');
@@ -192,6 +203,7 @@ describe('DeleteLogsCard Component', () => {
 
     fireEvent.click(infoBtn);
     expect(infoBtn).toHaveAttribute('aria-pressed', 'true');
+    await passPreviewDebounce();
 
     await waitFor(() => {
       expect(previewSpy).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -203,6 +215,7 @@ describe('DeleteLogsCard Component', () => {
     // Adding Debug and All Time still sends filtered criteria, never delete_all
     fireEvent.click(debugBtn);
     fireEvent.click(screen.getByRole('button', { name: 'All Time' }));
+    await passPreviewDebounce();
 
     await waitFor(() => {
       expect(previewSpy).toHaveBeenLastCalledWith(expect.objectContaining({

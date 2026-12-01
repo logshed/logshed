@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as clientApi from '../api/client.ts';
 import { fetchLogs } from '../api/logs.ts';

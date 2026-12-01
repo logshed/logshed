@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { zoneWallClockToEpoch } from '../utils/formatters.ts';
 import { DAY_MS, HOUR_MS, buildTimeTicks, formatTimePoint, formatTimeTick } from '../utils/timeAxis.ts';

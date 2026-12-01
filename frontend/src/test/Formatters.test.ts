@@ -14,6 +14,7 @@ import {
   formatStreamTimestamp,
   getTodayKey,
   formatUtcOffset,
+  formatBytes,
 } from '../utils/formatters.ts';
 // Shared with the backend's collector tests (backend/tests/test_message_formats.py)
 import messageFormats from '../../../backend/tests/fixtures/message_formats.json';
@@ -491,5 +492,14 @@ describe('formatUtcOffset', () => {
     expect(formatUtcOffset('', 'Europe/London')).toBe('');
     expect(formatUtcOffset(null, 'Europe/London')).toBe('');
     expect(formatUtcOffset('not a date', 'Europe/London')).toBe('');
+  });
+});
+
+describe('formatBytes', () => {
+  it('formats byte sizes in the largest whole unit', () => {
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(1024)).toBe('1 KB');
+    expect(formatBytes(1024 * 1024 * 50)).toBe('50 MB');
+    expect(formatBytes(1024 * 1024 * 1024 * 2.5)).toBe('2.5 GB');
   });
 });

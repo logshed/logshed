@@ -20,6 +20,9 @@ import { Card, CardHeader } from '../common/Card.tsx';
 import { TextField } from '../common/Field.tsx';
 import { SEVERITIES } from '../common/SeverityBadge.tsx';
 
+/** How long the criteria must stay unchanged before the matching count is asked for. */
+export const PREVIEW_DEBOUNCE_MS = 250;
+
 interface DeleteLogsCardProps {
   onLogsDeleted?: () => void;
 }
@@ -152,7 +155,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     }
     const timer = setTimeout(() => {
       fetchPreview();
-    }, 250);
+    }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [fetchPreview, hasActiveCriteria]);
 

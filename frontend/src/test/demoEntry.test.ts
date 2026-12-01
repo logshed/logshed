@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The demo's entry point starts the app as main.tsx does, so the demo behaves like LogShed on a phone.
 import fs from 'node:fs';
 import path from 'node:path';

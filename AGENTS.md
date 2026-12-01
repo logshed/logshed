@@ -49,6 +49,7 @@ These are the project rules for any AI coding agent working in this repository (
 
 ## Frontend Test Conventions
 - **Pool:** Vitest's `vmThreads` pool runs each file in its own VM context in a few worker threads (about 2.5 times faster than a process per file). `window.location` cannot be replaced there: spy on `reloadPage` (`src/utils/reloadPage.ts`) instead. Read a test that fails only in this pool as a test that depends on the pool, and fix the test.
+- A test file that uses no DOM starts with `// @vitest-environment node`, which skips building a jsdom for it. `src/test/setup.ts` runs for every file, so it checks for `window` before using it.
 - No `act(...)` warnings on stderr: await the state updates a test causes.
 - Use fake timers (`vi.useFakeTimers()`, `vi.advanceTimersByTimeAsync`) instead of real waits for debounces, retries and redirect timers, and restore real timers in a `finally`.
 - Replace the `src/api/*` functions (`vi.spyOn` or `vi.mock`) rather than `fetch`; stub `fetch` only in tests of the API client or the sign-in flow.

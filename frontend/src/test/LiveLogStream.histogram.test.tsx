@@ -4,6 +4,7 @@ import type React from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
+import { HISTOGRAM_DEBOUNCE_MS } from '../components/logs/VolumeHistogram.tsx';
 import * as logsApi from '../api/logs.ts';
 import { renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
 
@@ -63,39 +64,46 @@ describe('Console volume histogram', () => {
   });
 
   it('zooms the Console to a clicked bar, and Back returns to the range before', async () => {
-    window.localStorage.setItem(PREF_KEY, 'true');
-    window.history.replaceState(null, '', '/?time=1h');
-    const { container } = renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    // Fake timers, so the chart's first load runs without waiting out its debounce
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.localStorage.setItem(PREF_KEY, 'true');
+      window.history.replaceState(null, '', '/?time=1h');
+      const { container } = renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+      await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
 
-    await waitFor(() => expect(container.querySelector('.recharts-bar-rectangle')).not.toBeNull());
-    const fetchLogs = vi.mocked(logsApi.fetchLogs);
-    fetchLogs.mockClear();
-    fireEvent.click(chartBox(container), { clientX: 200 });
+      await waitFor(() => expect(container.querySelector('.recharts-bar-rectangle')).not.toBeNull());
+      const fetchLogs = vi.mocked(logsApi.fetchLogs);
+      fetchLogs.mockClear();
+      fireEvent.click(chartBox(container), { clientX: 200 });
 
-    await waitFor(() =>
-      expect(fetchLogs).toHaveBeenCalledWith(
-        expect.objectContaining({ from: '2026-03-28T11:00:00.000Z', to: '2026-03-28T11:29:59.999Z' }),
-        expect.anything(),
-      ),
-    );
-    const zoomed = new URLSearchParams(window.location.search);
-    expect(zoomed.get('time')).toBe('2026-03-28T11:00:00.000Z');
-    expect(zoomed.get('to')).toBe('2026-03-28T11:29:59.999Z');
+      await waitFor(() =>
+        expect(fetchLogs).toHaveBeenCalledWith(
+          expect.objectContaining({ from: '2026-03-28T11:00:00.000Z', to: '2026-03-28T11:29:59.999Z' }),
+          expect.anything(),
+        ),
+      );
+      const zoomed = new URLSearchParams(window.location.search);
+      expect(zoomed.get('time')).toBe('2026-03-28T11:00:00.000Z');
+      expect(zoomed.get('to')).toBe('2026-03-28T11:29:59.999Z');
 
-    // A second click on the bar now shown adds no history entry, so one Back still returns
-    const entries = window.history.length;
-    fireEvent.click(chartBox(container), { clientX: 200 });
-    expect(window.history.length).toBe(entries);
+      // A second click on the bar now shown adds no history entry, so one Back still returns
+      const entries = window.history.length;
+      fireEvent.click(chartBox(container), { clientX: 200 });
+      expect(window.history.length).toBe(entries);
 
-    fetchLogs.mockClear();
-    await act(async () => {
-      window.history.back();
-      await new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
-    });
-    await waitFor(() => expect(fetchLogs).toHaveBeenCalled());
-    const lastCall = fetchLogs.mock.calls[fetchLogs.mock.calls.length - 1][0];
-    expect(lastCall?.from).toBe('1h');
-    expect(lastCall?.to).toBeUndefined();
-    expect(window.location.search).toBe('?time=1h');
+      fetchLogs.mockClear();
+      await act(async () => {
+        window.history.back();
+        await new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      });
+      await waitFor(() => expect(fetchLogs).toHaveBeenCalled());
+      const lastCall = fetchLogs.mock.calls[fetchLogs.mock.calls.length - 1][0];
+      expect(lastCall?.from).toBe('1h');
+      expect(lastCall?.to).toBeUndefined();
+      expect(window.location.search).toBe('?time=1h');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

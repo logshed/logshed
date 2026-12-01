@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The browser demo (src/demo) must answer every /api path the web UI calls, or a page breaks in the demo
 // without anyone noticing. This reads the paths from src/api/*.ts and asks the demo's router about each.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';

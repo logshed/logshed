@@ -1,17 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { StorageCard } from '../components/storage/StorageCard.tsx';
-import { formatBytes } from '../utils/formatters.ts';
 import { StorageMetricsResponse } from '../types.ts';
 
 describe('StorageCard Component', () => {
-  it('formats byte sizes correctly', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(1024)).toBe('1 KB');
-    expect(formatBytes(1024 * 1024 * 50)).toBe('50 MB');
-    expect(formatBytes(1024 * 1024 * 1024 * 2.5)).toBe('2.5 GB');
-  });
-
   it('renders mock storage metrics with correct calculations', () => {
     const mockMetrics: StorageMetricsResponse = {
       db_size_bytes: 18247000000,      // 16.99 GB
