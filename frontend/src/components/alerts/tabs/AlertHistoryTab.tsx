@@ -23,6 +23,7 @@ import {
 } from '../../../utils/maintenanceHistory.ts';
 import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
+import { SilenceEventBadge, silenceCountLabel } from '../SilenceEventBadge.tsx';
 
 export interface AlertHistoryTabProps {
   historyItems: AlertHistoryItem[];
@@ -119,6 +120,8 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                         <Wrench className="w-2.5 h-2.5 shrink-0" />
                         Maintenance
                       </span>
+                    ) : item.event ? (
+                      <SilenceEventBadge event={item.event} />
                     ) : isDigest ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-highlight-400 bg-highlight-950/60 border border-highlight-800/60 shrink-0">
                         <Calendar className="w-2.5 h-2.5 shrink-0" />
@@ -168,6 +171,8 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                     <span className="bg-canvas border border-line px-1.5 py-0.5 rounded-sm text-[10px] text-fg-soft font-mono">
                       {isMaintenance
                         ? maintenanceTypeLabel(item.maintenance_type)
+                        : item.event
+                        ? silenceCountLabel(item)
                         : <>{item.trigger_count} {isDigest ? 'logs' : isOnDemand ? `log${item.trigger_count === 1 ? '' : 's'}` : `event${item.trigger_count === 1 ? '' : 's'}`}</>}
                     </span>
                   </div>
@@ -236,6 +241,8 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                       <Wrench className="w-2.5 h-2.5 shrink-0" />
                       Maintenance
                     </span>
+                  ) : item.event ? (
+                    <SilenceEventBadge event={item.event} />
                   ) : isDigest ? (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-highlight-400 bg-highlight-950/60 border border-highlight-800/60">
                       <Calendar className="w-2.5 h-2.5 shrink-0" />

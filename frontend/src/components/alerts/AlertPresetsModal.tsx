@@ -5,6 +5,7 @@ import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { PresetCard } from './PresetCard.tsx';
 import { PresetCategoryFilter, usePresetCategoryFilter } from './PresetCategoryFilter.tsx';
 import { AlertPreset, AlertRule, NotificationChannel } from '../../types.ts';
+import { formatSilenceWindow } from '../../utils/silenceWindow.ts';
 
 export interface AlertPresetsModalProps {
   isOpen: boolean;
@@ -115,14 +116,22 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
                       pattern: {preset.match_pattern}
                     </span>
                   )}
-                  <span className="bg-raised px-2 py-0.5 rounded-sm text-fg-soft border border-line">
-                    {preset.rule_type === 'rate'
-                      ? `>= ${preset.threshold_count} logs/s in ${preset.window_seconds}s`
-                      : `${preset.threshold_count} in ${preset.window_seconds}s`}
-                  </span>
-                  <span className="bg-raised px-2 py-0.5 rounded-sm text-fg-soft border border-line">
-                    cooldown: {preset.cooldown_seconds}s
-                  </span>
+                  {preset.rule_type === 'silence' ? (
+                    <span className="bg-raised px-2 py-0.5 rounded-sm text-fg-soft border border-line">
+                      no logs for {formatSilenceWindow(preset.window_seconds)}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="bg-raised px-2 py-0.5 rounded-sm text-fg-soft border border-line">
+                        {preset.rule_type === 'rate'
+                          ? `>= ${preset.threshold_count} logs/s in ${preset.window_seconds}s`
+                          : `${preset.threshold_count} in ${preset.window_seconds}s`}
+                      </span>
+                      <span className="bg-raised px-2 py-0.5 rounded-sm text-fg-soft border border-line">
+                        cooldown: {preset.cooldown_seconds}s
+                      </span>
+                    </>
+                  )}
                   {preset.ai_enrichment && (
                     <span className="bg-highlight-950/40 text-highlight-300 px-2 py-0.5 rounded-sm border border-highlight-800/40 flex items-center gap-1">
                       <Sparkles className="w-2.5 h-2.5" />

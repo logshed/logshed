@@ -147,6 +147,8 @@ _metrics_worker: Optional[StorageMetricsWorker] = None
 _top_sources_worker: Optional[TopSourcesWorker] = None
 _prune_worker: Optional[PruneWorker] = None
 _daily_digest_worker: Optional[DailyDigestWorker] = None
+_silence_watcher: Optional[Any] = None
+_silence_task: Optional[asyncio.Task] = None
 _syslog_server: Optional[SyslogServer] = None
 _docker_tailer: Optional[DockerTailer] = None
 _docker_pool: Optional[DockerCollectorPool] = None
@@ -351,7 +353,7 @@ def _check_day_files(conn) -> None:
 
 async def _start_services(db_path) -> None:
     """Everything start-up does once the database is at the current schema: settings, workers and listeners."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler
+    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     await asyncio.to_thread(get_or_create_master_key)
 
     # Finish what a crash left of a day file's deletion, and name day files the catalogue does not list
@@ -491,6 +493,14 @@ async def _start_services(db_path) -> None:
     except Exception as e:
         logger.warning(f"DockerCollectorPool could not be started: {e}")
 
+    # 9. Quiet-source alert rules, checked on a timer once logs can arrive (watching starts now)
+    from app.services.silence_watcher import SilenceWatcher, set_silence_watcher
+    _silence_watcher = SilenceWatcher(db_path)
+    _silence_watcher.start_watching()
+    set_silence_watcher(_silence_watcher)
+    _silence_task = asyncio.create_task(_supervise_worker(_silence_watcher.run, "SilenceWatcher"))
+    _background_tasks.append(_silence_task)
+
     # 10. Attach internal log handler so application warnings and errors appear in LogShed
     persisted_level = None
     try:
@@ -525,7 +535,7 @@ async def _start_services(db_path) -> None:
 
 async def _stop_services(db_path) -> None:
     """Stop what _start_services started (anything not started is skipped)."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler
+    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     # Shutdown sequence
     logger.info("Shutting down background workers...")
     await backups.stop_backup_job()
@@ -594,6 +604,14 @@ async def _stop_services(db_path) -> None:
             await _daily_digest_worker.stop()
         except Exception as e:
             logger.warning(f"Error stopping DailyDigestWorker: {e}")
+    if _silence_watcher:
+        # Let a check that is sending its notices finish before the notifier shuts down
+        try:
+            await _silence_watcher.stop()
+            if _silence_task:
+                await asyncio.wait_for(asyncio.shield(_silence_task), timeout=10.0)
+        except Exception as e:
+            logger.warning(f"Error stopping SilenceWatcher: {e}")
 
     try:
         from app.services.notifier import shutdown_notifier_executor
@@ -647,6 +665,11 @@ async def _stop_services(db_path) -> None:
     _metrics_worker = None
     _alert_evaluator = None
     _daily_digest_worker = None
+    if _silence_watcher:
+        from app.services.silence_watcher import set_silence_watcher
+        set_silence_watcher(None)
+    _silence_watcher = None
+    _silence_task = None
     _assembler = None
     _internal_log_handler = None
     logger.info("Shutdown complete.")

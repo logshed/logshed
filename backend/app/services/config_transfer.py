@@ -286,6 +286,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
             "cooldown_seconds": row["cooldown_seconds"],
             "ai_enrichment": bool(row["ai_enrichment"]),
             "is_enabled": bool(row["is_enabled"]),
+            "notify_recovery": bool(row["notify_recovery"]),
         })
 
     drop_rules = [
@@ -742,10 +743,13 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
         if item.action == "replace" and _same(item.data, aliases.get(item.data["ip"]), ("alias", "notes")):
             item.action = "unchanged"
 
+    # A file from before 1.5.0 has no notify_recovery; importing it keeps the rule's (on by default)
+    file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True}}
     for section in ("alert_rules", "saved_views", "maintenance_schedules"):
         named = by(section, lambda r: (r.get("name") or "").strip().lower())
         for item in plans[section].items:
-            if item.action == "replace" and _same(item.data, named.get(_name_of(item.data).lower())):
+            wanted = {**file_defaults.get(section, {}), **item.data}
+            if item.action == "replace" and _same(wanted, named.get(_name_of(item.data).lower())):
                 item.action, item.note = "unchanged", None
 
     drops = {

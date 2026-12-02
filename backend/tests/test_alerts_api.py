@@ -1059,3 +1059,132 @@ class TestAlertRuleRegexChoiceApi:
         res = await client.post("/api/alerts/presets/ssh_bruteforce/install", headers=auth_headers)
         assert res.status_code == 201
         assert res.json()["is_regex"] is True
+
+
+class TestQuietSourceRulesApi:
+    """Quiet-source (silence) rules: their limits, the fields they keep, import, and the sources preview."""
+
+    @staticmethod
+    def _rows(sql: str, *params) -> list:
+        import os
+        conn = get_connection(Path(os.environ["DB_PATH"]))
+        try:
+            rows = conn.execute(sql, params).fetchall()
+            conn.commit()
+            return [tuple(r) for r in rows]
+        finally:
+            conn.close()
+
+    @pytest.mark.asyncio
+    async def test_a_silence_rule_keeps_no_pattern_severity_count_or_ai(self, client: AsyncClient, auth_headers: dict):
+        res = await client.post("/api/alerts/rules", json={
+            "name": "NAS quiet", "rule_type": "silence", "filter_host": "nas", "filter_app": " plex , sonarr ",
+            "match_pattern": "x", "filter_severity": 3, "threshold_count": 9, "ai_enrichment": True,
+            "window_seconds": 1800,
+        }, headers=auth_headers)
+        assert res.status_code == 201, res.text
+        rule = res.json()
+        assert (rule["match_pattern"], rule["filter_severity"], rule["threshold_count"], rule["ai_enrichment"]) == (None, None, 1, False)
+        assert rule["filter_app"] == "plex, sonarr" and rule["notify_recovery"] is True
+        assert [r.name for r in get_alert_evaluator().silence_rules()] == ["NAS quiet"]
+        assert all(r.rule_type != "silence" for r in get_alert_evaluator()._rules)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("payload,word", [
+        ({"rule_type": "silence", "window_seconds": 299}, "5 minutes"),
+        ({"rule_type": "silence", "window_seconds": 7 * 86400 + 1}, "less than or equal"),
+        ({"rule_type": "silence", "window_seconds": 1800, "filter_app": "plex*"}, "exactly"),
+        ({"rule_type": "threshold", "window_seconds": 86401}, "one day"),
+    ])
+    async def test_limits_per_rule_type(self, client: AsyncClient, auth_headers: dict, payload, word):
+        res = await client.post("/api/alerts/rules", json={"name": "R", **payload}, headers=auth_headers)
+        assert res.status_code == 422 and word in res.text
+
+    @pytest.mark.asyncio
+    async def test_an_update_is_checked_against_the_rule_type(self, client: AsyncClient, auth_headers: dict):
+        rule = (await client.post("/api/alerts/rules", json={"name": "R", "window_seconds": 60}, headers=auth_headers)).json()
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"rule_type": "silence"}, headers=auth_headers)
+        assert res.status_code == 422 and "5 minutes" in res.text
+        res = await client.put(
+            f"/api/alerts/rules/{rule['id']}", json={"rule_type": "silence", "window_seconds": 600}, headers=auth_headers
+        )
+        assert res.status_code == 200 and res.json()["rule_type"] == "silence"
+
+    @pytest.mark.asyncio
+    async def test_editing_or_enabling_starts_the_watch_afresh(self, client: AsyncClient, auth_headers: dict):
+        rule = (await client.post("/api/alerts/rules", json={
+            "name": "Quiet", "rule_type": "silence", "window_seconds": 600,
+        }, headers=auth_headers)).json()
+        insert = "INSERT INTO alert_silence_state (rule_id, source_key, fingerprint, state, since_us) VALUES (?, 'alias:nas', 'f', 'quiet', 1)"
+        self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"display_order": 3, "notify_recovery": True}, headers=auth_headers)
+        assert self._rows("SELECT count(*) FROM alert_silence_state") == [(1,)]
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"window_seconds": 900}, headers=auth_headers)
+        assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
+        self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"is_enabled": False}, headers=auth_headers)
+        assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
+        self._rows(insert, rule["id"])
+        await client.delete(f"/api/alerts/rules/{rule['id']}", headers=auth_headers)
+        assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
+
+    @pytest.mark.asyncio
+    async def test_export_and_import_keep_a_silence_rule(self, client: AsyncClient, auth_headers: dict):
+        await client.post("/api/alerts/rules", json={
+            "name": "Quiet", "rule_type": "silence", "window_seconds": 3600, "notify_recovery": False,
+        }, headers=auth_headers)
+        bundle = (await client.get("/api/alerts/rules/export", headers=auth_headers)).json()
+        item = bundle["alert_rules"][0]
+        assert (item["rule_type"], item["window_seconds"], item["notify_recovery"]) == ("silence", 3600, False)
+        item["name"] = "Quiet copy"
+        res = await client.post("/api/alerts/rules/import", json=bundle, headers=auth_headers)
+        assert res.json()["imported"] == 1
+        listed = {r["name"]: r for r in (await client.get("/api/alerts/rules", headers=auth_headers)).json()}
+        assert (listed["Quiet copy"]["rule_type"], listed["Quiet copy"]["notify_recovery"]) == ("silence", False)
+
+    @pytest.mark.asyncio
+    async def test_import_refuses_an_unknown_rule_type_instead_of_making_it_a_threshold_rule(
+        self, client: AsyncClient, auth_headers: dict
+    ):
+        bundle = {"version": "1", "exported_at": "2026-12-02T00:00:00+00:00", "alert_rules": [
+            {"name": "From the future", "rule_type": "heartbeat", "window_seconds": 600},
+            {"name": "Too short", "rule_type": "silence", "window_seconds": 60},
+            {"name": "Fine", "rule_type": "threshold", "window_seconds": 999999},
+        ]}
+        res = (await client.post("/api/alerts/rules/import", json=bundle, headers=auth_headers)).json()
+        assert res["imported"] == 1
+        assert any("unknown rule type 'heartbeat'" in e for e in res["errors"])
+        assert any("Too short" in e and "5 minutes" in e for e in res["errors"])
+        listed = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
+        assert [(r["name"], r["window_seconds"]) for r in listed] == [("Fine", 86400)]
+
+    @pytest.mark.asyncio
+    async def test_the_preset_installs_a_30_minute_silence_rule(self, client: AsyncClient, auth_headers: dict):
+        res = await client.post("/api/alerts/presets/quiet_source/install", headers=auth_headers)
+        assert res.status_code == 201, res.text
+        rule = res.json()
+        assert (rule["rule_type"], rule["window_seconds"], rule["ai_enrichment"], rule["notify_recovery"]) == ("silence", 1800, False, True)
+
+    @pytest.mark.asyncio
+    async def test_preview_lists_the_sources_with_their_last_log(self, client: AsyncClient, auth_headers: dict):
+        from app.services.source_activity import get_source_activity
+
+        self._rows("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('192.168.1.20', 'nas', '2026-01-01')")
+        self._rows("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('192.168.1.1', 'router', '2026-01-01')")
+        get_source_activity().note([{"source_ip": "192.168.1.20", "source_kind": 1}])
+        res = await client.post("/api/alerts/silence/sources", json={"window_seconds": 1800}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        sources = {s["name"]: s for s in res.json()["sources"] if s["kind"] == "alias"}
+        assert sources["nas"]["quiet"] is False and sources["nas"]["last_seen"]
+        assert sources["router"]["quiet"] is True and sources["router"]["last_seen"] is None
+        res = await client.post("/api/alerts/silence/sources", json={"window_seconds": 60}, headers=auth_headers)
+        assert res.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_history_items_carry_the_event(self, client: AsyncClient, auth_headers: dict):
+        self._rows(
+            "INSERT INTO alert_history (rule_name, trigger_count, incident_summary, triggered_at, event) "
+            "VALUES ('Quiet', 2, 'No logs', '2026-12-02T10:00:00+00:00', 'silence')"
+        )
+        items = (await client.get("/api/alerts/history", headers=auth_headers)).json()["items"]
+        assert [(i["event"], i["sample_log"]) for i in items] == [("silence", None)]

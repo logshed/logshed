@@ -62,6 +62,7 @@ class InternalLogHandler(logging.Handler):
     # notifications or AI enrichment that log again and re-trigger the same rule.
     ALERT_EXEMPT_LOGGERS = {
         "app.services.alert_evaluator",
+        "app.services.silence_watcher",
         "app.services.notifier",
         "app.services.ai_engine",
         "app.services.ai_service",
@@ -389,6 +390,8 @@ def enqueue_entry(entry: dict) -> bool:
         get_queue().put_nowait(entry)
     except asyncio.QueueFull:
         increment_dropped_count(1)
+        # The source still sent it, so it is not quiet (quiet-source alert rules read this)
+        get_source_activity().note((entry,))
         return False
     return True
 
@@ -937,6 +940,8 @@ class QueueConsumer:
         # that fails closes the connection while holding it.
         self._conn_lock = threading.RLock()
         self._paused = False
+        # True while a batch insert is being retried, so stored logs (and last-seen times) lag
+        self._insert_failing = False
         self._resume_event = asyncio.Event()
         self._resume_event.set()
         self._write_lock = asyncio.Lock()
@@ -946,6 +951,11 @@ class QueueConsumer:
     def is_paused(self) -> bool:
         """Returns True if database write execution is currently paused."""
         return self._paused
+
+    @property
+    def insert_failing(self) -> bool:
+        """True while a batch insert is being retried after a busy or locked database."""
+        return self._insert_failing
 
     async def pause_writes(self) -> None:
         """
@@ -1133,6 +1143,7 @@ class QueueConsumer:
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2.0, self.SHUTDOWN_RETRY_BACKOFF_MAX)
                 else:
+                    self._insert_failing = True
                     logger.warning(
                         f"Error inserting batch of {len(batch)} logs: {e}. Retrying in {backoff:.1f}s..."
                     )
@@ -1143,6 +1154,8 @@ class QueueConsumer:
                         inserted = True
                         break
                     backoff = min(backoff * 2.0, self.RETRY_BACKOFF_MAX)
+        if inserted:
+            self._insert_failing = False
         return inserted, stored_batch
 
     async def _drain_queue(self, queue: asyncio.Queue) -> None:

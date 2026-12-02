@@ -12,11 +12,14 @@ import {
   Wrench,
   MessageSquare,
   Radio,
+  Hourglass,
+  CheckCircle2,
 } from 'lucide-react';
 import { AlertHistoryItem } from '../../types.ts';
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { useServerTimezone } from '../../utils/hooks.ts';
 import { IncidentStatusBadge } from './IncidentStatusBadge.tsx';
+import { SilenceEventBadge, silenceCountLabel } from './SilenceEventBadge.tsx';
 import { AiFollowUpThread } from '../ai/AiFollowUpThread.tsx';
 import { DEFAULT_SYSTEM_PROMPT, buildFullEnvelope } from '../../utils/aiPrompt.ts';
 import {
@@ -98,7 +101,9 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
     ? (item.source_alias && item.app_name ? `${item.source_alias} • ${item.app_name}` : item.source_alias || item.app_name || 'On-Demand Analysis')
     : item.rule_name;
 
-  const countLabel = isDigest
+  const countLabel = item.event
+    ? silenceCountLabel(item)
+    : isDigest
     ? `${item.trigger_count.toLocaleString()} matching logs`
     : isOnDemand
     ? `${item.trigger_count} log${item.trigger_count === 1 ? '' : 's'}`
@@ -106,8 +111,9 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
 
   const canFollowUp = Boolean(item.ai_audit_id) && !isFailed;
 
-  // Rule alerts only: Daily Digest and On-Demand items have no rule window to open
-  const isRuleAlert = !isDigest && !isOnDemand;
+  // Rule alerts only: Daily Digest and On-Demand items have no rule window to open, and a
+  // quiet-source rule's row has no triggering log (its window may be days long)
+  const isRuleAlert = !isDigest && !isOnDemand && !item.event;
   const consoleUrl = isRuleAlert ? buildIncidentConsoleUrl(item, ruleWindowSeconds) : null;
   const sameAppConsoleUrl =
     consoleUrl && item.app_name ? buildIncidentConsoleUrl(item, ruleWindowSeconds, true) : null;
@@ -215,6 +221,8 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
                 <Calendar className="w-2.5 h-2.5 text-highlight-400 shrink-0" />
                 Daily Digest
               </span>
+            ) : item.event ? (
+              <SilenceEventBadge event={item.event} />
             ) : isOnDemand ? (
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-sans font-medium text-accent-400 bg-accent-950/60 border border-accent-800/60 shrink-0">
                 On-Demand
@@ -261,10 +269,13 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <IncidentStatusBadge
-              aiEnrichment={item.ai_enrichment}
-              incidentSummary={item.incident_summary}
-            />
+            {/* "Triggered" says nothing of logs arriving again */}
+            {item.event !== 'recovery' && (
+              <IncidentStatusBadge
+                aiEnrichment={item.ai_enrichment}
+                incidentSummary={item.incident_summary}
+              />
+            )}
           </div>
         </div>
 
@@ -346,6 +357,16 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
               <>
                 <Calendar className="w-3.5 h-3.5 text-highlight-400" />
                 Daily Digest Rollup Report
+              </>
+            ) : item.event === 'silence' ? (
+              <>
+                <Hourglass className="w-3.5 h-3.5 text-warning-400" />
+                Sources Sending No Logs
+              </>
+            ) : item.event === 'recovery' ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-success-400" />
+                Sources Sending Logs Again
               </>
             ) : (
               <>

@@ -1798,3 +1798,28 @@ class TestV5MaintenanceDropErrorsMigration:
         run_migrations(p, backup=False)
         with open_db(p) as conn:
             assert get_user_version(conn) == 5
+
+
+def test_v5_adds_the_quiet_source_rule_columns_and_state_table(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v4.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 4])
+    m.run_migrations(p)
+    with open_db(p) as conn:
+        conn.execute(
+            "INSERT INTO alert_rules (name, rule_type, is_enabled, created_at) VALUES ('Old', 'threshold', 1, '2026-01-01')"
+        )
+        conn.execute("INSERT INTO alert_history (rule_name, triggered_at) VALUES ('Old', '2026-01-01')")
+        conn.commit()
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        assert conn.execute("SELECT notify_recovery FROM alert_rules").fetchall() == [(1,)]
+        assert conn.execute("SELECT event FROM alert_history").fetchall() == [(None,)]
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO alert_silence_state (rule_id, source_key, fingerprint, state, since_us) VALUES (1, '', 'f', 'armed', 1)"
+        )
+        conn.execute("DELETE FROM alert_rules")
+        assert conn.execute("SELECT count(*) FROM alert_silence_state").fetchone()[0] == 0

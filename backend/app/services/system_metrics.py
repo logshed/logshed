@@ -1,7 +1,8 @@
 """
 The system metrics of REST v1 (``GET /api/v1/system/metrics``, read by the Home Assistant integration)
 and MCP (``get_system_metrics``): log rates, error counts and top offenders, alert and maintenance
-state, storage figures, when each configured source last sent a log, and the newest backup.
+state, storage figures, when each configured source last sent a log, the sources quiet-source alert
+rules report quiet, and the newest backup.
 """
 
 import asyncio
@@ -24,6 +25,7 @@ from app.core.pipeline import (
 )
 from app.models import (
     LastBackup,
+    QuietSource,
     SeverityCounts24h,
     SourceLastSeen,
     SystemAlertState,
@@ -51,9 +53,11 @@ _error_refresh_task: Optional["asyncio.Future[dict[str, Any]]"] = None
 
 # Alert state counts only alert rule firings: maintenance windows, daily digests and on-demand
 # analyses also live in alert_history but are not alerts (digest and on-demand rows have no rule_id)
+# A quiet-source rule's recovery row ("logs are arriving again") is not a firing either
 _ALERT_FIRING_FILTER = (
     "maintenance_session_id IS NULL "
-    "AND NOT (rule_id IS NULL AND rule_name IN ('Daily Digest', 'On-Demand Analysis'))"
+    "AND NOT (rule_id IS NULL AND rule_name IN ('Daily Digest', 'On-Demand Analysis')) "
+    "AND (event IS NULL OR event != 'recovery')"
 )
 
 
@@ -235,6 +239,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
         **get_loop_lag(),
         sources=sources,
         last_backup=last_backup,
+        quiet_sources=_quiet_sources(),
     )
 
 
@@ -260,6 +265,33 @@ def _sources_last_seen(
         for address, name in docker_hosts
     ]
     return sources
+
+
+def _quiet_sources() -> Optional[list[QuietSource]]:
+    """
+    The sources the enabled quiet-source rules have reported quiet and that are still quiet, one
+    entry per source with every rule that reported it; None when no such rule is enabled, or in a
+    process that does not run the watcher (MCP over stdio), which cannot know.
+    """
+    from app.services.alert_evaluator import get_alert_evaluator
+    from app.services.silence_watcher import get_silence_watcher
+
+    if not get_alert_evaluator().silence_rules():
+        return None
+    watcher = get_silence_watcher()
+    if watcher is None:
+        return None
+    merged: dict[str, QuietSource] = {}
+    for source, last, rule_name in watcher.quiet_sources():
+        key = f"{source.kind}:{source.label.lower()}"
+        item = merged.get(key)
+        if item is None:
+            item = merged[key] = QuietSource(
+                name=source.name, kind=source.kind, app=source.app, last_seen=us_to_iso(last),
+            )
+        if rule_name not in item.rules:
+            item.rules.append(rule_name)
+    return sorted(merged.values(), key=lambda q: (q.name.lower(), q.app or ""))
 
 
 def _newest_backup(db_path) -> Optional[LastBackup]:

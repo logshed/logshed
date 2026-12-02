@@ -295,7 +295,7 @@ async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dic
     channels = await run_db_query(_channel_ids)
     names = (
         "rule_type", "filter_app", "filter_host", "filter_severity", "match_pattern", "is_regex",
-        "threshold_count", "window_seconds", "cooldown_seconds", "ai_enrichment", "is_enabled",
+        "threshold_count", "window_seconds", "cooldown_seconds", "ai_enrichment", "is_enabled", "notify_recovery",
     )
 
     async def one(item: PlanItem) -> None:

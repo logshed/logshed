@@ -3,6 +3,7 @@ import { Sparkles, RefreshCw, ExternalLink, TextSelect, RotateCcw } from 'lucide
 import { AlertRule, AlertRuleCreate, AlertRuleType, AlertRuleUpdate, NotificationChannel } from '../../types.ts';
 import { createAlertRule, previewAlertRule, resetAlertRuleCounter, updateAlertRule } from '../../api/alerts.ts';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
+import { SilenceSourcesPanel } from './SilenceSourcesPanel.tsx';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { Modal } from '../common/Modal.tsx';
@@ -33,7 +34,15 @@ const RULE_TYPE_OPTIONS: SelectOption[] = [
   { value: 'threshold', label: 'Threshold (Sliding Window)' },
   { value: 'pattern', label: 'Pattern (Immediate Match)' },
   { value: 'rate', label: 'Rate Spike (Logs / Second)' },
+  { value: 'silence', label: 'Quiet Source (No Logs for a While)' },
 ];
+
+/** A quiet-source rule's window, in minutes: 5 minutes to 7 days (the server's limits). */
+const SILENCE_MIN_MINUTES = 5;
+const SILENCE_MAX_MINUTES = 7 * 24 * 60;
+const SILENCE_DEFAULT_SECONDS = 30 * 60;
+/** The other types count logs in a window of at most a day. */
+const MAX_WINDOW_SECONDS = 86400;
 
 const SEVERITY_FILTER_OPTIONS: SelectOption[] = [
   { value: '', label: 'Any Severity' },
@@ -98,6 +107,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   const [formCooldownSeconds, setFormCooldownSeconds] = useState<number | ''>(300);
   const [formAiEnrichment, setFormAiEnrichment] = useState<boolean>(false);
   const [formIsEnabled, setFormIsEnabled] = useState<boolean>(true);
+  const [formNotifyRecovery, setFormNotifyRecovery] = useState<boolean>(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
@@ -144,6 +154,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormCooldownSeconds(ruleToEdit.cooldown_seconds);
       setFormAiEnrichment(ruleToEdit.ai_enrichment);
       setFormIsEnabled(ruleToEdit.is_enabled);
+      setFormNotifyRecovery(ruleToEdit.notify_recovery);
       setFormError(null);
     } else {
       setFormName(initialName);
@@ -159,6 +170,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormCooldownSeconds(300);
       setFormAiEnrichment(false);
       setFormIsEnabled(true);
+      setFormNotifyRecovery(true);
       setFormError(null);
     }
   }, [isOpen, ruleToEdit, channels, initialName, initialFilterApps, initialFilterHosts, resetSelection]);
@@ -197,7 +209,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formWindowSeconds !== ruleToEdit.window_seconds ||
         formCooldownSeconds !== ruleToEdit.cooldown_seconds ||
         formAiEnrichment !== ruleToEdit.ai_enrichment ||
-        formIsEnabled !== ruleToEdit.is_enabled
+        formIsEnabled !== ruleToEdit.is_enabled ||
+        formNotifyRecovery !== ruleToEdit.notify_recovery
       );
     } else {
       const initialChannel = channels.length > 0 ? channels[0].id : null;
@@ -217,7 +230,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formWindowSeconds !== 60 ||
         formCooldownSeconds !== 300 ||
         formAiEnrichment !== false ||
-        formIsEnabled !== true
+        formIsEnabled !== true ||
+        formNotifyRecovery !== true
       );
     }
   }, [
@@ -240,7 +254,26 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     formCooldownSeconds,
     formAiEnrichment,
     formIsEnabled,
+    formNotifyRecovery,
   ]);
+
+  const isSilence = formRuleType === 'silence';
+  // A quiet-source rule's window is set in minutes; the others' in seconds
+  const silenceMinutes = formWindowSeconds === '' ? '' : Math.round(Number(formWindowSeconds) / 60);
+  const silenceWindowInvalid =
+    isSilence &&
+    (silenceMinutes === '' || silenceMinutes < SILENCE_MIN_MINUTES || silenceMinutes > SILENCE_MAX_MINUTES);
+
+  // The window limits differ between the types: a window the new type cannot have gets its default
+  const changeRuleType = (next: AlertRuleType) => {
+    const seconds = formWindowSeconds === '' ? 0 : Number(formWindowSeconds);
+    if (next === 'silence' && seconds < SILENCE_MIN_MINUTES * 60) {
+      setFormWindowSeconds(SILENCE_DEFAULT_SECONDS);
+    } else if (next !== 'silence' && formRuleType === 'silence' && seconds > MAX_WINDOW_SECONDS) {
+      setFormWindowSeconds(60);
+    }
+    setFormRuleType(next);
+  };
 
   const handleCloseAttempt = () => {
     if (showDiscardConfirm) return;
@@ -273,6 +306,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       return;
     }
     if (hostListTooLong) return;
+    if (silenceWindowInvalid) {
+      setFormError(`The window must be between ${SILENCE_MIN_MINUTES} minutes and 7 days (${SILENCE_MAX_MINUTES.toLocaleString()} minutes).`);
+      return;
+    }
 
     setIsSubmitting(true);
     setFormError(null);
@@ -282,6 +319,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     const finalCooldown = formCooldownSeconds === '' ? 0 : Number(formCooldownSeconds);
     const finalThreshold = formThresholdCount === '' ? 1 : Number(formThresholdCount);
     const finalWindow = formWindowSeconds === '' ? 60 : Number(formWindowSeconds);
+    // A quiet-source rule matches no log: no severity, pattern or AI analysis
+    const finalSeverity = isSilence || formFilterSeverity === '' ? null : Number(formFilterSeverity);
+    const finalPattern = !isSilence && formMatchPattern.trim() ? formMatchPattern.trim() : null;
+    const finalAi = isSilence ? false : formAiEnrichment;
 
     try {
       if (ruleToEdit) {
@@ -292,14 +333,15 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           channel_id: formChannelId,
           filter_app: filterAppPayload,
           filter_host: filterHostPayload,
-          filter_severity: formFilterSeverity === '' ? null : Number(formFilterSeverity),
-          match_pattern: formMatchPattern.trim() ? formMatchPattern.trim() : null,
+          filter_severity: finalSeverity,
+          match_pattern: finalPattern,
           is_regex: formIsRegex,
           threshold_count: (formRuleType === 'threshold' || formRuleType === 'rate') ? finalThreshold : 1,
           window_seconds: finalWindow,
           cooldown_seconds: finalCooldown,
-          ai_enrichment: formAiEnrichment,
+          ai_enrichment: finalAi,
           is_enabled: formIsEnabled,
+          notify_recovery: formNotifyRecovery,
           reset_cooldown: cooldownModified,
         };
         const updated = await updateAlertRule(ruleToEdit.id, updatePayload);
@@ -311,14 +353,15 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           channel_id: formChannelId,
           filter_app: filterAppPayload,
           filter_host: filterHostPayload,
-          filter_severity: formFilterSeverity === '' ? null : Number(formFilterSeverity),
-          match_pattern: formMatchPattern.trim() ? formMatchPattern.trim() : null,
+          filter_severity: finalSeverity,
+          match_pattern: finalPattern,
           is_regex: formIsRegex,
           threshold_count: (formRuleType === 'threshold' || formRuleType === 'rate') ? finalThreshold : 1,
           window_seconds: finalWindow,
           cooldown_seconds: finalCooldown,
-          ai_enrichment: formAiEnrichment,
+          ai_enrichment: finalAi,
           is_enabled: formIsEnabled,
+          notify_recovery: formNotifyRecovery,
         };
         const created = await createAlertRule(createPayload);
         onSuccess(created);
@@ -396,7 +439,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               label="Rule Type"
               options={RULE_TYPE_OPTIONS}
               value={formRuleType}
-              onChange={(v) => setFormRuleType(v as AlertRuleType)}
+              onChange={(v) => changeRuleType(v as AlertRuleType)}
             />
           </div>
 
@@ -467,6 +510,44 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </div>
         )}
 
+        {/* Quiet-source options placed directly below Rule Type */}
+        {isSilence && (
+          <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-2" data-testid="silence-settings">
+            <div className="text-[11px] font-medium text-fg-max">
+              Quiet Source Settings
+            </div>
+            <div className="space-y-1">
+              <label htmlFor={`${fieldId}-silence-window`} className={LABEL_TEXT_CLASS}>No Logs For (minutes)</label>
+              <input
+                id={`${fieldId}-silence-window`}
+                type="number"
+                min={SILENCE_MIN_MINUTES}
+                max={SILENCE_MAX_MINUTES}
+                value={silenceMinutes}
+                onChange={(e) =>
+                  setFormWindowSeconds(e.target.value === '' ? '' : Math.max(0, Math.round(Number(e.target.value))) * 60)
+                }
+                aria-invalid={silenceWindowInvalid || undefined}
+                className={controlClass({ mono: true })}
+              />
+              <p className={`text-[11px] ${silenceWindowInvalid ? 'text-danger-400' : 'text-fg-muted'}`}>
+                {SILENCE_MIN_MINUTES} minutes to 7 days ({SILENCE_MAX_MINUTES.toLocaleString()}). Chatty sources such as
+                routers suit a short window, devices that log a few times a day a long one.
+              </p>
+            </div>
+            <Checkbox
+              label="Tell me when logs arrive again"
+              checked={formNotifyRecovery}
+              onChange={(e) => setFormNotifyRecovery(e.target.checked)}
+            />
+            <p className="text-[11px] text-fg-muted">
+              Checked about every 30 seconds. Notifies once when a source sends nothing for the window, and not again
+              until it has sent logs. After LogShed starts, and after a maintenance window covering the source ends,
+              each source gets one full window before it counts as quiet.
+            </p>
+          </div>
+        )}
+
         {/* Threshold options placed directly below Rule Type */}
         {formRuleType === 'threshold' && (
           <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-2">
@@ -516,10 +597,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         {/* Host & App Filters (Multi-Select) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <span id={`${fieldId}-host-label`} className={LABEL_TEXT_CLASS}>Host Filter (Optional)</span>
+            <span id={`${fieldId}-host-label`} className={LABEL_TEXT_CLASS}>{isSilence ? 'Hosts (Optional)' : 'Host Filter (Optional)'}</span>
             <MultiSelectDropdown
               label="Host"
-              placeholder="All hosts"
+              placeholder={isSilence ? 'Every alias and Docker host' : 'All hosts'}
               options={availableHosts}
               selected={formFilterHosts}
               onChange={setFormFilterHosts}
@@ -531,6 +612,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             {hostListTooLong ? (
               <span role="alert" className="text-[11px] text-danger-400 block">
                 The host list is longer than {RULE_FILTER_MAX_LENGTH} characters. Remove some, or use a wildcard pattern.
+              </span>
+            ) : isSilence ? (
+              <span className="text-[11px] text-fg-muted block">
+                Host aliases and Docker hosts by name or address (wildcards allowed), or an address in full.
               </span>
             ) : (
               <span className="text-[11px] text-fg-muted block">
@@ -546,19 +631,40 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className={LABEL_TEXT_CLASS}>App Filter (Optional)</label>
+            <label className={LABEL_TEXT_CLASS}>{isSilence ? 'Apps (Optional)' : 'App Filter (Optional)'}</label>
             <MultiSelectDropdown
               label="Application"
-              placeholder="All applications"
+              placeholder={isSilence ? 'Any app' : 'All applications'}
               options={availableApps}
               selected={formFilterApps}
               onChange={setFormFilterApps}
               allowCustomInput={true}
               variant="form"
             />
+            {isSilence && (
+              <span className="text-[11px] text-fg-muted block">
+                Exact names. With hosts, each app on each host; without, the app from any host.
+                {formFilterApps.some((app) => /[*?]/.test(app)) && (
+                  <span role="alert" className="text-danger-400 block">An app name here cannot contain * or ?.</span>
+                )}
+              </span>
+            )}
           </div>
         </div>
 
+        {isSilence && (
+          <SilenceSourcesPanel
+            request={{
+              filter_app: formFilterApps.length > 0 ? formFilterApps.join(', ') : null,
+              filter_host: hostPattern || null,
+              window_seconds: formWindowSeconds === '' ? SILENCE_DEFAULT_SECONDS : Number(formWindowSeconds),
+            }}
+            disabled={hostListTooLong || silenceWindowInvalid || formFilterApps.some((app) => /[*?]/.test(app))}
+          />
+        )}
+
+        {/* What a quiet-source rule has no use for: it matches no log */}
+        {!isSilence && (<>
         {/* Severity Filter */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
@@ -679,9 +785,11 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             Minimum duration to suppress repeat notifications after an alert fires.
           </p>
         </div>
+        </>)}
 
         {/* AI Enrichment & Enable */}
         <div className="pt-2 space-y-2">
+          {!isSilence && (<>
           <label className={`flex items-center gap-2.5 ${isEnrichmentDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
             <input
               type="checkbox"
@@ -726,6 +834,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               </button>
             </div>
           )}
+
+          </>)}
 
           <label className="flex items-center gap-2.5 cursor-pointer pt-1">
             <input

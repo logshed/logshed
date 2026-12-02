@@ -851,6 +851,23 @@ def _retire_maintenance_drop_errors(conn: sqlite3.Connection) -> None:
         )
 
 
+# What each quiet-source (silence) rule has already reported, saved by services/silence_watcher.py
+# so a restart neither repeats a notice nor loses a pending recovery. A row with source_key ''
+# records when the rule started watching; the other rows are sources that were already quiet when
+# it started ('dormant') or whose quiet notice was sent ('quiet'). `fingerprint` is the rule's
+# settings when the row was written: a row from other settings is stale.
+ALERT_SILENCE_STATE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS alert_silence_state (
+    rule_id INTEGER NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL,
+    since_us INTEGER NOT NULL,
+    PRIMARY KEY (rule_id, source_key)
+) WITHOUT ROWID;
+"""
+
+
 def migrate_v5(conn: sqlite3.Connection) -> None:
     """
     Execute Migration 5 (LogShed 1.5.0):
@@ -860,12 +877,18 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
     - the local Docker host's settings are kept only in its docker_endpoints row: the copies in
       system_settings are deleted, after an enable_docker that was off turns the row off;
     - active maintenance sessions and saved maintenance schedules using the deprecated `drop_errors`
-      mode are rewritten to `silence_alerts`.
+      mode are rewritten to `silence_alerts`;
+    - quiet-source alert rules: alert_rules.notify_recovery (send "logs are arriving again"),
+      alert_history.event ('silence' or 'recovery' for their rows, NULL for others) and the
+      alert_silence_state table.
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
     _keep_docker_host_settings_in_its_row(conn)
     _retire_maintenance_drop_errors(conn)
+    _add_column(conn, "alert_rules", "notify_recovery", "BOOLEAN NOT NULL DEFAULT 1")
+    _add_column(conn, "alert_history", "event", "TEXT")
+    _run_script(conn, ALERT_SILENCE_STATE_SCHEMA)
 
 
 MIGRATIONS = [
@@ -924,7 +947,7 @@ class MigrationNeeds:
 _V4_EXTRA_SPACE = 16 * 1024**2
 
 # Steps not listed need nothing beyond the default (a full backup, no extra space).
-# v4 changes no log row (new logs go to day files), and v5 only settings and Docker host 1, so their backups leave
+# v4 changes no log row (new logs go to day files), and v5 only settings, Docker host 1 and alert tables, so their backups leave
 # the logs out.
 MIGRATION_NEEDS: dict[int, MigrationNeeds] = {
     4: MigrationNeeds(extra_space=lambda db_size: _V4_EXTRA_SPACE, backup_without_logs=True),

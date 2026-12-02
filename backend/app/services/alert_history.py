@@ -1,6 +1,6 @@
 """
-Alert history records (alert firings, maintenance windows, daily digests and on-demand analyses)
-for the web UI, REST v1 and MCP. REST and MCP pass each item through redact_alert_item.
+Alert history records (alert firings, quiet-source notices and their recoveries, maintenance windows,
+daily digests and on-demand analyses) for the web UI, REST v1 and MCP. REST and MCP pass each item through redact_alert_item.
 """
 
 import sqlite3
@@ -13,7 +13,7 @@ from app.models import AlertHistoryItem, AlertHistoryListResponse
 HISTORY_SELECT = """
     SELECT h.id, h.rule_id, h.rule_name, h.channel_id, h.trigger_count,
            h.sample_log, h.sample_log_id, h.incident_summary, h.ai_enrichment, h.ai_model,
-           h.ai_audit_id, h.triggered_at,
+           h.ai_audit_id, h.triggered_at, h.event,
            a.tokens_in, a.tokens_out, a.tokens_thoughts, a.tokens_used,
            a.prompt_sent, a.system_prompt, a.response_text,
            a.source_alias, a.app_name, a.user_context,
@@ -73,6 +73,7 @@ def history_item_from_row(r: sqlite3.Row) -> AlertHistoryItem:
         maintenance_target_app=r["m_target_app"],
         maintenance_target_host=r["m_target_host"],
         maintenance_dropped_count=(r["m_dropped_count"] or 0) if r["maintenance_session_id"] else None,
+        event=r["event"],
     )
 
 

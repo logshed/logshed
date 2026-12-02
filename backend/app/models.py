@@ -1086,13 +1086,36 @@ class DailyDigestRunResponse(BaseModel):
 # Alert Rules, Presets & History Models
 # ---------------------------------------------------------------------------
 
-AlertRuleType = Literal["threshold", "pattern", "rate"]
+AlertRuleType = Literal["threshold", "pattern", "rate", "silence"]
+
+# Window limits: a quiet-source (silence) rule waits minutes to days, the others count logs in up to a day
+MAX_ALERT_WINDOW_SECONDS = 86400
+SILENCE_MIN_WINDOW_SECONDS = 300
+SILENCE_MAX_WINDOW_SECONDS = 7 * 86400
+_RULE_TYPE_HELP = "Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds)"
+
+
+def alert_window_error(rule_type: str, window_seconds: int) -> Optional[str]:
+    """Why a rule of this type cannot have this window, or None when it can."""
+    if rule_type == "silence":
+        if not SILENCE_MIN_WINDOW_SECONDS <= window_seconds <= SILENCE_MAX_WINDOW_SECONDS:
+            return "A quiet-source rule's window must be between 5 minutes and 7 days."
+    elif window_seconds > MAX_ALERT_WINDOW_SECONDS:
+        return "The window must be at most 86400 seconds (one day)."
+    return None
+
+
+def silence_app_error(rule_type: str, filter_app: Optional[str]) -> Optional[str]:
+    """A quiet-source rule names apps exactly (no last-seen time is kept per wildcard)."""
+    if rule_type == "silence" and filter_app and any(c in filter_app for c in "*?"):
+        return "A quiet-source rule names apps exactly, without * or ?."
+    return None
 
 
 class AlertRuleCreate(BaseModel):
     """Payload for creating a new alert rule."""
     name: str = Field(..., min_length=1, max_length=100, description="Friendly alert rule name")
-    rule_type: AlertRuleType = Field("threshold", description="Rule type: threshold, pattern, or rate")
+    rule_type: AlertRuleType = Field("threshold", description=_RULE_TYPE_HELP)
     channel_id: Optional[int] = Field(None, description="Target notification channel ID (null dispatches to all enabled channels)")
     filter_app: Optional[str] = Field(None, max_length=100, description="Optional application or container filter")
     filter_host: Optional[str] = Field(
@@ -1106,16 +1129,29 @@ class AlertRuleCreate(BaseModel):
         "left out, LogShed decides from the pattern as before 1.4.0",
     )
     threshold_count: int = Field(1, ge=1, le=100000, description="Occurrences or logs/sec needed within window to trigger")
-    window_seconds: int = Field(60, ge=1, le=86400, description="Sliding window duration in seconds")
+    window_seconds: int = Field(
+        60, ge=1, le=SILENCE_MAX_WINDOW_SECONDS,
+        description="Sliding window duration in seconds (silence: how long without logs, 300 to 604800; others: at most 86400)",
+    )
     cooldown_seconds: int = Field(300, ge=5, le=86400, description="Cooldown dampening duration in seconds")
     ai_enrichment: bool = Field(False, description="Whether to enrich incident alerts with LLM root-cause analysis")
     is_enabled: bool = Field(True, description="Whether the rule is actively evaluated")
+    notify_recovery: bool = Field(
+        True, description="Silence rules: also notify when logs arrive again from a source reported quiet"
+    )
+
+    @model_validator(mode="after")
+    def _check_type_limits(self):
+        error = alert_window_error(self.rule_type, self.window_seconds) or silence_app_error(self.rule_type, self.filter_app)
+        if error:
+            raise ValueError(error)
+        return self
 
 
 class AlertRuleUpdate(BaseModel):
     """Payload for updating an existing alert rule."""
     name: Optional[str] = Field(None, min_length=1, max_length=100)
-    rule_type: Optional[AlertRuleType] = Field(None, description="Rule type: threshold, pattern, or rate")
+    rule_type: Optional[AlertRuleType] = Field(None, description=_RULE_TYPE_HELP)
     channel_id: Optional[int] = None
     filter_app: Optional[str] = Field(None, max_length=100)
     filter_host: Optional[str] = Field(None, max_length=255)
@@ -1123,10 +1159,11 @@ class AlertRuleUpdate(BaseModel):
     match_pattern: Optional[str] = Field(None, max_length=1000)
     is_regex: Optional[bool] = None
     threshold_count: Optional[int] = Field(None, ge=1, le=100000)
-    window_seconds: Optional[int] = Field(None, ge=1, le=86400)
+    window_seconds: Optional[int] = Field(None, ge=1, le=SILENCE_MAX_WINDOW_SECONDS)
     cooldown_seconds: Optional[int] = Field(None, ge=5, le=86400)
     ai_enrichment: Optional[bool] = None
     is_enabled: Optional[bool] = None
+    notify_recovery: Optional[bool] = None
     reset_cooldown: Optional[bool] = Field(False, description="Clear active cooldown suppression immediately")
 
 
@@ -1146,6 +1183,7 @@ class AlertRuleResponse(BaseModel):
     cooldown_seconds: int = 300
     ai_enrichment: bool = False
     is_enabled: bool = True
+    notify_recovery: bool = True
     trigger_count: int = 0
     display_order: int = 0
     last_triggered_at: Optional[str] = None
@@ -1176,6 +1214,30 @@ class AlertPreviewRequest(BaseModel):
     is_regex: Optional[bool] = None
 
 
+class SilencePreviewRequest(BaseModel):
+    """A quiet-source rule's hosts, apps and window, to list the sources it would watch."""
+    filter_app: Optional[str] = Field(None, max_length=100)
+    filter_host: Optional[str] = Field(None, max_length=255)
+    window_seconds: int = Field(1800, ge=SILENCE_MIN_WINDOW_SECONDS, le=SILENCE_MAX_WINDOW_SECONDS)
+
+
+class SilencePreviewSource(BaseModel):
+    """A source a quiet-source rule would watch, and when it last sent a log."""
+    name: str
+    kind: Literal["alias", "docker", "address", "app"]
+    app: Optional[str] = None
+    # ISO 8601 UTC; None when it has sent nothing LogShed knows of
+    last_seen: Optional[str] = None
+    # Quiet longer than the window already: a new rule watches it only from its next log. None for
+    # an app with no time yet (times are kept only for apps an enabled rule names), which is
+    # likewise watched from its next log
+    quiet: Optional[bool] = None
+
+
+class SilencePreviewResponse(BaseModel):
+    sources: list[SilencePreviewSource]
+
+
 class AlertTestResponse(BaseModel):
     """Result of testing an alert rule pattern."""
     matched: bool
@@ -1200,6 +1262,7 @@ class AlertPresetResponse(BaseModel):
     window_seconds: int = 60
     cooldown_seconds: int = 300
     ai_enrichment: bool = True
+    notify_recovery: bool = True
     is_custom: bool = False
 
 
@@ -1218,6 +1281,7 @@ class AlertRuleExportItem(BaseModel):
     cooldown_seconds: int = 300
     ai_enrichment: bool = False
     is_enabled: bool = True
+    notify_recovery: bool = True
     display_order: int = 0
 
 
@@ -1273,6 +1337,9 @@ class AlertHistoryItem(BaseModel):
     user_context: Optional[str] = None
     maintenance_session_id: Optional[str] = None
     maintenance_type: Optional[str] = None
+    # A quiet-source rule's rows: "silence" (sources went quiet; no triggering log) or "recovery"
+    # (logs arrive again); None for every other row
+    event: Optional[Literal["silence", "recovery"]] = None
     maintenance_started_at: Optional[str] = None
     maintenance_ended_at: Optional[str] = None
     maintenance_end_reason: Optional[str] = None
@@ -1602,6 +1669,19 @@ class SourceLastSeen(BaseModel):
     last_seen: Optional[str] = None
 
 
+class QuietSource(BaseModel):
+    """A source a quiet-source alert rule has reported quiet, and still is."""
+    name: str
+    # "alias", "docker", "address" (an address named in a rule that no alias covers) or "app"
+    # (an app from any source, for a rule naming apps but no host)
+    kind: Literal["alias", "docker", "address", "app"]
+    # Set when the rule names apps: the app that went quiet on this source (or on any source)
+    app: Optional[str] = None
+    # ISO 8601 UTC; None when nothing was heard from it since LogShed started watching
+    last_seen: Optional[str] = None
+    rules: list[str] = Field(default_factory=list)
+
+
 class LastBackup(BaseModel):
     """The newest database backup: when it was made and its size (the list itself is not exposed)."""
     created_at: str
@@ -1640,6 +1720,8 @@ class SystemMetricsResponse(BaseModel):
     sources: list[SourceLastSeen] = Field(default_factory=list)
     # The newest database backup; None when there is none
     last_backup: Optional[LastBackup] = None
+    # Sources the enabled quiet-source alert rules have reported quiet; None when no such rule is enabled
+    quiet_sources: Optional[list[QuietSource]] = None
 
 
 

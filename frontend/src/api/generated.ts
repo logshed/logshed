@@ -149,6 +149,7 @@ export interface AlertHistoryItem {
   user_context: string | null;
   maintenance_session_id: string | null;
   maintenance_type: string | null;
+  event: 'silence' | 'recovery' | null;
   maintenance_started_at: string | null;
   maintenance_ended_at: string | null;
   maintenance_end_reason: string | null;
@@ -188,6 +189,7 @@ export interface AlertPresetResponse {
   window_seconds: number;
   cooldown_seconds: number;
   ai_enrichment: boolean;
+  notify_recovery: boolean;
   is_custom: boolean;
 }
 
@@ -204,8 +206,8 @@ export interface AlertPreviewRequest {
 export interface AlertRuleCreate {
   /** Friendly alert rule name */
   name: string;
-  /** Rule type: threshold, pattern, or rate */
-  rule_type?: 'threshold' | 'pattern' | 'rate';
+  /** Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds) */
+  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence';
   /** Target notification channel ID (null dispatches to all enabled channels) */
   channel_id?: number | null;
   /** Optional application or container filter */
@@ -220,7 +222,7 @@ export interface AlertRuleCreate {
   is_regex?: boolean | null;
   /** Occurrences or logs/sec needed within window to trigger */
   threshold_count?: number;
-  /** Sliding window duration in seconds */
+  /** Sliding window duration in seconds (silence: how long without logs, 300 to 604800; others: at most 86400) */
   window_seconds?: number;
   /** Cooldown dampening duration in seconds */
   cooldown_seconds?: number;
@@ -228,6 +230,8 @@ export interface AlertRuleCreate {
   ai_enrichment?: boolean;
   /** Whether the rule is actively evaluated */
   is_enabled?: boolean;
+  /** Silence rules: also notify when logs arrive again from a source reported quiet */
+  notify_recovery?: boolean;
 }
 
 /** Bundle containing multiple exported alert rules. */
@@ -251,6 +255,7 @@ export interface AlertRuleExportItem {
   cooldown_seconds: number;
   ai_enrichment: boolean;
   is_enabled: boolean;
+  notify_recovery: boolean;
   display_order: number;
 }
 
@@ -284,6 +289,7 @@ export interface AlertRuleResponse {
   cooldown_seconds: number;
   ai_enrichment: boolean;
   is_enabled: boolean;
+  notify_recovery: boolean;
   trigger_count: number;
   display_order: number;
   last_triggered_at: string | null;
@@ -294,8 +300,8 @@ export interface AlertRuleResponse {
 /** Payload for updating an existing alert rule. */
 export interface AlertRuleUpdate {
   name?: string | null;
-  /** Rule type: threshold, pattern, or rate */
-  rule_type?: 'threshold' | 'pattern' | 'rate' | null;
+  /** Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds) */
+  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence' | null;
   channel_id?: number | null;
   filter_app?: string | null;
   filter_host?: string | null;
@@ -307,6 +313,7 @@ export interface AlertRuleUpdate {
   cooldown_seconds?: number | null;
   ai_enrichment?: boolean | null;
   is_enabled?: boolean | null;
+  notify_recovery?: boolean | null;
   /** Clear active cooldown suppression immediately */
   reset_cooldown?: boolean | null;
 }
@@ -1097,6 +1104,15 @@ export interface PruneResponse {
   metrics: StorageMetricItem;
 }
 
+/** A source a quiet-source alert rule has reported quiet, and still is. */
+export interface QuietSource {
+  name: string;
+  kind: 'alias' | 'docker' | 'address' | 'app';
+  app: string | null;
+  last_seen: string | null;
+  rules: string[];
+}
+
 /** What the recovery screen shows a signed-in admin after a failed upgrade. */
 export interface RecoveryResponse {
   status: string;
@@ -1317,6 +1333,26 @@ export interface SeverityCounts24h {
   warning: number;
 }
 
+/** A quiet-source rule's hosts, apps and window, to list the sources it would watch. */
+export interface SilencePreviewRequest {
+  filter_app?: string | null;
+  filter_host?: string | null;
+  window_seconds?: number;
+}
+
+export interface SilencePreviewResponse {
+  sources: SilencePreviewSource[];
+}
+
+/** A source a quiet-source rule would watch, and when it last sent a log. */
+export interface SilencePreviewSource {
+  name: string;
+  kind: 'alias' | 'docker' | 'address' | 'app';
+  app: string | null;
+  last_seen: string | null;
+  quiet: boolean | null;
+}
+
 /** A host or app and how many logs it sent in the window. */
 export interface SourceCount {
   name: string;
@@ -1399,6 +1435,7 @@ export interface SystemMetricsResponse {
   loop_lag_max_ms: number | null;
   sources: SourceLastSeen[];
   last_backup: LastBackup | null;
+  quiet_sources: QuietSource[] | null;
 }
 
 export interface TopErrorBreakdown {

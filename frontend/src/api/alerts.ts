@@ -13,6 +13,8 @@ import {
   MaintenanceSchedule,
   MaintenanceWindowResponse,
   RulePreviewResponse,
+  SilencePreviewRequest,
+  SilencePreviewResponse,
 } from '../types.ts';
 
 export async function fetchAlertRules(): Promise<AlertRule[]> {
@@ -57,6 +59,14 @@ export async function testAlertRule(data: AlertTestRequest): Promise<AlertTestRe
 /** How many stored logs of the last 24 hours the rule would have matched (409 while another check runs). */
 export async function previewAlertRule(data: AlertPreviewRequest): Promise<RulePreviewResponse> {
   return apiFetch<RulePreviewResponse>('/api/alerts/preview', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/** The sources a quiet-source rule with these hosts, apps and window would watch, and when each last sent a log. */
+export async function previewSilenceSources(data: SilencePreviewRequest): Promise<SilencePreviewResponse> {
+  return apiFetch<SilencePreviewResponse>('/api/alerts/silence/sources', {
     method: 'POST',
     body: JSON.stringify(data),
   });

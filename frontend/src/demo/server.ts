@@ -386,7 +386,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['DELETE', /^\/api\/ai\/audit\/(\d+)\/messages$/, (m) => { conversations.set(Number(m[1]), []); return { status: 'ok' }; }],
   ...crud('/api/alerts/rules', store.alertRules, (b) => ({
     name: 'New rule', rule_type: 'pattern' as AlertRule['rule_type'], channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1,
-    window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, ...b,
+    window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, notify_recovery: true, ...b,
     trigger_count: 0, last_triggered_at: null, suppress_until: null, created_at: nowIso(), display_order: store.alertRules.items.length,
   })),
   ['POST', /^\/api\/alerts\/rules\/reset$/, () => {
@@ -526,6 +526,25 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   // The demo's devices all have aliases, so none is shown by a name it reported itself
   ['GET', /^\/api\/aliases\/self-reported$/, () => ({ hosts: [], truncated: false, limit: 200 }) satisfies G.SelfReportedHostsResponse],
   ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({ ...a, last_seen: secondsAgo(3 + i * 11) }))],
+  // Every demo source is sending, so none is already quiet; names are matched exactly or by prefix*
+  ['POST', /^\/api\/alerts\/silence\/sources$/, (_m, _q, body) => {
+    const req = body as G.SilencePreviewRequest;
+    const wanted = (req.filter_host || '').split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+    const matches = (...names: string[]) =>
+      wanted.length === 0 ||
+      wanted.some((p) => names.some((n) => (p.endsWith('*') ? n.toLowerCase().startsWith(p.slice(0, -1)) : n.toLowerCase() === p)));
+    const hosts: G.SilencePreviewSource[] = [
+      ...store.aliases.map((a, i) => ({ a, i })).filter(({ a }) => matches(a.alias, a.ip))
+        .map(({ a, i }) => ({ name: a.alias, kind: 'alias' as const, app: null, last_seen: secondsAgo(3 + i * 11), quiet: false })),
+      ...store.dockerHosts.items.filter((h) => h.enabled && matches(h.name, h.source_alias))
+        .map((h) => ({ name: h.name, kind: 'docker' as const, app: null, last_seen: secondsAgo(2), quiet: false })),
+    ];
+    const apps = (req.filter_app || '').split(',').map((p) => p.trim()).filter(Boolean);
+    const sources = apps.length === 0 ? hosts : wanted.length === 0
+      ? apps.map((app) => ({ name: app, kind: 'app' as const, app, last_seen: null, quiet: null }))
+      : hosts.flatMap((h) => apps.map((app) => ({ ...h, app, last_seen: null, quiet: null })));
+    return { sources } satisfies G.SilencePreviewResponse;
+  }],
   ['POST', /^\/api\/aliases$/, (_m, _q, b) => {
     const entry = { ip: String(b?.ip || ''), alias: String(b?.alias || ''), notes: (b?.notes as string) ?? null, created_at: nowIso() };
     store.setAliases([...store.aliases.filter((a) => a.ip !== entry.ip), entry]);

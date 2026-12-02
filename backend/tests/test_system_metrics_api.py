@@ -593,3 +593,52 @@ class TestSystemVersionApi:
     async def test_requires_token(self, client: AsyncClient):
         res = await client.get("/api/v1/system/version")
         assert res.status_code == 401
+
+
+class TestSystemMetricsQuietSources:
+    """quiet_sources: absent without an enabled quiet-source rule, else the sources reported quiet."""
+
+    @pytest.mark.asyncio
+    async def test_null_without_a_rule_then_the_reported_sources(
+        self, client: AsyncClient, full_token_headers: dict, tmp_path: Path, monkeypatch
+    ):
+        from app.services.alert_evaluator import get_alert_evaluator
+        from app.services.silence_watcher import SilenceWatcher, WatchedSource, set_silence_watcher
+
+        body = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()
+        assert body["quiet_sources"] is None
+
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute(
+                "INSERT INTO alert_rules (name, rule_type, window_seconds, is_enabled, created_at) "
+                "VALUES ('Quiet', 'silence', 600, 1, '2026-01-01'), ('Also quiet', 'silence', 900, 1, '2026-01-01')"
+            )
+            conn.commit()
+        get_alert_evaluator().reload_rules()
+        watcher = SilenceWatcher(tmp_path / "logs.db")
+        nas = WatchedSource(key="alias:nas", name="nas", kind="alias", addresses=("192.168.1.20",))
+        plex = WatchedSource(key="app:plex", name="plex", kind="app", app="plex", any_host=True)
+        monkeypatch.setattr(watcher, "_quiet_now", [
+            (nas, 1_780_000_000_000_000, "Quiet"), (nas, 1_780_000_000_000_000, "Also quiet"), (plex, None, "Quiet"),
+        ])
+        set_silence_watcher(watcher)
+        try:
+            body = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()
+        finally:
+            set_silence_watcher(None)
+        assert body["quiet_sources"] == [
+            {"name": "nas", "kind": "alias", "app": None, "last_seen": "2026-05-28T20:26:40+00:00", "rules": ["Quiet", "Also quiet"]},
+            {"name": "plex", "kind": "app", "app": "plex", "last_seen": None, "rules": ["Quiet"]},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_recovery_row_is_not_a_firing(self, client: AsyncClient, full_token_headers: dict, tmp_path: Path):
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute(
+                "INSERT INTO alert_history (rule_name, triggered_at, event) VALUES ('Quiet', ?, 'silence'), ('Quiet', ?, 'recovery')",
+                (now_iso, now_iso),
+            )
+            conn.commit()
+        state = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()["alert_state"]
+        assert state["recent_firing_count"] == 1

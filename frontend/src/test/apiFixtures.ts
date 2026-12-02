@@ -24,7 +24,7 @@ export const makeAiModelInfo = (fields: Partial<AiModelInfo> = {}): AiModelInfo 
 });
 
 export const makeAlertHistoryItem = (fields: Partial<AlertHistoryItem> = {}): AlertHistoryItem => ({
-  id: 1, rule_id: null, rule_name: '', channel_id: null, trigger_count: 1, sample_log: null, sample_log_id: null, incident_summary: null, ai_enrichment: false, ai_model: null, ai_audit_id: null, triggered_at: '', tokens_in: null, tokens_out: null, tokens_thoughts: null, tokens_used: null, prompt_sent: null, system_prompt: null, response_text: null, source_alias: null, app_name: null, user_context: null, maintenance_session_id: null, maintenance_type: null, maintenance_started_at: null, maintenance_ended_at: null, maintenance_end_reason: null, maintenance_trigger: null, maintenance_target_app: null, maintenance_target_host: null, maintenance_dropped_count: null,
+  id: 1, rule_id: null, rule_name: '', channel_id: null, trigger_count: 1, sample_log: null, sample_log_id: null, incident_summary: null, ai_enrichment: false, ai_model: null, ai_audit_id: null, triggered_at: '', tokens_in: null, tokens_out: null, tokens_thoughts: null, tokens_used: null, prompt_sent: null, system_prompt: null, response_text: null, source_alias: null, app_name: null, user_context: null, maintenance_session_id: null, maintenance_type: null, maintenance_started_at: null, maintenance_ended_at: null, maintenance_end_reason: null, maintenance_trigger: null, maintenance_target_app: null, maintenance_target_host: null, maintenance_dropped_count: null, event: null,
   ...fields,
 });
 
@@ -69,7 +69,7 @@ export const makeDockerEndpointTestResult = (fields: Partial<DockerEndpointTestR
 });
 
 export const makeAlertRule = (fields: Partial<AlertRule> = {}): AlertRule => ({
-  id: 1, name: '', rule_type: 'threshold', channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, trigger_count: 0, display_order: 0, last_triggered_at: null, suppress_until: null, created_at: '',
+  id: 1, name: '', rule_type: 'threshold', channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, notify_recovery: true, trigger_count: 0, display_order: 0, last_triggered_at: null, suppress_until: null, created_at: '',
   ...fields,
 });
 
@@ -84,7 +84,7 @@ export const makeStorageMetricsResponse = (fields: Partial<StorageMetricsRespons
 });
 
 export const makeAlertPreset = (fields: Partial<AlertPreset> = {}): AlertPreset => ({
-  id: '', name: '', category: null, description: '', rule_type: 'threshold', filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: true, is_custom: false,
+  id: '', name: '', category: null, description: '', rule_type: 'threshold', filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: true, notify_recovery: true, is_custom: false,
   ...fields,
 });
 

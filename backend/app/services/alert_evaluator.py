@@ -144,6 +144,7 @@ class CompiledAlertRule:
         display_order: int = 0,
         filter_host: Optional[str] = None,
         is_regex: Optional[bool] = None,
+        notify_recovery: bool = True,
     ):
         self.id = id
         self.name = name
@@ -162,6 +163,8 @@ class CompiledAlertRule:
         self.last_triggered_at = last_triggered_at
         self.suppress_until = suppress_until
         self.display_order = display_order
+        # Quiet-source rules only: also notify when logs arrive again
+        self.notify_recovery = bool(notify_recovery)
         self.suppress_until_epoch: Optional[float] = None
         self._recompute_suppress_epoch()
 
@@ -314,6 +317,8 @@ class AlertEvaluator:
             except Exception:
                 self.db_path = None
         self._rules: list[CompiledAlertRule] = []
+        # Enabled quiet-source rules: never matched against logs, checked on a timer (silence_watcher.py)
+        self._silence_rules: list[CompiledAlertRule] = []
         # Built from self._rules on first use after each change of the list
         self._index: Optional[RuleIndex[CompiledAlertRule]] = None
         # A deque of (epoch, entry) per threshold rule (whole entries only for the newest
@@ -342,7 +347,7 @@ class AlertEvaluator:
                 SELECT id, name, rule_type, channel_id, filter_app, filter_severity,
                        match_pattern, threshold_count, window_seconds, cooldown_seconds,
                        ai_enrichment, is_enabled, trigger_count, last_triggered_at, suppress_until,
-                       display_order, filter_host, is_regex
+                       display_order, filter_host, is_regex, notify_recovery
                 FROM alert_rules
                 WHERE is_enabled = 1
                 ORDER BY display_order ASC, id ASC
@@ -382,16 +387,20 @@ class AlertEvaluator:
                 display_order=r[15],
                 filter_host=r[16],
                 is_regex=r[17],
+                notify_recovery=bool(r[18]),
             )
             if rule.compiled_regex is not None:
                 rule.on_pattern_timeout = self._make_timeout_callback(rule)
             compiled.append(rule)
             active_ids.add(rule.id)
 
+        silence = [rule for rule in compiled if rule.rule_type == "silence"]
+        compiled = [rule for rule in compiled if rule.rule_type != "silence"]
         with self._lock:
             compiled = self._auto_disables.without_pending(compiled)
             active_ids = {rule.id for rule in compiled}
             self._rules = compiled
+            self._silence_rules = silence
             # Clean up windows for rules that are no longer active
             stale_ids = [rid for rid in self._windows if rid not in active_ids]
             for rid in stale_ids:
@@ -399,6 +408,11 @@ class AlertEvaluator:
 
             for rule in compiled:
                 self._window_for(rule)
+
+    def silence_rules(self) -> list[CompiledAlertRule]:
+        """The enabled quiet-source rules, as last loaded."""
+        with self._lock:
+            return list(self._silence_rules)
 
     def _window_for(self, rule: CompiledAlertRule) -> Union[deque[tuple[float, dict[str, Any]]], RateWindow]:
         """The rule's window, new when the rule is new or its type or rate window length changed."""

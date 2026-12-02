@@ -139,6 +139,13 @@ export type RulePreviewResponse = G.RulePreviewResponse;
 
 export type AlertPreviewRequest = G.AlertPreviewRequest;
 
+/** The sources a quiet-source (silence) rule would watch, with when each last sent a log. */
+export type SilencePreviewRequest = G.SilencePreviewRequest;
+
+export type SilencePreviewSource = G.SilencePreviewSource;
+
+export type SilencePreviewResponse = G.SilencePreviewResponse;
+
 export type DropRulePreviewRequest = G.DropRulePreviewRequest;
 
 export type SavedView = G.SavedViewResponse;
@@ -160,7 +167,7 @@ export type NotificationTestResponse = G.NotificationTestResponse;
 export type DailyDigestRunResponse = G.DailyDigestRunResponse;
 
 // Alert rule types accepted by the backend (create and update return 422 for anything else)
-export type AlertRuleType = 'threshold' | 'pattern' | 'rate';
+export type AlertRuleType = 'threshold' | 'pattern' | 'rate' | 'silence';
 
 export type AlertRule = Narrow<G.AlertRuleResponse, { rule_type: AlertRuleType }>;
 

@@ -1,0 +1,15 @@
+{
+  "id": "quiet_source",
+  "name": "A source has sent nothing for 30 minutes",
+  "category": "System",
+  "description": "Alerts when a host alias or Docker host has sent no logs for 30 minutes (its forwarding broke, or it is down), and again when its logs arrive again. Sources already quiet when the rule is added are watched from their next log.",
+  "rule_type": "silence",
+  "filter_app": null,
+  "filter_severity": null,
+  "match_pattern": null,
+  "threshold_count": 1,
+  "window_seconds": 1800,
+  "cooldown_seconds": 300,
+  "ai_enrichment": false,
+  "notify_recovery": true
+}

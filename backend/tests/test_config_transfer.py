@@ -553,3 +553,42 @@ class TestImportEdges:
         doc["secrets"]["r"] = 16
         res = await client.post("/api/config/import/preview", json={"file": doc, "password": PASSWORD}, headers=auth_headers)
         assert res.status_code == 422
+
+
+class TestQuietSourceRules:
+    @pytest.mark.asyncio
+    async def test_a_silence_rule_travels_with_its_recovery_choice(self, client, auth_headers, tmp_path, monkeypatch):
+        await client.post("/api/alerts/rules", json={
+            "name": "Quiet", "rule_type": "silence", "window_seconds": 1800, "notify_recovery": False,
+        }, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        [rule] = doc["sections"]["alert_rules"]
+        assert (rule["rule_type"], rule["notify_recovery"]) == ("silence", False)
+
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
+        assert res.json()["sections"][0]["added"] == 1
+        row = _rows(db_b, "SELECT rule_type, window_seconds, notify_recovery FROM alert_rules")[0]
+        assert tuple(row) == ("silence", 1800, 0)
+
+    @pytest.mark.asyncio
+    async def test_a_file_from_before_the_recovery_choice_leaves_a_rule_unchanged(self, client, auth_headers):
+        await client.post("/api/alerts/rules", json={"name": "Fan", "rule_type": "pattern", "match_pattern": "fan"}, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        for rule in doc["sections"]["alert_rules"]:
+            del rule["notify_recovery"]
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        rules = next(s for s in res.json()["sections"] if s["name"] == "alert_rules")
+        assert (rules["replace"], rules["unchanged"]) == (0, 1)
+
+    @pytest.mark.asyncio
+    async def test_a_silence_rule_with_a_window_too_short_fails_alone(self, client, auth_headers):
+        doc = _file({"alert_rules": [
+            {"name": "Quiet", "rule_type": "silence", "window_seconds": 60, "is_enabled": True},
+            {"name": "Fan", "rule_type": "pattern", "match_pattern": "fan", "is_enabled": True},
+        ]})
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=auth_headers)
+        [section] = res.json()["sections"]
+        assert section["added"] == 1
+        assert [f["label"] for f in section["failed"]] == ["Quiet"] and "5 minutes" in section["failed"][0]["error"]

@@ -4,6 +4,10 @@ When each log source last sent a log, for "Last seen" on Settings -> Sources.
 Ingest notes each stored batch in an in-memory map keyed by (address, source kind). The map is
 saved to logs.db's source_last_seen once a minute and at shutdown, and read back at start-up, so
 a source keeps its last-seen time across a restart, and after its logs expire.
+
+Quiet-source alert rules also read it (services/silence_watcher.py). For the apps those rules name,
+a second map keyed by (address, source kind, app) is kept in memory only; it is empty after a
+restart, and the rules wait one window then anyway.
 """
 
 import datetime
@@ -37,12 +41,28 @@ class SourceActivity:
         self._evicted: set[tuple[str, int]] = set()
         # Addresses of host aliases and Docker hosts, never forgotten (read by refresh_configured)
         self._configured: frozenset[str] = frozenset()
+        # Set by the quiet-source rules: the apps they name (lower case) and the addresses they
+        # name that no alias covers, which are never forgotten either
+        self._watched_apps: frozenset[str] = frozenset()
+        self._watched_addresses: frozenset[str] = frozenset()
+        self._app_seen: dict[tuple[str, int, str], int] = {}
 
     def note(self, entries: Iterable[dict], now_us: Optional[int] = None) -> None:
         """Record the sources of stored entries as seen now. Runs on the event loop for every batch."""
         keys = {(e.get("source_ip") or "", e.get("source_kind") or 0) for e in entries}
         if not keys:
             return
+        watched = self._watched_apps
+        # Compared as the alert rules compare app names: trimmed, any letter case
+        app_keys = (
+            {
+                (e.get("source_ip") or "", e.get("source_kind") or 0, folded)
+                for e in entries
+                if (app := e.get("app_name")) and (folded := app.strip().lower()) in watched
+            }
+            if watched
+            else ()
+        )
         now = now_us if now_us is not None else int(time.time() * 1_000_000)
         with self._lock:
             # LogShed's own logs count too (127.0.0.1, KIND_INTERNAL): an alias for that address shows when LogShed last logged
@@ -52,10 +72,17 @@ class SourceActivity:
                 self._evicted.discard(key)
             if len(self._seen) > MAX_SOURCES:
                 self._evict()
+            if app_keys:
+                for app_key in app_keys:
+                    self._app_seen[app_key] = now
+                if len(self._app_seen) > MAX_SOURCES:
+                    newest_first = sorted(self._app_seen.items(), key=lambda kv: kv[1], reverse=True)
+                    self._app_seen = dict(newest_first[:KEEP_AFTER_EVICTION])
 
     def _evict(self) -> None:
         """Forget the sources heard from longest ago, but no configured one (the lock is held)."""
-        others = [kv for kv in self._seen.items() if kv[0][0] not in self._configured]
+        kept = self._configured | self._watched_addresses
+        others = [kv for kv in self._seen.items() if kv[0][0] not in kept]
         keep = max(0, KEEP_AFTER_EVICTION - (len(self._seen) - len(others)))
         newest_first = sorted(others, key=lambda kv: kv[1], reverse=True)
         for key, _ in newest_first[keep:]:
@@ -79,6 +106,42 @@ class SourceActivity:
                 return self._seen.get((address, kind))
             times = [seen for (a, _k), seen in self._seen.items() if a == address]
         return max(times) if times else None
+
+    def set_watched(self, apps: Iterable[str], addresses: Iterable[str]) -> None:
+        """
+        The apps (exact names, any letter case) whose last-seen times the quiet-source rules need,
+        and the addresses they name that eviction must keep. Times of apps no longer named are dropped.
+        """
+        watched_apps = frozenset(a.strip().lower() for a in apps if a and a.strip())
+        watched_addresses = frozenset(addresses)
+        with self._lock:
+            if watched_apps != self._watched_apps:
+                self._app_seen = {k: v for k, v in self._app_seen.items() if k[2] in watched_apps}
+            self._watched_apps = watched_apps
+            self._watched_addresses = watched_addresses
+
+    def app_last_seen(
+        self, app: str, addresses: Optional[Iterable[str]] = None, kinds: Optional[set[int]] = None,
+        exclude_kinds: frozenset[int] | set[int] = frozenset(),
+    ) -> Optional[int]:
+        """
+        An app's newest receive time (exact name, any letter case), from the given addresses or from
+        any; only kept for apps set_watched names. None when not heard since it was named.
+        """
+        app_key = app.strip().lower()
+        wanted = set(addresses) if addresses is not None else None
+        newest: Optional[int] = None
+        with self._lock:
+            for (address, kind, name), seen in self._app_seen.items():
+                if name != app_key or kind in exclude_kinds:
+                    continue
+                if kinds is not None and kind not in kinds:
+                    continue
+                if wanted is not None and address not in wanted:
+                    continue
+                if newest is None or seen > newest:
+                    newest = seen
+        return newest
 
     def refresh_configured(self, conn: Optional[sqlite3.Connection] = None) -> int:
         """Read the addresses of the host aliases and Docker hosts, which eviction keeps. Returns how many."""

@@ -37,6 +37,7 @@ from app.models import (
     AlertPreviewRequest,
     AlertTestRequest,
     AlertTestResponse,
+    MAX_ALERT_WINDOW_SECONDS,
     MaintenanceSchedulesUpdateRequest,
     MaintenanceSessionExtendRequest,
     MaintenanceWindowRequest,
@@ -44,6 +45,11 @@ from app.models import (
     MessageResponse,
     RulePreviewResponse,
     RuleReorderRequest,
+    SilencePreviewRequest,
+    SilencePreviewResponse,
+    SilencePreviewSource,
+    alert_window_error,
+    silence_app_error,
 )
 from app.services import alert_history
 from app.services.alert_evaluator import CompiledAlertRule, get_alert_evaluator
@@ -71,7 +77,7 @@ _ALERT_RULE_COLUMNS = """
     id, name, rule_type, channel_id, filter_app, filter_severity,
     match_pattern, threshold_count, window_seconds, cooldown_seconds,
     ai_enrichment, is_enabled, trigger_count, last_triggered_at,
-    suppress_until, display_order, created_at, filter_host, is_regex
+    suppress_until, display_order, created_at, filter_host, is_regex, notify_recovery
 """
 
 
@@ -120,7 +126,44 @@ def _row_to_alert_rule_response(r: Any) -> AlertRuleResponse:
         suppress_until=str(r[14]) if r[14] else None,
         display_order=display_order,
         created_at=created_at,
+        notify_recovery=bool(r[19]) if len(r) > 19 else True,
     )
+
+
+def _silence_fields(rule: dict[str, Any]) -> dict[str, Any]:
+    """
+    A quiet-source rule matches no log, so it keeps no pattern, severity, count or AI analysis, and
+    its apps are a plain list of exact names.
+    """
+    if rule["rule_type"] != "silence":
+        return rule
+    apps = ", ".join(part.strip() for part in (rule.get("filter_app") or "").split(",") if part.strip())
+    return {
+        **rule,
+        "filter_app": apps or None,
+        "filter_severity": None,
+        "match_pattern": None,
+        "is_regex": False,
+        "threshold_count": 1,
+        "ai_enrichment": False,
+    }
+
+
+def _check_rule_limits(rule_type: str, window_seconds: int, filter_app: Optional[str]) -> None:
+    """Refuse a window or app list the rule type cannot have (422)."""
+    error = alert_window_error(rule_type, window_seconds) or silence_app_error(rule_type, filter_app)
+    if error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error)
+
+
+def _restart_silence_watch(conn: sqlite3.Connection, rule_id: int) -> None:
+    """Forget what a quiet-source rule has reported: it starts watching afresh at the next check."""
+    from app.services.silence_watcher import get_silence_watcher
+
+    conn.execute("DELETE FROM alert_silence_state WHERE rule_id = ?", (rule_id,))
+    watcher = get_silence_watcher()
+    if watcher is not None:
+        watcher.forget_rule(rule_id)
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +315,7 @@ async def list_alert_rules(user: dict = Depends(get_current_user)) -> list[Alert
 _ALERT_EXPORT_COLUMNS = """
     name, rule_type, filter_app, filter_severity, match_pattern,
     threshold_count, window_seconds, cooldown_seconds, ai_enrichment, is_enabled,
-    display_order, filter_host, is_regex
+    display_order, filter_host, is_regex, notify_recovery
 """
 
 
@@ -291,6 +334,7 @@ def _row_to_alert_export_item(r: Any) -> AlertRuleExportItem:
         cooldown_seconds=r["cooldown_seconds"] or 300,
         ai_enrichment=bool(r["ai_enrichment"]),
         is_enabled=bool(r["is_enabled"]),
+        notify_recovery=bool(r["notify_recovery"]),
         display_order=r["display_order"] if "display_order" in r.keys() else 0,
     )
 
@@ -312,8 +356,8 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
         INSERT INTO alert_rules
         (name, rule_type, channel_id, filter_app, filter_host, filter_severity, match_pattern, is_regex,
          threshold_count, window_seconds, cooldown_seconds, ai_enrichment,
-         is_enabled, trigger_count, display_order, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+         is_enabled, trigger_count, display_order, created_at, notify_recovery)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
         """,
         (
             rule["name"],
@@ -331,6 +375,7 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
             int(rule["is_enabled"]),
             display_order,
             created_at,
+            int(rule.get("notify_recovery", True)),
         ),
     )
     return cur.lastrowid, display_order
@@ -429,8 +474,10 @@ async def import_alert_rules(
             errors.append(name_error)
             continue
         rule_type = str(raw_item.get("rule_type", "threshold")).strip().lower()
-        if rule_type not in ("threshold", "pattern", "rate"):
-            rule_type = "threshold"
+        if rule_type not in ("threshold", "pattern", "rate", "silence"):
+            # Not turned into another type: a rule from a newer LogShed would then alert on other logs
+            errors.append(f"Rule '{name}': unknown rule type '{rule_type[:40]}'.")
+            continue
 
         filter_app = raw_item.get("filter_app")
         filter_app = str(filter_app).strip() if filter_app is not None else None
@@ -484,9 +531,17 @@ async def import_alert_rules(
 
         window_seconds = raw_item.get("window_seconds", 60)
         try:
-            window_seconds = max(1, min(86400, int(window_seconds)))
+            window_seconds = int(window_seconds)
         except (ValueError, TypeError):
             window_seconds = 60
+        if rule_type == "silence":
+            # Not moved into range: a quiet-source rule's window is what it alerts on
+            limit_error = alert_window_error(rule_type, window_seconds) or silence_app_error(rule_type, filter_app)
+            if limit_error:
+                errors.append(f"Rule '{name}': {limit_error}")
+                continue
+        else:
+            window_seconds = max(1, min(MAX_ALERT_WINDOW_SECONDS, window_seconds))
 
         cooldown_seconds = raw_item.get("cooldown_seconds", 300)
         try:
@@ -496,13 +551,14 @@ async def import_alert_rules(
 
         ai_enrichment = bool(raw_item.get("ai_enrichment", False))
         is_enabled = bool(raw_item.get("is_enabled", True))
+        notify_recovery = bool(raw_item.get("notify_recovery", True))
 
         if name.lower() in existing_names:
             skipped += 1
             continue
 
         existing_names.add(name.lower())
-        to_insert.append({
+        to_insert.append(_silence_fields({
             "name": name,
             "rule_type": rule_type,
             "channel_id": None,
@@ -516,7 +572,8 @@ async def import_alert_rules(
             "cooldown_seconds": cooldown_seconds,
             "ai_enrichment": ai_enrichment,
             "is_enabled": is_enabled,
-        })
+            "notify_recovery": notify_recovery,
+        }))
 
     if to_insert:
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -548,7 +605,7 @@ async def create_alert_rule(
         validate_regex_pattern(match_pattern)
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    rule = {
+    rule = _silence_fields({
         "name": rule_in.name.strip(),
         "rule_type": rule_in.rule_type.strip(),
         "channel_id": rule_in.channel_id,
@@ -562,7 +619,8 @@ async def create_alert_rule(
         "cooldown_seconds": rule_in.cooldown_seconds,
         "ai_enrichment": rule_in.ai_enrichment,
         "is_enabled": rule_in.is_enabled,
-    }
+        "notify_recovery": rule_in.notify_recovery,
+    })
 
     def _insert(conn):
         if rule_in.channel_id is not None:
@@ -618,6 +676,22 @@ async def update_alert_rule(
     new_cool = rule_in.cooldown_seconds if "cooldown_seconds" in fields and rule_in.cooldown_seconds is not None else row[9]
     new_ai = rule_in.ai_enrichment if "ai_enrichment" in fields and rule_in.ai_enrichment is not None else bool(row[10])
     new_enabled = rule_in.is_enabled if "is_enabled" in fields and rule_in.is_enabled is not None else bool(row[11])
+    new_recovery = (
+        rule_in.notify_recovery if "notify_recovery" in fields and rule_in.notify_recovery is not None else bool(row[19])
+    )
+    _check_rule_limits(new_type, new_win, new_app)
+    if new_type == "silence":
+        normalized = _silence_fields({
+            "rule_type": new_type, "filter_app": new_app, "filter_severity": new_sev, "match_pattern": new_pat,
+            "is_regex": new_is_regex, "threshold_count": new_thresh, "ai_enrichment": new_ai,
+        })
+        new_app, new_sev, new_pat = normalized["filter_app"], normalized["filter_severity"], normalized["match_pattern"]
+        new_is_regex, new_thresh, new_ai = normalized["is_regex"], normalized["threshold_count"], normalized["ai_enrichment"]
+    # A quiet-source rule watches afresh after any change to what it watches or reports, or being enabled
+    silence_changed = "silence" in (row[2], new_type) and (
+        (new_name, new_type, new_channel, new_app, new_host, new_win, new_recovery, new_enabled)
+        != (row[1], row[2], row[3], row[4], row[17], row[8], bool(row[19]), bool(row[11]))
+    )
 
     # Recompute or expire suppress_until when cooldown_seconds is modified or reset requested
     if rule_in.reset_cooldown:
@@ -655,7 +729,7 @@ async def update_alert_rule(
             SET name = ?, rule_type = ?, channel_id = ?, filter_app = ?, filter_host = ?,
                 filter_severity = ?, match_pattern = ?, is_regex = ?, threshold_count = ?,
                 window_seconds = ?, cooldown_seconds = ?, ai_enrichment = ?,
-                is_enabled = ?, suppress_until = ?
+                is_enabled = ?, suppress_until = ?, notify_recovery = ?
             WHERE id = ?
             """,
             (
@@ -673,12 +747,15 @@ async def update_alert_rule(
                 int(new_ai),
                 int(new_enabled),
                 suppress_until,
+                int(new_recovery),
                 rule_id,
             ),
         )
         if cur.rowcount == 0:
             # The rule was deleted between the initial read and this update
             return None
+        if silence_changed:
+            _restart_silence_watch(conn, rule_id)
         cur.execute(f"SELECT {_ALERT_RULE_COLUMNS} FROM alert_rules WHERE id = ?", (rule_id,))
         updated_row = cur.fetchone()
         conn.commit()
@@ -873,6 +950,27 @@ async def preview_alert_rule(
 # Alert Presets
 # ---------------------------------------------------------------------------
 
+@router.post("/silence/sources", response_model=SilencePreviewResponse)
+async def preview_silence_sources(
+    payload: SilencePreviewRequest,
+    user: dict = Depends(get_current_user),
+) -> SilencePreviewResponse:
+    """The sources a quiet-source rule with these hosts and apps would watch, and when each last sent a log."""
+    from app.services.silence_watcher import preview_sources, read_configured_sources
+    from app.services.source_activity import get_source_activity, us_to_iso
+
+    _check_rule_limits("silence", payload.window_seconds, payload.filter_app)
+    config = await run_db_query(read_configured_sources)
+    activity = get_source_activity()
+    rows = preview_sources(normalize_pattern_list(payload.filter_host), payload.filter_app, payload.window_seconds, config, activity)
+    return SilencePreviewResponse(sources=[
+        SilencePreviewSource(
+            name=source.name, kind=source.kind, app=source.app, last_seen=us_to_iso(last), quiet=quiet,
+        )
+        for source, last, quiet in rows
+    ])
+
+
 def _preset_is_regex(preset: dict[str, Any]) -> bool:
     """A preset's own is_regex, or else what its pattern looks like (presets written before the choice)."""
     if preset.get("is_regex") is not None:
@@ -910,7 +1008,8 @@ async def install_preset(
 
     channel_id = payload.channel_id if payload else None
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    rule = {
+    _check_rule_limits(preset["rule_type"], preset["window_seconds"], preset.get("filter_app"))
+    rule = _silence_fields({
         "name": preset["name"],
         "rule_type": preset["rule_type"],
         "channel_id": channel_id,
@@ -925,7 +1024,8 @@ async def install_preset(
         "cooldown_seconds": preset["cooldown_seconds"],
         "ai_enrichment": preset["ai_enrichment"],
         "is_enabled": True,
-    }
+        "notify_recovery": bool(preset.get("notify_recovery", True)),
+    })
 
     def _insert(conn):
         if channel_id is not None:

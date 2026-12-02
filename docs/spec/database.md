@@ -223,11 +223,13 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        trigger_count INTEGER NOT NULL DEFAULT 0,
        last_triggered_at DATETIME,
        suppress_until DATETIME,
-       created_at DATETIME NOT NULL
+       created_at DATETIME NOT NULL,
+       notify_recovery BOOLEAN NOT NULL DEFAULT 1
+       -- Added in migration 5: a quiet-source (rule_type 'silence') rule also notifies when logs arrive again
    );
 
    ```
-   Each firing stores `last_triggered_at` and `suppress_until` and adds 1 to `trigger_count` (`trigger_count = trigger_count + 1`), rather than writing the count the evaluator holds in memory, so a reset (`POST /api/alerts/rules/reset`, or one rule's) is not undone by a firing whose rule was loaded before it.
+   A quiet-source rule (`rule_type` `silence`) matches no log, so it has no pattern or severity, a count of 1 and no AI enrichment; `window_seconds` is how long a source must send nothing (300 to 604800), and `filter_app` lists exact app names. Its firings add 1 to `trigger_count` and set `last_triggered_at`, but not `suppress_until`: each quiet spell is reported once (see `alert_silence_state` below). Each firing stores `last_triggered_at` and `suppress_until` and adds 1 to `trigger_count` (`trigger_count = trigger_count + 1`), rather than writing the count the evaluator holds in memory, so a reset (`POST /api/alerts/rules/reset`, or one rule's) is not undone by a firing whose rule was loaded before it.
 
 6. **Alert Incident History (`alert_history`):**
    Records fired alert incidents, sample logs, AI root-cause summaries, and references to the AI audit log:
@@ -246,9 +248,12 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        triggered_at DATETIME NOT NULL,
        maintenance_session_id TEXT,
        -- Added in migration 3: links a "Maintenance Window" row to maintenance_sessions.session_id
-       sample_log_id INTEGER
+       sample_log_id INTEGER,
        -- Added in migration 3: id of the log that triggered a rule alert, so the Console can open on it.
        -- Not a foreign key: the log may be pruned or deleted while the alert row stays.
+       event TEXT
+       -- Added in migration 5: 'silence' (a quiet-source rule's sources went quiet; trigger_count
+       -- is how many, no sample log) or 'recovery' (their logs arrive again); NULL for every other row
    );
 
    CREATE INDEX IF NOT EXISTS idx_alert_history_triggered_at ON alert_history(triggered_at DESC);
@@ -258,6 +263,21 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
    CREATE INDEX IF NOT EXISTS idx_alert_history_maint_session ON alert_history(maintenance_session_id);
    ```
 
+
+6a. **Quiet-source rule state (`alert_silence_state`, migration 5):**
+   What each quiet-source rule has reported, written by `SilenceWatcher` ([`backend/app/services/silence_watcher.py`](../../backend/app/services/silence_watcher.py)) when it changes, and read back at start-up so a restart repeats no notice and keeps a pending recovery:
+   ```sql
+   CREATE TABLE IF NOT EXISTS alert_silence_state (
+       rule_id INTEGER NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+       source_key TEXT NOT NULL,
+       fingerprint TEXT NOT NULL,
+       state TEXT NOT NULL,
+       since_us INTEGER NOT NULL,
+       PRIMARY KEY (rule_id, source_key)
+   ) WITHOUT ROWID;
+   ```
+   - The row with `source_key` `''` (`state` `armed`) records when the rule started watching. The others name a source (`alias:<name>`, `docker:<endpoint id>`, `address:<ip>`, `app:<name>`, or a host's key with `|app:<name>`): `dormant` (already quiet longer than the window when the rule started; `since_us` is that moment, and its next log ends the state) or `quiet` (reported; `since_us` is its last log then, 0 for none, and a newer log is its recovery).
+   - `fingerprint` is a hash of the rule's name, type, target, hosts, apps, window and `notify_recovery`. Rows from other settings are discarded, so an edit made any way (the form, a config import, an alias rename) starts the rule afresh. Editing, enabling or disabling a rule through the API deletes its rows, and deleting the rule deletes them (`ON DELETE CASCADE`).
 7. **Schema Additions, Default Settings & Data Migration:**
    - Adds `trigger_source TEXT NOT NULL DEFAULT 'on-demand'` column to `ai_audit_log`.
    - Creates composite index `CREATE INDEX IF NOT EXISTS idx_logs_source_app_ip ON logs(source_alias, app_name, source_ip);`.
@@ -401,7 +421,7 @@ The one upgrade step of the 1.4.0 release, frozen since it shipped: a later sche
   ) WITHOUT ROWID;
   ```
   The legacy entry's id range and time range come from the primary key and `idx_logs_time_sev`, and its row count from one `COUNT(*)` on the smallest index (0.4 s warm, 0.7 s cold at 50 million rows in batch C), so the step is quick at any size (a timestamp that cannot be read leaves the time range empty). `log_id_state.next_id` starts after the highest id the legacy table ever gave (`sqlite_sequence`, or `MAX(id)` if higher), so log ids keep increasing across the upgrade.
-- **Last seen:** ingest notes the (address, kind) of every stored batch in memory with the time it was stored, and of every log a drop rule discards (`should_discard`), so a device whose logs are all dropped still shows as sending (`services/source_activity.py`, about 0.2 microseconds per log; LogShed's own logs count for `127.0.0.1` with kind `internal`, so an alias for that address shows when LogShed last logged). `SourceActivityWorker` saves the times changed since its last save to `source_last_seen` once a minute, and shutdown saves once more; start-up reads the table back, and a saved time never moves back. Rows outlive the logs, so a source keeps its last-seen time after its logs expire. Syslog addresses can be made up, so past 10,000 sources the ones heard from longest ago are forgotten (down to 9,000) and their rows deleted, except the addresses of host aliases and Docker hosts (read at start-up and again by `SourceActivityWorker` each minute), which a flood must not push out when they are quietest. `GET /api/aliases` gives each alias the newest time of its address over every kind but `docker` (container logs from that address belong to the Docker host's row), and `GET /api/docker/hosts` each Docker host the newest `docker` time of the address its containers' logs carry (`effective_source_ip`).
+- **Last seen:** ingest notes the (address, kind) of every stored batch in memory with the time it was stored, and of every log a drop rule discards (`should_discard`) or a full ingest queue loses (`enqueue_entry`), so a device whose logs are all dropped still shows as sending (`services/source_activity.py`, about 0.2 microseconds per log; LogShed's own logs count for `127.0.0.1` with kind `internal`, so an alias for that address shows when LogShed last logged). `SourceActivityWorker` saves the times changed since its last save to `source_last_seen` once a minute, and shutdown saves once more; start-up reads the table back, and a saved time never moves back. Rows outlive the logs, so a source keeps its last-seen time after its logs expire. Syslog addresses can be made up, so past 10,000 sources the ones heard from longest ago are forgotten (down to 9,000) and their rows deleted, except the addresses of host aliases and Docker hosts (read at start-up and again by `SourceActivityWorker` each minute) and the addresses quiet-source rules name, which a flood must not push out when they are quietest. For the apps enabled quiet-source rules name (exact names, any letter case), a second map keyed by (address, kind, app) is kept in memory only (`SilenceWatcher` sets the names each check; about 0.17 microseconds more per log while any is named, nothing otherwise); it is empty after a restart, when every quiet-source rule waits one window anyway. `GET /api/aliases` gives each alias the newest time of its address over every kind but `docker` (container logs from that address belong to the Docker host's row), and `GET /api/docker/hosts` each Docker host the newest `docker` time of the address its containers' logs carry (`effective_source_ip`).
 - **Alert rule host filter:** `ALTER TABLE alert_rules ADD COLUMN filter_host TEXT`: a comma-separated list of host name or IP patterns (wildcards `*` and `?`), matched as drop rules' `source_pattern` is (`compile_host_list` in `core/utils.py`: any pattern against `source_alias` or `source_ip`); `NULL` for existing rules, which keep watching every host. Alias renames and deletes rewrite exact entries (`follow_alias_rename`).
 - **Alert rule regex choice:** `ALTER TABLE alert_rules ADD COLUMN is_regex BOOLEAN NOT NULL DEFAULT 0`, then `1` for each rule whose pattern was read as a regular expression until now (`alert_pattern_looks_like_regex`: one of `* + ? [ ] ( ) { } ^ $ |`, or a backslash in a valid regular expression; a stored `C:\Temp` matched as plain text and stays plain text). The evaluator follows the column; a rule built without it (the test endpoint without `is_regex`) decides the same way.
 
@@ -410,6 +430,7 @@ The one upgrade step of the 1.4.0 release, frozen since it shipped: a later sche
 The upgrade step of the 1.5.0 release; later 1.5.0 work adds to it until it ships. Its backup leaves the logs out (`MIGRATION_NEEDS[5]`: `backup_without_logs`), because it changes no log row.
 - **Retired AI settings:** deletes the `system_settings` rows 1.5.0 no longer reads: `ai_fallback_models` and every `ai_fallback_models_<provider>` (fallback model chains) and `ai_thinking_level` (and `ai_thinking_budget`, the 1.2.x budget, should one remain). A stored Google Gemini setup keeps its provider, key, model and model list: Gemini is now called at its OpenAI-compatible address, which takes the same model names ([ai-engine.md](ai-engine.md), section 2). `repair_v3`, unchanged, still turns a stored `ai_thinking_budget` into a level first, which v5 then deletes.
 - **The local Docker host's settings in its row only:** up to 1.4.x the switch, alias and excluded containers of Docker host 1 were kept both in its `docker_endpoints` row and in `system_settings` (`enable_docker`, `docker_source_alias`, `docker_exclude_containers`), and host 1 collected only while both switches were on. v5 sets the row's `enabled` to 0 when `enable_docker` was off, then deletes the three rows. A stored `docker_source_alias` that is not the row's alias (and not `docker`) joins `former_docker_aliases` while the legacy `logs` table exists, because it counted as a Docker alias for legacy rows until now.
+- **Quiet-source alert rules:** `ALTER TABLE alert_rules ADD COLUMN notify_recovery BOOLEAN NOT NULL DEFAULT 1`, `ALTER TABLE alert_history ADD COLUMN event TEXT` and the `alert_silence_state` table (see 6a). Existing rules and rows are unchanged.
 - **Maintenance `drop_errors` retired:** rewrites active `maintenance_sessions` rows and saved `maintenance_schedules` entries from `drop_errors` to `silence_alerts`. Historical ended sessions and the `dropped_count` column are left intact.
 
 ### 2.3b The Log Store ([`backend/app/services/log_store.py`](../../backend/app/services/log_store.py))

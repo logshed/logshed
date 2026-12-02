@@ -22,6 +22,7 @@ import { RuleOrderControls } from '../RuleOrderControls.tsx';
 import { ResetCountersButton } from '../ResetCountersButton.tsx';
 import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
+import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
 
 export interface AlertRulesTabProps {
   rules: AlertRule[];
@@ -254,7 +255,7 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       <div className="text-xs font-medium text-fg wrap-anywhere">{rule.name}</div>
                       <div className="flex flex-wrap items-center gap-2">
                       <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono uppercase bg-raised text-fg-soft border border-line-hover">
-                        {rule.rule_type}
+                        {rule.rule_type === 'silence' ? 'quiet source' : rule.rule_type}
                       </span>
                       {rule.ai_enrichment && (
                         <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-highlight-950/40 text-highlight-300 border border-highlight-800/50">
@@ -270,10 +271,12 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-                      {rule.filter_host && (
+                      {rule.filter_host ? (
                         <span className="wrap-break-word min-w-0">
                           Host: <span className="font-mono text-fg-soft">{rule.filter_host}</span>
                         </span>
+                      ) : rule.rule_type === 'silence' && !rule.filter_app && (
+                        <span>Hosts: <span className="text-fg-soft">every alias and Docker host</span></span>
                       )}
                       {rule.filter_app && (
                         <span className="wrap-break-word min-w-0">
@@ -285,16 +288,25 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                           {rule.is_regex ? 'Regex' : 'Text'}: <code className="font-mono text-accent-400 text-[11px]">{rule.match_pattern}</code>
                         </span>
                       )}
-                      <span>
-                        {rule.rule_type === 'rate' ? (
-                          <>Rate: <span className="text-fg-soft">&ge; {rule.threshold_count} logs/s in {rule.window_seconds}s</span></>
-                        ) : (
-                          <>Threshold: <span className="text-fg-soft">&ge; {rule.threshold_count} in {rule.window_seconds}s</span></>
-                        )}
-                      </span>
-                      <span>
-                        Cooldown: <span className="text-fg-soft">{rule.cooldown_seconds}s</span>
-                      </span>
+                      {rule.rule_type === 'silence' ? (
+                        <span>
+                          No logs for: <span className="text-fg-soft">{formatSilenceWindow(rule.window_seconds)}</span>
+                          {rule.notify_recovery && <span className="text-fg-soft">, with recovery notice</span>}
+                        </span>
+                      ) : (
+                        <>
+                          <span>
+                            {rule.rule_type === 'rate' ? (
+                              <>Rate: <span className="text-fg-soft">&ge; {rule.threshold_count} logs/s in {rule.window_seconds}s</span></>
+                            ) : (
+                              <>Threshold: <span className="text-fg-soft">&ge; {rule.threshold_count} in {rule.window_seconds}s</span></>
+                            )}
+                          </span>
+                          <span>
+                            Cooldown: <span className="text-fg-soft">{rule.cooldown_seconds}s</span>
+                          </span>
+                        </>
+                      )}
                       <span>
                         Target: <span className="text-fg-soft">{channelStatus.name}</span>
                         {channelStatus.isInvalid && (
@@ -333,15 +345,18 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       {rule.is_enabled ? 'Active' : 'Disabled'}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenTestModal(rule)}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                      title="Test Rule"
-                      aria-label={`Test rule ${rule.name}`}
-                    >
-                      <FlaskConical className="w-4 h-4" />
-                    </button>
+                    {/* A quiet-source rule matches no log, so there is no sample to test it with */}
+                    {rule.rule_type !== 'silence' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTestModal(rule)}
+                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
+                        title="Test Rule"
+                        aria-label={`Test rule ${rule.name}`}
+                      >
+                        <FlaskConical className="w-4 h-4" />
+                      </button>
+                    )}
 
                     <button
                       type="button"
