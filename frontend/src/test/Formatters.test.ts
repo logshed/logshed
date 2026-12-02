@@ -181,6 +181,11 @@ describe('cleanLogMessageForDisplay', () => {
     expect(cleanLogMessageForDisplay(input)).toBe(input);
   });
 
+  it('preserves bracketed IP and user context tags that are not severity levels', () => {
+    const input = '[172.22.2.3:35704] [admin] Server configuration was transferred successfully.';
+    expect(cleanLogMessageForDisplay(input)).toBe(input);
+  });
+
   it('does not eat uppercase words like POST or HOST or 4-digit signed codes after a timestamp', () => {
     expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 POST /api/v1/login 200')).toBe('POST /api/v1/login 200');
     expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 HOST unreachable')).toBe('HOST unreachable');

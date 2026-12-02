@@ -6,7 +6,7 @@ import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { SlideOver } from '../common/SlideOver.tsx';
 import { HostName } from './HostName.tsx';
 import { ReportedHostNote } from './ReportedHostNote.tsx';
-import { stripAnsi, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
+import { stripAnsi, cleanLogMessageForDisplay, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { Button, buttonClass } from '../common/Button.tsx';
@@ -266,9 +266,9 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   const isDockerSource = Boolean(matchedDockerEndpoint || isDeletedDockerHost);
   // HTTP-ingested logs have neither a syslog packet nor container output as their raw text
   const rawLabel = isDockerSource ? 'Raw Container Output' : isSyslogRaw ? 'Raw Syslog Packet' : 'Raw Log Record';
-  // The stored message, as search and export see it: list rows trim a leading level or time,
-  // but here a search hit must show the words it matched
-  const messageText = stripAnsi(log?.message || '');
+  // Match the Console rows: trim redundant leading level or timestamp prefixes here while the
+  // Raw box directly below shows the unparsed record (including leading level words search matched)
+  const cleanedPayload = cleanLogMessageForDisplay(log?.message || '');
   const jsonMessage = useMemo(() => parseJsonMessage(log?.message), [log?.message]);
   const showTree = jsonMessage !== null && messageView === 'tree';
 
@@ -527,15 +527,25 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             <div className="flex items-center gap-1 -mr-1 ml-auto">
               {jsonMessage && (
                 <div role="group" aria-label="Show the message as" className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" aria-pressed={messageView === 'tree'} onClick={() => setMessageView('tree')}>
+                  <Button
+                    variant={messageView === 'tree' ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={messageView === 'tree'}
+                    onClick={() => setMessageView('tree')}
+                  >
                     Tree
                   </Button>
-                  <Button variant="ghost" size="sm" aria-pressed={messageView === 'text'} onClick={() => setMessageView('text')}>
+                  <Button
+                    variant={messageView === 'text' ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={messageView === 'text'}
+                    onClick={() => setMessageView('text')}
+                  >
                     Text
                   </Button>
                 </div>
               )}
-              <CopyButton text={messageText} label="Copy Message" title="Copy message payload" className="whitespace-nowrap" />
+              <CopyButton text={cleanedPayload} label="Copy Message" title="Copy message payload" className="whitespace-nowrap" />
             </div>
           </div>
           {showTree && jsonMessage ? (
@@ -557,8 +567,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
               className="bg-canvas border border-line rounded-lg p-3 font-mono text-fg text-xs whitespace-pre-wrap break-all select-text max-h-60 overflow-y-auto focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
             >
               {/* Sanitized text element without dangerouslySetInnerHTML */}
-              {messageText.trim() ? (
-                messageText
+              {cleanedPayload.trim() ? (
+                cleanedPayload
               ) : (
                 <span className="italic text-fg-subtle select-none">(empty message)</span>
               )}

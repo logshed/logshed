@@ -5,7 +5,7 @@ import { stripAnsi } from './formatters.ts';
 /**
  * The new alert rule the log drawer's Create Alert Rule starts from: named after the log's app (or
  * its host), filtered to its host (its name, or its address when it has none) and to its app when
- * that is a known app, with the stored message (as the drawer shows it) to select a pattern from.
+ * that is a known app, with the whole stored message to select a pattern from.
  */
 export function alertRulePrefillFromLog(log: LogEntry, knownApps: string[]): AlertRulePrefill {
   const appName = log.app_name?.trim() || '';

@@ -409,7 +409,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     expect(nextBtn).toBeDisabled();
   });
 
-  it('renders the whole stored message payload and Raw Container Output for Docker logs', () => {
+  it('renders cleaned message payload and Raw Container Output for Docker logfmt logs', () => {
     const dockerLog: LogEntry = {
       id: 935138,
       timestamp: '2026-10-03T15:56:31.293875+00:00',
@@ -432,9 +432,11 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       />
     );
 
-    // The whole logfmt line, as search and export see it, not only its msg value
-    expect(screen.getByRole('region', { name: 'Message text' })).toHaveTextContent(dockerLog.message);
-    // Dynamic container label
+    // Cleaned payload matches Console rows, while Raw Container Output keeps the full logfmt line
+    expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe(
+      'Successfully refreshed custom fields cache with 0 fields.'
+    );
+    expect(screen.getByRole('region', { name: 'Raw Container Output' }).textContent).toBe(dockerLog.raw);
     expect(screen.getByText('Raw Container Output')).toBeInTheDocument();
     expect(screen.queryByText('Raw Syslog Packet')).toBeNull();
   });
@@ -486,7 +488,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     expect(screen.queryByText('Raw Container Output')).toBeNull();
   });
 
-  it('shows and copies the stored message with its leading level, as search and export hold it', async () => {
+  it('shows and copies the cleaned message matching Console rows while Raw keeps the leading level', async () => {
     const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);
     const backupLog: LogEntry = {
       ...sampleLog,
@@ -495,11 +497,44 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     };
     render(<LogDetailModal log={backupLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
 
-    expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe(backupLog.message);
+    expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe('Backup of VM 105 failed: job errors');
+    expect(screen.getByRole('region', { name: 'Raw Syslog Packet' }).textContent).toBe(backupLog.raw);
     await act(async () => {
       fireEvent.click(screen.getByTitle('Copy message payload'));
     });
-    expect(copySpy).toHaveBeenLastCalledWith(backupLog.message);
+    expect(copySpy).toHaveBeenLastCalledWith('Backup of VM 105 failed: job errors');
+  });
+
+  it('cleans uvicorn, Radarr/Sonarr and Overseerr level prefixes while keeping bracketed non-level tags', () => {
+    const cases: Array<{ message: string; expected: string }> = [
+      {
+        message: 'INFO:     127.0.0.1:45078 - "GET /api/healthz HTTP/1.1" 200 OK',
+        expected: '127.0.0.1:45078 - "GET /api/healthz HTTP/1.1" 200 OK',
+      },
+      {
+        message: '[Info] RssSyncService: Starting RSS Sync ',
+        expected: 'RssSyncService: Starting RSS Sync',
+      },
+      {
+        message: '[info][Jobs]: Starting scheduled job: Plex Watchlist Sync ',
+        expected: '[Jobs]: Starting scheduled job: Plex Watchlist Sync',
+      },
+      {
+        message: '[172.22.2.3:35704] [admin] Server configuration was transferred successfully.',
+        expected: '[172.22.2.3:35704] [admin] Server configuration was transferred successfully.',
+      },
+    ];
+
+    const { rerender } = render(
+      <LogDetailModal log={{ ...sampleLog, id: 1, message: cases[0].message }} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />
+    );
+
+    for (const [idx, c] of cases.entries()) {
+      rerender(
+        <LogDetailModal log={{ ...sampleLog, id: idx + 1, message: c.message }} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />
+      );
+      expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe(c.expected);
+    }
   });
 
   it('renders intact message payload for logs starting with an error sentence without a colon', () => {
