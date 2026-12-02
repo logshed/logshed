@@ -140,7 +140,9 @@ def resolve_sources(filter_host: Optional[str], filter_app: Optional[str], confi
         names = [n for n in (name, alias) if n] or [None]
         if match is None or any(match(wildcard_text_key(n), wildcard_text_key(address)) for n in names):
             hosts.append(WatchedSource(
-                key=f"docker:{endpoint_id}", name=name or alias or address, kind="docker", addresses=(address,)
+                # The address is in the key: an edited URL or alias moves the host's logs to another
+                # address, which then starts as a new source rather than looking quiet at once
+                key=f"docker:{endpoint_id}@{address}", name=name or alias or address, kind="docker", addresses=(address,)
             ))
     for entry in split_pattern_list(filter_host):
         if _is_address(entry) and entry not in covered:
@@ -275,6 +277,10 @@ def recovery_notification(rule: Any, reports: list[RecoveryReport], history_id: 
     return str(redact(title)), str(redact("\n".join(body)))
 
 
+# Logs waiting in the queue and none stored for this long: the writer is stuck, whatever its state
+STALLED_WRITER_SECONDS = 60.0
+
+
 def ingest_blind_reason() -> Optional[str]:
     """Why LogShed cannot see logs arrive just now (so no source may count as quiet), or None."""
     from app.core import lifecycle
@@ -289,6 +295,8 @@ def ingest_blind_reason() -> Optional[str]:
         return "log writes are paused"
     if consumer.insert_failing:
         return "storing logs is failing"
+    if consumer.stalled_seconds() > STALLED_WRITER_SECONDS:
+        return "the log writer has stored nothing for a while with logs waiting"
     queue = get_queue()
     if queue.maxsize and queue.qsize() >= queue.maxsize // 2:
         return "the log queue is more than half full"
@@ -328,6 +336,9 @@ class SilenceWatcher:
     CHECK_INTERVAL = 30.0
     # Wall time and monotonic time between two checks differing by more than this is a clock jump
     CLOCK_JUMP_SECONDS = 60.0
+    # A check this long after the previous one (a stalled event loop, a paused VM) may run before
+    # the logs that arrived meanwhile are stored: it counts as a spell LogShed could not see
+    CHECK_GAP_SECONDS = 90.0
 
     def __init__(
         self,
@@ -350,6 +361,7 @@ class SilenceWatcher:
         self._last_tick: Optional[tuple[int, float]] = None
         self._watches: dict[int, _RuleWatch] = {}
         self._saved: Optional[dict[int, dict[str, tuple[str, str, int]]]] = None
+        self._unsaved = _Changes()
         self._rules_seen = False
         self._quiet_now: list[tuple[WatchedSource, Optional[int], str]] = []
         self._stop_event = asyncio.Event()
@@ -420,6 +432,9 @@ class SilenceWatcher:
         if previous is not None:
             wall_step = (now_us - previous[0]) / US
             mono_step = mono - previous[1]
+            if mono_step > self.CHECK_GAP_SECONDS:
+                self._note_blind(now_us, f"no check ran for {format_duration(mono_step)}")
+                return
             if abs(wall_step - mono_step) > self.CLOCK_JUMP_SECONDS:
                 self._note_blind(now_us, f"the clock jumped by {format_duration(abs(wall_step - mono_step))}")
                 if wall_step < mono_step:
@@ -442,8 +457,7 @@ class SilenceWatcher:
             self._watches.clear()
             self._quiet_now = []
             activity.set_watched((), ())
-            if changes:
-                await asyncio.to_thread(self._write_changes, changes)
+            await self._save(changes)
             return
 
         if self._saved is None:
@@ -525,8 +539,7 @@ class SilenceWatcher:
 
         activity.set_watched(apps, addresses)
         self._quiet_now = quiet_now
-        if changes:
-            await asyncio.to_thread(self._write_changes, changes)
+        await self._save(changes)
         for rule, reports in fired:
             await self._dispatch(rule, "silence", reports, now_us, maintenance_all)
         for rule, reports in recovered:
@@ -560,8 +573,7 @@ class SilenceWatcher:
                 watch.armed_us = now_us
             for key, since in watch.maintenance.items():
                 watch.maintenance[key] = min(since, now_us)
-        if changes:
-            await asyncio.to_thread(self._write_changes, changes)
+        await self._save(changes)
 
     def _watch_for(
         self, rule: Any, sources: list[WatchedSource], last_seen: dict[str, Optional[int]], now_us: int, changes: _Changes
@@ -630,6 +642,26 @@ class SilenceWatcher:
         ).fetchall():
             saved.setdefault(int(rule_id), {})[str(key)] = (str(fp), str(state), int(since))
         return saved
+
+    async def _save(self, changes: _Changes) -> None:
+        """
+        Write a check's changes, with any a failed write left over. A failure is logged and kept for
+        the next check, so the notices of this one are still sent (memory holds what was reported).
+        """
+        pending, self._unsaved = self._unsaved, _Changes()
+        merged = _Changes(
+            reset_rules={**pending.reset_rules, **changes.reset_rules},
+            upserts=pending.upserts + changes.upserts,
+            deletes=pending.deletes + changes.deletes,
+            forget_rules=pending.forget_rules + changes.forget_rules,
+        )
+        if not merged:
+            return
+        try:
+            await asyncio.to_thread(self._write_changes, merged)
+        except Exception as exc:
+            self._unsaved = merged
+            logger.warning(f"Could not save what the quiet-source alert rules reported (tried again next check): {exc}")
 
     def _write_changes(self, changes: _Changes) -> None:
         conn = self._connect()

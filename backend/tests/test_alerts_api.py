@@ -1188,3 +1188,29 @@ class TestQuietSourceRulesApi:
         )
         items = (await client.get("/api/alerts/history", headers=auth_headers)).json()["items"]
         assert [(i["event"], i["sample_log"]) for i in items] == [("silence", None)]
+
+    @pytest.mark.asyncio
+    async def test_a_rule_stored_with_a_longer_window_can_still_be_toggled(self, client: AsyncClient, auth_headers: dict):
+        rule = (await client.post("/api/alerts/rules", json={"name": "Old", "window_seconds": 60}, headers=auth_headers)).json()
+        self._rows("UPDATE alert_rules SET window_seconds = 172800 WHERE id = ?", rule["id"])
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"is_enabled": False, "name": "Old 2"}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"window_seconds": 172801}, headers=auth_headers)
+        assert res.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_custom_quiet_source_presets_are_checked(self, client: AsyncClient, auth_headers: dict, tmp_path: Path):
+        import json
+
+        folder = tmp_path / "presets" / "alerts"
+        folder.mkdir(parents=True, exist_ok=True)
+        base = {"category": "Mine", "description": "d", "rule_type": "silence", "threshold_count": 1,
+                "cooldown_seconds": 300, "ai_enrichment": False}
+        (folder / "a.json").write_text(json.dumps({**base, "id": "q_text", "name": "Text window", "window_seconds": "900"}))
+        (folder / "b.json").write_text(json.dumps({**base, "id": "q_bad", "name": "Bad window", "window_seconds": "soon"}))
+        (folder / "c.json").write_text(json.dumps({**base, "id": "q_short", "name": "Short", "window_seconds": 60}))
+        res = await client.post("/api/alerts/presets/q_text/install", headers=auth_headers)
+        assert res.status_code == 201 and res.json()["window_seconds"] == 900
+        for preset_id in ("q_bad", "q_short"):
+            res = await client.post(f"/api/alerts/presets/{preset_id}/install", headers=auth_headers)
+            assert res.status_code == 422, (preset_id, res.text)

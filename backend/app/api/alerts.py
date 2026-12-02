@@ -156,11 +156,15 @@ def _check_rule_limits(rule_type: str, window_seconds: int, filter_app: Optional
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error)
 
 
-def _restart_silence_watch(conn: sqlite3.Connection, rule_id: int) -> None:
-    """Forget what a quiet-source rule has reported: it starts watching afresh at the next check."""
+def _delete_silence_state(conn: sqlite3.Connection, rule_id: int) -> None:
+    """Delete what a quiet-source rule has reported (the caller commits); see _restart_silence_watch."""
+    conn.execute("DELETE FROM alert_silence_state WHERE rule_id = ?", (rule_id,))
+
+
+def _restart_silence_watch(rule_id: int) -> None:
+    """The watcher forgets the rule, which starts afresh at the next check. On the event loop, as the watcher runs there."""
     from app.services.silence_watcher import get_silence_watcher
 
-    conn.execute("DELETE FROM alert_silence_state WHERE rule_id = ?", (rule_id,))
     watcher = get_silence_watcher()
     if watcher is not None:
         watcher.forget_rule(rule_id)
@@ -679,7 +683,10 @@ async def update_alert_rule(
     new_recovery = (
         rule_in.notify_recovery if "notify_recovery" in fields and rule_in.notify_recovery is not None else bool(row[19])
     )
-    _check_rule_limits(new_type, new_win, new_app)
+    # Checked only when the type, window or apps change: a rule stored before these limits (a custom
+    # preset with a longer window) can still be renamed, enabled or disabled
+    if (new_type, new_win, new_app) != (row[2], row[8], row[4]):
+        _check_rule_limits(new_type, new_win, new_app)
     if new_type == "silence":
         normalized = _silence_fields({
             "rule_type": new_type, "filter_app": new_app, "filter_severity": new_sev, "match_pattern": new_pat,
@@ -755,7 +762,7 @@ async def update_alert_rule(
             # The rule was deleted between the initial read and this update
             return None
         if silence_changed:
-            _restart_silence_watch(conn, rule_id)
+            _delete_silence_state(conn, rule_id)
         cur.execute(f"SELECT {_ALERT_RULE_COLUMNS} FROM alert_rules WHERE id = ?", (rule_id,))
         updated_row = cur.fetchone()
         conn.commit()
@@ -767,6 +774,8 @@ async def update_alert_rule(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Alert rule {rule_id} not found.",
         )
+    if silence_changed:
+        _restart_silence_watch(rule_id)
     await asyncio.to_thread(get_alert_evaluator().reload_rules)
 
     return _row_to_alert_rule_response(updated_row)
@@ -1008,7 +1017,15 @@ async def install_preset(
 
     channel_id = payload.channel_id if payload else None
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    _check_rule_limits(preset["rule_type"], preset["window_seconds"], preset.get("filter_app"))
+    # Custom presets are user-written JSON: a quiet-source preset gets the limits of a new rule; the
+    # other types install as they did before these limits
+    if preset["rule_type"] == "silence":
+        try:
+            window = int(preset["window_seconds"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The preset's window is not a number.")
+        _check_rule_limits("silence", window, preset.get("filter_app"))
+        preset = {**preset, "window_seconds": window}
     rule = _silence_fields({
         "name": preset["name"],
         "rule_type": preset["rule_type"],

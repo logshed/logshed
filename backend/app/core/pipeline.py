@@ -942,6 +942,8 @@ class QueueConsumer:
         self._paused = False
         # True while a batch insert is being retried, so stored logs (and last-seen times) lag
         self._insert_failing = False
+        # When a batch was last stored (monotonic), for stalled_seconds
+        self._last_stored = time.monotonic()
         self._resume_event = asyncio.Event()
         self._resume_event.set()
         self._write_lock = asyncio.Lock()
@@ -951,6 +953,13 @@ class QueueConsumer:
     def is_paused(self) -> bool:
         """Returns True if database write execution is currently paused."""
         return self._paused
+
+    def stalled_seconds(self) -> float:
+        """How long logs have waited in the queue with no batch stored (0 while the queue is empty)."""
+        if get_queue().qsize() == 0:
+            self._last_stored = time.monotonic()
+            return 0.0
+        return time.monotonic() - self._last_stored
 
     @property
     def insert_failing(self) -> bool:
@@ -1156,6 +1165,7 @@ class QueueConsumer:
                     backoff = min(backoff * 2.0, self.RETRY_BACKOFF_MAX)
         if inserted:
             self._insert_failing = False
+            self._last_stored = time.monotonic()
         return inserted, stored_batch
 
     async def _drain_queue(self, queue: asyncio.Queue) -> None:

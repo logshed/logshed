@@ -105,11 +105,18 @@ class Env:
         self.activity.note([{"source_ip": address, "source_kind": kind, "app_name": app}], now_us=self.clock.wall)
 
     async def check(self, seconds: float = 0) -> list[dict]:
-        """Advance the clock, run one check, and return the notices it sent."""
-        self.clock.advance(seconds)
+        """
+        Advance the clock by seconds, checking every CHECK_INTERVAL on the way as the worker does
+        (a longer gap counts as a stall), and return the notices sent.
+        """
         before = len(self.sent)
-        await self.watcher.check()
-        return self.sent[before:]
+        while True:
+            step = min(seconds, SilenceWatcher.CHECK_INTERVAL)
+            self.clock.advance(step)
+            seconds -= step
+            await self.watcher.check()
+            if seconds <= 0:
+                return self.sent[before:]
 
     def history(self) -> list[tuple]:
         return self.sql("SELECT rule_name, event, trigger_count, sample_log, incident_summary FROM alert_history ORDER BY id")
@@ -470,10 +477,10 @@ def test_resolve_sources_by_name_wildcard_and_address():
         aliases=(("nas", (NAS,)), ("router", (ROUTER_A, ROUTER_B))),
         docker_hosts=((2, "Media box", "media", "192.168.1.30"),),
     )
-    assert [s.key for s in resolve_sources(None, None, config)] == ["alias:nas", "alias:router", "docker:2"]
+    assert [s.key for s in resolve_sources(None, None, config)] == ["alias:nas", "alias:router", "docker:2@192.168.1.30"]
     assert [s.key for s in resolve_sources("rout*", None, config)] == ["alias:router"]
     assert [s.key for s in resolve_sources("192.168.1.2", None, config)] == ["alias:router"]
-    assert [s.key for s in resolve_sources("media, 10.0.0.9, ghost", None, config)] == ["docker:2", "address:10.0.0.9"]
+    assert [s.key for s in resolve_sources("media, 10.0.0.9, ghost", None, config)] == ["docker:2@192.168.1.30", "address:10.0.0.9"]
     assert [s.key for s in resolve_sources(None, "plex, Plex", config)] == ["app:plex"]
 
 
@@ -502,6 +509,10 @@ async def test_ingest_blind_reason_names_each_state(monkeypatch):
     class Consumer:
         is_paused = False
         insert_failing = False
+        stalled = 0.0
+
+        def stalled_seconds(self):
+            return self.stalled
 
     consumer = Consumer()
     monkeypatch.setattr(pipeline_mod, "_log_queue", asyncio.Queue(maxsize=10))
@@ -512,7 +523,9 @@ async def test_ingest_blind_reason_names_each_state(monkeypatch):
     assert ingest_blind_reason() == "log writes are paused"
     consumer.is_paused, consumer.insert_failing = False, True
     assert ingest_blind_reason() == "storing logs is failing"
-    consumer.insert_failing = False
+    consumer.insert_failing, consumer.stalled = False, 61.0
+    assert "stored nothing for a while" in ingest_blind_reason()
+    consumer.stalled = 0.0
     for n in range(5):
         pipeline_mod._log_queue.put_nowait(n)
     assert ingest_blind_reason() == "the log queue is more than half full"
@@ -557,3 +570,58 @@ async def test_the_writer_reports_a_failing_insert_until_one_works(tmp_path, mon
     inserted, _stored = await consumer._insert_with_retries([{"message": "x"}])
     assert inserted and seen == [False, True, True] and consumer.insert_failing is False
     consumer._close_conn()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_save_still_sends_the_notice_and_is_retried(env, monkeypatch):
+    rule_id = await _start(env, hosts="nas")
+    real_write = env.watcher._write_changes
+    calls = {"n": 0}
+
+    def flaky(changes):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        real_write(changes)
+
+    monkeypatch.setattr(env.watcher, "_write_changes", flaky)
+    assert [n["title"] for n in await env.check(WINDOW + 1)] == ["LogShed: Quiet: nas has sent no logs"]
+    assert calls["n"] >= 2
+    assert env.state(rule_id)["alias:nas"] == "quiet"
+
+
+@pytest.mark.asyncio
+async def test_a_docker_host_moved_to_another_address_is_not_quiet_at_once(env):
+    env.sql(
+        "INSERT INTO docker_endpoints (id, name, url, source_alias, enabled, created_at, updated_at) "
+        "VALUES (2, 'Media box', 'tcp://192.168.1.30:2375', 'media', 1, '', '')"
+    )
+
+    def all_send(docker_ip):
+        env.hear(docker_ip, KIND_DOCKER)
+        for ip in (NAS, ROUTER_A):
+            env.hear(ip)
+
+    all_send("192.168.1.30")
+    env.add_rule()
+    await env.check()
+    # Watching for longer than a window, every source sending
+    for _ in range(int(WINDOW * 2 / 30)):
+        all_send("192.168.1.30")
+        assert await env.check(30) == []
+    env.sql("UPDATE docker_endpoints SET url = 'tcp://192.168.1.31:2375' WHERE id = 2")
+    # Its logs now carry the new address, from which nothing has come yet: watched from its first log
+    all_send("192.168.1.30")
+    assert await env.check(30) == []
+    all_send("192.168.1.31")
+    assert await env.check(30) == []
+
+
+@pytest.mark.asyncio
+async def test_a_long_gap_between_checks_is_a_stall_not_quiet(env):
+    await _start(env)
+    env.clock.advance(WINDOW * 2)
+    # The checks stopped (an event loop stall): logs that arrived meanwhile may not be stored yet
+    assert await env.check(0) == []
+    assert await env.check(WINDOW - 30) == []
+    assert len(await env.check(60)) == 1

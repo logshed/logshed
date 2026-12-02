@@ -276,7 +276,7 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        PRIMARY KEY (rule_id, source_key)
    ) WITHOUT ROWID;
    ```
-   - The row with `source_key` `''` (`state` `armed`) records when the rule started watching. The others name a source (`alias:<name>`, `docker:<endpoint id>`, `address:<ip>`, `app:<name>`, or a host's key with `|app:<name>`): `dormant` (already quiet longer than the window when the rule started; `since_us` is that moment, and its next log ends the state) or `quiet` (reported; `since_us` is its last log then, 0 for none, and a newer log is its recovery).
+   - The row with `source_key` `''` (`state` `armed`) records when the rule started watching. The others name a source (`alias:<name>`, `docker:<endpoint id>@<address>` (the address its containers' logs carry, so an edited URL or alias starts it afresh), `address:<ip>`, `app:<name>`, or a host's key with `|app:<name>`): `dormant` (already quiet longer than the window when the rule started; `since_us` is that moment, and its next log ends the state) or `quiet` (reported; `since_us` is its last log then, 0 for none, and a newer log is its recovery).
    - `fingerprint` is a hash of the rule's name, type, target, hosts, apps, window and `notify_recovery`. Rows from other settings are discarded, so an edit made any way (the form, a config import, an alias rename) starts the rule afresh. Editing, enabling or disabling a rule through the API deletes its rows, and deleting the rule deletes them (`ON DELETE CASCADE`).
 7. **Schema Additions, Default Settings & Data Migration:**
    - Adds `trigger_source TEXT NOT NULL DEFAULT 'on-demand'` column to `ai_audit_log`.
