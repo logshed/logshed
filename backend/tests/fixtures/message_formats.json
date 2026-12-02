@@ -4,8 +4,14 @@
     {
       "name": "ANSI colour codes (Overseerr, Jellyseerr)",
       "line": "2026-09-11T19:40:00.041Z [\u001b[32minfo\u001b[39m][Plex Scan]: Beginning to process",
-      "stored": "2026-09-11T19:40:00.041Z [info][Plex Scan]: Beginning to process",
+      "stored": "[info][Plex Scan]: Beginning to process",
       "display": "[Plex Scan]: Beginning to process"
+    },
+    {
+      "name": "ANSI around a leading timestamp",
+      "line": "\u001b[90m[2026-12-02 13:15:54 UTC]\u001b[0m Saved zone file for domain: example.lan",
+      "stored": "Saved zone file for domain: example.lan",
+      "display": "Saved zone file for domain: example.lan"
     },
     {
       "name": "ANSI around a level word",
@@ -38,16 +44,58 @@
       "display": "No config file specified, using the default config."
     },
     {
+      "name": "Bracketed UTC timestamp (Technitium DNS)",
+      "line": "[2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan",
+      "stored": "Saved zone file for domain: example.lan",
+      "display": "Saved zone file for domain: example.lan"
+    },
+    {
+      "name": "Bracketed comma-millis timestamp and level (Python logging)",
+      "line": "[2026-09-12 08:47:00,011] [INFO] [celery.worker.strategy] Task received",
+      "stored": "[INFO] [celery.worker.strategy] Task received",
+      "display": "[celery.worker.strategy] Task received"
+    },
+    {
+      "name": "Bracketed spaced numeric offset timestamp (Gunicorn)",
+      "line": "[2026-12-02 13:15:54 +0000] [1] [INFO] Starting worker",
+      "stored": "[1] [INFO] Starting worker",
+      "display": "[1] [INFO] Starting worker"
+    },
+    {
       "name": "ISO timestamp and columnar level",
       "line": "2026-09-12 06:35:02  INFO      All scopes processed",
-      "stored": "2026-09-12 06:35:02  INFO      All scopes processed",
+      "stored": "INFO      All scopes processed",
       "display": "All scopes processed"
+    },
+    {
+      "name": "Slash timestamp and bracketed level (nginx)",
+      "line": "2026/09/12 07:43:00 [error] 2360609#2360609: open() failed",
+      "stored": "[error] 2360609#2360609: open() failed",
+      "display": "2360609#2360609: open() failed"
+    },
+    {
+      "name": "Day-first slash timestamp",
+      "line": "03/10/2026 16:00:33 [WARN] Cache miss",
+      "stored": "[WARN] Cache miss",
+      "display": "Cache miss"
+    },
+    {
+      "name": "BSD syslog timestamp",
+      "line": "Sep 12 06:35:02 Worker started",
+      "stored": "Worker started",
+      "display": "Worker started"
     },
     {
       "name": "PostgreSQL named zone and LOG:",
       "line": "2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time",
-      "stored": "2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time",
+      "stored": "[27] LOG:  checkpoint starting: time",
       "display": "[27] checkpoint starting: time"
+    },
+    {
+      "name": "ISO timestamp before uppercase HTTP verb",
+      "line": "2026-12-02 13:15:54 POST /api/v1/login 200",
+      "stored": "POST /api/v1/login 200",
+      "display": "POST /api/v1/login 200"
     },
     {
       "name": "Plain sentence starting with Error",

@@ -402,36 +402,91 @@ _VALKEY_LINE_RE = re.compile(
 _APP_PIPE_LINE_RE = re.compile(r"^\[([^\]]+)\]\s*\|\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+(.*)")
 _BRACKET_LEVEL_RE = re.compile(r"^\[([a-zA-Z]+)\]\s*(.*)")
 
+# Leading container timestamps (stripped from message while keeping raw intact):
+# - Bracketed or unbracketed ISO / slash datetime:
+#     [2026-12-02 13:15:54 UTC], 2026-09-12T05:03:48+01:00, [2026-09-12 08:47:00,011],
+#     2026/09/12 07:43:00, 2026-09-12 08:50:39.344 BST, [2026-12-02 13:15:54 +0000]
+# - Day-first slash datetime: 03/10/2026 16:00:33, [03/10/2026 16:00:33]
+# - BSD syslog timestamp: Sep 12 06:35:02, [Sep 12 06:35:02]
+# Real zone abbreviations are listed explicitly so uppercase message words (POST, HOST, TEST)
+# are never consumed as a time zone, and spaced numeric offsets require a valid UTC offset
+# (hours 00-14, minutes 00/30/45) so 4-digit signed codes like -1004 or +8080 stay intact.
+_TS_ZONE = (
+    r"(?:[ \t]+(?:(?:UTC|GMT|WET|CET|EET|MSK)(?:[+-]\d{1,2}(?::?\d{2})?)?|"
+    r"WEST|CEST|EEST|BST|IST|IDT|WST|"
+    r"EST|EDT|CST|CDT|MST|MDT|PST|PDT|AST|ADT|NST|NDT|AKST|AKDT|HST|HDT|"
+    r"JST|KST|HKT|SGT|AEST|AEDT|ACST|ACDT|AWST|NZST|NZDT|SAST|"
+    r"[+-](?:0\d|1[0-4]):?(?:00|30|45))"
+    r"|[+-](?:0\d|1[0-4]):?[0-5]\d|Z)?"
+)
+_TS_BODY = (
+    r"(?:"
+    r"\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?" + _TS_ZONE +
+    r"|\d{2}/\d{2}/\d{4}(?:T|[ \t]+)\d{2}:\d{2}:\d{2}(?:[.,]\d+)?" + _TS_ZONE +
+    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{1,2}[ \t]+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?"
+    r")"
+)
+_BRACKETED_LEADING_TS_RE = re.compile(r"^\[" + _TS_BODY + r"\](?:[ \t]+|(?=\[))")
+_UNBRACKETED_LEADING_TS_RE = re.compile(r"^" + _TS_BODY + r"(?:[ \t]+|(?=\[))")
+_BSD_MONTH_PREFIXES = frozenset(
+    ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+)
+
 
 def _parse_docker_message_content(message: str, default_severity: int) -> tuple[str, int]:
     """
     Parse container message content to extract message payload and explicit severity
-    from common formats (logfmt msg="...", Valkey/Redis, Maintainerr app pipe)
-    while keeping the raw line intact.
+    from common formats (Valkey/Redis, Maintainerr app pipe, logfmt msg="...", and
+    leading container timestamps) while keeping the raw line intact.
     """
+    if not message:
+        return message, default_severity
+
+    text = _clean_text(message) if "\x1b" in message else message
+    if not text:
+        return message, default_severity
+
+    c0 = text[0]
+
     # 1. Valkey / Redis server line (starts with a digit)
-    m_valkey = _VALKEY_LINE_RE.match(message)
-    if m_valkey:
-        return m_valkey.group(7), VALKEY_SEVERITY.get(m_valkey.group(6), default_severity)
+    if c0.isdigit():
+        m_valkey = _VALKEY_LINE_RE.match(text)
+        if m_valkey:
+            return m_valkey.group(7), VALKEY_SEVERITY.get(m_valkey.group(6), default_severity)
 
     # 2. Maintainerr pipe format
-    m_app_pipe = _APP_PIPE_LINE_RE.match(message)
-    if m_app_pipe:
-        rem = m_app_pipe.group(4)
-        m_level = _BRACKET_LEVEL_RE.match(rem)
-        if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
-            return m_level.group(2), SEVERITY_NAME_MAP[m_level.group(1).lower()]
-        return rem, default_severity
+    if c0 == "[":
+        m_app_pipe = _APP_PIPE_LINE_RE.match(text)
+        if m_app_pipe:
+            rem = m_app_pipe.group(4)
+            m_level = _BRACKET_LEVEL_RE.match(rem)
+            if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
+                return m_level.group(2), SEVERITY_NAME_MAP[m_level.group(1).lower()]
+            return rem, default_severity
 
     # 3. Logfmt format (searched once: the match that decides is the one captured)
-    m_msg = RE_LOGFMT_MSG.search(message)
-    if m_msg:
-        extracted_msg = m_msg.group(1) or m_msg.group(2) or m_msg.group(3) or ""
-        m_level = RE_LOGFMT_LEVEL.search(message)
-        sev = default_severity
-        if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
-            sev = SEVERITY_NAME_MAP[m_level.group(1).lower()]
-        return extracted_msg, sev
+    if "msg=" in text:
+        m_msg = RE_LOGFMT_MSG.search(text)
+        if m_msg:
+            extracted_msg = m_msg.group(1) or m_msg.group(2) or m_msg.group(3) or ""
+            m_level = RE_LOGFMT_LEVEL.search(text)
+            sev = default_severity
+            if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
+                sev = SEVERITY_NAME_MAP[m_level.group(1).lower()]
+            return extracted_msg, sev
+
+    # 4. Leading container timestamp (keeps leading level words so search matches the drawer)
+    if c0 == "[":
+        m_ts = _BRACKETED_LEADING_TS_RE.match(text)
+    elif c0.isdigit() or text[:3] in _BSD_MONTH_PREFIXES:
+        m_ts = _UNBRACKETED_LEADING_TS_RE.match(text)
+    else:
+        m_ts = None
+
+    if m_ts:
+        remainder = text[m_ts.end():]
+        if remainder.strip():
+            return remainder, default_severity
 
     return message, default_severity
 
@@ -898,19 +953,31 @@ class ContainerLogStream:
                 await self._emit(line)
 
     async def _emit(self, line: str) -> None:
-        entry = self._process_line(line)
+        entry, allow_continuation = self._parse_line(line)
         if entry:
+            if not allow_continuation:
+                self.assembler.flush_stream(self.stream_key)
             await self.assembler.feed(self.stream_key, entry)
 
     def _process_line(self, line: str) -> Optional[dict]:
         """The log entry for one timestamped line, or None for a replay or an empty line."""
+        return self._parse_line(line)[0]
+
+    def _parse_line(self, line: str) -> tuple[Optional[dict], bool]:
+        """Parse one timestamped line into (entry, allow_continuation).
+
+        A line whose container header or leading timestamp was stripped is a standalone log record,
+        not a continuation of a buffered previous line, even if its stripped body looks like one
+        (for example "TimeoutError: ..." or "at ...").
+        """
         ts, message = _extract_docker_timestamp(line)
         if ts and not self._note_timestamp(ts, message):
-            return None
+            return None, True
         if message or ts:
             severity = _detect_severity(message)
             parsed_message, parsed_sev = _parse_docker_message_content(message, severity)
-            return _make_log_entry(
+            allow_continuation = parsed_message is message
+            entry = _make_log_entry(
                 self.container_name, self.container_id, parsed_message,
                 severity=parsed_sev, timestamp=ts,
                 alias_cache=self.alias_cache,
@@ -918,7 +985,8 @@ class ContainerLogStream:
                 source_alias=self.source_alias,
                 raw=message,
             )
-        return None
+            return entry, allow_continuation
+        return None, True
 
     def _note_timestamp(self, ts: str, message: str) -> bool:
         """

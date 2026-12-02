@@ -738,6 +738,150 @@ class TestDockerTimestampAndAccurateResume:
         assert msg == "[RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done."
         assert sev == 6
 
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            # Bracketed ISO / UTC / comma-millis / space-offset / slash dates
+            ("[2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan", "Saved zone file for domain: example.lan"),
+            ("[2026-12-02 13:15:54 UTC+01:00] Synced upstream", "Synced upstream"),
+            ("[2026-12-02 13:15:54 +0000] [1] [INFO] Starting gunicorn", "[1] [INFO] Starting gunicorn"),
+            ("[2026-09-12 08:47:00,011] [INFO] [celery.worker.strategy] Task received", "[INFO] [celery.worker.strategy] Task received"),
+            ("[2026-09-12T05:03:48+01:00][info] No space after bracket", "[info] No space after bracket"),
+            ("[03/10/2026 16:00:33] Cache warmed", "Cache warmed"),
+            ("[Sep 12 06:35:02] Worker ready", "Worker ready"),
+            # Unbracketed ISO / slash / named zone / DMY / BSD timestamps
+            ("2026-09-12 06:35:02  INFO      All scopes processed", "INFO      All scopes processed"),
+            ("2026-09-12T05:03:48+01:00 [MONITOR] WARN: Pending", "[MONITOR] WARN: Pending"),
+            ("2026-09-11T19:40:00.041Z [info][Plex Scan]: Beginning to process", "[info][Plex Scan]: Beginning to process"),
+            ("2026/09/12 07:43:00 [error] 2360609#2360609: open() failed", "[error] 2360609#2360609: open() failed"),
+            ("2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time", "[27] LOG:  checkpoint starting: time"),
+            ("2026-12-02 13:15:54 IDT Starting", "Starting"),
+            ("2026-12-02 13:15:54 CET+0100 Starting", "Starting"),
+            ("2026-12-02 13:15:54 +0000 Starting worker", "Starting worker"),
+            ("2026-12-02T13:15:54Z[INFO] Started", "[INFO] Started"),
+            ("03/10/2026 16:00:33 [WARN] Retry scheduled", "[WARN] Retry scheduled"),
+            ("03/10/2026  16:00:33 Cache warmed", "Cache warmed"),
+            ("Sep 12 06:35:02 Worker started", "Worker started"),
+            ("Sep  2 06:35:02 Worker started", "Worker started"),
+            # ANSI-wrapped leading timestamp
+            ("\x1b[90m[2026-12-02 13:15:54 UTC]\x1b[0m Saved zone file", "Saved zone file"),
+            ("\x1b[32m2026-09-11T19:40:00.041Z\x1b[0m [\x1b[32minfo\x1b[39m] Started", "[info] Started"),
+            # Words that look like 4-letter zone shapes (POST, HOST) and 4-digit signed codes stay intact
+            ("2026-12-02 13:15:54 POST /api/v1/login 200", "POST /api/v1/login 200"),
+            ("2026-12-02 13:15:54 HOST unreachable", "HOST unreachable"),
+            ("2026-12-02 13:15:54 UTC_EVENT triggered", "UTC_EVENT triggered"),
+            ("2026-12-02 13:15:54 -12345 error code", "-12345 error code"),
+            ("2026-12-02 13:15:54 -1004 connection reset", "-1004 connection reset"),
+            ("2026-12-02 13:15:54 -9999 error", "-9999 error"),
+            ("2026-12-02 13:15:54 +8080 listening", "+8080 listening"),
+        ],
+    )
+    def test_parse_docker_message_content_strips_leading_timestamp(self, line, expected):
+        """Leading container timestamps are stripped from the stored message while keeping level words."""
+        msg, sev = _parse_docker_message_content(line, 6)
+        assert msg == expected
+        assert sev == 6
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            # Timestamp alone (nothing left if stripped)
+            "[2026-12-02 13:15:54 UTC]",
+            "2026-12-02 13:15:54   ",
+            # Timestamp attached to a filename or token without whitespace or '['
+            "2026-12-02T13:15:54Z.tar.gz created",
+            "[2026-12-02 13:15:54 UTC].ext created",
+            # Indented continuation line (must keep leading whitespace for multiline assembly)
+            "  2026-12-02 13:15:54 indented detail",
+            # Plain messages without a leading timestamp
+            "ERROR: Backup of VM 105 failed",
+            "Saved zone file for domain: example.lan",
+        ],
+    )
+    def test_parse_docker_message_content_keeps_non_prefix_lines(self, line):
+        """Timestamp-only lines, attached tokens, indented lines and plain messages are left untouched."""
+        msg, sev = _parse_docker_message_content(line, 6)
+        assert msg == line
+        assert sev == 6
+
+    def test_process_line_strips_container_timestamp_from_message_and_keeps_raw(self):
+        """A container's own timestamp is stripped from message while raw keeps the full container line."""
+        from app.collectors.docker_collector import ContainerLogStream
+
+        stream = ContainerLogStream(
+            client=None,
+            container_id="c123",
+            container_name="dns-server",
+            assembler=KeyedMultilineAssembler(),
+            cancel_event=asyncio.Event(),
+        )
+        entry = stream._process_line(
+            "2026-12-02T13:15:54.123456789Z [2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan"
+        )
+        assert entry is not None
+        assert entry["timestamp"] == "2026-12-02T13:15:54.123456+00:00"
+        assert entry["message"] == "Saved zone file for domain: example.lan"
+        assert entry["raw"] == "[2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan"
+        assert entry["severity"] == 6
+
+        err_entry = stream._process_line(
+            "2026-12-02T13:15:55.000000000Z 2026-12-02 13:15:55  ERROR  Sync failed"
+        )
+        assert err_entry is not None
+        assert err_entry["message"] == "ERROR  Sync failed"
+        assert err_entry["raw"] == "2026-12-02 13:15:55  ERROR  Sync failed"
+        assert err_entry["severity"] == 3
+
+    @pytest.mark.asyncio
+    async def test_emit_multiline_merges_untimestamped_continuation_but_not_new_timestamped_lines(self):
+        """Un-timestamped traceback lines attach to a timestamp-stripped parent, while new timestamped lines stay separate."""
+        from app.collectors.docker_collector import ContainerLogStream
+
+        entries = []
+        assembler = KeyedMultilineAssembler(flush_timeout=10.0)
+        stream = ContainerLogStream(
+            client=None,
+            container_id="c123",
+            container_name="worker",
+            assembler=assembler,
+            cancel_event=asyncio.Event(),
+        )
+        with patch("app.core.pipeline.get_queue") as mock_get_q:
+            class DummyQ:
+                def put_nowait(self, item):
+                    entries.append(item)
+
+            mock_get_q.return_value = DummyQ()
+            try:
+                # 1. Timestamped parent followed by un-timestamped Python traceback -> merged into one entry
+                await stream._emit("2026-12-02T13:15:54.100000000Z [2026-12-02 13:15:54 UTC] Request failed")
+                await stream._emit("2026-12-02T13:15:54.101000000Z Traceback (most recent call last):")
+                await stream._emit('2026-12-02T13:15:54.102000000Z   File "/app/main.py", line 10')
+                await stream._emit("2026-12-02T13:15:54.103000000Z ValueError: bad input")
+
+                # 2. Independent timestamped lines whose stripped bodies look like continuations must NOT merge
+                await stream._emit("2026-12-02T13:15:54.110000000Z [2026-12-02 13:15:54 UTC] worker: shutting down")
+                await stream._emit("2026-12-02T13:15:54.120000000Z [2026-12-02 13:15:54 UTC] TimeoutError: upstream timed out")
+                await stream._emit("2026-12-02T13:15:54.130000000Z [2026-12-02 13:15:54 UTC] at 13:15 reload finished")
+                await assembler.flush_all()
+            finally:
+                await assembler.flush_all()
+
+        assert len(entries) == 4
+        assert entries[0]["message"] == (
+            "Request failed\n"
+            "Traceback (most recent call last):\n"
+            '  File "/app/main.py", line 10\n'
+            "ValueError: bad input"
+        )
+        assert entries[0]["raw"].startswith("[2026-12-02 13:15:54 UTC] Request failed\nTraceback")
+        assert entries[1]["message"] == "worker: shutting down"
+        assert entries[1]["raw"] == "[2026-12-02 13:15:54 UTC] worker: shutting down"
+        assert entries[2]["message"] == "TimeoutError: upstream timed out"
+        assert entries[2]["raw"] == "[2026-12-02 13:15:54 UTC] TimeoutError: upstream timed out"
+        assert entries[3]["message"] == "at 13:15 reload finished"
+        assert entries[3]["raw"] == "[2026-12-02 13:15:54 UTC] at 13:15 reload finished"
+
     @pytest.mark.asyncio
     async def test_initial_attach_uses_tail_0_and_timestamps_true(self):
         """Initial attach queries /logs with timestamps=true and tail=0, without since."""

@@ -180,6 +180,25 @@ describe('cleanLogMessageForDisplay', () => {
     const input = '[coordinator] Error on Supervisor API: Timeout connecting to Supervisor';
     expect(cleanLogMessageForDisplay(input)).toBe(input);
   });
+
+  it('does not eat uppercase words like POST or HOST or 4-digit signed codes after a timestamp', () => {
+    expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 POST /api/v1/login 200')).toBe('POST /api/v1/login 200');
+    expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 HOST unreachable')).toBe('HOST unreachable');
+    expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 -1004 connection reset')).toBe('-1004 connection reset');
+    expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 +8080 listening')).toBe('+8080 listening');
+  });
+
+  it('trims bracketed, double-space DMY, BSD and attached-bracket timestamps while keeping timestamp-only and attached tokens', () => {
+    expect(cleanLogMessageForDisplay('[2026-12-02 13:15:54 +0000] [1] [INFO] Starting worker')).toBe('[1] [INFO] Starting worker');
+    expect(cleanLogMessageForDisplay('[03/10/2026 16:00:33] Cache warmed')).toBe('Cache warmed');
+    expect(cleanLogMessageForDisplay('03/10/2026  16:00:33 Cache warmed')).toBe('Cache warmed');
+    expect(cleanLogMessageForDisplay('[Sep 12 06:35:02] Worker ready')).toBe('Worker ready');
+    expect(cleanLogMessageForDisplay('2026-12-02T13:15:54Z[INFO] Started')).toBe('Started');
+    expect(cleanLogMessageForDisplay('[2026-12-02 13:15:54 UTC]')).toBe('[2026-12-02 13:15:54 UTC]');
+    expect(cleanLogMessageForDisplay('2026-12-02 13:15:54   ')).toBe('2026-12-02 13:15:54');
+    expect(cleanLogMessageForDisplay('2026-12-02T13:15:54Z.tar.gz created')).toBe('2026-12-02T13:15:54Z.tar.gz created');
+    expect(cleanLogMessageForDisplay('[2026-12-02 13:15:54 UTC].ext created')).toBe('[2026-12-02 13:15:54 UTC].ext created');
+  });
 });
 
 describe('toLocalDatetimeInputString', () => {

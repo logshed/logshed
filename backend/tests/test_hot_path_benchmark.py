@@ -37,6 +37,9 @@ DOCKER_LINES = [
     '{{"level":"warn","event":"rate_limit_approaching","client_ip":"192.168.1.{n}","remaining":12}}',
     "\x1b[32mINFO\x1b[0m  [scheduler] job {n} finished in 1.8ms",
     "[Nest] 42  - 11/09/2026, 12:00:00 PM     LOG [RouterExplorer] Mapped {{/api/items/{n}, GET}} route",
+    "[2026-11-09 12:00:00 UTC] Saved zone file for domain: node-{n}.example.lan",
+    "2026-11-09 12:00:00  INFO      All scopes processed for batch {n}",
+    "\x1b[90m[2026-11-09 12:00:00 UTC]\x1b[0m Worker {n} heartbeat ok",
 ]
 
 

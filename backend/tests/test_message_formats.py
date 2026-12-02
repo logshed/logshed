@@ -23,5 +23,5 @@ def test_docker_collector_stores_the_shared_message(case):
 
 def test_shared_cases_cover_every_format_the_collector_parses():
     names = " ".join(c["name"] for c in CASES)
-    for fmt in ("logfmt", "Maintainerr", "Valkey", "ANSI"):
+    for fmt in ("logfmt", "Maintainerr", "Valkey", "ANSI", "timestamp"):
         assert fmt in names

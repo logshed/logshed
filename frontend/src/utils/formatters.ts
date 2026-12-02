@@ -28,14 +28,31 @@ const LEVEL_WORDS =
 /**
  * Regex patterns for leading timestamps in log messages:
  * - ISO 8601 / RFC 3339: [2026-09-12T05:03:48+01:00] or 2026-09-12T05:33:55.369Z
- * - With named timezone: [2026-09-12 07:48:57 UTC] or 2026-09-12 08:50:39.344 BST
+ * - With named timezone or spaced offset: [2026-09-12 07:48:57 UTC], 2026-09-12 08:50:39.344 BST, [2026-12-02 13:15:54 +0000]
  * - Standard datetime: 2026-09-12 06:35:02
  * - With comma millis (Python logging): [2026-09-12 08:47:00,011]
  * - Date with slashes: 2026/09/12 07:43:00
- * - BSD syslog timestamp: Sep 12 06:35:02
+ * - Day-first slash date: 03/10/2026 16:00:33 or [03/10/2026 16:00:33]
+ * - BSD syslog timestamp: Sep 12 06:35:02 or [Sep 12 06:35:02]
+ * Real zone abbreviations are listed explicitly so uppercase words (POST, HOST, TEST) are not eaten,
+ * and spaced numeric offsets require a valid UTC offset so 4-digit signed codes stay intact.
  */
-const LEADING_TIMESTAMP_REGEX =
-  /^(?:\[\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s+(?:UTC|GMT|CET|EET|WET|MSK|[A-Z]{1,2}[SD]T)(?:[+-]\d{1,4})?|Z|[+-]\d{2}:?\d{2})?\]|\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s+(?:UTC|GMT|CET|EET|WET|MSK|[A-Z]{1,2}[SD]T)(?:[+-]\d{1,4})?|Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s*/;
+const TS_ZONE_PATTERN =
+  '(?:[ \\t]+(?:(?:UTC|GMT|WET|CET|EET|MSK)(?:[+-]\\d{1,2}(?::?\\d{2})?)?|' +
+  'WEST|CEST|EEST|BST|IST|IDT|WST|' +
+  'EST|EDT|CST|CDT|MST|MDT|PST|PDT|AST|ADT|NST|NDT|AKST|AKDT|HST|HDT|' +
+  'JST|KST|HKT|SGT|AEST|AEDT|ACST|ACDT|AWST|NZST|NZDT|SAST|' +
+  '[+-](?:0\\d|1[0-4]):?(?:00|30|45))' +
+  '|[+-](?:0\\d|1[0-4]):?[0-5]\\d|Z)?';
+
+const TS_BODY_PATTERN =
+  '(?:' +
+  `\\d{4}[-/]\\d{2}[-/]\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?${TS_ZONE_PATTERN}|` +
+  `\\d{2}\\/\\d{2}\\/\\d{4}(?:T|[ \\t]+)\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?${TS_ZONE_PATTERN}|` +
+  '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \\t]+\\d{1,2}[ \\t]+\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?' +
+  ')';
+
+const LEADING_TIMESTAMP_REGEX = new RegExp(`^(?:\\[${TS_BODY_PATTERN}\\]|${TS_BODY_PATTERN})(?:[ \\t]+|(?=\\[))`);
 
 const SUBSYSTEM_WITH_LEVEL_REGEX = new RegExp(
   `^(\\[[^\\]]+\\])\\s+(?:${LEVEL_WORDS})(?::\\s*|\\s{2,})`,
@@ -51,13 +68,10 @@ const WORD_LEVEL_REGEX =
  * Additional prefix matchers:
  * - Valkey / Redis server line: "1:M 02 Oct 2026 11:47:57.745 # " or "1:S ... * "
  * - Application-prefixed pipe: "[maintainerr] | 03/10/2026 16:00:33 "
- * - Day-first slash date: "03/10/2026 16:00:33 "
  */
 const VALKEY_PREFIX_REGEX = /^\d+:[a-zA-Z]\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+[#*.-]\s*/;
 
 const APP_PIPE_DATE_REGEX = /^\[[^\]]+\]\s*\|\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s*/;
-
-const DMY_SLASH_TIMESTAMP_REGEX = /^\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s*/;
 
 const LOGFMT_MSG_REGEX = /^(?:time|ts)=["']?[^"'\s]+["']?\s+(?:.*?\b)?msg=(?:"([^"]*)"|'([^']*)'|(\S+))/;
 
@@ -86,9 +100,8 @@ export function cleanLogMessageForDisplay(text: string | null | undefined): stri
   // 3. Strip [app] | DD/MM/YYYY HH:MM:SS prefix
   clean = clean.replace(APP_PIPE_DATE_REGEX, '');
 
-  // 4. Strip leading redundant timestamps (including DD/MM/YYYY)
+  // 4. Strip leading redundant timestamps (ISO, slash, DMY, BSD)
   clean = clean.replace(LEADING_TIMESTAMP_REGEX, '');
-  clean = clean.replace(DMY_SLASH_TIMESTAMP_REGEX, '');
 
   // 5. If preceded by a bracketed subsystem tag like [MONITOR] before the level, preserve the subsystem:
   clean = clean.replace(SUBSYSTEM_WITH_LEVEL_REGEX, '$1 ');
