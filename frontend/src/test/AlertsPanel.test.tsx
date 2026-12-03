@@ -1708,4 +1708,13 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
     expect(await screen.findByText('All alert history records cleared.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('orders Rules & History sub-tabs with History last', async () => {
+    render(<AlertsPanel />);
+    const nav = await screen.findByRole('navigation', { name: 'Rules & History sections' });
+    const labels = Array.from(nav.querySelectorAll('button')).map((b) =>
+      b.textContent?.replace(/\d+\/\d+|\d+|Active/g, '').trim()
+    );
+    expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Maintenance', 'History']);
+  });
 });

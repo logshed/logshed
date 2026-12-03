@@ -12,7 +12,7 @@ The API's request and response types are generated from the backend's Pydantic m
 ## 2. Navigation Hierarchy
 The frontend implements single-page HTML5 History API routing across four top-level navigation destinations:
 - **`/` (Logs / Console):** Live streaming log console with virtual scrolling, search, filters, saved views, and context inspection.
-- **`/rules` (Rules & Alerts Hub):** Unified hub managing alert rules, ingestion drop rules, incident history, maintenance windows, and built-in canary presets.
+- **`/rules` (Rules & Alerts Hub):** Unified hub managing alert rules, ingestion drop rules, maintenance windows, incident history, and built-in canary presets.
 - **`/storage` (Storage Metrics):** Storage metrics dashboard displaying database file sizes, host mount disk usage, 30-day volume trends, retention policy, database backups, log files, and targeted log deletion. Lowering retention first shows a preview modal listing the logs, history items, metrics and AI audit records that would be deleted, letting the user save and delete immediately or wait for the next daily cleanup.
 - **`/settings` (Settings & Aliases):** Application settings, AI provider configuration, notification channels, API & MCP access, advanced runtime options, and IP-to-Host alias management located at `/settings/aliases`. Top-level requests to `/aliases` automatically redirect to `/settings/aliases`.
 

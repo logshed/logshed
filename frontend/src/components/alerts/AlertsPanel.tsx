@@ -451,12 +451,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
             ),
           },
           {
-            id: 'history',
-            label: 'History',
-            icon: <History />,
-            extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
-          },
-          {
             id: 'maintenance',
             label: 'Maintenance',
             icon: <Clock />,
@@ -470,6 +464,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
                 title={`${maintenance.schedules?.length || 0} recurring schedules`}
               />
             ),
+          },
+          {
+            id: 'history',
+            label: 'History',
+            icon: <History />,
+            extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
           },
         ]}
       />
