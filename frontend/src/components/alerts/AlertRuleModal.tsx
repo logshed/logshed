@@ -1,6 +1,6 @@
 import React, { useId, useState, useLayoutEffect, useMemo } from 'react';
 import { Sparkles, RefreshCw, ExternalLink, TextSelect, RotateCcw } from 'lucide-react';
-import { AlertRule, AlertRuleCreate, AlertRuleType, AlertRuleUpdate, NotificationChannel } from '../../types.ts';
+import { AlertGroupBy, AlertRule, AlertRuleCreate, AlertRuleType, AlertRuleUpdate, NotificationChannel } from '../../types.ts';
 import { createAlertRule, previewAlertRule, resetAlertRuleCounter, updateAlertRule } from '../../api/alerts.ts';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 import { SilenceSourcesPanel } from './SilenceSourcesPanel.tsx';
@@ -36,6 +36,19 @@ const RULE_TYPE_OPTIONS: SelectOption[] = [
   { value: 'rate', label: 'Rate Spike (Logs / Second)' },
   { value: 'silence', label: 'Quiet Source (No Logs for a While)' },
 ];
+
+const GROUP_BY_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Together (all matching logs)' },
+  { value: 'host', label: 'Per host' },
+  { value: 'app', label: 'Per app' },
+  { value: 'host_app', label: 'Per host and app' },
+];
+
+const GROUP_BY_PREVIEW_LABELS: Record<AlertGroupBy, string> = {
+  host: 'per-host',
+  app: 'per-app',
+  host_app: 'per-host and app',
+};
 
 /** A quiet-source rule's window, in minutes: 5 minutes to 7 days (the server's limits). */
 const SILENCE_MIN_MINUTES = 5;
@@ -108,6 +121,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   const [formAiEnrichment, setFormAiEnrichment] = useState<boolean>(false);
   const [formIsEnabled, setFormIsEnabled] = useState<boolean>(true);
   const [formNotifyRecovery, setFormNotifyRecovery] = useState<boolean>(true);
+  const [formGroupBy, setFormGroupBy] = useState<AlertGroupBy | ''>('');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
@@ -155,6 +169,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormAiEnrichment(ruleToEdit.ai_enrichment);
       setFormIsEnabled(ruleToEdit.is_enabled);
       setFormNotifyRecovery(ruleToEdit.notify_recovery);
+      setFormGroupBy(ruleToEdit.group_by ?? '');
       setFormError(null);
     } else {
       setFormName(initialName);
@@ -171,6 +186,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormAiEnrichment(false);
       setFormIsEnabled(true);
       setFormNotifyRecovery(true);
+      setFormGroupBy('');
       setFormError(null);
     }
   }, [isOpen, ruleToEdit, channels, initialName, initialFilterApps, initialFilterHosts, resetSelection]);
@@ -210,7 +226,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formCooldownSeconds !== ruleToEdit.cooldown_seconds ||
         formAiEnrichment !== ruleToEdit.ai_enrichment ||
         formIsEnabled !== ruleToEdit.is_enabled ||
-        formNotifyRecovery !== ruleToEdit.notify_recovery
+        formNotifyRecovery !== ruleToEdit.notify_recovery ||
+        formGroupBy !== (ruleToEdit.group_by ?? '')
       );
     } else {
       const initialChannel = channels.length > 0 ? channels[0].id : null;
@@ -231,7 +248,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formCooldownSeconds !== 300 ||
         formAiEnrichment !== false ||
         formIsEnabled !== true ||
-        formNotifyRecovery !== true
+        formNotifyRecovery !== true ||
+        formGroupBy !== ''
       );
     }
   }, [
@@ -255,6 +273,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     formAiEnrichment,
     formIsEnabled,
     formNotifyRecovery,
+    formGroupBy,
   ]);
 
   const isSilence = formRuleType === 'silence';
@@ -271,6 +290,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormWindowSeconds(SILENCE_DEFAULT_SECONDS);
     } else if (next !== 'silence' && formRuleType === 'silence' && seconds > MAX_WINDOW_SECONDS) {
       setFormWindowSeconds(60);
+    }
+    if (next !== 'threshold') {
+      setFormGroupBy('');
     }
     setFormRuleType(next);
   };
@@ -342,6 +364,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           ai_enrichment: finalAi,
           is_enabled: formIsEnabled,
           notify_recovery: formNotifyRecovery,
+          group_by: formRuleType === 'threshold' && formGroupBy ? formGroupBy : null,
           reset_cooldown: cooldownModified,
         };
         const updated = await updateAlertRule(ruleToEdit.id, updatePayload);
@@ -362,6 +385,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           ai_enrichment: finalAi,
           is_enabled: formIsEnabled,
           notify_recovery: formNotifyRecovery,
+          group_by: formRuleType === 'threshold' && formGroupBy ? formGroupBy : null,
         };
         const created = await createAlertRule(createPayload);
         onSuccess(created);
@@ -591,6 +615,24 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 <p className="text-[11px] text-fg-muted">Sliding time window duration.</p>
               </div>
             </div>
+            <div className="space-y-1 pt-1">
+              <label id={`${fieldId}-group-by-label`} htmlFor={`${fieldId}-group-by`} className={LABEL_TEXT_CLASS}>
+                Count matches
+              </label>
+              <SelectDropdown
+                variant="panel"
+                fieldClassName={SELECT_FIELD_CLASS}
+                id={`${fieldId}-group-by`}
+                labelledBy={`${fieldId}-group-by-label`}
+                label="Count matches"
+                options={GROUP_BY_OPTIONS}
+                value={formGroupBy}
+                onChange={(v) => setFormGroupBy(v as AlertGroupBy | '')}
+              />
+              <p className="text-[11px] text-fg-muted">
+                When set, each host or app has its own count, window and cooldown, and notifications name which one fired.
+              </p>
+            </div>
           </div>
         )}
 
@@ -761,7 +803,11 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           run={previewAlertRule}
           verb="matched"
           scope={formFilterSeverity === '' ? undefined : moreSevereLabel(Number(formFilterSeverity))}
-          note="Counts single logs: the threshold, cooldown and maintenance windows are not applied, so a threshold or rate rule fires less often than this."
+          note={
+            formRuleType === 'threshold' && formGroupBy
+              ? `Counts single logs across all matching sources: the ${GROUP_BY_PREVIEW_LABELS[formGroupBy]} threshold, cooldown and maintenance windows are not applied, so the rule fires less often than this.`
+              : 'Counts single logs: the threshold, cooldown and maintenance windows are not applied, so a threshold or rate rule fires less often than this.'
+          }
           disabled={hostListTooLong}
         />
 

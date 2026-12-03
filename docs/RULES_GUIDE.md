@@ -45,7 +45,8 @@ LogShed provides four rule types. The first three watch the logs that arrive; th
   - Tracks matching events within a rolling time window (for example, at least 5 events within 60 seconds).
   - Designed for burst detection, repeated failures, denial of service attempts, and rate anomalies.
   - Keeps an in-memory chronological sliding window for evaluation.
-  - Displays linked **Threshold Count** and **Window Duration** options directly below the Rule Type selector.
+  - Displays linked **Threshold Count**, **Window Duration**, and **Count matches** options directly below the Rule Type selector.
+  - **Count matches** defaults to **Together (all matching logs)**, or can count separately **Per host**, **Per app**, or **Per host and app**. When grouped, each host or app gets its own sliding window and cooldown (capped at 256 active buckets per rule, evicting the least-recently-seen bucket when full), notifications name the host/app that fired, and Incident History records it so **Inspect in Console** filters to that source even without AI enrichment.
 
 - **Pattern (Immediate Match)**:
   - Triggers immediately upon a single occurrence of a matching log line (threshold of 1).

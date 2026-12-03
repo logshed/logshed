@@ -25,6 +25,11 @@ import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
 import { SilenceEventBadge, silenceCountLabel } from '../SilenceEventBadge.tsx';
 
+function groupedBucketLabel(item: AlertHistoryItem): string | null {
+  if (item.trigger_host && item.trigger_app) return `${item.trigger_host} / ${item.trigger_app}`;
+  return item.trigger_host || item.trigger_app || null;
+}
+
 export interface AlertHistoryTabProps {
   historyItems: AlertHistoryItem[];
   historyTotal: number;
@@ -95,12 +100,15 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             const isMaintenance = isMaintenanceItem(item);
             const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
             const isAiAlert = !isOnDemand && !isDigest && Boolean(item.ai_enrichment);
+            const bucketLabel = !isMaintenance && !isDigest && !isOnDemand ? groupedBucketLabel(item) : null;
             const displayTarget = isMaintenance
               ? MAINTENANCE_RULE_NAME
               : isDigest
               ? 'Daily Digest'
               : isOnDemand
               ? (item.source_alias && item.app_name ? `${item.source_alias} • ${item.app_name}` : item.source_alias || item.app_name || 'On-Demand')
+              : bucketLabel
+              ? `${item.rule_name} (${bucketLabel})`
               : item.rule_name;
             const summaryText = isMaintenance
               ? maintenanceSummary(item)
@@ -215,12 +223,15 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             const isMaintenance = isMaintenanceItem(item);
             const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
             const isAiAlert = !isOnDemand && !isDigest && Boolean(item.ai_enrichment);
+            const bucketLabel = !isMaintenance && !isDigest && !isOnDemand ? groupedBucketLabel(item) : null;
             const displayTarget = isMaintenance
               ? MAINTENANCE_RULE_NAME
               : isDigest
               ? 'Daily Digest'
               : isOnDemand
               ? (item.source_alias && item.app_name ? `${item.source_alias} • ${item.app_name}` : item.source_alias || item.app_name || 'On-Demand')
+              : bucketLabel
+              ? `${item.rule_name} (${bucketLabel})`
               : item.rule_name;
             const summaryText = isMaintenance
               ? maintenanceSummary(item)

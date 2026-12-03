@@ -224,8 +224,10 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        last_triggered_at DATETIME,
        suppress_until DATETIME,
        created_at DATETIME NOT NULL,
-       notify_recovery BOOLEAN NOT NULL DEFAULT 1
+       notify_recovery BOOLEAN NOT NULL DEFAULT 1,
        -- Added in migration 5: a quiet-source (rule_type 'silence') rule also notifies when logs arrive again
+       group_by TEXT
+       -- Added in migration 5: threshold rules only ('host', 'app' or 'host_app'; NULL counts all matches together)
    );
 
    ```
@@ -251,9 +253,12 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        sample_log_id INTEGER,
        -- Added in migration 3: id of the log that triggered a rule alert, so the Console can open on it.
        -- Not a foreign key: the log may be pruned or deleted while the alert row stays.
-       event TEXT
+       event TEXT,
        -- Added in migration 5: 'silence' (a quiet-source rule's sources went quiet; trigger_count
        -- is how many, no sample log) or 'recovery' (their logs arrive again); NULL for every other row
+       trigger_host TEXT,
+       trigger_app TEXT
+       -- Added in migration 5: the host and/or app bucket that triggered a grouped threshold rule
    );
 
    CREATE INDEX IF NOT EXISTS idx_alert_history_triggered_at ON alert_history(triggered_at DESC);
@@ -431,6 +436,7 @@ The upgrade step of the 1.5.0 release; later 1.5.0 work adds to it until it ship
 - **Retired AI settings:** deletes the `system_settings` rows 1.5.0 no longer reads: `ai_fallback_models` and every `ai_fallback_models_<provider>` (fallback model chains) and `ai_thinking_level` (and `ai_thinking_budget`, the 1.2.x budget, should one remain). A stored Google Gemini setup keeps its provider, key, model and model list: Gemini is now called at its OpenAI-compatible address, which takes the same model names ([ai-engine.md](ai-engine.md), section 2). `repair_v3`, unchanged, still turns a stored `ai_thinking_budget` into a level first, which v5 then deletes.
 - **The local Docker host's settings in its row only:** up to 1.4.x the switch, alias and excluded containers of Docker host 1 were kept both in its `docker_endpoints` row and in `system_settings` (`enable_docker`, `docker_source_alias`, `docker_exclude_containers`), and host 1 collected only while both switches were on. v5 sets the row's `enabled` to 0 when `enable_docker` was off, then deletes the three rows. A stored `docker_source_alias` that is not the row's alias (and not `docker`) joins `former_docker_aliases` while the legacy `logs` table exists, because it counted as a Docker alias for legacy rows until now.
 - **Quiet-source alert rules:** `ALTER TABLE alert_rules ADD COLUMN notify_recovery BOOLEAN NOT NULL DEFAULT 1`, `ALTER TABLE alert_history ADD COLUMN event TEXT` and the `alert_silence_state` table (see 6a). Existing rules and rows are unchanged.
+- **Grouped threshold alert rules:** `ALTER TABLE alert_rules ADD COLUMN group_by TEXT` (`'host'`, `'app'`, `'host_app'` or `NULL`) and `ALTER TABLE alert_history ADD COLUMN trigger_host TEXT`, `trigger_app TEXT`. Existing rules and rows stay `NULL`.
 - **Maintenance `drop_errors` retired:** rewrites active `maintenance_sessions` rows and saved `maintenance_schedules` entries from `drop_errors` to `silence_alerts`. Historical ended sessions and the `dropped_count` column are left intact.
 
 ### 2.3b The Log Store ([`backend/app/services/log_store.py`](../../backend/app/services/log_store.py))

@@ -1166,6 +1166,34 @@ class TestQuietSourceRulesApi:
         assert (rule["rule_type"], rule["window_seconds"], rule["ai_enrichment"], rule["notify_recovery"]) == ("silence", 1800, False, True)
 
     @pytest.mark.asyncio
+    async def test_grouped_threshold_crud_and_export_import(self, client: AsyncClient, auth_headers: dict):
+        # Create a per-host threshold rule
+        res = await client.post("/api/alerts/rules", json={
+            "name": "SSH Brute Force", "rule_type": "threshold", "group_by": "host",
+            "threshold_count": 5, "window_seconds": 300,
+        }, headers=auth_headers)
+        assert res.status_code == 201, res.text
+        rule = res.json()
+        assert rule["group_by"] == "host"
+
+        # Update to host_app, then switch to pattern (group_by clears)
+        upd = await client.put(f"/api/alerts/rules/{rule['id']}", json={"group_by": "host_app"}, headers=auth_headers)
+        assert upd.status_code == 200 and upd.json()["group_by"] == "host_app"
+
+        # Export preserves group_by and import restores it
+        bundle = (await client.get("/api/alerts/rules/export", headers=auth_headers)).json()
+        assert bundle["alert_rules"][0]["group_by"] == "host_app"
+        bundle["alert_rules"][0]["name"] = "SSH Copy"
+        imp = (await client.post("/api/alerts/rules/import", json=bundle, headers=auth_headers)).json()
+        assert imp["imported"] == 1
+        listed = {r["name"]: r for r in (await client.get("/api/alerts/rules", headers=auth_headers)).json()}
+        assert listed["SSH Copy"]["group_by"] == "host_app"
+
+        # Switching rule_type away from threshold clears group_by
+        upd2 = await client.put(f"/api/alerts/rules/{rule['id']}", json={"rule_type": "pattern"}, headers=auth_headers)
+        assert upd2.status_code == 200 and upd2.json()["group_by"] is None
+
+    @pytest.mark.asyncio
     async def test_preview_lists_the_sources_with_their_last_log(self, client: AsyncClient, auth_headers: dict):
         from app.services.source_activity import get_source_activity
 

@@ -247,7 +247,7 @@ class TestEvaluatorWithTargetedMaintenance:
         fired = evaluator._match_batch(
             [_log("nas", "10.0.0.5"), _log("router", "10.0.0.1"), _log("nas", "10.0.0.5"), _log("router", "10.0.0.1")]
         )
-        ((rule, logs, _rate),) = fired
+        ((rule, logs, _rate, _host, _app),) = fired
         assert [e["source_alias"] for e in logs] == ["router", "router"]
 
     def test_logs_count_again_once_the_window_ends(self, env):

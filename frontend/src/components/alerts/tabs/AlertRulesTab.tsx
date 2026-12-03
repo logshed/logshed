@@ -13,7 +13,7 @@ import {
   Shield,
   ExternalLink,
 } from 'lucide-react';
-import { AlertRule, NotificationChannel, MaintenanceWindowResponse } from '../../../types.ts';
+import { AlertGroupBy, AlertRule, NotificationChannel, MaintenanceWindowResponse } from '../../../types.ts';
 import { formatLocalTimestamp, formatMaintenanceTime } from '../../../utils/formatters.ts';
 import { runningTargets } from '../../../utils/maintenanceSchedule.ts';
 import { useServerTimezone } from '../../../utils/hooks.ts';
@@ -23,6 +23,12 @@ import { ResetCountersButton } from '../ResetCountersButton.tsx';
 import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
 import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
+
+const GROUP_BY_LABELS: Record<AlertGroupBy, string> = {
+  host: 'per host',
+  app: 'per app',
+  host_app: 'per host and app',
+};
 
 export interface AlertRulesTabProps {
   rules: AlertRule[];
@@ -299,7 +305,12 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                             {rule.rule_type === 'rate' ? (
                               <>Rate: <span className="text-fg-soft">&ge; {rule.threshold_count} logs/s in {rule.window_seconds}s</span></>
                             ) : (
-                              <>Threshold: <span className="text-fg-soft">&ge; {rule.threshold_count} in {rule.window_seconds}s</span></>
+                              <>
+                                Threshold: <span className="text-fg-soft">
+                                  &ge; {rule.threshold_count} in {rule.window_seconds}s
+                                  {rule.rule_type === 'threshold' && rule.group_by ? ` (${GROUP_BY_LABELS[rule.group_by]})` : ''}
+                                </span>
+                              </>
                             )}
                           </span>
                           <span>

@@ -249,3 +249,26 @@ describe('IncidentHistoryDetail copy buttons', () => {
     expect(copySpy).toHaveBeenLastCalledWith(buildFullEnvelope('You are a log analyst.', 'Analyse these logs'));
   });
 });
+
+describe('IncidentHistoryDetail grouped threshold firing', () => {
+  it('shows triggering host and app chips and links to Console filtered to that host without AI', () => {
+    const groupedItem = makeAlertHistoryItem({
+      id: 19,
+      rule_id: 5,
+      rule_name: 'SSH Brute Force',
+      trigger_count: 6,
+      sample_log: 'Failed password for root',
+      sample_log_id: 88,
+      incident_summary: 'Alert triggered on pve-node1 with 6 matching event(s).',
+      ai_enrichment: false,
+      triggered_at: '2026-10-06T14:38:53Z',
+      source_alias: 'pve-node1',
+      trigger_host: 'pve-node1',
+    });
+    render(<IncidentHistoryDetail item={groupedItem} ruleWindowSeconds={300} />);
+    expect(screen.getByText('pve-node1')).toBeInTheDocument();
+    const consoleLink = screen.getByRole('link', { name: 'Inspect in Console' });
+    expect(consoleLink.getAttribute('href')).toContain('source=pve-node1');
+    expect(consoleLink.getAttribute('href')).toContain('focus=88');
+  });
+});

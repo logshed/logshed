@@ -69,6 +69,23 @@ class AlertFacts:
     culprit_host: Optional[str] = None
     culprit_msg: Optional[str] = None
     measured_rate: Optional[float] = None
+    # Grouped threshold rules: the host and/or app whose bucket reached the threshold
+    trigger_host: Optional[str] = None
+    trigger_app: Optional[str] = None
+
+
+def group_label(facts: AlertFacts) -> Optional[str]:
+    """The host and/or app name of a grouped threshold firing, or None when ungrouped."""
+    if facts.trigger_host and facts.trigger_app:
+        return f"{facts.trigger_host} / {facts.trigger_app}"
+    return facts.trigger_host or facts.trigger_app
+
+
+_GROUP_BY_LABELS = {
+    "host": "per host",
+    "app": "per app",
+    "host_app": "per host and app",
+}
 
 
 @dataclass
@@ -182,12 +199,22 @@ def collect_alert_facts(
     rule: "CompiledAlertRule",
     triggering_logs: list[dict[str, Any]],
     rate: Optional[RateSnapshot] = None,
+    trigger_host: Optional[str] = None,
+    trigger_app: Optional[str] = None,
 ) -> AlertFacts:
     """The sample log, indicators and culprits of one firing."""
-    facts = AlertFacts(log_count=rate.total if rate is not None else len(triggering_logs))
+    facts = AlertFacts(
+        log_count=rate.total if rate is not None else len(triggering_logs),
+        trigger_host=trigger_host,
+        trigger_app=trigger_app,
+    )
     if triggering_logs:
         _sample_and_indicators(facts, triggering_logs)
         _culprits(facts, rule, triggering_logs, rate)
+    if trigger_host:
+        facts.host = trigger_host
+    if trigger_app:
+        facts.app = trigger_app
     return facts
 
 
@@ -207,6 +234,9 @@ def plain_incident_summary(rule: "CompiledAlertRule", facts: AlertFacts) -> str:
             f"Log storm detected: {facts.log_count} logs in {rule.window_seconds}s ({facts.measured_rate} logs/s).\n\n"
             + _culprit_lines(facts)
         )
+    label = group_label(facts)
+    if label:
+        return f"Alert triggered on {label} with {facts.log_count} matching event(s)."
     return f"Alert triggered with {facts.log_count} matching event(s)."
 
 
@@ -221,7 +251,9 @@ def build_alert_prompt(
         )
         culprit_section = _culprit_lines(facts) + "\n\n"
     else:
-        threshold_line = f"- Threshold: {rule.threshold_count} matches in {rule.window_seconds}s"
+        scope = _GROUP_BY_LABELS.get(rule.group_by or "")
+        scope_note = f" ({scope})" if scope else ""
+        threshold_line = f"- Threshold: {rule.threshold_count} matches in {rule.window_seconds}s{scope_note}"
         culprit_section = ""
     timeline_line = f"{timeline}\n" if timeline else ""
 
@@ -273,7 +305,8 @@ def format_alert_notification(
     if rule.rule_type == "rate":
         title = str(redact(f"LogShed: [Log Storm] {rule.name} ({facts.measured_rate} logs/s)"))
     else:
-        title = str(redact(f"LogShed: {rule.name}"))
+        label = group_label(facts)
+        title = str(redact(f"LogShed: {rule.name} ({label})" if label else f"LogShed: {rule.name}"))
 
     redacted_sample_log = str(redact(facts.sample_log)) if facts.sample_log else ""
     clean_log = format_sample_log_for_alert(redacted_sample_log).replace("```", "").replace("`", "").strip()

@@ -1112,6 +1112,9 @@ def silence_app_error(rule_type: str, filter_app: Optional[str]) -> Optional[str
     return None
 
 
+AlertGroupBy = Literal["host", "app", "host_app"]
+
+
 class AlertRuleCreate(BaseModel):
     """Payload for creating a new alert rule."""
     name: str = Field(..., min_length=1, max_length=100, description="Friendly alert rule name")
@@ -1139,6 +1142,10 @@ class AlertRuleCreate(BaseModel):
     notify_recovery: bool = Field(
         True, description="Silence rules: also notify when logs arrive again from a source reported quiet"
     )
+    group_by: Optional[AlertGroupBy] = Field(
+        None,
+        description="Threshold rules: count matches separately per host, per app, or per host and app (null counts all together)",
+    )
 
     @model_validator(mode="after")
     def _check_type_limits(self):
@@ -1164,6 +1171,7 @@ class AlertRuleUpdate(BaseModel):
     ai_enrichment: Optional[bool] = None
     is_enabled: Optional[bool] = None
     notify_recovery: Optional[bool] = None
+    group_by: Optional[AlertGroupBy] = None
     reset_cooldown: Optional[bool] = Field(False, description="Clear active cooldown suppression immediately")
 
 
@@ -1184,6 +1192,7 @@ class AlertRuleResponse(BaseModel):
     ai_enrichment: bool = False
     is_enabled: bool = True
     notify_recovery: bool = True
+    group_by: Optional[AlertGroupBy] = None
     trigger_count: int = 0
     display_order: int = 0
     last_triggered_at: Optional[str] = None
@@ -1263,6 +1272,7 @@ class AlertPresetResponse(BaseModel):
     cooldown_seconds: int = 300
     ai_enrichment: bool = True
     notify_recovery: bool = True
+    group_by: Optional[AlertGroupBy] = None
     is_custom: bool = False
 
 
@@ -1282,6 +1292,7 @@ class AlertRuleExportItem(BaseModel):
     ai_enrichment: bool = False
     is_enabled: bool = True
     notify_recovery: bool = True
+    group_by: Optional[AlertGroupBy] = None
     display_order: int = 0
 
 
@@ -1334,6 +1345,8 @@ class AlertHistoryItem(BaseModel):
     response_text: Optional[str] = None
     source_alias: Optional[str] = None
     app_name: Optional[str] = None
+    trigger_host: Optional[str] = None
+    trigger_app: Optional[str] = None
     user_context: Optional[str] = None
     maintenance_session_id: Optional[str] = None
     maintenance_type: Optional[str] = None

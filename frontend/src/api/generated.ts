@@ -146,6 +146,8 @@ export interface AlertHistoryItem {
   response_text: string | null;
   source_alias: string | null;
   app_name: string | null;
+  trigger_host: string | null;
+  trigger_app: string | null;
   user_context: string | null;
   maintenance_session_id: string | null;
   maintenance_type: string | null;
@@ -190,6 +192,7 @@ export interface AlertPresetResponse {
   cooldown_seconds: number;
   ai_enrichment: boolean;
   notify_recovery: boolean;
+  group_by: 'host' | 'app' | 'host_app' | null;
   is_custom: boolean;
 }
 
@@ -232,6 +235,8 @@ export interface AlertRuleCreate {
   is_enabled?: boolean;
   /** Silence rules: also notify when logs arrive again from a source reported quiet */
   notify_recovery?: boolean;
+  /** Threshold rules: count matches separately per host, per app, or per host and app (null counts all together) */
+  group_by?: 'host' | 'app' | 'host_app' | null;
 }
 
 /** Bundle containing multiple exported alert rules. */
@@ -256,6 +261,7 @@ export interface AlertRuleExportItem {
   ai_enrichment: boolean;
   is_enabled: boolean;
   notify_recovery: boolean;
+  group_by: 'host' | 'app' | 'host_app' | null;
   display_order: number;
 }
 
@@ -290,6 +296,7 @@ export interface AlertRuleResponse {
   ai_enrichment: boolean;
   is_enabled: boolean;
   notify_recovery: boolean;
+  group_by: 'host' | 'app' | 'host_app' | null;
   trigger_count: number;
   display_order: number;
   last_triggered_at: string | null;
@@ -314,6 +321,7 @@ export interface AlertRuleUpdate {
   ai_enrichment?: boolean | null;
   is_enabled?: boolean | null;
   notify_recovery?: boolean | null;
+  group_by?: 'host' | 'app' | 'host_app' | null;
   /** Clear active cooldown suppression immediately */
   reset_cooldown?: boolean | null;
 }

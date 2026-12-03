@@ -168,6 +168,7 @@ export type DailyDigestRunResponse = G.DailyDigestRunResponse;
 
 // Alert rule types accepted by the backend (create and update return 422 for anything else)
 export type AlertRuleType = 'threshold' | 'pattern' | 'rate' | 'silence';
+export type AlertGroupBy = 'host' | 'app' | 'host_app';
 
 export type AlertRule = Narrow<G.AlertRuleResponse, { rule_type: AlertRuleType }>;
 

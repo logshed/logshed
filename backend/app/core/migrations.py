@@ -880,14 +880,20 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
       mode are rewritten to `silence_alerts`;
     - quiet-source alert rules: alert_rules.notify_recovery (send "logs are arriving again"),
       alert_history.event ('silence' or 'recovery' for their rows, NULL for others) and the
-      alert_silence_state table.
+      alert_silence_state table;
+    - grouped threshold alert rules: alert_rules.group_by ('host', 'app' or 'host_app'; NULL counts
+      all matching logs together), and alert_history.trigger_host / trigger_app naming the bucket
+      that fired.
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
     _keep_docker_host_settings_in_its_row(conn)
     _retire_maintenance_drop_errors(conn)
     _add_column(conn, "alert_rules", "notify_recovery", "BOOLEAN NOT NULL DEFAULT 1")
+    _add_column(conn, "alert_rules", "group_by", "TEXT")
     _add_column(conn, "alert_history", "event", "TEXT")
+    _add_column(conn, "alert_history", "trigger_host", "TEXT")
+    _add_column(conn, "alert_history", "trigger_app", "TEXT")
     _run_script(conn, ALERT_SILENCE_STATE_SCHEMA)
 
 

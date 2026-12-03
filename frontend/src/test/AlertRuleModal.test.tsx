@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AlertRuleModal } from '../components/alerts/AlertRuleModal.tsx';
 import * as alertsApi from '../api/alerts.ts';
 import { AlertRule, NotificationChannel } from '../types.ts';
@@ -739,5 +739,47 @@ describe('AlertRuleModal AI notices', () => {
       <AlertRuleModal isOpen={true} ruleToEdit={mockRule} channels={mockChannels} availableApps={[]} isAiConfigured={false} onClose={vi.fn()} onSuccess={vi.fn()} />
     );
     expect(screen.getByText(/AI provider is disabled or not configured/).parentElement!.className).not.toContain('font-mono');
+  });
+});
+
+describe('AlertRuleModal grouped thresholds', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('saves the selected Count matches grouping and hides it for non-threshold types', async () => {
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue({ ...mockRule, group_by: 'host' });
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={null}
+        channels={mockChannels}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Rule Name'), { target: { value: 'SSH per host' } });
+    fireEvent.click(screen.getByRole('button', { name: /Count matches/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Per host' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ group_by: 'host' })));
+  });
+
+  it('hides Count matches when switching away from Threshold', () => {
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={{ ...mockRule, rule_type: 'threshold', group_by: 'host' }}
+        channels={mockChannels}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Count matches/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Rule Type/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Pattern (Immediate Match)' }));
+    expect(screen.queryByRole('button', { name: /Count matches/i })).toBeNull();
   });
 });

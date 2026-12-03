@@ -77,8 +77,17 @@ _ALERT_RULE_COLUMNS = """
     id, name, rule_type, channel_id, filter_app, filter_severity,
     match_pattern, threshold_count, window_seconds, cooldown_seconds,
     ai_enrichment, is_enabled, trigger_count, last_triggered_at,
-    suppress_until, display_order, created_at, filter_host, is_regex, notify_recovery
+    suppress_until, display_order, created_at, filter_host, is_regex, notify_recovery, group_by
 """
+
+_VALID_GROUP_BY = frozenset({"host", "app", "host_app"})
+
+
+def _normalize_group_by(rule_type: str, group_by: Optional[str]) -> Optional[str]:
+    """Only threshold rules support per-host/app counting."""
+    if rule_type != "threshold":
+        return None
+    return group_by if group_by in _VALID_GROUP_BY else None
 
 
 async def _fetch_alert_rule_row(rule_id: int) -> Any:
@@ -127,6 +136,7 @@ def _row_to_alert_rule_response(r: Any) -> AlertRuleResponse:
         display_order=display_order,
         created_at=created_at,
         notify_recovery=bool(r[19]) if len(r) > 19 else True,
+        group_by=_normalize_group_by(r[2], r[20]) if len(r) > 20 else None,
     )
 
 
@@ -319,15 +329,16 @@ async def list_alert_rules(user: dict = Depends(get_current_user)) -> list[Alert
 _ALERT_EXPORT_COLUMNS = """
     name, rule_type, filter_app, filter_severity, match_pattern,
     threshold_count, window_seconds, cooldown_seconds, ai_enrichment, is_enabled,
-    display_order, filter_host, is_regex, notify_recovery
+    display_order, filter_host, is_regex, notify_recovery, group_by
 """
 
 
 def _row_to_alert_export_item(r: Any) -> AlertRuleExportItem:
     """Map an alert_rules row with the export columns to the portable export definition."""
+    rule_type = r["rule_type"] or "threshold"
     return AlertRuleExportItem(
         name=r["name"],
-        rule_type=r["rule_type"] or "threshold",
+        rule_type=rule_type,
         filter_app=r["filter_app"],
         filter_host=r["filter_host"],
         filter_severity=r["filter_severity"],
@@ -339,6 +350,7 @@ def _row_to_alert_export_item(r: Any) -> AlertRuleExportItem:
         ai_enrichment=bool(r["ai_enrichment"]),
         is_enabled=bool(r["is_enabled"]),
         notify_recovery=bool(r["notify_recovery"]),
+        group_by=_normalize_group_by(rule_type, r["group_by"]) if "group_by" in r.keys() else None,
         display_order=r["display_order"] if "display_order" in r.keys() else 0,
     )
 
@@ -360,8 +372,8 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
         INSERT INTO alert_rules
         (name, rule_type, channel_id, filter_app, filter_host, filter_severity, match_pattern, is_regex,
          threshold_count, window_seconds, cooldown_seconds, ai_enrichment,
-         is_enabled, trigger_count, display_order, created_at, notify_recovery)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+         is_enabled, trigger_count, display_order, created_at, notify_recovery, group_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
         """,
         (
             rule["name"],
@@ -380,6 +392,7 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
             display_order,
             created_at,
             int(rule.get("notify_recovery", True)),
+            _normalize_group_by(rule["rule_type"], rule.get("group_by")),
         ),
     )
     return cur.lastrowid, display_order
@@ -556,6 +569,7 @@ async def import_alert_rules(
         ai_enrichment = bool(raw_item.get("ai_enrichment", False))
         is_enabled = bool(raw_item.get("is_enabled", True))
         notify_recovery = bool(raw_item.get("notify_recovery", True))
+        group_by = _normalize_group_by(rule_type, raw_item.get("group_by"))
 
         if name.lower() in existing_names:
             skipped += 1
@@ -577,6 +591,7 @@ async def import_alert_rules(
             "ai_enrichment": ai_enrichment,
             "is_enabled": is_enabled,
             "notify_recovery": notify_recovery,
+            "group_by": group_by,
         }))
 
     if to_insert:
@@ -624,6 +639,7 @@ async def create_alert_rule(
         "ai_enrichment": rule_in.ai_enrichment,
         "is_enabled": rule_in.is_enabled,
         "notify_recovery": rule_in.notify_recovery,
+        "group_by": _normalize_group_by(rule_in.rule_type.strip(), rule_in.group_by),
     })
 
     def _insert(conn):
@@ -683,6 +699,10 @@ async def update_alert_rule(
     new_recovery = (
         rule_in.notify_recovery if "notify_recovery" in fields and rule_in.notify_recovery is not None else bool(row[19])
     )
+    existing_group_by = row[20] if len(row) > 20 else None
+    new_group_by = _normalize_group_by(
+        new_type, rule_in.group_by if "group_by" in fields else existing_group_by
+    )
     # Checked only when the type, window or apps change: a rule stored before these limits (a custom
     # preset with a longer window) can still be renamed, enabled or disabled
     if (new_type, new_win, new_app) != (row[2], row[8], row[4]):
@@ -736,7 +756,7 @@ async def update_alert_rule(
             SET name = ?, rule_type = ?, channel_id = ?, filter_app = ?, filter_host = ?,
                 filter_severity = ?, match_pattern = ?, is_regex = ?, threshold_count = ?,
                 window_seconds = ?, cooldown_seconds = ?, ai_enrichment = ?,
-                is_enabled = ?, suppress_until = ?, notify_recovery = ?
+                is_enabled = ?, suppress_until = ?, notify_recovery = ?, group_by = ?
             WHERE id = ?
             """,
             (
@@ -755,6 +775,7 @@ async def update_alert_rule(
                 int(new_enabled),
                 suppress_until,
                 int(new_recovery),
+                new_group_by,
                 rule_id,
             ),
         )
@@ -776,7 +797,10 @@ async def update_alert_rule(
         )
     if silence_changed:
         _restart_silence_watch(rule_id)
-    await asyncio.to_thread(get_alert_evaluator().reload_rules)
+    evaluator = get_alert_evaluator()
+    if rule_in.reset_cooldown:
+        evaluator.clear_rule_cooldown(rule_id)
+    await asyncio.to_thread(evaluator.reload_rules)
 
     return _row_to_alert_rule_response(updated_row)
 
@@ -1042,6 +1066,7 @@ async def install_preset(
         "ai_enrichment": preset["ai_enrichment"],
         "is_enabled": True,
         "notify_recovery": bool(preset.get("notify_recovery", True)),
+        "group_by": _normalize_group_by(preset["rule_type"], preset.get("group_by")),
     })
 
     def _insert(conn):

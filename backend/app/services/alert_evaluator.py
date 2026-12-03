@@ -7,7 +7,7 @@ Integrates with QueueConsumer batch processing, redactor, AI diagnosis, and noti
 """
 
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import nullcontext
 import datetime
 import logging
@@ -50,6 +50,31 @@ logger = logging.getLogger(__name__)
 # A threshold window keeps whole entries only for its newest matches: the alert dispatch reads the
 # newest as the notification sample and at most this many as AI context; older ones keep the light record.
 FULL_ENTRIES_KEPT = 50
+VALID_GROUP_BY = frozenset({"host", "app", "host_app"})
+
+
+def _bucket_key(group_by: str, entry: dict[str, Any]) -> tuple[str, Optional[str], Optional[str]]:
+    """
+    The grouping key and display host/app for a grouped threshold rule.
+    Empty host or app falls back to "unknown" so every matching log still belongs to a bucket.
+    """
+    host = str(entry.get("source_alias") or entry.get("source_ip") or "").strip() or "unknown"
+    app = str(entry.get("app_name") or "").strip() or "unknown"
+    if group_by == "host":
+        return f"host:{host.lower()}", host, None
+    if group_by == "app":
+        return f"app:{app.lower()}", None, app
+    return f"host_app:{host.lower()}\x00{app.lower()}", host, app
+
+
+class _GroupedThresholdWindows:
+    """Per-host/app sliding windows for one grouped threshold rule, bounded by LRU eviction."""
+
+    __slots__ = ("group_by", "buckets")
+
+    def __init__(self, group_by: str) -> None:
+        self.group_by = group_by
+        self.buckets: OrderedDict[str, deque[tuple[float, dict[str, Any]]]] = OrderedDict()
 
 
 def _rate_payload(entry: dict[str, Any]) -> dict[str, Any]:
@@ -145,6 +170,7 @@ class CompiledAlertRule:
         filter_host: Optional[str] = None,
         is_regex: Optional[bool] = None,
         notify_recovery: bool = True,
+        group_by: Optional[str] = None,
     ):
         self.id = id
         self.name = name
@@ -165,6 +191,8 @@ class CompiledAlertRule:
         self.display_order = display_order
         # Quiet-source rules only: also notify when logs arrive again
         self.notify_recovery = bool(notify_recovery)
+        # Threshold rules only: count matches separately per host, per app, or per host and app
+        self.group_by: Optional[str] = group_by if (rule_type == "threshold" and group_by in VALID_GROUP_BY) else None
         self.suppress_until_epoch: Optional[float] = None
         self._recompute_suppress_epoch()
 
@@ -307,6 +335,9 @@ class AlertEvaluator:
     Maintains sliding-window timestamp deques and evaluates logs in real time.
     """
 
+    # Cap active host/app buckets per grouped threshold rule to bound memory under spoofed or noisy hosts
+    MAX_GROUP_WINDOWS = 256
+
     def __init__(self, db_path: Optional[Union[str, Path]] = None):
         if db_path:
             self.db_path = Path(db_path)
@@ -322,8 +353,11 @@ class AlertEvaluator:
         # Built from self._rules on first use after each change of the list
         self._index: Optional[RuleIndex[CompiledAlertRule]] = None
         # A deque of (epoch, entry) per threshold rule (whole entries only for the newest
-        # FULL_ENTRIES_KEPT, light records before them), a RateWindow per rate rule
-        self._windows: dict[int, Union[deque[tuple[float, dict[str, Any]]], RateWindow]] = {}
+        # FULL_ENTRIES_KEPT, light records before them), _GroupedThresholdWindows for grouped
+        # threshold rules, and a RateWindow per rate rule
+        self._windows: dict[int, Union[deque[tuple[float, dict[str, Any]]], RateWindow, _GroupedThresholdWindows]] = {}
+        # Per-bucket cooldown expiry (epoch seconds) for grouped threshold rules: rule_id -> {bucket_key -> until}
+        self._group_suppress: dict[int, dict[str, float]] = {}
         self._pending_tasks: set[asyncio.Task] = set()
         self._lock = threading.Lock()
         # Automatic disabling of rules whose pattern keeps timing out.
@@ -347,7 +381,7 @@ class AlertEvaluator:
                 SELECT id, name, rule_type, channel_id, filter_app, filter_severity,
                        match_pattern, threshold_count, window_seconds, cooldown_seconds,
                        ai_enrichment, is_enabled, trigger_count, last_triggered_at, suppress_until,
-                       display_order, filter_host, is_regex, notify_recovery
+                       display_order, filter_host, is_regex, notify_recovery, group_by
                 FROM alert_rules
                 WHERE is_enabled = 1
                 ORDER BY display_order ASC, id ASC
@@ -388,6 +422,7 @@ class AlertEvaluator:
                 filter_host=r[16],
                 is_regex=r[17],
                 notify_recovery=bool(r[18]),
+                group_by=r[19] if len(r) > 19 else None,
             )
             if rule.compiled_regex is not None:
                 rule.on_pattern_timeout = self._make_timeout_callback(rule)
@@ -401,27 +436,42 @@ class AlertEvaluator:
             active_ids = {rule.id for rule in compiled}
             self._rules = compiled
             self._silence_rules = silence
-            # Clean up windows for rules that are no longer active
+            # Clean up windows and per-bucket cooldowns for rules that are no longer active
             stale_ids = [rid for rid in self._windows if rid not in active_ids]
             for rid in stale_ids:
                 del self._windows[rid]
+                self._group_suppress.pop(rid, None)
 
             for rule in compiled:
                 self._window_for(rule)
+
+    def clear_rule_cooldown(self, rule_id: int) -> None:
+        """Clear any in-memory per-bucket cooldowns for a grouped threshold rule."""
+        with self._lock:
+            self._group_suppress.pop(rule_id, None)
 
     def silence_rules(self) -> list[CompiledAlertRule]:
         """The enabled quiet-source rules, as last loaded."""
         with self._lock:
             return list(self._silence_rules)
 
-    def _window_for(self, rule: CompiledAlertRule) -> Union[deque[tuple[float, dict[str, Any]]], RateWindow]:
-        """The rule's window, new when the rule is new or its type or rate window length changed."""
+    def _window_for(
+        self, rule: CompiledAlertRule
+    ) -> Union[deque[tuple[float, dict[str, Any]]], RateWindow, _GroupedThresholdWindows]:
+        """The rule's window, new when the rule is new or its type, grouping or rate window length changed."""
         window = self._windows.get(rule.id)
         if rule.rule_type == "rate":
             if not isinstance(window, RateWindow) or window.window_seconds != rule.window_seconds:
                 window = self._windows[rule.id] = RateWindow(rule.window_seconds)
-        elif not isinstance(window, deque):
-            window = self._windows[rule.id] = deque()
+            self._group_suppress.pop(rule.id, None)
+        elif rule.group_by:
+            if not isinstance(window, _GroupedThresholdWindows) or window.group_by != rule.group_by:
+                window = self._windows[rule.id] = _GroupedThresholdWindows(rule.group_by)
+                self._group_suppress.pop(rule.id, None)
+        else:
+            if not isinstance(window, deque):
+                window = self._windows[rule.id] = deque()
+            self._group_suppress.pop(rule.id, None)
         return window
 
     def prune_expired_windows(self, now_epoch: float) -> None:
@@ -433,7 +483,7 @@ class AlertEvaluator:
             self._prune_expired_windows_locked(now_epoch)
 
     def _prune_expired_windows_locked(self, now_epoch: float) -> None:
-        """Prune expired window entries while holding self._lock."""
+        """Prune expired window entries and expired per-bucket cooldowns while holding self._lock."""
         rules_by_id = {rule.id: rule for rule in self._rules}
         for rule_id, window in self._windows.items():
             rule = rules_by_id.get(rule_id)
@@ -442,6 +492,21 @@ class AlertEvaluator:
             window_cutoff = now_epoch - rule.window_seconds
             if isinstance(window, RateWindow):
                 window.prune(window_cutoff)
+                continue
+            if isinstance(window, _GroupedThresholdWindows):
+                for key in list(window.buckets.keys()):
+                    dq = window.buckets[key]
+                    while dq and dq[0][0] < window_cutoff:
+                        dq.popleft()
+                    if not dq:
+                        del window.buckets[key]
+                suppress_map = self._group_suppress.get(rule_id)
+                if suppress_map:
+                    expired = [k for k, until in suppress_map.items() if until <= now_epoch]
+                    for k in expired:
+                        del suppress_map[k]
+                    if not suppress_map:
+                        del self._group_suppress[rule_id]
                 continue
             while window and window[0][0] < window_cutoff:
                 window.popleft()
@@ -466,19 +531,20 @@ class AlertEvaluator:
             store_task.add_done_callback(self._pending_tasks.discard)
 
         # Process fired alert events outside lock
-        for rule, logs, rate in fired_events:
+        for rule, logs, rate, trigger_host, trigger_app in fired_events:
             # Dispatch alert notification asynchronously in background with lifecycle tracking
-            task = asyncio.create_task(self._dispatch_alert(rule, logs, rate))
+            task = asyncio.create_task(self._dispatch_alert(rule, logs, rate, trigger_host, trigger_app))
             self._pending_tasks.add(task)
             task.add_done_callback(self._pending_tasks.discard)
 
     def _match_batch(
         self, batch: list[dict[str, Any]]
-    ) -> list[tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot]]]:
+    ) -> list[tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot], Optional[str], Optional[str]]]:
         """
         Blocking part of evaluate_batch: update the rule windows with the batch and return the
         rules that fired, in rule order, each with its triggering logs (for a rate rule, the
-        newest matches) and, for a rate rule, the counts its window held.
+        newest matches), for a rate rule the counts its window held, and for a grouped threshold
+        rule the host and/or app whose bucket reached the threshold.
         """
         now_utc = datetime.datetime.now(datetime.timezone.utc)
         now_epoch = now_utc.timestamp()
@@ -520,7 +586,9 @@ class AlertEvaluator:
         now_iso = now_utc.isoformat()
         _store_clamped_epochs(batch, now_epoch)
 
-        fired_events: list[tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot]]] = []
+        fired_events: list[
+            tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot], Optional[str], Optional[str]]
+        ] = []
 
         with self._lock:
             for rule in rules:
@@ -533,15 +601,83 @@ class AlertEvaluator:
                     snapshot = self._count_rate_matches(rule, window, rule_entries, window_cutoff, now_epoch)
                     if snapshot is not None:
                         self._mark_fired(rule, now_utc, now_iso)
-                        fired_events.append((rule, snapshot.samples, snapshot))
+                        fired_events.append((rule, snapshot.samples, snapshot, None, None))
+                    continue
+
+                if isinstance(window, _GroupedThresholdWindows):
+                    for triggering_logs, trigger_host, trigger_app in self._count_grouped_threshold_matches(
+                        rule, window, rule_entries, window_cutoff, now_utc, now_epoch
+                    ):
+                        self._mark_fired(rule, now_utc, now_iso)
+                        fired_events.append((rule, triggering_logs, None, trigger_host, trigger_app))
                     continue
 
                 triggering_logs = self._count_threshold_matches(rule, window, rule_entries, window_cutoff, now_epoch)
                 if triggering_logs is not None:
                     self._mark_fired(rule, now_utc, now_iso)
-                    fired_events.append((rule, triggering_logs, None))
+                    fired_events.append((rule, triggering_logs, None, None, None))
 
         return fired_events
+
+    def _count_grouped_threshold_matches(
+        self,
+        rule: CompiledAlertRule,
+        window: _GroupedThresholdWindows,
+        rule_entries: Any,
+        window_cutoff: float,
+        now_utc: datetime.datetime,
+        now_epoch: float,
+    ) -> list[tuple[list[dict[str, Any]], Optional[str], Optional[str]]]:
+        """
+        Add a grouped threshold rule's matches in the batch to their host/app buckets. Each bucket
+        has its own sliding window and cooldown; when the active bucket count reaches
+        MAX_GROUP_WINDOWS, the least-recently-seen bucket is evicted.
+        """
+        needed = rule.threshold_count
+        max_window_size = rule.threshold_count * 2
+        fired: list[tuple[list[dict[str, Any]], Optional[str], Optional[str]]] = []
+        for entry in rule_entries:
+            try:
+                if not rule.matches(entry):
+                    continue
+                key, trigger_host, trigger_app = _bucket_key(window.group_by, entry)
+                bucket = window.buckets.get(key)
+                if bucket is None:
+                    if len(window.buckets) >= self.MAX_GROUP_WINDOWS:
+                        window.buckets.popitem(last=False)
+                    bucket = window.buckets[key] = deque()
+                else:
+                    window.buckets.move_to_end(key)
+
+                if not _add_threshold_match(bucket, entry, window_cutoff, max_window_size, now_epoch):
+                    if not bucket:
+                        window.buckets.pop(key, None)
+                    continue
+
+                if len(bucket) >= needed:
+                    suppress_map = self._group_suppress.get(rule.id)
+                    suppress_until = suppress_map.get(key) if suppress_map else None
+                    if suppress_until and now_epoch < suppress_until:
+                        while len(bucket) > needed:
+                            bucket.popleft()
+                    else:
+                        triggering_logs = [item[1] for item in list(bucket)]
+                        bucket.clear()
+                        window.buckets.pop(key, None)
+                        if rule.cooldown_seconds > 0:
+                            suppress_map = self._group_suppress.setdefault(rule.id, {})
+                            suppress_map[key] = (now_utc + datetime.timedelta(seconds=rule.cooldown_seconds)).timestamp()
+                            max_suppress = self.MAX_GROUP_WINDOWS * 2
+                            if len(suppress_map) > max_suppress:
+                                for k in [k for k, until in suppress_map.items() if until <= now_epoch]:
+                                    del suppress_map[k]
+                                while len(suppress_map) > max_suppress:
+                                    suppress_map.pop(next(iter(suppress_map)))
+                        fired.append((triggering_logs, trigger_host, trigger_app))
+            except Exception as e:
+                logger.debug(f"Error evaluating rule {rule.id}: {e}")
+                continue
+        return fired
 
     def _count_threshold_matches(
         self,
@@ -620,6 +756,11 @@ class AlertEvaluator:
         """Count the trigger and start the cooldown in memory (stored by the dispatch)."""
         rule.trigger_count += 1
         rule.last_triggered_at = now_iso
+        if rule.group_by:
+            # Cooldown is tracked per host/app bucket in memory, not rule-wide
+            rule.suppress_until = None
+            rule.suppress_until_epoch = None
+            return
         suppress_end = now_utc + datetime.timedelta(seconds=rule.cooldown_seconds)
         rule.suppress_until = suppress_end.isoformat()
         rule.suppress_until_epoch = suppress_end.timestamp()
@@ -716,6 +857,8 @@ class AlertEvaluator:
         rule: CompiledAlertRule,
         triggering_logs: list[dict[str, Any]],
         rate: Optional[RateSnapshot] = None,
+        trigger_host: Optional[str] = None,
+        trigger_app: Optional[str] = None,
     ) -> None:
         """
         Process alert firing: store the rule's trigger state, read the facts of the triggering
@@ -725,7 +868,7 @@ class AlertEvaluator:
         await asyncio.to_thread(self._update_rule_trigger_state, rule)
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        facts = collect_alert_facts(rule, triggering_logs, rate)
+        facts = collect_alert_facts(rule, triggering_logs, rate, trigger_host=trigger_host, trigger_app=trigger_app)
         if rule.ai_enrichment and triggering_logs:
             ai = await self._enrich_with_ai(rule, triggering_logs, facts)
         else:
@@ -885,8 +1028,8 @@ class AlertEvaluator:
             cur = conn.execute(
                 """
                 INSERT INTO alert_history
-                (rule_id, rule_name, channel_id, trigger_count, sample_log, sample_log_id, incident_summary, ai_enrichment, ai_model, ai_audit_id, triggered_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (rule_id, rule_name, channel_id, trigger_count, sample_log, sample_log_id, incident_summary, ai_enrichment, ai_model, ai_audit_id, triggered_at, trigger_host, trigger_app)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     rule.id,
@@ -900,6 +1043,8 @@ class AlertEvaluator:
                     ai.model,
                     ai.audit_id,
                     now_iso,
+                    facts.trigger_host,
+                    facts.trigger_app,
                 ),
             )
             return cur.lastrowid

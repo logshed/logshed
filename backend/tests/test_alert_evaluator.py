@@ -324,8 +324,8 @@ class TestAlertRuleHostFilter:
 
         fired = evaluator._match_batch(batch)
 
-        assert sorted(rule.name for rule, _logs, _rate in fired) == ["by address", "by name"]
-        for _rule, logs, _rate in fired:
+        assert sorted(rule.name for rule, _logs, _rate, _host, _app in fired) == ["by address", "by name"]
+        for _rule, logs, _rate, _host, _app in fired:
             assert [e["source_alias"] for e in logs] == ["nas", "nas"]
 
 
@@ -3112,3 +3112,182 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
         conn.close()
         assert row[0] == entries[-1]["message"][:1000]
         assert row[1] == 120
+
+
+class TestGroupedThresholdRules:
+    """Tests for threshold rules grouped per host, per app, or per host and app."""
+
+    @staticmethod
+    def _insert_grouped_rule(
+        db_path: Path,
+        *,
+        name: str = "SSH Failures",
+        group_by: str = "host",
+        threshold: int = 3,
+        window: int = 300,
+        cooldown: int = 60,
+        pattern: str = "Failed password",
+    ) -> int:
+        conn = get_connection(db_path)
+        cur = conn.execute(
+            """
+            INSERT INTO alert_rules
+            (name, rule_type, match_pattern, threshold_count, window_seconds, cooldown_seconds,
+             ai_enrichment, is_enabled, group_by, created_at)
+            VALUES (?, 'threshold', ?, ?, ?, ?, 0, 1, ?, datetime('now'))
+            """,
+            (name, pattern, threshold, window, cooldown, group_by),
+        )
+        rule_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+        return rule_id
+
+    @staticmethod
+    def _entry(host: str, app: str = "sshd", msg: str = "Failed password for root", offset_s: float = 0.0) -> dict:
+        ts = (datetime.now(timezone.utc) + timedelta(seconds=offset_s)).isoformat()
+        return {
+            "id": 1,
+            "timestamp": ts,
+            "source_alias": host,
+            "source_ip": f"10.0.0.{abs(hash(host)) % 200 + 1}",
+            "app_name": app,
+            "severity": 4,
+            "message": msg,
+            "raw": msg,
+        }
+
+    @pytest.mark.asyncio
+    async def test_per_host_counts_and_cooldowns_are_independent(self, tmp_path: Path, monkeypatch):
+        from app.services.notifier import NotifierService
+
+        db_file = tmp_path / "grouped_host.db"
+        run_migrations(db_file)
+        self._insert_grouped_rule(db_file, group_by="host", threshold=3, cooldown=300)
+
+        sent: list[tuple[str, str]] = []
+
+        async def mock_send(self, title, body, channel_id=None):
+            sent.append((title, body))
+            return True
+
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(db_file)
+        # 2 on host-a and 2 on host-b: 4 total, but neither host reached 3
+        await evaluator.evaluate_batch([
+            self._entry("host-a"),
+            self._entry("host-b"),
+            self._entry("host-a"),
+            self._entry("host-b"),
+        ])
+        await evaluator.stop()
+        assert sent == []
+
+        # 1 more on host-a fires naming host-a
+        await evaluator.evaluate_batch([self._entry("host-a")])
+        await evaluator.stop()
+        assert len(sent) == 1
+        assert sent[0][0] == "LogShed: SSH Failures (host-a)"
+
+        # 3 more on host-a during cooldown do not fire, while 1 more on host-b fires naming host-b
+        await evaluator.evaluate_batch([
+            self._entry("host-a"),
+            self._entry("host-a"),
+            self._entry("host-a"),
+            self._entry("host-b"),
+        ])
+        await evaluator.stop()
+        assert len(sent) == 2
+        assert sent[1][0] == "LogShed: SSH Failures (host-b)"
+
+        conn = get_connection(db_file)
+        rows = conn.execute(
+            "SELECT trigger_host, trigger_app, incident_summary FROM alert_history ORDER BY id ASC"
+        ).fetchall()
+        conn.close()
+        assert rows == [
+            ("host-a", None, "Alert triggered on host-a with 3 matching event(s)."),
+            ("host-b", None, "Alert triggered on host-b with 3 matching event(s)."),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_per_app_and_per_host_app_buckets(self, tmp_path: Path, monkeypatch):
+        from app.services.notifier import NotifierService
+
+        db_file = tmp_path / "grouped_app.db"
+        run_migrations(db_file)
+        self._insert_grouped_rule(db_file, name="By App", group_by="app", threshold=2)
+        self._insert_grouped_rule(db_file, name="By Both", group_by="host_app", threshold=2)
+
+        sent: list[tuple[str, str]] = []
+
+        async def mock_send(self, title, body, channel_id=None):
+            sent.append((title, body))
+            return True
+
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(db_file)
+        # Same app across two hosts triggers By App (2 for nginx) but not By Both (1 each)
+        await evaluator.evaluate_batch([
+            self._entry("web-1", app="nginx"),
+            self._entry("web-2", app="nginx"),
+        ])
+        await evaluator.stop()
+        assert [t for t, _ in sent] == ["LogShed: By App (nginx)"]
+
+        # Second match on web-2/nginx triggers By Both
+        await evaluator.evaluate_batch([self._entry("web-2", app="nginx")])
+        await evaluator.stop()
+        assert [t for t, _ in sent] == ["LogShed: By App (nginx)", "LogShed: By Both (web-2 / nginx)"]
+
+        conn = get_connection(db_file)
+        rows = conn.execute(
+            "SELECT rule_name, trigger_host, trigger_app FROM alert_history ORDER BY id ASC"
+        ).fetchall()
+        conn.close()
+        assert rows == [
+            ("By App", None, "nginx"),
+            ("By Both", "web-2", "nginx"),
+        ]
+
+    def test_bucket_cap_evicts_least_recently_seen_host(self, tmp_path: Path):
+        db_file = tmp_path / "grouped_cap.db"
+        run_migrations(db_file)
+        rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=2)
+
+        evaluator = AlertEvaluator(db_file)
+        evaluator.MAX_GROUP_WINDOWS = 3
+
+        # 3 distinct hosts fill the cap; host-1 is oldest
+        evaluator._match_batch([
+            self._entry("host-1"),
+            self._entry("host-2"),
+            self._entry("host-3"),
+        ])
+        # Touch host-1 so host-2 becomes least-recently-seen (after firing? No, threshold=3 below)
+        # Actually with threshold=2, adding host-4 now evicts host-1
+        evaluator._match_batch([self._entry("host-4")])
+        window = evaluator._windows[rule_id]
+        assert list(window.buckets.keys()) == ["host:host-2", "host:host-3", "host:host-4"]
+
+        # Pruning past the window drops empty buckets and expired cooldowns
+        evaluator._group_suppress[rule_id] = {"host:host-2": 1.0}
+        evaluator.prune_expired_windows(datetime.now(timezone.utc).timestamp() + 400)
+        assert len(window.buckets) == 0
+        assert rule_id not in evaluator._group_suppress
+
+    def test_clear_rule_cooldown_resets_per_host_suppression(self, tmp_path: Path):
+        db_file = tmp_path / "grouped_reset.db"
+        run_migrations(db_file)
+        rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=1, cooldown=300)
+
+        evaluator = AlertEvaluator(db_file)
+        fired1 = evaluator._match_batch([self._entry("nas")])
+        assert len(fired1) == 1
+        assert evaluator._match_batch([self._entry("nas")]) == []
+
+        evaluator.clear_rule_cooldown(rule_id)
+        fired2 = evaluator._match_batch([self._entry("nas")])
+        assert len(fired2) == 1

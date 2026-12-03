@@ -118,4 +118,23 @@ describe('AlertHistoryTab phone cards', () => {
     expect(within(rowOf('nginx')).getByText('3 logs')).toBeInTheDocument();
     expect(within(rowOf('Maintenance Window')).getByText('Silence alerts')).toBeInTheDocument();
   });
+
+  it('shows the triggering host and app beside the rule name for grouped threshold firings', () => {
+    const grouped = [
+      makeAlertHistoryItem({
+        id: 50,
+        rule_id: 9,
+        rule_name: 'SSH Brute Force',
+        trigger_count: 6,
+        trigger_host: 'nas01',
+        trigger_app: 'sshd',
+        source_alias: 'nas01',
+        app_name: 'sshd',
+        incident_summary: 'Alert triggered on nas01 / sshd with 6 matching event(s).',
+        triggered_at: '2026-10-06T12:00:00Z',
+      }),
+    ];
+    renderTab({ historyItems: grouped, historyTotal: 1, isMobile: false });
+    expect(screen.getByText('SSH Brute Force (nas01 / sshd)')).toBeInTheDocument();
+  });
 });
