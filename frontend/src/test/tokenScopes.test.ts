@@ -107,6 +107,7 @@ describe('tokenScopes', () => {
     expect(findMatchingPreset(['system:read', 'logs:read', 'alerts:read'])?.id).toBe('readonly');
     expect(findMatchingPreset(['logs:read', 'alerts:read', 'system:read', 'logs:write'])).toBeUndefined();
     expect(findMatchingPreset(['system:write', 'maintenance:write', 'system:read'])?.id).toBe('home_assistant');
+    expect(findMatchingPreset(['system:read'])?.id).toBe('home_assistant_sensors');
     for (const preset of SCOPE_PRESETS) {
       expect(preset.scopes.every((s) => s === '*' || KNOWN_SCOPES.includes(s))).toBe(true);
     }

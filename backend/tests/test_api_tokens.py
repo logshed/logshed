@@ -383,7 +383,7 @@ class TestScopeValidation:
         from app.core.api_tokens import validate_token_scopes
 
         presets = _ui_scope_presets()
-        assert len(presets) == 7
+        assert len(presets) == 8
         for name, scopes in presets.items():
             assert validate_token_scopes(scopes) == scopes, name
         assert presets["Home Assistant"] == ["system:read", "maintenance:write", "system:write"]

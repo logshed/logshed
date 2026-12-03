@@ -89,8 +89,15 @@ export const SCOPE_PRESETS: ScopePreset[] = [
     id: 'home_assistant',
     name: 'Home Assistant',
     description:
-      'For the LogShed Home Assistant integration: sensors and the update entity, the Quick Maintenance switch, and the prune and vacuum buttons. For sensors only, choose Custom and tick system:read.',
+      'For the LogShed Home Assistant integration: sensors and the update entity, the Quick Maintenance switch, and the prune and vacuum buttons.',
     scopes: ['system:read', 'maintenance:write', 'system:write'],
+  },
+  {
+    id: 'home_assistant_sensors',
+    name: 'Home Assistant (sensors only)',
+    description:
+      'For the LogShed Home Assistant integration without controls: sensors, binary sensors and the update entity only, with no access to logs, maintenance or database actions.',
+    scopes: ['system:read'],
   },
   {
     // Default preset of the token dialog: least privilege for AI assistants

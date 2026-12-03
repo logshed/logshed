@@ -54,7 +54,8 @@ The token dialog offers these presets. Each is just a saved list of scopes.
 | **Maintenance Only** | `maintenance:write`, `maintenance:read` | Backup scripts, update hooks and home automation that silence alerts while a host restarts. |
 | **Edge Shipper / Ingest** | `logs:write` | Vector, Fluent Bit and other HTTP log shippers. The token can send logs but not read them. |
 | **Read Only** | `logs:read`, `alerts:read`, `system:read` | Dashboards, status pages and monitoring that only look at logs, alerts and metrics. |
-| **Home Assistant** | `system:read`, `maintenance:write`, `system:write` | The [LogShed Home Assistant integration](https://github.com/logshed/homeassistant-logshed) with all its controls. See [Home Assistant](#home-assistant) for a sensors-only token. |
+| **Home Assistant** | `system:read`, `maintenance:write`, `system:write` | The [LogShed Home Assistant integration](https://github.com/logshed/homeassistant-logshed) with all its controls. |
+| **Home Assistant (sensors only)** | `system:read` | The [LogShed Home Assistant integration](https://github.com/logshed/homeassistant-logshed) for sensors, binary sensors and the update entity only, without controls. |
 | **AI Assistant / MCP (Read Only)** | `logs:read`, `alerts:read`, `system:read` | Claude Desktop, Cursor and other MCP clients. The assistant can search logs, read alerts and check metrics, but cannot change anything. This is the default in the dialog. |
 | **AI Assistant / MCP + Maintenance** | `logs:read`, `alerts:read`, `system:read`, `maintenance:write` | As above, and the assistant may also start and end maintenance windows (for example during a guided service upgrade). See the note below before choosing it. |
 | **Full Access** | `*` | Administrative integrations you fully trust. Includes database housekeeping and every action added in later versions. |
@@ -83,7 +84,7 @@ The token list shows such tokens as "Custom".
 | Job | Scopes |
 |---|---|
 | Ship logs from Vector or Fluent Bit | `logs:write` (Edge Shipper / Ingest) |
-| Show LogShed sensors and update status in Home Assistant, without controls | `system:read` (Custom) |
+| Show LogShed sensors and update status in Home Assistant, without controls | Home Assistant (sensors only) (`system:read`) |
 | Home Assistant with the Quick Maintenance switch and the prune and vacuum buttons | Home Assistant |
 | Silence alerts during a nightly backup | Maintenance Only |
 | Let an AI assistant investigate problems | AI Assistant / MCP (Read Only) |
@@ -105,7 +106,7 @@ The [LogShed Home Assistant integration](https://github.com/logshed/homeassistan
 | `maintenance:write` | The Quick Maintenance switch and the `logshed.enable_maintenance` and `logshed.disable_maintenance` actions. |
 | `system:write` | The Prune Database and Vacuum Database buttons. |
 
-- **Sensors only:** choose **Custom** and tick `system:read` alone. The Read Only preset would also let the token read your logs and alerts, which the integration never uses.
+- **Sensors only:** choose the **Home Assistant (sensors only)** preset (`system:read`). The Read Only preset would also let the token read your logs and alerts, which the integration never uses.
 - **Sensors and controls:** choose the **Home Assistant** preset. Leave out `maintenance:write` or `system:write` (with **Custom**) if you do not want the switch or the buttons. These individual scopes are safer than `system:*`, `maintenance:*` or Full Access, which would also grant actions added in later versions.
 
 The integration reads the token's scopes when it loads. After you change them with **Edit**, reload the integration in Home Assistant (**Settings > Devices & Services > LogShed > Reload**):

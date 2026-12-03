@@ -261,7 +261,7 @@ describe('ApiTokensTab Component', () => {
     expect(getPresetName(['maintenance:write', 'maintenance:read', 'logs:read'])).toBe('Custom');
     expect(getPresetName(['logs:*'])).toBe('Custom');
     expect(getPresetName(['system:write', 'system:read', 'maintenance:write'])).toBe('Home Assistant');
-    expect(getPresetName(['system:read'])).toBe('Custom');
+    expect(getPresetName(['system:read'])).toBe('Home Assistant (sensors only)');
   });
 
   it('offers a read-only AI assistant preset by default and a separate preset with maintenance:write', async () => {
@@ -800,8 +800,8 @@ describe('ApiTokensTab Component', () => {
     it('moves a sensors-only Home Assistant token to the Home Assistant preset without the assistant warning', async () => {
       const sensorsOnly: ApiToken = { ...readOnlyToken, id: 6, name: 'Home Assistant', scopes: ['system:read'] };
       const { modal, updateSpy } = await openEdit(sensorsOnly);
-      expect(modal.getByRole('radio', { name: /^Custom/ })).toBeChecked();
-      fireEvent.click(modal.getByRole('radio', { name: /^Home Assistant/ }));
+      expect(modal.getByRole('radio', { name: /^Home Assistant \(sensors only\)/ })).toBeChecked();
+      fireEvent.click(modal.getByRole('radio', { name: /^Home Assistant(?! \(sensors only\))/ }));
 
       const warning = screen.getByTestId('scope-gain-warning');
       expect(warning).toHaveTextContent('This token gains: system:write, maintenance:write.');
