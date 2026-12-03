@@ -435,7 +435,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           // Add the logs missed while hidden first, then reconnect, so live rows stay in time order
           const resume = () => setStreamPausedForHidden(false);
           if (filtersToRef.current) resume();
-          else void catchUpLiveLogs().finally(resume);
+          else {
+            void catchUpLiveLogs().then((stillCurrent) => {
+              if (stillCurrent && document.visibilityState !== 'hidden') resume();
+            });
+          }
         }
       }
     };
@@ -455,9 +459,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     const onPageShow = (e: PageTransitionEvent) => {
       if (!e.persisted || filtersToRef.current || eventSourceRef.current) return;
       clearHiddenTimer();
-      void catchUpLiveLogs().finally(() => {
-        setStreamPausedForHidden(false);
-        setStreamReconnectNonce((n) => n + 1);
+      void catchUpLiveLogs().then((stillCurrent) => {
+        if (stillCurrent && document.visibilityState !== 'hidden') {
+          setStreamPausedForHidden(false);
+          setStreamReconnectNonce((n) => n + 1);
+        }
       });
     };
     if (document.visibilityState === 'hidden') {
@@ -538,7 +544,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       console.warn('Live stream silent, reconnecting');
       es.close();
       if (eventSourceRef.current === es) eventSourceRef.current = null;
-      void catchUpLiveLogsRef.current().finally(() => setStreamReconnectNonce((n) => n + 1));
+      void catchUpLiveLogsRef.current().then((stillCurrent) => {
+        if (stillCurrent && document.visibilityState !== 'hidden') {
+          setStreamReconnectNonce((n) => n + 1);
+        }
+      });
     }, STREAM_SILENCE_CHECK_MS);
 
     es.onopen = () => {

@@ -791,6 +791,70 @@ describe('LiveLogStream loading, connection and selection', () => {
     }
   });
 
+  it('does not reopen the live stream in a hidden tab when an earlier catch-up finishes late', async () => {
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    renderStream();
+    await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // First pause while hidden
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        vi.advanceTimersByTime(SSE_HIDDEN_PAUSE_MS);
+      });
+      const countAfterPause = MockEventSource.instances.length;
+
+      // Return with a hanging fetchLogs
+      let resolveHanging!: (val: any) => void;
+      fetchSpy.mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveHanging = resolve;
+        }),
+      );
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      // Hide again past the pause before the catch-up answers
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        vi.advanceTimersByTime(SSE_HIDDEN_PAUSE_MS);
+      });
+
+      // Now release the stale catch-up while the tab is still hidden
+      await act(async () => {
+        resolveHanging({
+          logs: [...sampleLogs],
+          total: sampleLogs.length,
+          limit: 500,
+          offset: 0,
+          total_capped: false,
+          query_fallback_reason: null,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Must NOT reopen EventSource while the tab is hidden
+      expect(MockEventSource.instances.length).toBe(countAfterPause);
+
+      // Showing the tab again runs a fresh catch-up and reopens the stream
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(MockEventSource.instances.length).toBe(countAfterPause + 1));
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
   it('resets the shift-click anchor after deleting a log from the detail modal', async () => {
     vi.spyOn(logsApi, 'deleteSingleLog').mockResolvedValue(undefined as any);
     renderStream();

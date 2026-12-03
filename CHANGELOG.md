@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Maintenance windows silence alerts only.** The Mode picker and "Silence alerts and drop error logs" option are removed from on-demand maintenance and schedules, and maintenance history no longer shows a dropped-log count. API and MCP requests that send `log_handling: "drop_errors"` still succeed and are applied as `silence_alerts`.
 
 ### Fixed
+- **A slow catch-up from an earlier pause no longer reopens the live stream in a hidden tab.** If a tab hid again and paused before a slow catch-up request finished, that late response no longer resumes the stream until the tab becomes visible.
 - **Quick Filters have room on phones.** On a phone with a filter set, the Quick Filters chips shared a line with Filters, the match count, Reset and the stream controls, and shrank to a faded sliver that looked disabled. The count and Reset now go on a row of their own while filters are set, with a pill for each active filter that removes just that one, so the chips keep their room and stay where they are.
 - **Phone log rows no longer split words.** The message in a phone row broke anywhere, so `203.0.113.77` could show as `203.0.1` and `13.77` on two lines. It now breaks at spaces and splits only a word longer than the line.
 - **The "New: Log volume chart" notice no longer covers the first log on a phone.** It floated over the top of the log list, so tapping the first log hit the notice until it was closed. On phones it is now a slim band above the list.

@@ -421,11 +421,11 @@ export function useLogBuffer({
    * reloads once auto-scroll resumes. Resolves when done, so the stream can reconnect after it.
    */
   const catchUpPeriodRef = useRef<number>(0);
-  const runCatchUp = useCallback(async () => {
+  const runCatchUp = useCallback(async (): Promise<boolean> => {
     const period = catchUpPeriodRef.current;
     if (isAutoScrollRef.current || logsRef.current.length === 0) {
       await loadInitialLogs();
-      return;
+      return period === catchUpPeriodRef.current;
     }
     const reqId = fetchRequestIdRef.current;
     const listed = new Set([...logsRef.current, ...heldLiveRowsRef.current].map((l) => l.id));
@@ -440,7 +440,7 @@ export function useLogBuffer({
           offset: page * PAGE_SIZE,
         }, { signal: fetchAbortRef.current?.signal });
         // A filter change or reload while fetching replaced the list
-        if (reqId !== fetchRequestIdRef.current) return;
+        if (reqId !== fetchRequestIdRef.current) return period === catchUpPeriodRef.current;
         for (const log of res.logs) {
           if (listed.has(log.id)) {
             joined = true;
@@ -456,29 +456,31 @@ export function useLogBuffer({
       }
     } catch (err) {
       if (reqId === fetchRequestIdRef.current) console.error('Failed to catch up on live logs', err);
-      return;
+      return period === catchUpPeriodRef.current;
     }
     // A later pause has started its own catch-up: these rows are its to add
-    if (period !== catchUpPeriodRef.current) return;
+    if (period !== catchUpPeriodRef.current) return false;
     if (!joined) {
       reloadOnResumeRef.current = true;
       setMissedLogsCount((prev) => prev + missed.length);
-      return;
+      return true;
     }
     // Oldest first, as the stream delivers them
     for (let i = missed.length - 1; i >= 0; i -= 1) queueLiveLog(missed[i]);
+    return true;
   }, [filters, loadInitialLogs, logsRef, queueLiveLog]);
 
   // One catch-up at a time: a back-forward cache restore and the tab turning visible can both ask at
   // once, and two runs would each add the missed logs, listing and counting them twice. A request made
   // while one runs shares its result, but only within one pause: a run still going from an earlier pause
-  // (a request that never answers) is left behind, and adds nothing if it ends.
-  const catchUpRunningRef = useRef<Promise<void> | null>(null);
+  // (a request that never answers) is left behind, adds nothing if it ends, and resolves to false so
+  // callers do not resume the stream in a hidden tab.
+  const catchUpRunningRef = useRef<Promise<boolean> | null>(null);
   const startCatchUpPeriod = useCallback(() => {
     catchUpPeriodRef.current += 1;
     catchUpRunningRef.current = null;
   }, []);
-  const catchUpLiveLogs = useCallback((): Promise<void> => {
+  const catchUpLiveLogs = useCallback((): Promise<boolean> => {
     if (catchUpRunningRef.current) return catchUpRunningRef.current;
     const run = runCatchUp().finally(() => {
       if (catchUpRunningRef.current === run) catchUpRunningRef.current = null;
