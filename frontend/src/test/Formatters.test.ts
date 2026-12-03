@@ -281,6 +281,8 @@ describe('fromLocalDatetimeInputString', () => {
   it('reads YYYY-MM-DDTHH:mm:ss with seconds while still reading minute-only values', () => {
     expect(fromLocalDatetimeInputString('2026-07-01T13:00:45', 'Europe/London')).toBe('2026-07-01T12:00:45.000Z');
     expect(fromLocalDatetimeInputString('2026-07-01T13:00', 'Europe/London')).toBe('2026-07-01T12:00:00.000Z');
+    // DST transition with seconds (Europe/London clocks go back on 2026-10-25 at 02:00 BST -> 01:00 GMT)
+    expect(fromLocalDatetimeInputString('2026-10-25T01:30:15', 'Europe/London')).toBe('2026-10-25T00:30:15.000Z');
     const localWithSec = new Date(2026, 8, 16, 6, 57, 23).toISOString();
     expect(fromLocalDatetimeInputString('2026-09-16T06:57:23')).toBe(localWithSec);
   });

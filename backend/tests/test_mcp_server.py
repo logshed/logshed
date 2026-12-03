@@ -878,6 +878,16 @@ class TestMCPServer:
         # 5. Filter by app and named severity
         res_filtered = await count_tool.fn(apps=["traefik"], severity="error")
         assert res_filtered["total"] == 1
+        assert res_filtered["query_fallback_reason"] is None
+
+        # 6. Fallback query reports query_fallback_reason on both count_logs and query_logs
+        res_fallback = await count_tool.fn(query="NOT traefik")
+        assert res_fallback["query_fallback_reason"] == "NOT needs a word before it"
+
+        query_tool = server._tool_manager._tools.get("query_logs")
+        assert query_tool is not None
+        res_q_fallback = await query_tool.fn(query='"unbalanced')
+        assert res_q_fallback["query_fallback_reason"] == "unbalanced quotes"
 
     @pytest.mark.asyncio
     async def test_mcp_count_logs_group_limit_and_truncated(self, tmp_path: Path):

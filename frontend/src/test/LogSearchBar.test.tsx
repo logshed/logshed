@@ -944,6 +944,19 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     fireEvent.keyDown(document.body, { key: '/' });
     expect(document.activeElement).toBe(searchInput);
 
+    // Pressing / with modifiers does not focus the search box
+    searchInput.blur();
+    fireEvent.keyDown(document.body, { key: '/', ctrlKey: true });
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Pressing / while a SelectDropdown listbox is open does not steal focus from the dropdown
+    fireEvent.click(toolbarSelect('Severity'));
+    const listbox = screen.getByRole('listbox', { name: /Severity/ });
+    expect(document.activeElement).toBe(listbox);
+    fireEvent.keyDown(listbox, { key: '/' });
+    expect(document.activeElement).toBe(listbox);
+    fireEvent.keyDown(listbox, { key: 'Escape' });
+
     // Search syntax popover documents the Console's keyboard shortcuts
     fireEvent.click(screen.getByRole('button', { name: 'Search syntax help' }));
     const helpDialog = screen.getByRole('dialog', { name: 'Search syntax' });

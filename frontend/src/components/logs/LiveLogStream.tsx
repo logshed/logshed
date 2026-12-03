@@ -460,10 +460,14 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       if (!e.persisted || filtersToRef.current || eventSourceRef.current) return;
       clearHiddenTimer();
       void catchUpLiveLogs().then((stillCurrent) => {
-        if (stillCurrent && document.visibilityState !== 'hidden') {
-          setStreamPausedForHidden(false);
-          setStreamReconnectNonce((n) => n + 1);
+        if (!stillCurrent) return;
+        if (document.visibilityState === 'hidden') {
+          streamPausedForHiddenRef.current = true;
+          setStreamPausedForHidden(true);
+          return;
         }
+        setStreamPausedForHidden(false);
+        setStreamReconnectNonce((n) => n + 1);
       });
     };
     if (document.visibilityState === 'hidden') {
@@ -545,9 +549,13 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       es.close();
       if (eventSourceRef.current === es) eventSourceRef.current = null;
       void catchUpLiveLogsRef.current().then((stillCurrent) => {
-        if (stillCurrent && document.visibilityState !== 'hidden') {
-          setStreamReconnectNonce((n) => n + 1);
+        if (!stillCurrent) return;
+        if (document.visibilityState === 'hidden') {
+          streamPausedForHiddenRef.current = true;
+          setStreamPausedForHidden(true);
+          return;
         }
+        setStreamReconnectNonce((n) => n + 1);
       });
     }, STREAM_SILENCE_CHECK_MS);
 
@@ -815,6 +823,12 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const { selectedLogIds } = selection;
   // The Download Logs dialog, and which logs it offers first; null while it is closed
   const [downloadScope, setDownloadScope] = useState<DownloadScope | null>(null);
+  // Keep DownloadLogsDialog mounted after its first open so Format and Mask secrets stay as last chosen
+  const [downloadDialogMounted, setDownloadDialogMounted] = useState<boolean>(false);
+  const openDownloadDialog = useCallback((scope: DownloadScope) => {
+    setDownloadDialogMounted(true);
+    setDownloadScope(scope);
+  }, []);
   const selectedLogs = useMemo(() => {
     if (selectedLogIds.size === 0) return EMPTY_SELECTED_LOGS;
     return logs.filter((l) => selectedLogIds.has(l.id));
@@ -877,7 +891,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     const { min, max } = columns.bounds(col);
     return (
       <div className="relative self-stretch flex items-center min-w-0 pr-3">
-        <span className="truncate text-trim">{heading}</span>
+        <span className="overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{heading}</span>
         <ColumnResizeHandle
           label={name}
           width={columns.widths[col]}
@@ -918,7 +932,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       autoScroll={autoScroll}
       onToggleAutoScroll={() => (autoScroll ? setAutoScroll(false) : buffer.resumeAutoScroll())}
       onClearBuffer={clearLogsBuffer}
-      onDownload={() => setDownloadScope('search')}
+      onDownload={() => openDownloadDialog('search')}
       histogramShown={histogramShown}
       onToggleHistogram={toggleHistogram}
       showHistogramCallout={showHistogramCallout}
@@ -937,7 +951,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           onFilterChange={handleFilterChange}
           onSearch={() => buffer.loadInitialLogs()}
           onReset={handleResetFilters}
-          onDownload={isMobile ? () => setDownloadScope('search') : undefined}
+          onDownload={isMobile ? () => openDownloadDialog('search') : undefined}
           availableSources={facets.availableSourcesForSelectedApps}
           availableApps={facets.availableAppsForSelectedHosts}
           onApplySavedView={handleApplySavedView}
@@ -1201,7 +1215,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           onDeselectAll={selection.deselectAll}
           onDelete={() => setShowDeleteSelectedConfirm(true)}
           onAnalyze={handleLaunchAiAnalysis}
-          onDownload={() => setDownloadScope('selected')}
+          onDownload={() => openDownloadDialog('selected')}
         />
       )}
 
@@ -1348,14 +1362,14 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         </React.Suspense>
       )}
 
-      {downloadScope !== null && (
+      {downloadDialogMounted && (
         <React.Suspense fallback={null}>
           <DownloadLogsDialog
-            isOpen
+            isOpen={downloadScope !== null}
             onClose={() => setDownloadScope(null)}
             filters={filters}
             selectedIds={selectedIdList}
-            initialScope={downloadScope}
+            initialScope={downloadScope ?? 'search'}
           />
         </React.Suspense>
       )}

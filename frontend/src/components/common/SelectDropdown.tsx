@@ -282,6 +282,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         return;
     }
     if (!inSearch && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
       const letter = e.key.toLowerCase();
       for (let step = 1; step <= shown.length; step++) {
         const index = (activeIndex + step) % shown.length;

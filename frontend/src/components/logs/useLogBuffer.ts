@@ -405,6 +405,7 @@ export function useLogBuffer({
       if (reqId === fetchRequestIdRef.current) {
         console.error('Failed to load initial logs', err);
         setLoadError(err instanceof Error ? err.message : 'Failed to load logs');
+        setQueryFallbackReason(null);
       }
     } finally {
       if (reqId === fetchRequestIdRef.current) {

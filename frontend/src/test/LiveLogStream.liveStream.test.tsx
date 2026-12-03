@@ -855,6 +855,67 @@ describe('LiveLogStream loading, connection and selection', () => {
     }
   });
 
+  it('reopens the live stream after a brief hide during a bfcache pageshow catch-up', async () => {
+    const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
+    renderStream();
+    await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(0));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // Simulate pagehide closing the stream
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      const countAfterHide = MockEventSource.instances.length;
+
+      // bfcache pageshow starts a catch-up that hangs briefly
+      let resolveCatchUp!: (val: any) => void;
+      fetchSpy.mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveCatchUp = resolve;
+        }),
+      );
+      const pageshow = new Event('pageshow') as PageTransitionEvent;
+      Object.defineProperty(pageshow, 'persisted', { value: true });
+      act(() => {
+        window.dispatchEvent(pageshow);
+      });
+
+      // Tab hides briefly (< 30s) before the catch-up resolves
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      await act(async () => {
+        resolveCatchUp({
+          logs: [...sampleLogs],
+          total: sampleLogs.length,
+          limit: 500,
+          offset: 0,
+          total_capped: false,
+          query_fallback_reason: null,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Still closed while hidden
+      expect(MockEventSource.instances.length).toBe(countAfterHide);
+
+      // Returning visible before 30s must resume instead of staying wedged closed
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(MockEventSource.instances.length).toBe(countAfterHide + 1));
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
   it('resets the shift-click anchor after deleting a log from the detail modal', async () => {
     vi.spyOn(logsApi, 'deleteSingleLog').mockResolvedValue(undefined as any);
     renderStream();

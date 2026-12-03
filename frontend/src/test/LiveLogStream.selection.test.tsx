@@ -571,6 +571,27 @@ describe('Console drawer', () => {
     fireEvent.click(screen.getByText('Fresh row'));
     expect(await screen.findByText(/Log Record #950/i)).toBeInTheDocument();
   });
+
+  it('keeps DownloadLogsDialog options (Mask secrets) across close and reopen', async () => {
+    renderStream();
+    await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Download/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Download Logs/i });
+    const maskCheckbox = within(dialog).getByRole('checkbox', { name: /Mask secrets/i }) as HTMLInputElement;
+    expect(maskCheckbox.checked).toBe(false);
+    fireEvent.click(maskCheckbox);
+    expect(maskCheckbox.checked).toBe(true);
+
+    // Close and reopen: Mask secrets stays ticked
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: /Download Logs/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Download/i }));
+    const reopened = await screen.findByRole('dialog', { name: /Download Logs/i });
+    const maskCheckbox2 = within(reopened).getByRole('checkbox', { name: /Mask secrets/i }) as HTMLInputElement;
+    expect(maskCheckbox2.checked).toBe(true);
+  });
 });
 
 describe('Console selection, AI and drawer controls', () => {
