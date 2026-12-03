@@ -599,7 +599,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               <input
                 id={`${fieldId}-from`}
                 type="datetime-local"
-                value={toLocalDatetimeInputString(filters.from, timeZone)}
+                step={1}
+                value={toLocalDatetimeInputString(filters.from, timeZone, { includeSeconds: true })}
                 onChange={(e) =>
                   onFilterChange({
                     ...filters,
@@ -614,7 +615,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               <input
                 id={`${fieldId}-to`}
                 type="datetime-local"
-                value={toLocalDatetimeInputString(filters.to, timeZone)}
+                step={1}
+                value={toLocalDatetimeInputString(filters.to, timeZone, { includeSeconds: true })}
                 onChange={(e) =>
                   onFilterChange({
                     ...filters,
@@ -762,7 +764,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   <input
                     id={`${fieldId}-from-panel`}
                     type="datetime-local"
-                    value={toLocalDatetimeInputString(filters.from, timeZone)}
+                    step={1}
+                    value={toLocalDatetimeInputString(filters.from, timeZone, { includeSeconds: true })}
                     onChange={(e) =>
                       onFilterChange({
                         ...filters,
@@ -779,7 +782,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   <input
                     id={`${fieldId}-to-panel`}
                     type="datetime-local"
-                    value={toLocalDatetimeInputString(filters.to, timeZone)}
+                    step={1}
+                    value={toLocalDatetimeInputString(filters.to, timeZone, { includeSeconds: true })}
                     onChange={(e) =>
                       onFilterChange({
                         ...filters,

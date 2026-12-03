@@ -243,6 +243,16 @@ describe('toLocalDatetimeInputString', () => {
     const isoString = localDate.toISOString();
     expect(toLocalDatetimeInputString(isoString)).toBe('2026-01-05T04:08');
   });
+
+  it('includes seconds only when includeSeconds is true', () => {
+    expect(toLocalDatetimeInputString('2026-07-01T12:00:45Z', 'Europe/London')).toBe('2026-07-01T13:00');
+    expect(toLocalDatetimeInputString('2026-07-01T12:00:45Z', 'Europe/London', { includeSeconds: true })).toBe(
+      '2026-07-01T13:00:45',
+    );
+    expect(toLocalDatetimeInputString('2026-07-01T12:00:05Z', 'Europe/London', { includeSeconds: true })).toBe(
+      '2026-07-01T13:00:05',
+    );
+  });
 });
 
 describe('fromLocalDatetimeInputString', () => {
@@ -266,6 +276,13 @@ describe('fromLocalDatetimeInputString', () => {
     const isoString = fromLocalDatetimeInputString(localString);
     expect(isoString).toBeDefined();
     expect(toLocalDatetimeInputString(isoString)).toBe(localString);
+  });
+
+  it('reads YYYY-MM-DDTHH:mm:ss with seconds while still reading minute-only values', () => {
+    expect(fromLocalDatetimeInputString('2026-07-01T13:00:45', 'Europe/London')).toBe('2026-07-01T12:00:45.000Z');
+    expect(fromLocalDatetimeInputString('2026-07-01T13:00', 'Europe/London')).toBe('2026-07-01T12:00:00.000Z');
+    const localWithSec = new Date(2026, 8, 16, 6, 57, 23).toISOString();
+    expect(fromLocalDatetimeInputString('2026-09-16T06:57:23')).toBe(localWithSec);
   });
 });
 

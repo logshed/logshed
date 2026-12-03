@@ -238,34 +238,44 @@ export function isKnownTimeZone(timeZone?: string): timeZone is string {
 }
 
 /**
- * Formats a UTC ISO datetime string as 'YYYY-MM-DDTHH:mm' for the value of an
- * <input type="datetime-local" />, on the clock of the given time zone (browser time when none).
+ * Formats a UTC ISO datetime string as 'YYYY-MM-DDTHH:mm' (or 'YYYY-MM-DDTHH:mm:ss' when
+ * includeSeconds is true) for an <input type="datetime-local" />, on the clock of the given
+ * time zone (browser time when none).
  */
-export function toLocalDatetimeInputString(isoString?: string | null, timeZone?: string): string {
+export function toLocalDatetimeInputString(
+  isoString?: string | null,
+  timeZone?: string,
+  options?: { includeSeconds?: boolean },
+): string {
   if (!isoString) return '';
   const date = new Date(isoString);
   if (isNaN(date.getTime())) return '';
   const p = getDateParts(date, timeZone);
-  return `${dayKey(p)}T${p.hours}:${p.minutes}`;
+  return options?.includeSeconds
+    ? `${dayKey(p)}T${p.hours}:${p.minutes}:${p.seconds}`
+    : `${dayKey(p)}T${p.hours}:${p.minutes}`;
 }
 
 /**
- * Reads a 'YYYY-MM-DDTHH:mm' value from an <input type="datetime-local" /> as a time on the clock
- * of the given time zone (browser time when none) and returns it as a UTC ISO string.
+ * Reads a 'YYYY-MM-DDTHH:mm' or 'YYYY-MM-DDTHH:mm:ss' value from an <input type="datetime-local" />
+ * as a time on the clock of the given time zone (browser time when none) and returns a UTC ISO string.
  */
 export function fromLocalDatetimeInputString(localString?: string | null, timeZone?: string): string | undefined {
   if (!localString || !localString.trim()) return undefined;
   const [datePart, timePart] = localString.trim().split('T');
   if (!datePart || !timePart) return undefined;
   const [year, month, day] = datePart.split('-').map(Number);
-  const [hours, minutes] = timePart.split(':').map(Number);
-  if ([year, month, day, hours, minutes].some((n) => n === undefined || isNaN(n))) return undefined;
+  const timeParts = timePart.split(':').map(Number);
+  if (timeParts.length < 2 || timeParts.length > 3) return undefined;
+  const [hours, minutes, rawSeconds] = timeParts;
+  const seconds = rawSeconds ?? 0;
+  if ([year, month, day, hours, minutes, seconds].some((n) => n === undefined || isNaN(n))) return undefined;
   if (isKnownTimeZone(timeZone)) {
-    const wall = Date.UTC(year, month - 1, day, hours, minutes);
+    const wall = Date.UTC(year, month - 1, day, hours, minutes, seconds);
     if (isNaN(wall)) return undefined;
     return new Date(zoneWallClockToEpoch(wall, timeZone)).toISOString();
   }
-  const d = new Date(year, month - 1, day, hours, minutes);
+  const d = new Date(year, month - 1, day, hours, minutes, seconds);
   if (isNaN(d.getTime())) return undefined;
   return d.toISOString();
 }

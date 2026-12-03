@@ -950,4 +950,34 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     expect(within(helpDialog).getByText('Keyboard shortcuts')).toBeInTheDocument();
     expect(within(helpDialog).getByText('Focus the search box.')).toBeInTheDocument();
   });
+
+  it('shows and preserves seconds in the Console custom From and To fields', async () => {
+    const onFilterChange = vi.fn();
+    await renderSettled(
+      <LogSearchBar
+        filters={{
+          from: '2026-07-01T12:00:15.000Z',
+          to: '2026-07-01T12:00:30.000Z',
+        }}
+        timeZone="Europe/London"
+        onFilterChange={onFilterChange}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+    const fromInput = screen.getByLabelText('From:') as HTMLInputElement;
+    const toInput = screen.getByLabelText('To:') as HTMLInputElement;
+    expect(fromInput.step).toBe('1');
+    expect(toInput.step).toBe('1');
+    expect(fromInput.value).toBe('2026-07-01T13:00:15');
+    expect(toInput.value).toBe('2026-07-01T13:00:30');
+
+    fireEvent.change(toInput, { target: { value: '2026-07-01T13:00:45' } });
+    expect(onFilterChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: '2026-07-01T12:00:15.000Z',
+        to: '2026-07-01T12:00:45.000Z',
+      })
+    );
+  });
 });
