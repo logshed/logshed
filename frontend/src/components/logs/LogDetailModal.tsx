@@ -269,7 +269,7 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   // Match the Console rows: trim redundant leading level or timestamp prefixes here while the
   // Raw box directly below shows the unparsed record (including leading level words search matched)
   const cleanedPayload = cleanLogMessageForDisplay(log?.message || '');
-  const jsonMessage = useMemo(() => parseJsonMessage(log?.message), [log?.message]);
+  const jsonMessage = useMemo(() => parseJsonMessage(cleanedPayload), [cleanedPayload]);
   const showTree = jsonMessage !== null && messageView === 'tree';
 
   if (!log) return null;

@@ -230,4 +230,20 @@ describe('Log drawer with a JSON message', () => {
     fireEvent.click(screen.getByRole('button', { name: /Copy Message/ }));
     await waitFor(() => expect(copy).toHaveBeenCalledWith(jsonLog.message));
   });
+
+  it('cleans the prefix before parsing trailing JSON metadata (e.g. Overseerr Plex Scan)', () => {
+    const overseerrLog: LogEntry = {
+      ...jsonLog,
+      id: 10,
+      app_name: 'overseerr',
+      message: '2026-12-03T11:10:00.081Z [info][Plex Scan]: Beginning to process recently added for library: TV {"lastScan":1796295900090}',
+      raw: '2026-12-03T11:10:00.081Z [info][Plex Scan]: Beginning to process recently added for library: TV {"lastScan":1796295900090}',
+    };
+    render(<LogDetailModal log={overseerrLog} isOpen onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
+    const tree = screen.getByRole('list', { name: 'Message as JSON' });
+    expect(within(tree).getByText('1796295900090')).toBeInTheDocument();
+    expect(tree.parentElement?.firstElementChild).toHaveTextContent(
+      '[Plex Scan]: Beginning to process recently added for library: TV'
+    );
+  });
 });

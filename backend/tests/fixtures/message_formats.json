@@ -92,6 +92,18 @@
       "display": "[27] checkpoint starting: time"
     },
     {
+      "name": "Python thread-id logger (Bazarr)",
+      "line": "2026-12-03 11:13:48,422 - root                             (150e17048b30) :  INFO (upgrade:39) - BAZARR Finished searching for Subtitles to upgrade. Check History for more information.",
+      "stored": "BAZARR Finished searching for Subtitles to upgrade. Check History for more information.",
+      "display": "BAZARR Finished searching for Subtitles to upgrade. Check History for more information."
+    },
+    {
+      "name": "Python dash-separated logger",
+      "line": "2026-12-03 11:13:48,422 - apscheduler.scheduler - WARNING - Execution of job missed",
+      "stored": "Execution of job missed",
+      "display": "Execution of job missed"
+    },
+    {
       "name": "ISO timestamp before uppercase HTTP verb",
       "line": "2026-12-02 13:15:54 POST /api/v1/login 200",
       "stored": "POST /api/v1/login 200",

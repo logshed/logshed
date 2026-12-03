@@ -3,8 +3,8 @@ import { stripAnsi } from './formatters.ts';
 /** Messages longer than this are not parsed: the drawer shows them as text. */
 export const JSON_MESSAGE_MAX_LENGTH = 256 * 1024;
 
-/** Most characters before the opening brace, for a level, a timestamp or a logger name. */
-export const JSON_PREFIX_MAX_LENGTH = 80;
+/** Most characters before the opening brace, for a level, a logger tag or a short message prefix. */
+export const JSON_PREFIX_MAX_LENGTH = 160;
 
 /**
  * A number whose written form JavaScript would change (a 20-digit id rounded, `1.50` shown as

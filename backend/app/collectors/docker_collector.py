@@ -431,6 +431,15 @@ _UNBRACKETED_LEADING_TS_RE = re.compile(r"^" + _TS_BODY + r"(?:[ \t]+|(?=\[))")
 _BSD_MONTH_PREFIXES = frozenset(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 )
+# Python logging formats emitted after a leading timestamp:
+# - Bazarr / thread-id format: "- root (150e17048b30) :  INFO (upgrade:39) - <msg>"
+# - Standard dash-separated Python logging: "- my.logger - INFO - <msg>"
+_PYTHON_THREAD_LOG_RE = re.compile(
+    r"^-[ \t]+[A-Za-z0-9_.-]+[ \t]+\([A-Za-z0-9_.-]+\)[ \t]*:[ \t]*([A-Za-z]+)(?:[ \t]+\([^)]+\))?[ \t]+-[ \t]+"
+)
+_PYTHON_DASH_LOG_RE = re.compile(
+    r"^-[ \t]+[A-Za-z0-9_.-]+[ \t]+-[ \t]+([A-Za-z]+)[ \t]+-[ \t]+"
+)
 
 
 def _parse_docker_message_content(message: str, default_severity: int) -> tuple[str, int]:
@@ -486,6 +495,15 @@ def _parse_docker_message_content(message: str, default_severity: int) -> tuple[
     if m_ts:
         remainder = text[m_ts.end():]
         if remainder.strip():
+            # Python logging headers after the timestamp carry logger, optional thread/caller
+            # and explicit severity (e.g. Bazarr "- root (tid) :  INFO (mod:39) - <msg>")
+            if remainder[0] == "-":
+                m_py = _PYTHON_THREAD_LOG_RE.match(remainder) or _PYTHON_DASH_LOG_RE.match(remainder)
+                if m_py:
+                    lvl = m_py.group(1).lower()
+                    body = remainder[m_py.end():]
+                    if lvl in SEVERITY_NAME_MAP and body.strip():
+                        return body, SEVERITY_NAME_MAP[lvl]
             return remainder, default_severity
 
     return message, default_severity

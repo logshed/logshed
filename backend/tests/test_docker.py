@@ -739,6 +739,32 @@ class TestDockerTimestampAndAccurateResume:
         assert sev == 6
 
     @pytest.mark.parametrize(
+        ("level_word", "expected_sev"),
+        [("DEBUG", 7), ("INFO", 6), ("WARNING", 4), ("ERROR", 3), ("CRITICAL", 2)],
+    )
+    def test_parse_docker_message_content_bazarr_python_logging(self, level_word, expected_sev):
+        """Bazarr/Python thread-id lines extract the body and explicit severity while keeping raw intact."""
+        line = (
+            f"2026-12-03 11:13:48,422 - root                             (150e17048b30) :  "
+            f"{level_word} (upgrade:39) - BAZARR Finished searching for Subtitles to upgrade."
+        )
+        msg, sev = _parse_docker_message_content(line, 6)
+        assert msg == "BAZARR Finished searching for Subtitles to upgrade."
+        assert sev == expected_sev
+
+    def test_parse_docker_message_content_python_dash_logging(self):
+        """Standard dash-separated Python logging extracts the body and explicit severity."""
+        line = "2026-12-03 11:13:48,422 - apscheduler.scheduler - ERROR - Job failed to start"
+        msg, sev = _parse_docker_message_content(line, 6)
+        assert msg == "Job failed to start"
+        assert sev == 3
+        # Non-level word in the same shape is not stripped
+        other = "2026-12-03 11:13:48,422 - worker - SYNC - Finished"
+        msg2, sev2 = _parse_docker_message_content(other, 6)
+        assert msg2 == "- worker - SYNC - Finished"
+        assert sev2 == 6
+
+    @pytest.mark.parametrize(
         ("line", "expected"),
         [
             # Bracketed ISO / UTC / comma-millis / space-offset / slash dates

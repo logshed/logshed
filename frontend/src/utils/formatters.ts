@@ -73,6 +73,19 @@ const VALKEY_PREFIX_REGEX = /^\d+:[a-zA-Z]\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{
 
 const APP_PIPE_DATE_REGEX = /^\[[^\]]+\]\s*\|\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s*/;
 
+// Python logging prefixes after a timestamp (or on already-stored timestamp-stripped rows):
+// - Bazarr / thread-id format: "- root (150e17048b30) :  INFO (upgrade:39) - <msg>"
+// - Standard dash-separated Python logging: "- my.logger - INFO - <msg>"
+const PYTHON_THREAD_LOG_REGEX = new RegExp(
+  `^-[ \\t]+[A-Za-z0-9_.-]+[ \\t]+\\([A-Za-z0-9_.-]+\\)[ \\t]*:[ \\t]*(?:${LEVEL_WORDS})(?:[ \\t]+\\([^)]+\\))?[ \\t]+-[ \\t]+`,
+  'i'
+);
+
+const PYTHON_DASH_LOG_REGEX = new RegExp(
+  `^-[ \\t]+[A-Za-z0-9_.-]+[ \\t]+-[ \\t]+(?:${LEVEL_WORDS})[ \\t]+-[ \\t]+`,
+  'i'
+);
+
 const LOGFMT_MSG_REGEX = /^(?:time|ts)=["']?[^"'\s]+["']?\s+(?:.*?\b)?msg=(?:"([^"]*)"|'([^']*)'|(\S+))/;
 
 /**
@@ -102,6 +115,12 @@ export function cleanLogMessageForDisplay(text: string | null | undefined): stri
 
   // 4. Strip leading redundant timestamps (ISO, slash, DMY, BSD)
   clean = clean.replace(LEADING_TIMESTAMP_REGEX, '');
+
+  // 4b. Strip Python / Bazarr logger header ("- root (tid) :  INFO (mod:39) - " or "- logger - INFO - ")
+  if (clean.startsWith('-')) {
+    clean = clean.replace(PYTHON_THREAD_LOG_REGEX, '');
+    clean = clean.replace(PYTHON_DASH_LOG_REGEX, '');
+  }
 
   // 5. If preceded by a bracketed subsystem tag like [MONITOR] before the level, preserve the subsystem:
   clean = clean.replace(SUBSYSTEM_WITH_LEVEL_REGEX, '$1 ');

@@ -186,6 +186,23 @@ describe('cleanLogMessageForDisplay', () => {
     expect(cleanLogMessageForDisplay(input)).toBe(input);
   });
 
+  it('strips Bazarr and Python dash-separated logger headers with or without a leading timestamp', () => {
+    const expected = 'BAZARR Finished searching for Subtitles to upgrade. Check History for more information.';
+    expect(
+      cleanLogMessageForDisplay(
+        '2026-12-03 11:13:48,422 - root                             (150e17048b30) :  INFO (upgrade:39) - ' + expected
+      )
+    ).toBe(expected);
+    expect(
+      cleanLogMessageForDisplay(
+        '- root                             (150e17048b30) :  INFO (upgrade:39) - ' + expected
+      )
+    ).toBe(expected);
+    expect(
+      cleanLogMessageForDisplay('- apscheduler.scheduler - WARNING - Execution of job missed')
+    ).toBe('Execution of job missed');
+  });
+
   it('does not eat uppercase words like POST or HOST or 4-digit signed codes after a timestamp', () => {
     expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 POST /api/v1/login 200')).toBe('POST /api/v1/login 200');
     expect(cleanLogMessageForDisplay('2026-12-02 13:15:54 HOST unreachable')).toBe('HOST unreachable');
