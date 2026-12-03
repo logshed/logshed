@@ -92,6 +92,8 @@ The model response is formatted in Markdown with three designated sections, pars
 2. **Root Cause Analysis (Explanation):** In-depth technical explanation of why the event or failure occurred based on the log evidence (`## Root Cause`).
 3. **Actionable Remediation (Suggestion):** Concrete, step-by-step shell commands, configuration adjustments, or diagnostic steps to resolve the issue (`## Actionable Remediation`).
 
+When a response contains none of those three headings, the whole answer goes into the Summary card with a note naming the three headings and explaining that keeping them in the system instructions produces the three cards. Both Settings > Application (AI System Instructions) and the AI dialog's Full LLM Prompt view display the same heading note.
+
 ---
 
 ## 4. Reasoning Effort and Request Settings

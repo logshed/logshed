@@ -70,6 +70,10 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
+    expect(screen.getByText('## Summary')).toBeInTheDocument();
+    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
+    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
     expect((sysTextarea as HTMLTextAreaElement).value).toContain('expert systems engineer');
@@ -97,6 +101,10 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
+    expect(screen.getByText('## Summary')).toBeInTheDocument();
+    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
+    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
 
@@ -148,6 +156,10 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
+    expect(screen.getByText('## Summary')).toBeInTheDocument();
+    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
+    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
 
     // Custom prompt loaded -> Reset to Default button should be visible immediately
     const resetBtn = screen.getByRole('button', { name: /Reset to Default/i });
@@ -166,6 +178,10 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
+    expect(screen.getByText('## Summary')).toBeInTheDocument();
+    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
+    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
     const crlfPrompt = DEFAULT_SYSTEM_PROMPT.replace(/\n/g, '\r\n');

@@ -620,6 +620,15 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                 placeholder={promptViewMode === 'full' ? 'Full LLM prompt envelope...' : 'Redacted prompt...'}
                 className={`${controlClass({ mono: true })} leading-relaxed whitespace-pre-wrap resize-y overflow-y-hidden`}
               />
+              {promptViewMode === 'full' && (
+                <p className="text-[11px] text-fg-muted mt-1.5">
+                  The three diagnosis cards come from the{' '}
+                  <code className="font-mono text-fg-soft">## Summary</code>,{' '}
+                  <code className="font-mono text-fg-soft">## Root Cause</code> and{' '}
+                  <code className="font-mono text-fg-soft">## Actionable Remediation</code> headings. Without them,
+                  the answer is shown as one block.
+                </p>
+              )}
 
               {/* Log Redaction Notice */}
               <div className="mt-2 p-2.5 bg-warning-950/30 border border-warning-800/40 rounded-lg flex items-start gap-2 text-warning-200/90 text-[11px] leading-relaxed">

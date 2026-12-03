@@ -324,6 +324,13 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               <p className="text-[11px] text-fg-muted">
                 System instructions that establish the LLM's diagnostic persona, reasoning guidelines, and response structure.
               </p>
+              <p className="text-[11px] text-fg-muted mt-0.5">
+                The three diagnosis cards come from the{' '}
+                <code className="font-mono text-fg-soft">## Summary</code>,{' '}
+                <code className="font-mono text-fg-soft">## Root Cause</code> and{' '}
+                <code className="font-mono text-fg-soft">## Actionable Remediation</code> headings. Without them, the
+                answer is shown as one block.
+              </p>
             </div>
             {isAiSystemPromptModified && (
               <button

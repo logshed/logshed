@@ -267,14 +267,16 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
 
     const promptTextarea = await screen.findByPlaceholderText('Redacted prompt...');
     expect((promptTextarea as HTMLTextAreaElement).value).not.toContain('=== SYSTEM INSTRUCTIONS ===');
+    expect(screen.queryByText(/The three diagnosis cards come from/i)).toBeNull();
 
     // Click "Full LLM Prompt" toggle button
     const fullPromptBtn = screen.getByRole('button', { name: 'Full LLM Prompt' });
     fireEvent.click(fullPromptBtn);
 
-    // Textarea now shows full envelope
+    // Textarea now shows full envelope and heading hint
     expect((promptTextarea as HTMLTextAreaElement).value).toContain('=== SYSTEM INSTRUCTIONS ===');
     expect((promptTextarea as HTMLTextAreaElement).value).toContain('=== USER ANALYSIS PROMPT ===');
+    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
 
     // Copying now copies the full envelope
     const copyBtn = screen.getByRole('button', { name: /Copy Prompt/i });

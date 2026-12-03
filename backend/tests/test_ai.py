@@ -227,7 +227,11 @@ Multiple transaction queries deadlock on shared index.
         unstructured = "This is a simple single-paragraph diagnosis of an outage."
         summary, root_cause, remediation = ai_engine.parse_structured_ai_response(unstructured)
         assert unstructured in summary
-        assert "Structured markdown sections were not returned by the model." in summary
+        assert "## Summary" in summary
+        assert "## Root Cause" in summary
+        assert "## Actionable Remediation" in summary
+        assert "shown as one block" in summary
+        assert "keep those headings in your system instructions" in summary
         assert root_cause == ""
         assert remediation == ""
 
