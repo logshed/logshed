@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { IncidentHistoryDetail } from '../components/alerts/IncidentHistoryDetail.tsx';
 import { AlertHistoryItem } from '../types.ts';
 import { parseFiltersFromUrl } from '../utils/filters.ts';
+import * as alertsApi from '../api/alerts.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { buildFullEnvelope } from '../utils/aiPrompt.ts';
@@ -291,5 +292,108 @@ describe('IncidentHistoryDetail grouped threshold firing', () => {
     expect(consoleLink.getAttribute('href')).toContain('app=nginx');
     expect(consoleLink.getAttribute('href')).not.toContain('source=');
     expect(screen.queryByRole('link', { name: 'Same app only' })).toBeNull();
+  });
+});
+
+describe('IncidentHistoryDetail Retry analysis', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const failedAlert = makeAlertHistoryItem({
+    id: 42,
+    rule_id: 7,
+    rule_name: 'DB Errors',
+    trigger_count: 4,
+    sample_log: 'ERROR connection refused',
+    incident_summary: 'AI analysis failed: 503 provider overloaded',
+    ai_enrichment: true,
+    ai_model: null,
+    ai_audit_id: null,
+    triggered_at: '2026-12-03T12:00:00Z',
+  });
+
+  it('shows Retry analysis only on failed AI rule alerts', () => {
+    const { rerender } = render(<IncidentHistoryDetail item={failedAlert} aiEnabled={true} />);
+    expect(screen.getByRole('button', { name: 'Retry analysis' })).toBeEnabled();
+
+    // Succeeded AI alert: no button
+    rerender(
+      <IncidentHistoryDetail
+        item={{ ...failedAlert, incident_summary: 'Database restarted.', ai_audit_id: 99 }}
+        aiEnabled={true}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
+
+    // Non-AI alert: no button
+    rerender(
+      <IncidentHistoryDetail
+        item={{ ...failedAlert, ai_enrichment: false, incident_summary: 'Alert triggered with 4 matching event(s).' }}
+        aiEnabled={true}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
+
+    // On-demand entry: no button
+    rerender(
+      <IncidentHistoryDetail
+        item={{ ...failedAlert, rule_id: null, rule_name: 'On-Demand Analysis' }}
+        aiEnabled={true}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
+  });
+
+  it('disables Retry analysis with a note when AI is disabled in Settings', () => {
+    render(<IncidentHistoryDetail item={failedAlert} aiEnabled={false} />);
+    expect(screen.getByRole('button', { name: 'Retry analysis' })).toBeDisabled();
+    expect(screen.getByText(/AI features are disabled in Settings/i)).toBeInTheDocument();
+  });
+
+  it('calls retryAlertHistoryAi, updates the item, and shows partial-log note when fewer logs were found', async () => {
+    const updatedItem = {
+      ...failedAlert,
+      incident_summary: 'Recovered diagnosis.',
+      ai_model: 'gpt-4o-mini',
+      ai_audit_id: 101,
+    };
+    vi.spyOn(alertsApi, 'retryAlertHistoryAi').mockResolvedValue({
+      item: updatedItem,
+      logs_found: 2,
+      logs_expected: 4,
+    });
+    const onItemUpdated = vi.fn();
+
+    const { rerender } = render(
+      <IncidentHistoryDetail item={failedAlert} aiEnabled={true} onItemUpdated={onItemUpdated} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() => expect(onItemUpdated).toHaveBeenCalledWith(updatedItem));
+    rerender(<IncidentHistoryDetail item={updatedItem} aiEnabled={true} onItemUpdated={onItemUpdated} />);
+
+    expect(screen.getByText(/Found 2 of 4 triggering logs in storage/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
+  });
+
+  it('shows an error alert and refreshes the item when retry fails', async () => {
+    const refreshedItem = {
+      ...failedAlert,
+      incident_summary: 'AI analysis failed: Request timed out',
+    };
+    vi.spyOn(alertsApi, 'retryAlertHistoryAi').mockRejectedValue(new Error('AI analysis retry failed: Request timed out'));
+    vi.spyOn(alertsApi, 'fetchAlertHistoryItem').mockResolvedValue(refreshedItem);
+    const onItemUpdated = vi.fn();
+
+    render(<IncidentHistoryDetail item={failedAlert} aiEnabled={true} onItemUpdated={onItemUpdated} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('AI analysis retry failed: Request timed out')
+    );
+    expect(onItemUpdated).toHaveBeenCalledWith(refreshedItem);
   });
 });

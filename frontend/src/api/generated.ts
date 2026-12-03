@@ -169,6 +169,13 @@ export interface AlertHistoryListResponse {
   offset: number;
 }
 
+/** Result of retrying a failed AI analysis on an alert history record. */
+export interface AlertHistoryRetryResponse {
+  item: AlertHistoryItem;
+  logs_found: number;
+  logs_expected: number;
+}
+
 /** Payload for installing a security preset. */
 export interface AlertPresetInstallRequest {
   /** Target notification channel ID */

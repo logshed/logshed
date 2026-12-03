@@ -1373,6 +1373,13 @@ class AlertHistoryListResponse(BaseModel):
     offset: int
 
 
+class AlertHistoryRetryResponse(BaseModel):
+    """Result of retrying a failed AI analysis on an alert history record."""
+    item: AlertHistoryItem
+    logs_found: int
+    logs_expected: int
+
+
 MaintenanceLogHandling = Literal["silence_alerts", "drop_errors"]
 
 

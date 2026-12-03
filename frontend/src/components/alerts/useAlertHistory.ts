@@ -72,6 +72,12 @@ export function useAlertHistory({
     removeIncidentIdFromUrl();
   };
 
+  /** Replaces one record in the list and in the open detail modal (e.g. after retrying a failed AI analysis). */
+  const replaceHistoryItem = useCallback((updated: AlertHistoryItem) => {
+    setHistoryItems((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+    setSelectedHistoryItem((prev) => (prev && prev.id === updated.id ? updated : prev));
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     try {
       const data = await fetchAlertHistory(historyLimit, historyOffset);
@@ -150,6 +156,7 @@ export function useAlertHistory({
     selectedHistoryItem,
     setSelectedHistoryItem,
     closeHistoryItem,
+    replaceHistoryItem,
     historyItemToDelete,
     setHistoryItemToDelete,
     isClearHistoryModalOpen,

@@ -10,7 +10,7 @@ import datetime
 import logging
 import sqlite3
 from typing import Any, Optional
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 
 from app.api.deps import get_current_user, run_db_query
 from app.api.rule_transfer import (
@@ -25,6 +25,7 @@ from app.api.rule_transfer import (
 from app.models import (
     AlertHistoryItem,
     AlertHistoryListResponse,
+    AlertHistoryRetryResponse,
     AlertPresetInstallRequest,
     AlertPresetResponse,
     AlertRuleCreate,
@@ -1119,6 +1120,24 @@ async def get_alert_history_item(
             detail=f"Alert history record {history_id} not found.",
         )
     return item
+
+
+@router.post("/history/{history_id}/retry-ai", response_model=AlertHistoryRetryResponse)
+async def retry_alert_history_ai(
+    history_id: int,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> AlertHistoryRetryResponse:
+    """Retry a failed AI analysis for an alert history entry, updating the entry in place."""
+    from app.api.ai import _ai_failure, _check_ai_rate_limit
+
+    _check_ai_rate_limit(request, user)
+    try:
+        return await alert_history.retry_alert_history_ai(history_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _ai_failure(exc, "AI analysis retry")
 
 
 @router.delete("/history/{history_id}", response_model=MessageResponse)

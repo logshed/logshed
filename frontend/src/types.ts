@@ -189,6 +189,8 @@ export type AlertHistoryItem = G.AlertHistoryItem;
 
 export type AlertHistoryResponse = G.AlertHistoryListResponse;
 
+export type AlertHistoryRetryResponse = G.AlertHistoryRetryResponse;
+
 export type MaintenanceLogHandling = 'silence_alerts' | 'drop_errors';
 
 export type MaintenanceSchedule = Narrow<G.MaintenanceSchedule, { recurrence: 'daily' | 'weekly' | 'monthly'; log_handling: MaintenanceLogHandling }>;

@@ -3,12 +3,29 @@ Alert history records (alert firings, quiet-source notices and their recoveries,
 daily digests and on-demand analyses) for the web UI, REST v1 and MCP. REST and MCP pass each item through redact_alert_item.
 """
 
+import datetime
+import logging
 import sqlite3
-from typing import Optional
+import time
+from typing import Any, Optional
+
+from fastapi import HTTPException, status
 
 from app.api.deps import run_db_query
 from app.core.redactor import redact
-from app.models import AlertHistoryItem, AlertHistoryListResponse
+from app.core.utils import parse_iso_to_utc_datetime
+from app.models import AlertHistoryItem, AlertHistoryListResponse, AlertHistoryRetryResponse
+
+logger = logging.getLogger(__name__)
+
+# Same bounds as rule preview when scanning stored logs for an alert window
+RETRY_ROW_CAP = 200_000
+RETRY_TIME_CAP_SECONDS = 5.0
+RETRY_PAGE_SIZE = 2_000
+RETRY_WINDOW_SLACK_SECONDS = 10
+
+_FAILED_AI_PREFIXES = ("AI analysis failed:", "AI enrichment failed:")
+_retrying_ids: set[int] = set()
 
 HISTORY_SELECT = """
     SELECT h.id, h.rule_id, h.rule_name, h.channel_id, h.trigger_count,
@@ -135,3 +152,327 @@ def redact_alert_item(item: AlertHistoryItem) -> AlertHistoryItem:
         if getattr(item, name)
     }
     return item.model_copy(update=updates)
+
+
+def _is_on_demand_history(item: AlertHistoryItem) -> bool:
+    """True for an on-demand Console AI diagnosis record (mirrors IncidentHistoryDetail.tsx)."""
+    if item.rule_name == "Daily Digest" or item.rule_id is not None:
+        return False
+    return item.rule_name == "On-Demand Analysis" or bool(item.ai_audit_id and not item.sample_log)
+
+
+def is_failed_ai_history(item: AlertHistoryItem) -> bool:
+    """True for a rule-alert history entry whose AI enrichment failed."""
+    if item.event is not None or item.maintenance_session_id is not None:
+        return False
+    if item.rule_name == "Daily Digest" or _is_on_demand_history(item):
+        return False
+    if not item.ai_enrichment:
+        return False
+    summary = (item.incident_summary or "").strip()
+    return not summary or summary.startswith(_FAILED_AI_PREFIXES)
+
+
+def _load_rule_for_retry(conn: sqlite3.Connection, rule_id: int) -> Optional[Any]:
+    """Load an alert rule by id as a CompiledAlertRule enabled for matching even if disabled since."""
+    from app.services.alert_evaluator import CompiledAlertRule
+
+    row = conn.execute(
+        """
+        SELECT id, name, rule_type, channel_id, filter_app, filter_severity,
+               match_pattern, threshold_count, window_seconds, cooldown_seconds,
+               ai_enrichment, is_enabled, trigger_count, last_triggered_at, suppress_until,
+               display_order, filter_host, is_regex, notify_recovery, group_by
+        FROM alert_rules
+        WHERE id = ?
+        """,
+        (rule_id,),
+    ).fetchone()
+    if not row:
+        return None
+    return CompiledAlertRule(
+        id=row[0],
+        name=row[1],
+        rule_type=row[2],
+        channel_id=row[3],
+        filter_app=row[4],
+        filter_severity=row[5],
+        match_pattern=row[6],
+        threshold_count=row[7],
+        window_seconds=row[8],
+        cooldown_seconds=row[9],
+        ai_enrichment=bool(row[10]),
+        # Enabled for matching so a past firing of a now-disabled rule can still be retried
+        is_enabled=True,
+        trigger_count=row[12] or 0,
+        last_triggered_at=row[13],
+        suppress_until=row[14],
+        display_order=row[15],
+        filter_host=row[16],
+        is_regex=row[17],
+        notify_recovery=bool(row[18]),
+        group_by=row[19],
+    )
+
+
+def _matches_trigger_scope(
+    entry: dict[str, Any],
+    trigger_host: Optional[str],
+    trigger_app: Optional[str],
+) -> bool:
+    """For grouped threshold firings, keep only logs belonging to the bucket that triggered."""
+    if trigger_host:
+        entry_host = str(entry.get("source_alias") or entry.get("source_ip") or "").strip().lower()
+        if entry_host != trigger_host.strip().lower():
+            return False
+    if trigger_app:
+        entry_app = str(entry.get("app_name") or "").strip().lower()
+        if entry_app != trigger_app.strip().lower():
+            return False
+    return True
+
+
+def rebuild_alert_logs(
+    conn: sqlite3.Connection,
+    rule: Any,
+    triggered_at: str,
+    *,
+    trigger_host: Optional[str] = None,
+    trigger_app: Optional[str] = None,
+    row_cap: int = RETRY_ROW_CAP,
+    time_cap: float = RETRY_TIME_CAP_SECONDS,
+) -> tuple[list[dict[str, Any]], int]:
+    """
+    Rebuild the matching logs of an alert firing from the log store around triggered_at.
+    Returns (chronological list of up to FULL_ENTRIES_KEPT newest matches, total matches found).
+    """
+    from app.services import log_store
+    from app.services.alert_evaluator import FULL_ENTRIES_KEPT
+    from app.services.log_query import LogFilter, to_utc_bound
+    from app.services.rule_preview import is_alert_exempt
+
+    triggered_dt = parse_iso_to_utc_datetime(triggered_at)
+    if triggered_dt is None:
+        return [], 0
+
+    window_s = max(1, int(rule.window_seconds or 60))
+    from_ts = to_utc_bound(
+        (triggered_dt - datetime.timedelta(seconds=window_s + RETRY_WINDOW_SLACK_SECONDS)).isoformat()
+    )
+    to_ts = to_utc_bound(
+        (triggered_dt + datetime.timedelta(seconds=RETRY_WINDOW_SLACK_SECONDS)).isoformat()
+    )
+    log_filter = LogFilter(severity_max=rule.filter_severity, from_ts=from_ts, to_ts=to_ts)
+
+    newest_matches: list[dict[str, Any]] = []
+    found_count = 0
+    checked = 0
+    deadline = time.monotonic() + time_cap
+
+    for page in log_store.walk_newest(conn, log_filter, RETRY_PAGE_SIZE):
+        for row in page:
+            if checked >= row_cap or time.monotonic() >= deadline:
+                newest_matches.reverse()
+                return newest_matches, found_count
+            entry = dict(row)
+            if is_alert_exempt(entry):
+                continue
+            checked += 1
+            if not rule.matches(entry):
+                continue
+            if not _matches_trigger_scope(entry, trigger_host, trigger_app):
+                continue
+            found_count += 1
+            if len(newest_matches) < FULL_ENTRIES_KEPT:
+                newest_matches.append(entry)
+
+    newest_matches.reverse()
+    return newest_matches, found_count
+
+
+async def retry_alert_history_ai(history_id: int) -> AlertHistoryRetryResponse:
+    """
+    Rebuild the triggering logs for a failed AI alert history entry, run the configured AI model,
+    and update the history entry in place with the diagnosis (or the latest failure note).
+    """
+    if history_id in _retrying_ids:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An AI analysis retry for this incident is already in progress.",
+        )
+
+    _retrying_ids.add(history_id)
+    try:
+        item = await get_alert_history_item(history_id)
+        if item is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Alert history record {history_id} not found.",
+            )
+        if not is_failed_ai_history(item):
+            detail = (
+                "This alert already has an AI analysis."
+                if item.ai_enrichment and item.rule_id is not None and item.event is None
+                else "Only failed AI alert analyses can be retried."
+            )
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+        from app.services.ai_engine import execute_ai_analysis
+        from app.services.ai_service import read_ai_settings, resolve_ai_provider_settings, save_diagnosis_audit
+        from app.services.alert_evaluator import AlertEvaluator
+        from app.services.alert_incident import (
+            ai_incident_summary,
+            build_alert_prompt,
+            collect_alert_facts,
+            short_error_note,
+        )
+
+        ai_settings, _ = await run_db_query(read_ai_settings)
+        provider_settings = resolve_ai_provider_settings(ai_settings)
+        if not provider_settings["ai_enabled"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="AI provider is disabled in settings. Enable AI in Settings to retry this analysis.",
+            )
+
+        if item.rule_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The alert rule that fired this incident no longer exists, so its logs cannot be rebuilt.",
+            )
+
+        def _load_and_rebuild(conn: sqlite3.Connection):
+            rule = _load_rule_for_retry(conn, item.rule_id)  # type: ignore[arg-type]
+            if rule is None:
+                return None, [], 0
+            if rule.rule_type == "silence":
+                return rule, [], 0
+            matched, count = rebuild_alert_logs(
+                conn,
+                rule,
+                item.triggered_at,
+                trigger_host=item.trigger_host,
+                trigger_app=item.trigger_app,
+            )
+            return rule, matched, count
+
+        rule, matched_logs, found_count = await run_db_query(_load_and_rebuild)
+        if rule is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The alert rule that fired this incident no longer exists, so its logs cannot be rebuilt.",
+            )
+        if rule.rule_type == "silence":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Quiet-source alerts do not use AI analysis.",
+            )
+        if found_count == 0 or not matched_logs:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No matching logs from this alert remain in storage (they may have been removed by retention).",
+            )
+
+        facts = collect_alert_facts(
+            rule,
+            matched_logs,
+            trigger_host=item.trigger_host,
+            trigger_app=item.trigger_app,
+        )
+        facts.log_count = found_count
+        facts.measured_rate = round(found_count / max(1.0, float(rule.window_seconds)), 1)
+
+        redacted_text, timeline = await AlertEvaluator._redacted_prompt_logs(matched_logs)
+        prompt = build_alert_prompt(rule, facts, redacted_text, timeline)
+        system_prompt = (ai_settings.get("ai_system_prompt") or "").strip() or None
+
+        try:
+            ai_result = await execute_ai_analysis(
+                provider=provider_settings["provider"],
+                model=provider_settings["model"],
+                api_key=provider_settings["api_key"],
+                base_url=provider_settings["base_url"],
+                source_alias=facts.host or matched_logs[0].get("source_alias") or "alert",
+                app_name=facts.app or matched_logs[0].get("app_name") or "alert",
+                redacted_logs=redacted_text,
+                log_count=facts.log_count,
+                prompt_override=prompt,
+                system_prompt=system_prompt,
+                timeout=provider_settings["ai_timeout"],
+            )
+        except Exception as ai_err:
+            error_note = str(redact(short_error_note(ai_err)))
+            failed_summary = f"AI analysis failed: {error_note}"
+
+            def _store_failure(conn: sqlite3.Connection) -> None:
+                conn.execute(
+                    "UPDATE alert_history SET incident_summary = ? WHERE id = ?",
+                    (failed_summary, history_id),
+                )
+                conn.commit()
+
+            try:
+                await run_db_query(_store_failure)
+            except Exception as db_err:
+                logger.warning(f"Failed to update failed retry note for history {history_id}: {db_err}")
+            raise
+
+        summary_text = ai_incident_summary(ai_result)
+        first = matched_logs[0]
+        audit_id = await save_diagnosis_audit(
+            source_alias=facts.host or first.get("source_alias") or first.get("source_ip") or "alert",
+            app_name=facts.app or first.get("app_name") or "alert",
+            log_count=facts.log_count,
+            user_context=f"Alert Rule: {rule.name}",
+            actual_model=ai_result.model_used,
+            prompt_sent=ai_result.prompt_sent or prompt,
+            raw_response=summary_text or ai_result.raw_response,
+            tokens_in=ai_result.tokens_in or 0,
+            tokens_out=ai_result.tokens_out or 0,
+            tokens_thoughts=ai_result.tokens_thoughts or 0,
+            tokens_used=ai_result.tokens_used or 0,
+            system_prompt=system_prompt,
+            trigger_source="alert",
+        )
+
+        def _update_history(conn: sqlite3.Connection) -> bool:
+            cur = conn.cursor()
+            row = cur.execute("SELECT ai_audit_id FROM alert_history WHERE id = ?", (history_id,)).fetchone()
+            if not row:
+                cur.execute("DELETE FROM ai_audit_log WHERE id = ?", (audit_id,))
+                conn.commit()
+                return False
+            old_audit_id = row[0]
+            cur.execute(
+                """
+                UPDATE alert_history
+                SET incident_summary = ?, ai_model = ?, ai_audit_id = ?
+                WHERE id = ?
+                """,
+                (summary_text, ai_result.model_used, audit_id, history_id),
+            )
+            if old_audit_id and old_audit_id != audit_id:
+                cur.execute("DELETE FROM ai_audit_log WHERE id = ?", (old_audit_id,))
+            conn.commit()
+            return True
+
+        updated_ok = await run_db_query(_update_history)
+        if not updated_ok:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Alert history record {history_id} not found.",
+            )
+
+        updated_item = await get_alert_history_item(history_id)
+        if updated_item is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Alert history record {history_id} not found.",
+            )
+        return AlertHistoryRetryResponse(
+            item=updated_item,
+            logs_found=found_count,
+            logs_expected=item.trigger_count,
+        )
+    finally:
+        _retrying_ids.discard(history_id)

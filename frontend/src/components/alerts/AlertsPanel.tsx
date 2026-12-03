@@ -101,6 +101,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   const [availableApps, setAvailableApps] = useState<string[]>([]);
   const [availableHosts, setAvailableHosts] = useState<string[]>([]);
   const [selfReportedHosts, setSelfReportedHosts] = useState<Record<string, string[]>>({});
+  const [aiEnabled, setAiEnabled] = useState<boolean>(true);
   const [isAiConfigured, setIsAiConfigured] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
@@ -219,6 +220,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         if (settingsData.app_url) {
           setAppUrl(settingsData.app_url);
         }
+        setAiEnabled(Boolean(settingsData.ai_enabled));
         setIsAiConfigured(
           Boolean(
             settingsData.ai_enabled &&
@@ -601,6 +603,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
             item={selectedHistoryItem}
             channelName={selectedHistoryItem.channel_id ? getChannelName(selectedHistoryItem.channel_id) : undefined}
             ruleWindowSeconds={rules.find((r) => r.id === selectedHistoryItem.rule_id)?.window_seconds}
+            aiEnabled={aiEnabled}
+            onItemUpdated={history.replaceHistoryItem}
           />
         </Modal>
       )}

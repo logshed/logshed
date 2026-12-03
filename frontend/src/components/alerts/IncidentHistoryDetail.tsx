@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Brain,
@@ -14,8 +14,11 @@ import {
   Radio,
   Hourglass,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { AlertHistoryItem } from '../../types.ts';
+import { fetchAlertHistoryItem, retryAlertHistoryAi } from '../../api/alerts.ts';
+import { Button } from '../common/Button.tsx';
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { useServerTimezone } from '../../utils/hooks.ts';
 import { IncidentStatusBadge } from './IncidentStatusBadge.tsx';
@@ -72,18 +75,43 @@ interface IncidentHistoryDetailProps {
   channelName?: string;
   /** Window of the rule that fired, when that rule is loaded; widens the Console range for long windows. */
   ruleWindowSeconds?: number | null;
+  /** Whether AI features are switched on in Settings (Retry analysis stays off when AI is off). */
+  aiEnabled?: boolean;
+  /** Called with the updated history record after a retry finishes (or updates its failure note). */
+  onItemUpdated?: (item: AlertHistoryItem) => void;
 }
 
 export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   item,
   channelName,
   ruleWindowSeconds,
+  aiEnabled = true,
+  onItemUpdated,
 }) => {
   const [showPromptDetails, setShowPromptDetails] = useState<boolean>(false);
   const [promptViewMode, setPromptViewMode] = useState<'analysis' | 'full'>('analysis');
   const [showFollowUp, setShowFollowUp] = useState<boolean>(false);
   const [followUpOpened, setFollowUpOpened] = useState<boolean>(false);
+  const [isRetrying, setIsRetrying] = useState<boolean>(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retryPartialNote, setRetryPartialNote] = useState<string | null>(null);
+  const activeItemIdRef = useRef<number>(item.id);
+  const mountedRef = useRef<boolean>(true);
   const serverTimezone = useServerTimezone();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeItemIdRef.current = item.id;
+    setIsRetrying(false);
+    setRetryError(null);
+    setRetryPartialNote(null);
+  }, [item.id]);
 
   const isDigest = item.rule_name === 'Daily Digest';
   const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
@@ -114,9 +142,44 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   // Rule alerts only: Daily Digest and On-Demand items have no rule window to open, and a
   // quiet-source rule's row has no triggering log (its window may be days long)
   const isRuleAlert = !isDigest && !isOnDemand && !item.event;
+  const canRetryAi = isFailed && isRuleAlert && item.rule_id !== null;
   const consoleUrl = isRuleAlert ? buildIncidentConsoleUrl(item, ruleWindowSeconds) : null;
   const sameAppConsoleUrl =
     consoleUrl && item.source_alias && item.app_name ? buildIncidentConsoleUrl(item, ruleWindowSeconds, true) : null;
+
+  const handleRetryAi = async () => {
+    if (!canRetryAi || !aiEnabled || isRetrying) return;
+    const targetId = item.id;
+    setIsRetrying(true);
+    setRetryError(null);
+    setRetryPartialNote(null);
+    try {
+      const res = await retryAlertHistoryAi(targetId);
+      if (!mountedRef.current || activeItemIdRef.current !== targetId) return;
+      if (res.logs_found < res.logs_expected) {
+        setRetryPartialNote(
+          `Found ${res.logs_found.toLocaleString()} of ${res.logs_expected.toLocaleString()} triggering logs in storage (older logs may have been removed by retention).`
+        );
+      }
+      onItemUpdated?.(res.item);
+    } catch (err: any) {
+      if (!mountedRef.current || activeItemIdRef.current !== targetId) return;
+      setRetryError(err?.message || 'Failed to retry AI analysis.');
+      // Refresh the record so any updated failure note written by the server shows right away
+      try {
+        const refreshed = await fetchAlertHistoryItem(targetId);
+        if (mountedRef.current && activeItemIdRef.current === targetId) {
+          onItemUpdated?.(refreshed);
+        }
+      } catch {
+        // Keep the error banner above; the record stays as it was
+      }
+    } finally {
+      if (mountedRef.current && activeItemIdRef.current === targetId) {
+        setIsRetrying(false);
+      }
+    }
+  };
 
   const toggleFollowUp = () => {
     setFollowUpOpened(true);
@@ -342,45 +405,89 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
         </div>
       )}
 
+      {/* Partial-log note after a successful retry when retention pruned some logs */}
+      {retryPartialNote && !isFailed && (
+        <div className="p-3 bg-info-950/30 border border-info-800/50 rounded-lg flex items-start gap-2 text-info-200 text-xs leading-relaxed">
+          <Info className="w-4 h-4 text-info-400 shrink-0 mt-0.5" />
+          <span>{retryPartialNote}</span>
+        </div>
+      )}
+
       {/* Rendered Full Diagnosis / Incident Summary Card */}
-      {item.incident_summary && (
+      {(item.incident_summary || canRetryAi) && (
         <div className="bg-canvas p-4 rounded-lg border border-line">
-          <h3
-            className={`text-[11px] font-semibold uppercase tracking-wider mb-2 flex items-center gap-1.5 ${
-              isFailed ? 'text-danger-400' : 'text-accent-400'
-            }`}
-          >
-            {isFailed ? (
-              <>
-                <AlertCircle className="w-3.5 h-3.5 text-danger-400" />
-                Failure Details
-              </>
-            ) : isDigest ? (
-              <>
-                <Calendar className="w-3.5 h-3.5 text-highlight-400" />
-                Daily Digest Rollup Report
-              </>
-            ) : item.event === 'silence' ? (
-              <>
-                <Hourglass className="w-3.5 h-3.5 text-warning-400" />
-                Sources Sending No Logs
-              </>
-            ) : item.event === 'recovery' ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-success-400" />
-                Sources Sending Logs Again
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-3.5 h-3.5 text-accent-400" />
-                AI Incident Diagnosis & Remediation
-              </>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3
+              className={`text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5 ${
+                isFailed ? 'text-danger-400' : 'text-accent-400'
+              }`}
+            >
+              {isFailed ? (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5 text-danger-400" />
+                  Failure Details
+                </>
+              ) : isDigest ? (
+                <>
+                  <Calendar className="w-3.5 h-3.5 text-highlight-400" />
+                  Daily Digest Rollup Report
+                </>
+              ) : item.event === 'silence' ? (
+                <>
+                  <Hourglass className="w-3.5 h-3.5 text-warning-400" />
+                  Sources Sending No Logs
+                </>
+              ) : item.event === 'recovery' ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success-400" />
+                  Sources Sending Logs Again
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-accent-400" />
+                  AI Incident Diagnosis & Remediation
+                </>
+              )}
+            </h3>
+
+            {canRetryAi && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleRetryAi}
+                disabled={!aiEnabled || isRetrying}
+                icon={<RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />}
+              >
+                {isRetrying ? 'Retrying...' : 'Retry analysis'}
+              </Button>
             )}
-          </h3>
+          </div>
+
+          {canRetryAi && !aiEnabled && (
+            <p className="text-[11px] text-fg-muted mb-2">
+              AI features are disabled in Settings. Enable AI to retry this analysis.
+            </p>
+          )}
+
+          {isFailed && isRuleAlert && item.rule_id === null && (
+            <p className="text-[11px] text-fg-muted mb-2">
+              The alert rule was deleted, so this analysis cannot be retried.
+            </p>
+          )}
+
+          {retryError && (
+            <div
+              role="alert"
+              className="mb-2.5 p-2.5 bg-danger-950/60 border border-danger-800 rounded-sm flex items-start gap-2 text-xs text-danger-300"
+            >
+              <AlertCircle className="w-3.5 h-3.5 text-danger-400 shrink-0 mt-0.5" />
+              <span>{retryError}</span>
+            </div>
+          )}
 
           {isFailed ? (
             <div className="p-3 bg-danger-950/30 border border-danger-900/60 rounded-sm text-xs text-danger-300 leading-relaxed font-mono whitespace-pre-wrap">
-              {item.incident_summary}
+              {item.incident_summary || 'AI analysis failed.'}
             </div>
           ) : (
             <MarkdownRenderer content={displaySummary} />
