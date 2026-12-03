@@ -783,3 +783,58 @@ describe('AlertRuleModal grouped thresholds', () => {
     expect(screen.queryByRole('button', { name: /Count matches/i })).toBeNull();
   });
 });
+
+describe('AlertRuleModal threshold help and missing target warning', () => {
+  it('explains that Threshold Count fires at that count or more', () => {
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={null}
+        channels={mockChannels}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Fires when this many or more logs match within the window.')).toBeInTheDocument();
+  });
+
+  it('warns under Target Channel when no notification targets exist and links to Settings', () => {
+    const onClose = vi.fn();
+    const onNavigateToSettings = vi.fn();
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={null}
+        channels={[]}
+        availableApps={[]}
+        onClose={onClose}
+        onNavigateToSettings={onNavigateToSettings}
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('alert-rule-no-channels-warning')).toHaveTextContent(
+      /No notification targets yet: add one in Settings > Notifications/
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Settings > Notifications' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onNavigateToSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when All Enabled Channels is chosen and every target is disabled', () => {
+    const disabledOnly = mockChannels.map((ch) => ({ ...ch, is_enabled: false }));
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={{ ...mockRule, channel_id: null }}
+        channels={disabledOnly}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('alert-rule-no-enabled-channels-warning')).toHaveTextContent(
+      /All notification targets are disabled/
+    );
+  });
+});

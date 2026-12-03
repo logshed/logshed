@@ -482,6 +482,31 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               value={String(formChannelId ?? '')}
               onChange={(v) => setFormChannelId(v ? Number(v) : null)}
             />
+            {channels.length === 0 ? (
+              <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-channels-warning">
+                No notification targets yet: add one in{' '}
+                <button
+                  type="button"
+                  onClick={handleGoToSettings}
+                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
+                >
+                  Settings &gt; Notifications
+                </button>
+                .
+              </p>
+            ) : formChannelId === null && !channels.some((ch) => ch.is_enabled) ? (
+              <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-enabled-channels-warning">
+                All notification targets are disabled: enable one in{' '}
+                <button
+                  type="button"
+                  onClick={handleGoToSettings}
+                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
+                >
+                  Settings &gt; Notifications
+                </button>
+                .
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -594,7 +619,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   }
                   className={controlClass({ mono: true })}
                 />
-                <p className="text-[11px] text-fg-muted">Number of events to trigger alert.</p>
+                <p className="text-[11px] text-fg-muted">Fires when this many or more logs match within the window.</p>
               </div>
 
               <div className="space-y-1">
