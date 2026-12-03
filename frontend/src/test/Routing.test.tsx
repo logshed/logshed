@@ -266,4 +266,32 @@ describe('URL Routing and History API Synchronization', () => {
       expect(document.title).toBe('LogShed - DEMO');
     });
   });
+
+  describe('Skip to log list link', () => {
+    it('renders Skip to log list on the Console and moves focus to #console-log-list', async () => {
+      window.history.replaceState({}, '', '/');
+      render(<App />);
+      const skip = await screen.findByRole('link', { name: 'Skip to log list' });
+      expect(skip).toHaveAttribute('href', '#console-log-list');
+
+      // Simulate the target list element existing (LiveLogStream is mocked in Routing.test.tsx)
+      const target = document.createElement('div');
+      target.id = 'console-log-list';
+      target.tabIndex = 0;
+      document.body.appendChild(target);
+      try {
+        fireEvent.click(skip);
+        expect(document.activeElement).toBe(target);
+      } finally {
+        target.remove();
+      }
+    });
+
+    it('does not render Skip to log list on non-Console tabs', async () => {
+      window.history.replaceState({}, '', '/storage');
+      render(<App />);
+      await screen.findByRole('heading', { level: 1, name: 'Storage' });
+      expect(screen.queryByRole('link', { name: 'Skip to log list' })).toBeNull();
+    });
+  });
 });

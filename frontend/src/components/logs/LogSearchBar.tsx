@@ -16,6 +16,7 @@ import { hostFilterList, appFilterList, withHosts, withApps } from '../../utils/
 import { SavedViewsMenu, SaveViewModal } from './SavedViewsMenu.tsx';
 import { SavedViewsState, useSavedViews, findActiveView } from './useSavedViews.ts';
 import { Button, buttonClass } from '../common/Button.tsx';
+import { openDialogCount } from '../../utils/dialogStack.ts';
 
 // Time presets are stored as relative values (the backend resolves them at query time), so a saved
 // view or shared link keeps meaning "the last hour" instead of freezing the moment it was made.
@@ -46,6 +47,15 @@ export const SEARCH_SYNTAX_HELP: { example: string; text: string }[] = [
   { example: 'app:nginx', text: 'App or container name.' },
   { example: 'host:pve-node2', text: 'Host name (host alias).' },
   { example: 'msg:"disk full"', text: 'Message text only.' },
+];
+
+/** Keyboard shortcuts listed under search syntax in the help popover. */
+export const CONSOLE_SHORTCUTS_HELP: { keys: string; text: string }[] = [
+  { keys: '/', text: 'Focus the search box.' },
+  { keys: 'Up / Down', text: 'Move between log rows (Page Up/Down, Home, End).' },
+  { keys: 'Space', text: 'Select row (Shift+Space for a range).' },
+  { keys: 'Enter', text: 'Open the focused log.' },
+  { keys: 'Esc', text: 'Close an open dialog, drawer or selection.' },
 ];
 
 // 'since_midnight' is a relative preset too: the backend resolves it as 00:00 today in the server
@@ -197,6 +207,22 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const helpRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Press '/' outside form fields and dialogs to jump straight to the search box
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (openDialogCount() > 0) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   useEffect(() => {
     if (!isHelpOpen) return;
     const handleMouseDown = (event: MouseEvent) => {
@@ -306,6 +332,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           {/* FTS Search Input */}
           <div className="relative flex-1 min-w-0">
             <input
+              ref={searchInputRef}
               type="text"
               value={filters.query || ''}
               onChange={(e) => onFilterChange({ ...filters, query: e.target.value })}
@@ -339,7 +366,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   role="dialog"
                   aria-label="Search syntax"
                   tabIndex={-1}
-                  className="absolute inset-x-0 md:left-auto md:w-80 top-full mt-2 bg-surface border border-line rounded-md shadow-xl p-3 z-50 font-sans text-xs select-text focus:outline-hidden"
+                  className="absolute inset-x-0 md:left-auto md:w-80 top-full mt-2 max-h-[calc(100dvh-8rem)] overflow-y-auto bg-surface border border-line rounded-md shadow-xl p-3 z-50 font-sans text-xs select-text focus:outline-hidden"
                 >
                   <p className="font-semibold text-fg mb-2">Search syntax</p>
                   <ul className="space-y-1.5">
@@ -350,6 +377,17 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                       </li>
                     ))}
                   </ul>
+                  <div className="mt-2.5 pt-2.5 border-t border-line-subtle">
+                    <p className="font-semibold text-fg mb-1.5">Keyboard shortcuts</p>
+                    <ul className="space-y-1">
+                      {CONSOLE_SHORTCUTS_HELP.map((item) => (
+                        <li key={item.keys} className="flex items-baseline gap-2">
+                          <kbd className="font-mono text-[11px] text-accent-300 shrink-0">{item.keys}</kbd>
+                          <span className="text-fg-muted leading-snug">{item.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               )}
             </div>

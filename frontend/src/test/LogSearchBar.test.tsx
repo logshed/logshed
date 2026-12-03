@@ -923,4 +923,31 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     );
     expect(screen.queryByTestId('search-fallback-notice')).toBeNull();
   });
+
+  it('focuses the search input when / is pressed outside a form field, and lists shortcuts in help', async () => {
+    await renderSettled(
+      <>
+        <input aria-label="Other field" />
+        <LogSearchBar filters={{}} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />
+      </>
+    );
+    const searchInput = screen.getByLabelText('Search logs');
+    const otherField = screen.getByLabelText('Other field');
+
+    // Pressing / inside another input does not steal focus
+    otherField.focus();
+    fireEvent.keyDown(otherField, { key: '/' });
+    expect(document.activeElement).toBe(otherField);
+
+    // Pressing / outside inputs focuses the search box
+    otherField.blur();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Search syntax popover documents the Console's keyboard shortcuts
+    fireEvent.click(screen.getByRole('button', { name: 'Search syntax help' }));
+    const helpDialog = screen.getByRole('dialog', { name: 'Search syntax' });
+    expect(within(helpDialog).getByText('Keyboard shortcuts')).toBeInTheDocument();
+    expect(within(helpDialog).getByText('Focus the search box.')).toBeInTheDocument();
+  });
 });

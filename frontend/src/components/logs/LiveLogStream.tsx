@@ -1050,6 +1050,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             if (e.target === e.currentTarget) setListMousePressed(false);
           }}
           // One Tab stop: the arrow, page, Home and End keys move the row cursor (handleListKeyDown)
+          id="console-log-list"
           tabIndex={0}
           onKeyDown={handleListKeyDown}
           role={logs.length > 0 ? 'listbox' : 'region'}

@@ -193,6 +193,21 @@ export const App: React.FC = () => {
   return (
     <AliasProvider>
       <div className="h-dvh max-h-dvh w-full max-w-full bg-canvas text-fg flex flex-col overflow-hidden select-text">
+      {activeTab === 'stream' && (
+        <a
+          href="#console-log-list"
+          onClick={(e) => {
+            const target = document.getElementById('console-log-list');
+            if (target) {
+              e.preventDefault();
+              target.focus();
+            }
+          }}
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:rounded-sm focus:bg-accent-700 focus:text-on-fill focus:text-xs focus:font-medium focus:shadow-lg focus:outline-hidden focus:ring-2 focus:ring-accent-400"
+        >
+          Skip to log list
+        </a>
+      )}
       {/* Mobile Pull-to-Refresh Indicator */}
       {isMobile && (isPulling || isRefreshing) && (
         <div
