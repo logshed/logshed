@@ -390,10 +390,10 @@ describe('LogSearchBar severity wording', () => {
       <LogSearchBar filters={{ severity_max: 4 }} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />
     );
     const trigger = toolbarSelect('Severity');
-    expect(shownValue(trigger)).toBe('Warn+ (0-4)');
+    expect(shownValue(trigger)).toBe('Warn or worse');
     expect(trigger.title).toBe('Warning (4) and more severe');
     fireEvent.click(trigger);
-    expect(screen.getByRole('option', { name: 'Debug+ (0-7)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Debug (7): every level' })).toBeInTheDocument();
   });
 
   it('mobile drawer select uses the long "and more severe" labels', async () => {
@@ -663,7 +663,7 @@ describe('LogSearchBar phone toolbar slot', () => {
     const pills = screen.getAllByTestId('active-filter-pill');
     expect(pills.map((p) => p.getAttribute('aria-label'))).toEqual([
       'Remove filter "disk"',
-      'Remove filter Error+ (0-3)',
+      'Remove filter Error or worse',
       'Remove filter Last 24h',
       'Remove filter host-a',
       'Remove filter host-b',
@@ -671,7 +671,7 @@ describe('LogSearchBar phone toolbar slot', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter host-a' }));
     expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'disk', severity_max: 3, from: '24h', sources: ['host-b'] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Error+ (0-3)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Error or worse' }));
     expect(onFilterChange.mock.lastCall![0].severity_max).toBeUndefined();
     expect(onFilterChange.mock.lastCall![0].query).toBe('disk');
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter Last 24h' }));
@@ -894,7 +894,7 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
     // Emergency, then Error: the second e moves on to the next row starting with it
     expect(shownValue(panelSelect('Severity'))).toBe('Error (3) and more severe');
-    expect(shownValue(toolbarSelect('Severity'))).toBe('Error+ (0-3)');
+    expect(shownValue(toolbarSelect('Severity'))).toBe('Error or worse');
     expect(screen.getAllByRole('button', { name: 'Clear severity filter' })).toHaveLength(2);
   });
 

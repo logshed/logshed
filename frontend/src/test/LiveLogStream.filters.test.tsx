@@ -251,7 +251,7 @@ describe('Console search and filters', () => {
       }),
     );
 
-    chooseOption(toolbarSelect('Severity'), 'Error+ (0-3)');
+    chooseOption(toolbarSelect('Severity'), 'Error (3) and more severe');
 
     await waitFor(() => {
       expect(screen.getByText('Updating results...')).toBeInTheDocument();

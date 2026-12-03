@@ -496,7 +496,7 @@ describe('LiveLogStream loading, connection and selection', () => {
     const fetchSpy = vi.spyOn(logsApi, 'fetchLogs');
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
-    chooseOption(toolbarSelect('Severity'), 'Error+ (0-3)');
+    chooseOption(toolbarSelect('Severity'), 'Error (3) and more severe');
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ severity_max: 3 }), expect.anything());
     });

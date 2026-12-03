@@ -5,6 +5,8 @@ import { FILTER_CLEAR_BUTTON, FILTER_CLEAR_ROOM, POPOVER_PANEL, filterTriggerCla
 export interface SelectOption {
   value: string;
   label: string;
+  /** Shorter label shown on the closed trigger button while the full label appears in the open list. */
+  triggerLabel?: string;
   /** A second, quieter line under the label in the list (not on the trigger); the search box matches it too. */
   hint?: string;
   /** Shown whatever is typed in the search box (an entry such as "Custom model name..."). */
@@ -134,7 +136,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   const isPanel = variant === 'panel';
   const hasSearch = isPanel && searchable;
   const chosen = options.find((o) => o.value === value);
-  const selectedLabel = chosen ? chosen.label : value;
+  const selectedLabel = chosen ? (chosen.triggerLabel ?? chosen.label) : value;
   // The rows shown: every option, or those matching the search
   const shown = hasSearch && query.trim() ? options.filter((o) => optionMatchesSearch(o, query)) : options;
   const selectedIndex = shown.findIndex((o) => o.value === value);

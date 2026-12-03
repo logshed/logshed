@@ -17,10 +17,10 @@ describe('severityLabels', () => {
   });
 
   it('builds the compact label with short names', () => {
-    expect(compactMoreSevereLabel(4)).toBe('Warn+ (0-4)');
-    expect(compactMoreSevereLabel(3)).toBe('Error+ (0-3)');
-    expect(compactMoreSevereLabel(2)).toBe('Crit+ (0-2)');
-    expect(compactMoreSevereLabel(7)).toBe('Debug+ (0-7)');
-    expect(compactMoreSevereLabel(0)).toBe('Emerg (0)');
+    expect(compactMoreSevereLabel(4)).toBe('Warn or worse');
+    expect(compactMoreSevereLabel(3)).toBe('Error or worse');
+    expect(compactMoreSevereLabel(2)).toBe('Crit or worse');
+    expect(compactMoreSevereLabel(7)).toBe('Debug (all)');
+    expect(compactMoreSevereLabel(0)).toBe('Emerg only');
   });
 });

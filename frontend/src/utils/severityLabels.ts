@@ -39,9 +39,10 @@ export function lessSevereLabel(n: number): string {
   return `${levelName(n)} (${n}) and less severe`;
 }
 
-/** Short form for narrow selects. Example: "Warn+ (0-4)". Emergency alone reads "Emerg (0)". */
+/** Short form for narrow triggers and filter pills. Example: "Warn or worse", "Emerg only", "Debug (all)". */
 export function compactMoreSevereLabel(n: number): string {
   const name = COMPACT_NAMES[n] ?? levelName(n);
-  if (n === 0) return `${name} (0)`;
-  return `${name}+ (0-${n})`;
+  if (n === MOST_SEVERE) return `${name} only`;
+  if (n === LEAST_SEVERE) return `${name} (all)`;
+  return `${name} or worse`;
 }

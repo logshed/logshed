@@ -73,10 +73,15 @@ export function activeFilterControls(filters: LogFilterParams, timePreset: strin
   };
 }
 
-// Severity choices: the toolbar shows the short names, the phone panel the full ones
+// Severity choices: the toolbar button shows the compact wording ("Error or worse") while the
+// open dropdown and phone panel show the full wording ("Error (3) and more severe").
 const compactSeverityOptions: SelectOption[] = [
   { value: '', label: 'All Severities' },
-  ...SEVERITIES.map((s) => ({ value: String(s.value), label: compactMoreSevereLabel(s.value) })),
+  ...SEVERITIES.map((s) => ({
+    value: String(s.value),
+    label: moreSevereLabel(s.value),
+    triggerLabel: compactMoreSevereLabel(s.value),
+  })),
 ];
 const severityOptions: SelectOption[] = [
   { value: '', label: 'All Severities' },
