@@ -75,6 +75,7 @@ export function useLogBuffer({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [totalCapped, setTotalCapped] = useState<boolean>(false);
+  const [queryFallbackReason, setQueryFallbackReason] = useState<string | null>(null);
   const historicalOffsetRef = useRef<number>(0);
   const isLoadingMoreRef = useRef<boolean>(false);
 
@@ -388,6 +389,7 @@ export function useLogBuffer({
       historicalOffsetRef.current = res.logs.length;
       setTotalCount(res.total);
       setTotalCapped(Boolean(res.total_capped));
+      setQueryFallbackReason(res.query_fallback_reason ?? null);
       if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && res.logs.length >= res.total)) {
         setHasMoreLogs(false);
       }
@@ -653,6 +655,7 @@ export function useLogBuffer({
     setHasMoreLogs(false);
     setTotalCount(0);
     setTotalCapped(false);
+    setQueryFallbackReason(null);
   }, [dropPendingLiveLogs]);
 
   return {
@@ -667,6 +670,7 @@ export function useLogBuffer({
     loadError,
     totalCount,
     totalCapped,
+    queryFallbackReason,
     parentRef,
     isAutoScrollRef,
     isTouchingRef,

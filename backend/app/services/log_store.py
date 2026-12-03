@@ -840,6 +840,7 @@ def search(
     offset: int = 0,
     before: Optional[tuple[str, int]] = None,
     include_raw: bool = True,
+    on_fts_fallback: Optional[Callable[[str], None]] = None,
 ) -> tuple[int, list]:
     """
     One page of the logs log_filter selects, newest first (timestamp, then id), and their count
@@ -859,11 +860,15 @@ def search(
         return 0, []
     if _only_legacy(found):
         where_sql, params = build_where(conn, log_filter)
-        return _search_part(conn, False, where_sql, params, log_filter, fetch, count_limit, offset, before, include_raw)
+        return _search_part(
+            conn, False, where_sql, params, log_filter, fetch, count_limit, offset, before, include_raw, on_fts_fallback
+        )
     query = _PartQuery.prepare(conn, log_filter)
     if len(found) == 1:
         part = found[0]
-        return _search_part(part.conn, not part.legacy, *query.where(part), log_filter, fetch, count_limit, offset, before, include_raw)
+        return _search_part(
+            part.conn, not part.legacy, *query.where(part), log_filter, fetch, count_limit, offset, before, include_raw, on_fts_fallback
+        )
 
     needed = offset + fetch
     total = 0
@@ -875,7 +880,7 @@ def search(
             break
         part_total, part_rows = _search_part(
             part.conn, not part.legacy, *query.where(part), log_filter,
-            0 if rows_complete else needed, cap, 0, before, include_raw,
+            0 if rows_complete else needed, cap, 0, before, include_raw, on_fts_fallback,
         )
         total += part_total
         rows = _newest_first(rows + part_rows)[:needed]
@@ -910,6 +915,7 @@ def _search_part(
     offset: int,
     before: Optional[tuple[str, int]],
     include_raw: bool,
+    on_fts_fallback: Optional[Callable[[str], None]] = None,
 ) -> tuple[int, list]:
     """search() in one part. With fetch 0, only the count."""
     count_sql = f"SELECT COUNT(*) FROM (SELECT 1 FROM logs {where_sql} LIMIT :count_limit)"
@@ -919,7 +925,7 @@ def _search_part(
             cursor.execute(count_sql, {**run_params, "count_limit": count_limit})
             return cursor.fetchone()[0], []
 
-        return execute_with_fts_fallback(_count_only, params, log_filter.query, empty=(0, []))
+        return execute_with_fts_fallback(_count_only, params, log_filter.query, empty=(0, []), on_fallback=on_fts_fallback)
 
     time_column = "ts" if day_file else "timestamp"
     page_where = where_sql
@@ -978,6 +984,7 @@ def _search_part(
         params,
         log_filter.query,
         empty=(0, []),
+        on_fallback=on_fts_fallback,
     )
 
 
@@ -986,6 +993,8 @@ def count(
     log_filter: LogFilter,
     group_by: Optional[str] = None,
     group_limit: int = 25,
+    *,
+    on_fts_fallback: Optional[Callable[[str], None]] = None,
 ) -> tuple[int, Optional[str], dict[str, int], bool]:
     """
     How many logs log_filter selects: (total, grouped_by, breakdown, truncated). group_by is
@@ -1007,20 +1016,20 @@ def count(
     if not found:
         return 0, label, {}, False
     if _only_legacy(found):
-        return _legacy_count(conn, log_filter, label, group_limit)
+        return _legacy_count(conn, log_filter, label, group_limit, on_fts_fallback)
 
     query = _PartQuery.prepare(conn, log_filter)
     if label is None:
         total = 0
         for part in found:
             groups = _catalogue_groups(conn, part, log_filter, None)
-            total += (groups if groups is not None else _part_groups(part, query, None)).get(None, 0)
+            total += (groups if groups is not None else _part_groups(part, query, None, on_fts_fallback)).get(None, 0)
         return total, None, {}, False
 
     merged: dict[Any, int] = {}
     for part in found:
         groups = _catalogue_groups(conn, part, log_filter, label)
-        for key, cnt in (groups if groups is not None else _part_groups(part, query, label)).items():
+        for key, cnt in (groups if groups is not None else _part_groups(part, query, label, on_fts_fallback)).items():
             merged[key] = merged.get(key, 0) + cnt
     total = sum(merged.values())
     if label == "severity":
@@ -1061,7 +1070,12 @@ def _catalogue_groups(
     return {r[0]: r[1] for r in rows}
 
 
-def _part_groups(part: day_store.Part, query: _PartQuery, label: Optional[str]) -> dict[Any, int]:
+def _part_groups(
+    part: day_store.Part,
+    query: _PartQuery,
+    label: Optional[str],
+    on_fts_fallback: Optional[Callable[[str], None]] = None,
+) -> dict[Any, int]:
     """Every group's count in one part: by severity number, app name or host (None: the total, under None)."""
     where_sql, params = query.where(part)
     cursor = part.conn.cursor()
@@ -1094,7 +1108,7 @@ def _part_groups(part: day_store.Part, query: _PartQuery, label: Optional[str]) 
             groups[key] = groups.get(key, 0) + cnt
         return groups
 
-    return execute_with_fts_fallback(_run, params, query.log_filter.query, empty={})
+    return execute_with_fts_fallback(_run, params, query.log_filter.query, empty={}, on_fallback=on_fts_fallback)
 
 
 def _legacy_count(
@@ -1102,6 +1116,7 @@ def _legacy_count(
     log_filter: LogFilter,
     label: Optional[str],
     group_limit: int,
+    on_fts_fallback: Optional[Callable[[str], None]] = None,
 ) -> tuple[int, Optional[str], dict[str, int], bool]:
     """count() on the legacy table alone."""
     where_sql, params = build_where(conn, log_filter)
@@ -1158,7 +1173,9 @@ def _legacy_count(
     else:
         run = lambda p: (_total_count(p), None, {}, False)  # noqa: E731
 
-    return execute_with_fts_fallback(run, params, log_filter.query, empty=(0, label, {}, False))
+    return execute_with_fts_fallback(
+        run, params, log_filter.query, empty=(0, label, {}, False), on_fallback=on_fts_fallback
+    )
 
 
 def count_matching(conn: sqlite3.Connection, log_filter: LogFilter) -> int:

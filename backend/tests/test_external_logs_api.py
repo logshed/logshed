@@ -954,6 +954,27 @@ class TestFtsFallbackAndConsistency:
         res_ui = await client.get("/api/logs", params=bounds, headers=auth_headers)
         assert res_v1.json()["total"] == res_ui.json()["total"] == 3
 
+    @pytest.mark.asyncio
+    async def test_v1_logs_and_count_report_query_fallback_reason(
+        self, client: AsyncClient, logs_token_headers: dict, tmp_path: Path
+    ):
+        self._seed(tmp_path / "logs.db")
+        res_ok = await client.get("/api/v1/logs", params={"query": "plain"}, headers=logs_token_headers)
+        assert res_ok.status_code == 200
+        assert "query_fallback_reason" not in res_ok.json()
+
+        res_fb = await client.get("/api/v1/logs", params={"query": "NOT plain"}, headers=logs_token_headers)
+        assert res_fb.status_code == 200
+        assert res_fb.json()["query_fallback_reason"] == "NOT needs a word before it"
+
+        res_count = await client.get("/api/v1/logs/count", params={"query": '"unbalanced'}, headers=logs_token_headers)
+        assert res_count.status_code == 200
+        assert res_count.json()["query_fallback_reason"] == "unbalanced quotes"
+
+        res_count_ok = await client.get("/api/v1/logs/count", params={"query": "plain"}, headers=logs_token_headers)
+        assert res_count_ok.status_code == 200
+        assert res_count_ok.json()["query_fallback_reason"] is None
+
 
 class TestAliasLessHosts:
     """Logs without an alias are stored with source_alias '' and must be told apart by IP."""

@@ -469,6 +469,49 @@ def escape_fts_tokens(query_str: str) -> str:
 _FTS_TOKEN_PATTERN = re.compile(r'("[^"]*"|\'[^\']*\'|[a-zA-Z_]+:(?:"[^"]*"|[^\s()]+)|\(|\)|[^\s()]+)')
 
 
+def format_fts_query_with_reason(query_str: str) -> tuple[str, Optional[str]]:
+    """
+    Format user query for FTS5 search, returning ``(fts_query, fallback_reason)``.
+
+    ``fallback_reason`` is ``None`` when the query parsed as an FTS5 expression, or a short
+    plain-English reason when it fell back to quoted plain words (unbalanced quotes or brackets,
+    a leading wildcard, an operator without an operand, an incomplete column filter, or brackets
+    attached to a word).
+    """
+    q = query_str.strip()
+    if not q:
+        return "", None
+
+    # Special FTS5 query syntax: queries starting with '*' trigger unknown special query errors
+    if q.startswith("*"):
+        return escape_fts_tokens(q), "a leading * is not supported"
+
+    bracket_error = _fts_brackets_error(q)
+    if bracket_error is not None:
+        return escape_fts_tokens(q), bracket_error
+
+    formatted_tokens = []
+    spaced_before = []
+    last_end = 0
+    for match in _FTS_TOKEN_PATTERN.finditer(q):
+        token = match.group(0).strip()
+        if not token:
+            continue
+        formatted = _format_fts_token(token)
+        if formatted is None:
+            col = token.split(":", 1)[0]
+            return escape_fts_tokens(q), f"{col}: needs a value"
+        formatted_tokens.append(formatted)
+        spaced_before.append(q[last_end:match.start()].strip() == "" and match.start() > last_end)
+        last_end = match.end()
+
+    formatted_tokens = _with_group_ands(formatted_tokens, spaced_before)
+    seq_error = _fts_sequence_error(formatted_tokens)
+    if seq_error is not None:
+        return escape_fts_tokens(q), seq_error
+    return " ".join(formatted_tokens), None
+
+
 def format_fts_query(query_str: str) -> str:
     """
     Format user query for FTS5 search with prefix matching.
@@ -485,38 +528,13 @@ def format_fts_query(query_str: str) -> str:
     - Terms containing '.' or '-' (IP addresses, host names such as pve-node2) are quoted.
     - A parenthesised group beside a term or another group gets an explicit AND, which FTS5 needs.
     """
-    q = query_str.strip()
-    if not q:
-        return ""
-
-    # Special FTS5 query syntax: queries starting with '*' trigger unknown special query errors
-    if q.startswith("*") or not _fts_brackets_balanced(q):
-        return escape_fts_tokens(q)
-
-    formatted_tokens = []
-    spaced_before = []
-    last_end = 0
-    for match in _FTS_TOKEN_PATTERN.finditer(q):
-        token = match.group(0).strip()
-        if not token:
-            continue
-        formatted = _format_fts_token(token)
-        if formatted is None:
-            return escape_fts_tokens(q)
-        formatted_tokens.append(formatted)
-        spaced_before.append(q[last_end:match.start()].strip() == "" and match.start() > last_end)
-        last_end = match.end()
-
-    formatted_tokens = _with_group_ands(formatted_tokens, spaced_before)
-    if not _is_valid_fts_sequence(formatted_tokens):
-        return escape_fts_tokens(q)
-    return " ".join(formatted_tokens)
+    return format_fts_query_with_reason(query_str)[0]
 
 
-def _fts_brackets_balanced(q: str) -> bool:
-    """True when q's double and single quotes pair up and its parentheses nest correctly."""
+def _fts_brackets_error(q: str) -> Optional[str]:
+    """None when q's quotes pair up and its parentheses nest correctly, else a plain reason."""
     if q.count('"') % 2 != 0 or q.count("'") % 2 != 0:
-        return False
+        return "unbalanced quotes"
     depth = 0
     for char in q:
         if char == "(":
@@ -524,8 +542,15 @@ def _fts_brackets_balanced(q: str) -> bool:
         elif char == ")":
             depth -= 1
             if depth < 0:
-                return False
-    return depth == 0
+                return "unbalanced brackets"
+    if depth != 0:
+        return "unbalanced brackets"
+    return None
+
+
+def _fts_brackets_balanced(q: str) -> bool:
+    """True when q's double and single quotes pair up and its parentheses nest correctly."""
+    return _fts_brackets_error(q) is None
 
 
 def _format_fts_token(token: str) -> Optional[str]:
@@ -594,33 +619,43 @@ def _with_group_ands(tokens: list[str], spaced_before: list[bool]) -> list[str]:
     return out
 
 
+def _fts_sequence_error(tokens: list[str]) -> Optional[str]:
+    """
+    None when formatted tokens make a well-formed FTS5 expression, else a plain reason why the
+    query must fall back to plain words.
+    """
+    non_parens = [t for t in tokens if t not in ("(", ")")]
+    if not non_parens:
+        return "empty brackets"
+    if non_parens[0] in _FTS_OPERATORS:
+        return f"{non_parens[0]} needs a word before it"
+    if non_parens[-1] in _FTS_OPERATORS:
+        return f"{non_parens[-1]} needs a word after it"
+    for t1, t2 in zip(tokens, tokens[1:]):
+        if t1 in _FTS_OPERATORS and t2 in _FTS_OPERATORS:
+            return f"{t1} and {t2} cannot sit side by side"
+        if t1 == "(" and t2 in _FTS_OPERATORS:
+            return f"{t2} needs a word before it"
+        if t1 in _FTS_OPERATORS and t2 == ")":
+            return f"{t1} needs a word after it"
+        if t1 == "(" and t2 == ")":
+            return "empty brackets"
+        # Term directly before '(' without operator
+        if t1 not in _FTS_OPERATORS and t1 != "(" and t2 == "(":
+            return "brackets need a space around them"
+        # Term directly after ')' without operator
+        if t1 == ")" and t2 not in _FTS_OPERATORS and t2 != ")":
+            return "brackets need a space around them"
+    return None
+
+
 def _is_valid_fts_sequence(tokens: list[str]) -> bool:
     """
     True when formatted tokens make a well-formed FTS5 expression: at least one term, no
     operator at either end, beside another operator or inside a parenthesis edge, no empty
     parentheses, and an operator between a term and a parenthesised group.
     """
-    non_parens = [t for t in tokens if t not in ("(", ")")]
-    if not non_parens:
-        return False
-    if non_parens[0] in _FTS_OPERATORS or non_parens[-1] in _FTS_OPERATORS:
-        return False
-    for t1, t2 in zip(tokens, tokens[1:]):
-        if t1 in _FTS_OPERATORS and t2 in _FTS_OPERATORS:
-            return False
-        if t1 == "(" and t2 in _FTS_OPERATORS:
-            return False
-        if t1 in _FTS_OPERATORS and t2 == ")":
-            return False
-        if t1 == "(" and t2 == ")":
-            return False
-        # Term directly before '(' without operator
-        if t1 not in _FTS_OPERATORS and t1 != "(" and t2 == "(":
-            return False
-        # Term directly after ')' without operator
-        if t1 == ")" and t2 not in _FTS_OPERATORS and t2 != ")":
-            return False
-    return True
+    return _fts_sequence_error(tokens) is None
 
 
 SEVERITY_NAME_MAP: dict[str, int] = {

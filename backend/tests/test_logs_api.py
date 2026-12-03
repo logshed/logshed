@@ -374,6 +374,23 @@ class TestLogQuerying:
             assert "logs" in data
             assert "total" in data
 
+        # Fallback reasons are reported for queries read as plain words, and None for valid syntax
+        res_not = await client.get("/api/logs", params={"query": "NOT error"})
+        assert res_not.status_code == 200
+        assert res_not.json()["query_fallback_reason"] == "NOT needs a word before it"
+
+        res_quote = await client.get("/api/logs", params={"query": '"unbalanced'})
+        assert res_quote.status_code == 200
+        assert res_quote.json()["query_fallback_reason"] == "unbalanced quotes"
+
+        res_bracket = await client.get("/api/logs", params={"query": "(error OR timeout"})
+        assert res_bracket.status_code == 200
+        assert res_bracket.json()["query_fallback_reason"] == "unbalanced brackets"
+
+        res_ok = await client.get("/api/logs", params={"query": "Connection OR refused"})
+        assert res_ok.status_code == 200
+        assert res_ok.json()["query_fallback_reason"] is None
+
     @pytest.mark.asyncio
     async def test_fts_queries_with_dots_and_ip_addresses(
         self, client: AsyncClient, auth_cookie: dict, tmp_path: Path

@@ -604,6 +604,40 @@ class TestFormatFtsQueryShortTerms:
         assert escape_fts_tokens('er "timeout') == '"er" "timeout"*'
 
 
+class TestFormatFtsQueryFallbackReason:
+    """format_fts_query_with_reason reports why a query fell back to plain words."""
+
+    @pytest.mark.parametrize(
+        "query, expected_reason",
+        [
+            ("", None),
+            ("error timeout", None),
+            ('app:nginx AND "disk full"', None),
+            ("(error OR timeout) host:pve-node2", None),
+            ("*error", "a leading * is not supported"),
+            ('"unbalanced', "unbalanced quotes"),
+            ("'unbalanced", "unbalanced quotes"),
+            ("(error OR timeout", "unbalanced brackets"),
+            ("error OR timeout)", "unbalanced brackets"),
+            ("app:", "app: needs a value"),
+            ("app:*", "app: needs a value"),
+            ("()", "empty brackets"),
+            ("NOT error", "NOT needs a word before it"),
+            ("AND error", "AND needs a word before it"),
+            ("error OR", "OR needs a word after it"),
+            ("(OR error)", "OR needs a word before it"),
+            ("(error OR)", "OR needs a word after it"),
+            ("error AND OR timeout", "AND and OR cannot sit side by side"),
+            ("error(5)", "brackets need a space around them"),
+        ],
+    )
+    def test_fallback_reasons(self, query, expected_reason):
+        from app.core.utils import format_fts_query_with_reason
+
+        _, reason = format_fts_query_with_reason(query)
+        assert reason == expected_reason
+
+
 class TestAliasIndex:
 
     def test_docker_rows_by_address_or_name(self, tmp_path):

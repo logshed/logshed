@@ -26,7 +26,7 @@ from app.models import (
     LogHistogramResponse,
     LogListResponse,
 )
-from app.core.utils import AliasIndex, get_server_tzinfo, parse_multi_values
+from app.core.utils import AliasIndex, format_fts_query_with_reason, get_server_tzinfo, parse_multi_values
 from app.services.log_facets import get_facets
 from app.services.log_histogram import HISTOGRAM_TIME_LIMIT_DETAIL, HISTOGRAM_TIME_LIMIT_SECONDS, build_histogram
 from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
@@ -80,21 +80,28 @@ async def list_logs(
 
     # The total is capped, so a broad query does not count every row
     count_limit = max(1001, offset + limit + 1)
+    _, pre_fallback_reason = format_fts_query_with_reason(log_filter.query) if log_filter.query else ("", None)
+    runtime_fallback: list[str] = []
 
     def _query_db(conn):
-        total, rows = log_store.search(conn, log_filter, fetch=limit, offset=offset, count_limit=count_limit)
+        total, rows = log_store.search(
+            conn, log_filter, fetch=limit, offset=offset, count_limit=count_limit,
+            on_fts_fallback=runtime_fallback.append,
+        )
         return [row_to_log_entry(r) for r in rows], total, bool(total >= count_limit)
 
     try:
         logs, total, total_capped = await run_search_query(_query_db, request)
     except sqlite3.OperationalError as exc:
         raise db_busy_exception(exc, "listing logs")
+    fallback_reason = pre_fallback_reason or (runtime_fallback[0] if runtime_fallback else None)
     return LogListResponse(
         logs=logs,
         total=total,
         limit=limit,
         offset=offset,
         total_capped=total_capped,
+        query_fallback_reason=fallback_reason,
     )
 
 

@@ -927,6 +927,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           savedViews={savedViews}
           totalCount={buffer.totalCount ?? undefined}
           totalCapped={buffer.totalCapped}
+          queryFallbackReason={buffer.queryFallbackReason}
           facetsTruncated={facets.facetsTruncated}
           facetsLimit={facets.facetsLimit}
           mobileToolbar={isMobile ? streamToolbar : undefined}

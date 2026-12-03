@@ -348,7 +348,14 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const offset = Number(q.get('offset') || 0);
     const found: LogEntry[] = [];
     for (let i = logs.length - 1; i >= 0; i--) if (match(logs[i])) found.push(logs[i]);
-    return { logs: found.slice(offset, offset + limit), total: found.length, limit, offset, total_capped: false } satisfies G.LogListResponse;
+    return {
+      logs: found.slice(offset, offset + limit),
+      total: found.length,
+      limit,
+      offset,
+      total_capped: false,
+      query_fallback_reason: null,
+    } satisfies G.LogListResponse;
   }],
   ['GET', /^\/api\/logs\/facets$/, () => facets()],
   ['GET', /^\/api\/logs\/histogram$/, (_m, q) => demoHistogram(q)],

@@ -684,6 +684,7 @@ export interface ExternalLogListResponse {
   limit: number;
   total_capped?: boolean;
   next_cursor?: string | null;
+  query_fallback_reason?: string | null;
 }
 
 /** Optional payload to terminate a specific maintenance session. */
@@ -804,6 +805,7 @@ export interface LogCountResponse {
   breakdown: Record<string, number>;
   truncated: boolean;
   time_range: Record<string, string | null>;
+  query_fallback_reason: string | null;
 }
 
 /** Preview count of logs matching deletion criteria. */
@@ -935,6 +937,7 @@ export interface LogListResponse {
   limit: number;
   offset: number;
   total_capped: boolean;
+  query_fallback_reason: string | null;
 }
 
 /** Payload for session login. */

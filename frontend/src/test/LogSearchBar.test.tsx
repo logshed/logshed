@@ -897,4 +897,30 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     expect(shownValue(toolbarSelect('Severity'))).toBe('Error+ (0-3)');
     expect(screen.getAllByRole('button', { name: 'Clear severity filter' })).toHaveLength(2);
   });
+
+  it('shows the plain-word search notice when queryFallbackReason is set and hides it when query is empty', async () => {
+    const { rerender } = await renderSettled(
+      <LogSearchBar
+        filters={{ query: 'NOT error' }}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+        queryFallbackReason="NOT needs a word before it"
+      />
+    );
+    expect(screen.getByTestId('search-fallback-notice')).toHaveTextContent(
+      'Searched as plain words: NOT needs a word before it'
+    );
+
+    rerender(
+      <LogSearchBar
+        filters={{ query: '' }}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+        queryFallbackReason="NOT needs a word before it"
+      />
+    );
+    expect(screen.queryByTestId('search-fallback-notice')).toBeNull();
+  });
 });

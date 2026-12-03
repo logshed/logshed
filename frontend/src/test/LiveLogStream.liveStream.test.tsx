@@ -431,6 +431,7 @@ describe('Console live stream and history pages', () => {
       total_capped: true,
       limit: 500,
       offset: 0,
+      query_fallback_reason: null,
     });
 
     window.history.replaceState({}, '', '?q=timeout');

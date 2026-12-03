@@ -77,6 +77,7 @@ class LogListResponse(BaseModel):
     limit: int
     offset: int
     total_capped: bool = False
+    query_fallback_reason: Optional[str] = None
 
 
 class LogHistogramBucket(BaseModel):
@@ -104,6 +105,7 @@ class ExternalLogListResponse(BaseModel):
     limit: int
     total_capped: bool = False
     next_cursor: Optional[str] = None
+    query_fallback_reason: Optional[str] = None
 
     @model_serializer(mode="wrap")
     def _always_include_next_cursor(self, handler):
@@ -204,6 +206,7 @@ class LogCountResponse(BaseModel):
     breakdown: dict[str, int] = Field(default_factory=dict)
     truncated: bool = False
     time_range: dict[str, Optional[str]] = Field(default_factory=dict)
+    query_fallback_reason: Optional[str] = None
 
 
 

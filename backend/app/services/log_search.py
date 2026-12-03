@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import HTTPException, Request, status
 
 from app.api.deps import run_db_query
-from app.core.utils import resolve_severity
+from app.core.utils import format_fts_query_with_reason, resolve_severity
 from app.models import ExternalLogContextResponse, ExternalLogListResponse, LogCountResponse
 from app.services import log_store
 from app.services.log_query import (
@@ -96,11 +96,14 @@ async def search_logs(
     stops when that client disconnects.
     """
     cursor_pos = decode_log_cursor(cursor) if cursor else None
+    _, pre_fallback_reason = format_fts_query_with_reason(log_filter.query) if log_filter.query else ("", None)
+    runtime_fallback: list[str] = []
 
     def _query_db(conn):
         # The total counts every match whatever the cursor, capped so broad queries do not scan every row
         total, rows = log_store.search(
-            conn, log_filter, fetch=limit + 1, count_limit=TOTAL_CAP, before=cursor_pos, include_raw=include_raw
+            conn, log_filter, fetch=limit + 1, count_limit=TOTAL_CAP, before=cursor_pos, include_raw=include_raw,
+            on_fts_fallback=runtime_fallback.append,
         )
 
         # One extra row signals another page exists
@@ -122,12 +125,14 @@ async def search_logs(
         logs_out, total_count, next_cursor = await run_search_query(_query_db, request)
     except sqlite3.OperationalError as exc:
         raise db_busy_exception(exc, "searching logs")
+    fallback_reason = pre_fallback_reason or (runtime_fallback[0] if runtime_fallback else None)
     return ExternalLogListResponse(
         logs=logs_out,
         total=total_count,
         limit=limit,
         total_capped=bool(total_count >= TOTAL_CAP),
         next_cursor=next_cursor,
+        query_fallback_reason=fallback_reason,
     )
 
 
@@ -139,19 +144,24 @@ async def count_logs(
     request: Optional[Request] = None,
 ) -> LogCountResponse:
     """Count logs matching the filter, optionally grouped by severity, app or source (at most group_limit groups)."""
+    _, pre_fallback_reason = format_fts_query_with_reason(log_filter.query) if log_filter.query else ("", None)
+    runtime_fallback: list[str] = []
+
     def _count_db(conn):
-        return log_store.count(conn, log_filter, group_by, group_limit)
+        return log_store.count(conn, log_filter, group_by, group_limit, on_fts_fallback=runtime_fallback.append)
 
     try:
         total, grouped_by_out, breakdown_out, truncated_out = await run_search_query(_count_db, request)
     except sqlite3.OperationalError as exc:
         raise db_busy_exception(exc, "counting logs")
+    fallback_reason = pre_fallback_reason or (runtime_fallback[0] if runtime_fallback else None)
     return LogCountResponse(
         total=total,
         grouped_by=grouped_by_out,
         breakdown=breakdown_out,
         truncated=truncated_out,
         time_range={"from": log_filter.from_ts, "to": log_filter.to_ts},
+        query_fallback_reason=fallback_reason,
     )
 
 

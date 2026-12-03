@@ -505,6 +505,7 @@ def execute_with_fts_fallback(
     params: dict[str, Any],
     raw_query: Optional[str],
     empty: T,
+    on_fallback: Optional[Callable[[str], None]] = None,
 ) -> T:
     """
     Run ``run(params)``, retrying once with escaped tokens when FTS5 rejects the query syntax.
@@ -513,7 +514,8 @@ def execute_with_fts_fallback(
     or a batched delete loop) with the given parameters. When ``params`` carries an
     ``fts_term``, the FTS indexer is woken first. Only FTS5 syntax errors trigger the retry;
     other OperationalErrors such as "database is locked" propagate to the caller. ``empty``
-    is returned when the escaped query has no searchable tokens or is also rejected.
+    is returned when the escaped query has no searchable tokens or is also rejected. When
+    ``on_fallback`` is given, it is called with a plain reason if FTS5 rejects the query.
     """
     if "fts_term" not in params:
         return run(params)
@@ -524,6 +526,8 @@ def execute_with_fts_fallback(
     except sqlite3.OperationalError as exc:
         if not raw_query or not is_fts_syntax_error(exc):
             raise
+        if on_fallback is not None:
+            on_fallback("query syntax was not accepted")
         fallback_term = escape_fts_tokens(raw_query)
         logger.info(
             f"FTS5 query {params['fts_term']!r} failed ({exc}), falling back to escaped token search."

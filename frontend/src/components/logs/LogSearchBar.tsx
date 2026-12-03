@@ -117,6 +117,8 @@ interface LogSearchBarProps {
   savedViews?: SavedViewsState;
   totalCount?: number;
   totalCapped?: boolean;
+  /** Plain-English reason when the search query fell back to plain words, or null/undefined. */
+  queryFallbackReason?: string | null;
   /** True when the host and app lists were capped by the facets endpoint. */
   facetsTruncated?: boolean;
   /** Most entries the facets endpoint returns per list (its `limit` field). */
@@ -143,6 +145,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   savedViews: sharedSavedViews,
   totalCount,
   totalCapped = false,
+  queryFallbackReason = null,
   facetsTruncated = false,
   facetsLimit,
   mobileToolbar,
@@ -438,7 +441,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
         {mobileToolbar && hasActiveFilters && (
           <div
             data-testid="search-bar-filter-row"
-            className="md:hidden -mx-2.5 -mt-2 -mb-2.5 px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2"
+            className={`md:hidden -mx-2.5 -mt-2 ${active.query && queryFallbackReason ? '' : '-mb-2.5'} px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2`}
           >
             {totalCount !== undefined && totalCount !== null && (
               <span
@@ -480,6 +483,16 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {active.query && queryFallbackReason && (
+        <p
+          role="status"
+          data-testid="search-fallback-notice"
+          className="text-[11px] text-warning-400 leading-snug -mt-1 select-text"
+        >
+          Searched as plain words: {queryFallbackReason}
+        </p>
+      )}
 
       {/* Second Row: Desktop Cohesive Filter Dimension Row (hidden on mobile) */}
       <div className="hidden md:flex flex-wrap items-center gap-2 pt-1 border-t border-line-subtle">

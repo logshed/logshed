@@ -67,8 +67,12 @@ class TestExecuteWithFtsFallback:
                 raise sqlite3.OperationalError('fts5: syntax error near "="')
             return "ok"
 
-        assert execute_with_fts_fallback(run, {"fts_term": "key=value*"}, "key=value", empty=None) == "ok"
+        reasons: list[str] = []
+        assert execute_with_fts_fallback(
+            run, {"fts_term": "key=value*"}, "key=value", empty=None, on_fallback=reasons.append
+        ) == "ok"
         assert seen == ["key=value*", '"key=value"*']
+        assert reasons == ["query syntax was not accepted"]
 
     def test_lock_error_is_not_retried(self):
         calls = []
