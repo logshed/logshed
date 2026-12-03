@@ -165,6 +165,10 @@ describe('MaintenanceWindowTab', () => {
     const handlers = renderTab({ isOnDemandActiveNow: false });
     expect(screen.getByText('Inactive')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Set Window' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '15 Min' }));
+    expect(handlers.onSetPreset).toHaveBeenCalledWith(0.25);
+    fireEvent.click(screen.getByRole('button', { name: '30 Min' }));
+    expect(handlers.onSetPreset).toHaveBeenCalledWith(0.5);
     fireEvent.click(screen.getByRole('button', { name: '4 Hours' }));
     expect(handlers.onSetPreset).toHaveBeenCalledWith(4);
     fireEvent.change(screen.getByLabelText(/Maintenance window end time/), { target: { value: '2026-11-02T18:00' } });

@@ -25,6 +25,15 @@ import {
 
 export { formatScheduleRecurrence } from '../../../utils/maintenanceSchedule.ts';
 
+const ON_DEMAND_PRESETS = [
+  { hours: 0.25, label: '15 Min' },
+  { hours: 0.5, label: '30 Min' },
+  { hours: 1, label: '1 Hour' },
+  { hours: 4, label: '4 Hours' },
+  { hours: 8, label: '8 Hours' },
+  { hours: 24, label: '24 Hours' },
+];
+
 export interface MaintenanceWindowTabProps {
   maintenance: MaintenanceWindowResponse;
   isOnDemandActiveNow: boolean;
@@ -161,14 +170,14 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-fg-muted">{isOnDemandActiveNow ? 'Start a new window' : 'Set end time from now'}</span>
               <div className="flex flex-wrap items-center gap-2">
-                {[1, 4, 8, 24].map((hours) => (
+                {ON_DEMAND_PRESETS.map(({ hours, label }) => (
                   <button
                     key={hours}
                     type="button"
                     onClick={() => onSetPreset(hours)}
                     className={buttonClass('secondary', 'md')}
                   >
-                    {hours} {hours === 1 ? 'Hour' : 'Hours'}
+                    {label}
                   </button>
                 ))}
               </div>
