@@ -341,10 +341,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               aria-label="Search logs"
               enterKeyHint="search"
               data-active={active.query}
-              className={`w-full bg-surface border ${active.query ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-3 py-1.5 pl-8 ${filters.query ? 'pr-14' : 'pr-8'} text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono`}
+              className={`w-full bg-surface border ${active.query ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-3 py-1.5 pl-8 ${filters.query ? 'pr-15' : 'pr-8'} text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono`}
             />
-            {/* The icon and the two buttons are centred on the input, so they stay in line at any input height */}
-            <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
+            {/* The icon and the two buttons are centred on the input; each button's hit area spans its full height */}
+            <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             {/* Search syntax help, left of the clear button. The wrapper is not positioned, so the
                 popover is placed against the input (full input width on phones), not the icon. */}
             <div ref={helpRef} onBlur={handleHelpBlur}>
@@ -352,7 +352,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 ref={helpButtonRef}
                 type="button"
                 onClick={() => setIsHelpOpen((prev) => !prev)}
-                className={`absolute top-1/2 -translate-y-1/2 leading-none ${filters.query ? 'right-7' : 'right-2'} block transition-colors cursor-pointer ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
+                className={`absolute inset-y-0 ${filters.query ? 'right-7' : 'right-0 rounded-r-sm'} w-7 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
                 title="Search syntax"
                 aria-label="Search syntax help"
                 aria-expanded={isHelpOpen}
@@ -393,8 +393,9 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             </div>
             {filters.query && (
               <button
+                type="button"
                 onClick={() => onFilterChange({ ...filters, query: '' })}
-                className="absolute right-2 top-1/2 -translate-y-1/2 leading-none text-fg-subtle hover:text-fg-soft"
+                className="absolute inset-y-0 right-0 w-7 flex items-center justify-center rounded-r-sm transition-colors cursor-pointer text-fg-subtle hover:text-fg-soft focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500"
                 title="Clear search query"
                 aria-label="Clear search query"
               >
