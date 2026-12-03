@@ -77,6 +77,7 @@ ARCHIVE_NAME_RE = re.compile(
     # They come first, so "manual-v4" never reads as a version "v4".
     r"pre-v(?P<from>\d+)-to-v(?P<to>\d+)|manual-v(?P<schema>\d+)"
     r"|upgrade-(?P<from_release>[0-9A-Za-z.]+)-to-(?P<release>" + _NAME_VERSION + r")(?P<settings>-settings)?"
+    r"|scheduled-(?P<scheduled_release>" + _NAME_VERSION + r")(?P<scheduled_settings>-settings)?"
     r"|manual-(?P<manual_release>" + _NAME_VERSION + r"))"
     r"-(?P<stamp>\d{8}T\d{6}Z)(?:-(?P<n>\d+))?\.tar\.gz$"
 )
@@ -137,7 +138,9 @@ class BackupInfo:
     logs_included: Optional[bool] = True
 
     @property
-    def expires_at(self) -> datetime.datetime:
+    def expires_at(self) -> Optional[datetime.datetime]:
+        if self.kind == "scheduled":
+            return None
         return self.created_at + datetime.timedelta(days=BACKUP_EXPIRY_DAYS)
 
 
@@ -183,6 +186,17 @@ def _info_from_name(match: re.Match, path: Path, size: int, created: datetime.da
         return BackupInfo(path, "manual", int(match["schema"]), None, size, created)
     if match["from"] is not None:
         return BackupInfo(path, "pre-migration", int(match["from"]), int(match["to"]), size, created, logs_included=None)
+    if match["scheduled_release"] is not None:
+        return BackupInfo(
+            path,
+            "scheduled",
+            None,
+            None,
+            size,
+            created,
+            release=match["scheduled_release"],
+            logs_included=match["scheduled_settings"] is None,
+        )
     if match["manual_release"] is not None:
         return BackupInfo(path, "manual", None, None, size, created, release=match["manual_release"])
     return BackupInfo(
@@ -270,9 +284,12 @@ def prune_backups(folder: Path, now: Optional[float] = None) -> tuple[int, int]:
                 if now - entry.stat().st_mtime > STALE_TMP_SECONDS:
                     entry.unlink()
                     tmps += 1
-            elif ARCHIVE_NAME_RE.match(entry.name) and archive_created_at(entry) < expiry:
-                entry.unlink()
-                archives += 1
+            else:
+                match = ARCHIVE_NAME_RE.match(entry.name)
+                # Scheduled backups are retained by count (prune_scheduled_backups), not by the 30-day timer
+                if match and match["scheduled_release"] is None and archive_created_at(entry) < expiry:
+                    entry.unlink()
+                    archives += 1
         except FileNotFoundError:
             continue
         except OSError as e:
@@ -280,6 +297,27 @@ def prune_backups(folder: Path, now: Optional[float] = None) -> tuple[int, int]:
     if archives or tmps:
         logger.info(f"Deleted {archives} expired database backups and {tmps} stale temporary files from {folder}.")
     return archives, tmps
+
+
+def prune_scheduled_backups(folder: Path, keep_count: int) -> int:
+    """
+    Keep the newest `keep_count` scheduled archives in `folder` and delete older scheduled ones.
+    Manual and pre-migration archives are never touched. Returns the number deleted.
+    """
+    keep = max(1, int(keep_count))
+    scheduled = [b for b in list_backups(folder) if b.kind == "scheduled"]
+    deleted = 0
+    for item in scheduled[keep:]:
+        try:
+            item.path.unlink()
+            deleted += 1
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            logger.warning(f"Could not delete old scheduled backup {item.path}: {e}")
+    if deleted:
+        logger.info(f"Deleted {deleted} older scheduled backup(s) from {folder} (keeping last {keep}).")
+    return deleted
 
 
 def _tmp_bytes(folder: Path) -> int:
@@ -360,6 +398,14 @@ def release_text(release: str) -> str:
 def manual_kind() -> str:
     """The kind part of a manual backup's name: `manual-<this version>`."""
     return f"manual-{name_version()}"
+
+
+def scheduled_kind(without_logs: bool = True) -> str:
+    """
+    The kind part of a scheduled backup's name: `scheduled-<this version>`, with `-settings` when
+    it leaves stored logs out, so the listing can say so without unpacking it.
+    """
+    return f"scheduled-{name_version()}" + ("-settings" if without_logs else "")
 
 
 def upgrade_kind(from_release: str, without_logs: bool = False) -> str:
@@ -775,11 +821,18 @@ def create_backup(
     final = folder / name
     tmp = folder / f"{name}.tmp"
     copy = folder / f"{name}.db.tmp"
+    manifest_kind = (
+        "manual"
+        if kind.startswith("manual-")
+        else "scheduled"
+        if kind.startswith("scheduled-")
+        else "pre-migration"
+    )
     manifest = {
         "format": MANIFEST_FORMAT,
         "app_version": APP_VERSION,
         "created_at": now.isoformat(),
-        "kind": "manual" if kind.startswith("manual-") else "pre-migration",
+        "kind": manifest_kind,
         "schema_version": schema_version,
         "target_schema": target_schema,
     }
@@ -820,6 +873,8 @@ def create_backup(
                     db_path, tmp, copy, manifest, entry, label, progress_cb, cancel, folder / f"{name}.day.tmp", owner
                 )
             else:
+                if used == METHOD_WITHOUT_LOGS and _listed_day_files(copy):
+                    _match_catalogue(copy, [], None)
                 _write_archive(tmp, copy, db_path.name, manifest, entry, label, progress_cb, cancel)
         os.chmod(tmp, 0o640)
         _give_to(tmp, owner)

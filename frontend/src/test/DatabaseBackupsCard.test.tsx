@@ -10,7 +10,7 @@ import {
   expiryLabel,
 } from '../components/storage/DatabaseBackupsCard.tsx';
 import { BackupItem, BackupJob } from '../types.ts';
-import { makeBackupItem, makeBackupJob, makeSystemSettings } from './apiFixtures.ts';
+import { makeBackupItem, makeBackupJob, makeBackupSchedule, makeSystemSettings } from './apiFixtures.ts';
 
 const PRE: BackupItem = {
   filename: 'logshed-backup-pre-v3-to-v4-20261113T080000Z.tar.gz',
@@ -65,6 +65,7 @@ describe('DatabaseBackupsCard', () => {
     }));
     vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [PRE, MANUAL], total_size_bytes: PRE.size_bytes + MANUAL.size_bytes });
     vi.spyOn(backupsApi, 'fetchBackupJob').mockResolvedValue(IDLE);
+    vi.spyOn(backupsApi, 'fetchBackupSchedule').mockResolvedValue(makeBackupSchedule());
   });
 
   afterEach(() => {
@@ -202,8 +203,99 @@ describe('DatabaseBackupsCard', () => {
       'Before upgrade from schema 9 to schema 10'
     );
     expect(backupKindLabel({ ...MANUAL, schema_version: 9, release: null })).toBe('Manual, schema 9');
+    expect(backupKindLabel({ ...MANUAL, kind: 'scheduled', release: '1.5.0' })).toBe('Scheduled, LogShed 1.5.0');
     expect(expiryLabel(0)).toBe('Expires today');
     expect(expiryLabel(1)).toBe('Expires in 1 day');
     expect(expiryLabel(12)).toBe('Expires in 12 days');
+  });
+
+  it('lists scheduled archives as kept by schedule and marks settings-only ones', async () => {
+    const scheduled = makeBackupItem({
+      filename: 'logshed-backup-scheduled-1.5.0-settings-20261203T030000Z.tar.gz',
+      kind: 'scheduled',
+      release: '1.5.0',
+      logs_included: false,
+      size_bytes: 512 * 1024,
+      created_at: '2026-12-03T03:00:00+00:00',
+      expires_at: null,
+      days_until_expiry: null,
+    });
+    vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [scheduled], total_size_bytes: scheduled.size_bytes });
+    renderCard();
+    const list = await screen.findByRole('list', { name: 'Database backups' });
+    expect(within(list).getByText('Scheduled, LogShed 1.5.0')).toBeInTheDocument();
+    expect(within(list).getByText(/kept by schedule/)).toBeInTheDocument();
+    expect(within(list).getByText('Settings only, no logs')).toBeInTheDocument();
+  });
+
+  it('configures and saves scheduled backups with opt-in logs and shows last run outcome', async () => {
+    const saveSpy = vi.spyOn(backupsApi, 'updateBackupSchedule').mockResolvedValue(
+      makeBackupSchedule({
+        enabled: true,
+        frequency: 'weekly',
+        day_of_week: 0,
+        schedule_time: '04:15',
+        keep_count: 6,
+        include_logs: true,
+        last_run: '2026-12-03T04:15:00+00:00',
+        last_status: 'ok',
+        last_filename: 'logshed-backup-scheduled-1.5.0-20261203T041500Z.tar.gz',
+      })
+    );
+    renderCard();
+    await screen.findByText('2 backups, 310 MB');
+
+    const enableBox = screen.getByRole('checkbox', { name: 'Scheduled backups' });
+    expect(enableBox).not.toBeChecked();
+    fireEvent.click(enableBox);
+
+    const includeLogsBox = screen.getByRole('checkbox', { name: 'Include stored logs in scheduled backups' });
+    expect(includeLogsBox).not.toBeChecked();
+    fireEvent.click(includeLogsBox);
+
+    fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '04:15' } });
+    fireEvent.change(screen.getByLabelText('Keep last'), { target: { value: '6' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
+
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenCalledWith({
+        enabled: true,
+        frequency: 'weekly',
+        day_of_week: 0,
+        schedule_time: '04:15',
+        keep_count: 6,
+        include_logs: true,
+      })
+    );
+    expect(await screen.findByText('Backup schedule saved.')).toBeInTheDocument();
+    expect(screen.getByText(/Last scheduled backup:/)).toBeInTheDocument();
+  });
+
+  it('shows last scheduled backup failure and allows disabling even with invalid draft time', async () => {
+    vi.spyOn(backupsApi, 'fetchBackupSchedule').mockResolvedValue(
+      makeBackupSchedule({
+        enabled: true,
+        last_run: '2026-12-03T03:00:00+00:00',
+        last_status: 'failed',
+        last_error: 'Not enough free space',
+      })
+    );
+    const saveSpy = vi.spyOn(backupsApi, 'updateBackupSchedule').mockResolvedValue(makeBackupSchedule({ enabled: false }));
+    renderCard();
+
+    expect(await screen.findByText(/Last scheduled backup failed.*Not enough free space/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '99:99' } });
+    expect(screen.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
+
+    // Unchecking Scheduled backups still lets the user save turning it off
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Scheduled backups' }));
+    const saveBtn = screen.getByRole('button', { name: 'Save schedule' });
+    expect(saveBtn).toBeEnabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, schedule_time: '03:00' }))
+    );
   });
 });

@@ -4,7 +4,7 @@
 // renames or retypes then fails `tsc` here once, rather than in each test that mocks a response.
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
-  AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, DailyDigestRunResponse, DockerEndpoint,
+  AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
   MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
@@ -150,6 +150,20 @@ export const makeBackupJob = (fields: Partial<BackupJob> = {}): BackupJob => ({
 
 export const makeBackupItem = (fields: Partial<BackupItem> = {}): BackupItem => ({
   filename: '', kind: 'manual', schema_version: null, target_schema: null, from_release: null, release: null, logs_included: true, size_bytes: 0, created_at: '', expires_at: '', days_until_expiry: 0,
+  ...fields,
+});
+
+export const makeBackupSchedule = (fields: Partial<BackupSchedule> = {}): BackupSchedule => ({
+  enabled: false,
+  frequency: 'weekly',
+  day_of_week: 0,
+  schedule_time: '03:00',
+  keep_count: 4,
+  include_logs: false,
+  last_run: null,
+  last_status: null,
+  last_error: null,
+  last_filename: null,
   ...fields,
 });
 

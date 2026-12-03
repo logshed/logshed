@@ -5,7 +5,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as systemApi from '../api/system.ts';
 import * as logsApi from '../api/logs.ts';
 import * as backupsApi from '../api/backups.ts';
-import { makeBackupJob, makeLogFacetsResponse, makeSettingsUpdateResponse, makeStorageMetricsResponse, makeSystemSettings } from './apiFixtures.ts';
+import { makeBackupJob, makeBackupSchedule, makeLogFacetsResponse, makeSettingsUpdateResponse, makeStorageMetricsResponse, makeSystemSettings } from './apiFixtures.ts';
 
 describe('StoragePanel Component', () => {
   beforeEach(() => {
@@ -39,6 +39,7 @@ describe('StoragePanel Component', () => {
     }));
     vi.spyOn(backupsApi, 'fetchBackups').mockResolvedValue({ backups: [], total_size_bytes: 0 });
     vi.spyOn(backupsApi, 'fetchBackupJob').mockResolvedValue(makeBackupJob({ state: 'idle', done: 0, total: 0 }));
+    vi.spyOn(backupsApi, 'fetchBackupSchedule').mockResolvedValue(makeBackupSchedule());
   });
 
   it('shows backups as their own line and the backups card between retention and the trend chart', async () => {

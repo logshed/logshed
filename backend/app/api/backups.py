@@ -24,7 +24,15 @@ from app.api.system import operation_conflict
 from app.core import backup as db_backup
 from app.core.config import get_db_path
 from app.core.migrations import backup_leaves_out_logs, schema_release_text
-from app.models import BackupItem, BackupJobResponse, BackupListResponse, MessageResponse
+from app.models import (
+    BackupItem,
+    BackupJobResponse,
+    BackupListResponse,
+    BackupScheduleResponse,
+    BackupScheduleUpdateRequest,
+    MessageResponse,
+)
+from app.services.backup_scheduler import read_backup_schedule, save_backup_schedule
 from app.services.operation_guard import OperationInProgressError, start_exclusive
 
 # LogShed's own logs take their app name from the logger's last part: "backup", as core/backup.py
@@ -94,7 +102,14 @@ async def stop_backup_job(timeout: float = 10.0) -> None:
 
 
 def _item(info: db_backup.BackupInfo, now: datetime.datetime) -> BackupItem:
-    left = (info.expires_at - now).total_seconds()
+    expires_at = info.expires_at
+    if expires_at is not None:
+        left = (expires_at - now).total_seconds()
+        expires_iso: Optional[str] = expires_at.isoformat()
+        days_until_expiry: Optional[int] = max(0, math.ceil(left / 86400))
+    else:
+        expires_iso = None
+        days_until_expiry = None
     if info.schema_version is None:
         from_release = db_backup.release_text(info.from_release) if info.from_release else None
         release = db_backup.release_text(info.release) if info.release else None
@@ -117,8 +132,8 @@ def _item(info: db_backup.BackupInfo, now: datetime.datetime) -> BackupItem:
         logs_included=logs_included,
         size_bytes=info.size_bytes,
         created_at=info.created_at.isoformat(),
-        expires_at=info.expires_at.isoformat(),
-        days_until_expiry=max(0, math.ceil(left / 86400)),
+        expires_at=expires_iso,
+        days_until_expiry=days_until_expiry,
     )
 
 
@@ -137,6 +152,27 @@ async def list_backups(user: dict = Depends(get_current_user)) -> BackupListResp
 async def current_backup(user: dict = Depends(get_current_user)) -> BackupJobResponse:
     """The web UI's backup job: running with its progress, or how the last one ended."""
     return _job_response()
+
+
+@router.get("/schedule", response_model=BackupScheduleResponse)
+async def get_backup_schedule(user: dict = Depends(get_current_user)) -> BackupScheduleResponse:
+    """Retrieve the scheduled database backup configuration and last run outcome."""
+    return await run_db_query(read_backup_schedule)
+
+
+@router.put("/schedule", response_model=BackupScheduleResponse)
+async def update_backup_schedule(
+    payload: BackupScheduleUpdateRequest,
+    user: dict = Depends(get_current_user),
+) -> BackupScheduleResponse:
+    """Update the scheduled database backup configuration."""
+    saved = await run_db_query(lambda conn: save_backup_schedule(conn, payload))
+    from app.main import get_backup_schedule_worker
+
+    worker = get_backup_schedule_worker()
+    if worker is not None:
+        worker.wake()
+    return saved
 
 
 def _schema_version(conn: sqlite3.Connection) -> int:

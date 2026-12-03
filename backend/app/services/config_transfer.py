@@ -84,6 +84,12 @@ _SETTING_TYPES: dict[str, type] = {
     "enable_mcp": bool,
     "daily_digest_enabled": bool,
     "daily_digest_schedule_time": str,
+    "backup_schedule_enabled": bool,
+    "backup_schedule_frequency": str,
+    "backup_schedule_day_of_week": int,
+    "backup_schedule_time": str,
+    "backup_schedule_keep_count": int,
+    "backup_schedule_include_logs": bool,
 }
 _PROVIDER_FIELDS = ("ai_model", "ai_base_url")
 # Settings older files carry that this version no longer has, with the note a preview shows for them

@@ -76,6 +76,7 @@ from app.core.migrations import (
 from app.core.pipeline import KeyedMultilineAssembler, QueueConsumer, InternalLogHandler
 from app.core.security import get_or_create_master_key
 from app.core.static_files import mount_frontend
+from app.services.backup_scheduler import BackupScheduleWorker
 from app.services.daily_digest import DailyDigestWorker
 from app.services.fts_indexer import FTSIndexWorker
 from app.services.retention import PruneWorker
@@ -146,6 +147,7 @@ _fts_worker: Optional[FTSIndexWorker] = None
 _metrics_worker: Optional[StorageMetricsWorker] = None
 _top_sources_worker: Optional[TopSourcesWorker] = None
 _prune_worker: Optional[PruneWorker] = None
+_backup_schedule_worker: Optional[BackupScheduleWorker] = None
 _daily_digest_worker: Optional[DailyDigestWorker] = None
 _silence_watcher: Optional[Any] = None
 _silence_task: Optional[asyncio.Task] = None
@@ -161,6 +163,11 @@ _background_tasks: list[asyncio.Task] = []
 def get_daily_digest_worker() -> Optional[DailyDigestWorker]:
     """Returns the active DailyDigestWorker instance, or None if uninitialized."""
     return _daily_digest_worker
+
+
+def get_backup_schedule_worker() -> Optional[BackupScheduleWorker]:
+    """Returns the active BackupScheduleWorker instance, or None if uninitialized."""
+    return _backup_schedule_worker
 
 
 def get_internal_log_handler() -> Optional[InternalLogHandler]:
@@ -353,7 +360,7 @@ def _check_day_files(conn) -> None:
 
 async def _start_services(db_path) -> None:
     """Everything start-up does once the database is at the current schema: settings, workers and listeners."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
+    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     await asyncio.to_thread(get_or_create_master_key)
 
     # Finish what a crash left of a day file's deletion, and name day files the catalogue does not list
@@ -461,6 +468,10 @@ async def _start_services(db_path) -> None:
     _prune_worker = PruneWorker(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_prune_worker.run, "PruneWorker")))
 
+    # 5b. Start BackupScheduleWorker (runs optional scheduled database backups)
+    _backup_schedule_worker = BackupScheduleWorker(db_path)
+    _background_tasks.append(asyncio.create_task(_supervise_worker(_backup_schedule_worker.run, "BackupScheduleWorker")))
+
     # 6. Start DailyDigestWorker (runs 24-hour analytical rollup digest)
     _daily_digest_worker = DailyDigestWorker(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_daily_digest_worker.run, "DailyDigestWorker")))
@@ -535,7 +546,7 @@ async def _start_services(db_path) -> None:
 
 async def _stop_services(db_path) -> None:
     """Stop what _start_services started (anything not started is skipped)."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
+    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     # Shutdown sequence
     logger.info("Shutting down background workers...")
     await backups.stop_backup_job()
@@ -604,6 +615,11 @@ async def _stop_services(db_path) -> None:
             await _daily_digest_worker.stop()
         except Exception as e:
             logger.warning(f"Error stopping DailyDigestWorker: {e}")
+    if _backup_schedule_worker:
+        try:
+            await _backup_schedule_worker.stop()
+        except Exception as e:
+            logger.warning(f"Error stopping BackupScheduleWorker: {e}")
     if _silence_watcher:
         # Let a check that is sending its notices finish before the notifier shuts down
         try:
@@ -662,6 +678,7 @@ async def _stop_services(db_path) -> None:
     _queue_consumer = None
     _fts_worker = None
     _prune_worker = None
+    _backup_schedule_worker = None
     _metrics_worker = None
     _alert_evaluator = None
     _daily_digest_worker = None

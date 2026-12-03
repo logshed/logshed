@@ -1753,7 +1753,7 @@ class SystemMetricsResponse(BaseModel):
 class BackupItem(BaseModel):
     """One database backup archive in the backups folder."""
     filename: str
-    kind: str = Field(description="pre-migration or manual")
+    kind: str = Field(description="pre-migration, manual or scheduled")
     # Only names made before 1.4.0 was released carry schema numbers; newer names carry versions
     schema_version: Optional[int] = None
     target_schema: Optional[int] = None
@@ -1762,8 +1762,32 @@ class BackupItem(BaseModel):
     logs_included: bool = Field(True, description="False for a backup made without the logs (settings, rules and history only).")
     size_bytes: int
     created_at: str
-    expires_at: str
-    days_until_expiry: int
+    expires_at: Optional[str] = Field(None, description="Expiry time for manual and pre-migration backups; null for scheduled backups (kept by count).")
+    days_until_expiry: Optional[int] = Field(None, description="Days left before expiry; null for scheduled backups (kept by count).")
+
+
+class BackupScheduleResponse(BaseModel):
+    """Scheduled database backup configuration and last run outcome."""
+    enabled: bool = False
+    frequency: Literal["daily", "weekly"] = "weekly"
+    day_of_week: int = Field(0, ge=0, le=6, description="0 = Sunday through 6 = Saturday (used when frequency is weekly)")
+    schedule_time: str = Field("03:00", description="24-hour local server time (HH:MM)")
+    keep_count: int = Field(4, ge=1, le=30, description="Number of scheduled backups to keep")
+    include_logs: bool = Field(False, description="When false, backs up settings, rules and history without stored logs")
+    last_run: Optional[str] = None
+    last_status: Optional[Literal["ok", "failed"]] = None
+    last_error: Optional[str] = None
+    last_filename: Optional[str] = None
+
+
+class BackupScheduleUpdateRequest(BaseModel):
+    """Update scheduled database backup configuration."""
+    enabled: bool
+    frequency: Literal["daily", "weekly"] = "weekly"
+    day_of_week: int = Field(0, ge=0, le=6)
+    schedule_time: str = Field("03:00", pattern=r"^([01]\d|2[0-3]):([0-5]\d)$")
+    keep_count: int = Field(4, ge=1, le=30)
+    include_logs: bool = False
 
 
 class BackupListResponse(BaseModel):

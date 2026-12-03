@@ -406,7 +406,7 @@ export interface AuthStatusResponse {
 /** One database backup archive in the backups folder. */
 export interface BackupItem {
   filename: string;
-  /** pre-migration or manual */
+  /** pre-migration, manual or scheduled */
   kind: string;
   schema_version: number | null;
   target_schema: number | null;
@@ -418,8 +418,10 @@ export interface BackupItem {
   logs_included: boolean;
   size_bytes: number;
   created_at: string;
-  expires_at: string;
-  days_until_expiry: number;
+  /** Expiry time for manual and pre-migration backups; null for scheduled backups (kept by count). */
+  expires_at: string | null;
+  /** Days left before expiry; null for scheduled backups (kept by count). */
+  days_until_expiry: number | null;
 }
 
 /** The web UI's backup job: idle, running, done or failed. */
@@ -439,6 +441,34 @@ export interface BackupJobResponse {
 export interface BackupListResponse {
   backups: BackupItem[];
   total_size_bytes: number;
+}
+
+/** Scheduled database backup configuration and last run outcome. */
+export interface BackupScheduleResponse {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly';
+  /** 0 = Sunday through 6 = Saturday (used when frequency is weekly) */
+  day_of_week: number;
+  /** 24-hour local server time (HH:MM) */
+  schedule_time: string;
+  /** Number of scheduled backups to keep */
+  keep_count: number;
+  /** When false, backs up settings, rules and history without stored logs */
+  include_logs: boolean;
+  last_run: string | null;
+  last_status: 'ok' | 'failed' | null;
+  last_error: string | null;
+  last_filename: string | null;
+}
+
+/** Update scheduled database backup configuration. */
+export interface BackupScheduleUpdateRequest {
+  enabled: boolean;
+  frequency?: 'daily' | 'weekly';
+  day_of_week?: number;
+  schedule_time?: string;
+  keep_count?: number;
+  include_logs?: boolean;
 }
 
 export interface ConfigExportRequest {

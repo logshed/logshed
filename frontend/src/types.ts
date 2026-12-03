@@ -217,12 +217,16 @@ export type DockerEndpointTestRequest = G.DockerEndpointTestRequest;
 
 export type DockerEndpointTestResult = G.DockerEndpointTestResponse;
 
-export type BackupItem = Narrow<G.BackupItem, { kind: 'pre-migration' | 'manual' }>;
+export type BackupItem = Narrow<G.BackupItem, { kind: 'pre-migration' | 'manual' | 'scheduled' }>;
 
 export type BackupListResponse = Narrow<G.BackupListResponse, { backups: BackupItem[] }>;
 
 /** The web UI's backup job: a VACUUM INTO copy, then compression with byte progress. */
 export type BackupJob = Narrow<G.BackupJobResponse, { state: 'idle' | 'running' | 'done' | 'failed'; stage: 'copying' | 'compressing' | null }>;
+
+export type BackupSchedule = G.BackupScheduleResponse;
+
+export type BackupScheduleUpdate = G.BackupScheduleUpdateRequest;
 
 /** The failed upgrade the recovery screen describes (signed in only). */
 export type RecoveryDetails = G.RecoveryResponse;

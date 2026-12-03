@@ -1,5 +1,11 @@
 import { apiFetch } from './client.ts';
-import { BackupJob, BackupListResponse, RecoveryDetails } from '../types.ts';
+import {
+  BackupJob,
+  BackupListResponse,
+  BackupSchedule,
+  BackupScheduleUpdate,
+  RecoveryDetails,
+} from '../types.ts';
 
 export async function fetchBackups(): Promise<BackupListResponse> {
   return apiFetch<BackupListResponse>('/api/system/backups');
@@ -7,6 +13,17 @@ export async function fetchBackups(): Promise<BackupListResponse> {
 
 export async function fetchBackupJob(): Promise<BackupJob> {
   return apiFetch<BackupJob>('/api/system/backups/current');
+}
+
+export async function fetchBackupSchedule(): Promise<BackupSchedule> {
+  return apiFetch<BackupSchedule>('/api/system/backups/schedule');
+}
+
+export async function updateBackupSchedule(data: BackupScheduleUpdate): Promise<BackupSchedule> {
+  return apiFetch<BackupSchedule>('/api/system/backups/schedule', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
 }
 
 /** Starts a backup; the job runs on and is followed with fetchBackupJob. */
