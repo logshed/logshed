@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
 import { DESKTOP_LOG_ROW_HEIGHT, LOG_GRID_COLS_WITH_AI, LOG_GRID_COLS_WITHOUT_AI } from '../components/logs/LogRow.tsx';
 import * as settingsApi from '../api/settings.ts';
-import * as logDetailModalModule from '../components/logs/LogDetailModal.tsx';
 import * as logsApi from '../api/logs.ts';
 import * as aliasesApi from '../api/aliases.ts';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
@@ -562,17 +561,15 @@ describe('Console drawer', () => {
   const { renderStream } = setupStreamMocks();
 
   it('does not render the log detail panel while it is closed', async () => {
-    const modalSpy = vi.spyOn(logDetailModalModule, 'LogDetailModal');
     renderStream();
     await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
     const es = MockEventSource.instances[MockEventSource.instances.length - 1];
     act(() => es.emit('log', { ...sampleLogs[0], id: 950, message: 'Fresh row' }));
     await waitFor(() => expect(screen.getByText('Fresh row')).toBeInTheDocument());
-    expect(modalSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     fireEvent.click(screen.getByText('Fresh row'));
-    await screen.findByText(/Log Record #950/i);
-    expect(modalSpy).toHaveBeenCalled();
+    expect(await screen.findByText(/Log Record #950/i)).toBeInTheDocument();
   });
 });
 

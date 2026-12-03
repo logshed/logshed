@@ -350,7 +350,7 @@ describe('Console empty states', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Show the log volume chart' }));
       expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
-      expect(screen.getByTestId('volume-histogram')).toBeInTheDocument();
+      expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
     });
 
     it('on a phone, shows the notice as a band above the log list instead of over the first row', async () => {

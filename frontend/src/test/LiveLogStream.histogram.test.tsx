@@ -54,7 +54,7 @@ describe('Console volume histogram', () => {
     expect(screen.queryByTestId('volume-histogram')).not.toBeInTheDocument();
 
     fireEvent.click(toggle);
-    expect(screen.getByTestId('volume-histogram')).toBeInTheDocument();
+    expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide the log volume chart' })).toHaveAttribute('aria-pressed', 'true');
     expect(window.localStorage.getItem(PREF_KEY)).toBe('true');
 

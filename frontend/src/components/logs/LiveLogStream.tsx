@@ -4,7 +4,6 @@ import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle } from 'lucide-react
 import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel } from '../../types.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
 import { useSavedViews, findActiveView } from './useSavedViews.ts';
-import { LogDetailModal } from './LogDetailModal.tsx';
 import { deleteLogs } from '../../api/logs.ts';
 import { getAuthStatus } from '../../api/auth.ts';
 import { fetchSettings, getCachedServerTimezone } from '../../api/settings.ts';
@@ -48,10 +47,9 @@ import { useQuickFilterChips } from './useQuickFilterChips.ts';
 import { HistogramBanner, QuickFilterChipsProps, StreamToolbar } from './StreamToolbar.tsx';
 import { SelectionActionBar } from './SelectionActionBar.tsx';
 import { DeleteSelectedDialog } from './DeleteSelectedDialog.tsx';
-import { DownloadLogsDialog, DownloadScope } from './DownloadLogsDialog.tsx';
+import type { DownloadScope } from './DownloadLogsDialog.tsx';
 import { ColumnResizeHandle } from './ColumnResizeHandle.tsx';
 import { ResizableColumn, useColumnWidths } from './useColumnWidths.ts';
-import { VolumeHistogram } from './VolumeHistogram.tsx';
 import { readBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 
 import { Button } from '../common/Button.tsx';
@@ -76,6 +74,15 @@ const AlertRuleModal = React.lazy(() =>
 );
 const DockerHostFormModal = React.lazy(() =>
   import('../settings/DockerHostFormModal.tsx').then((m) => ({ default: m.DockerHostFormModal }))
+);
+const VolumeHistogram = React.lazy(() =>
+  import('./VolumeHistogram.tsx').then((m) => ({ default: m.VolumeHistogram }))
+);
+const LogDetailModal = React.lazy(() =>
+  import('./LogDetailModal.tsx').then((m) => ({ default: m.LogDetailModal }))
+);
+const DownloadLogsDialog = React.lazy(() =>
+  import('./DownloadLogsDialog.tsx').then((m) => ({ default: m.DownloadLogsDialog }))
 );
 
 /**
@@ -945,14 +952,29 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         )}
 
         {histogramShown && (
-          <VolumeHistogram
-            filters={filters}
-            timeZone={serverTimezone || undefined}
-            isMobile={isMobile}
-            onZoom={zoomToRange}
-            canZoomOut={zoomHistory.length > 0}
-            onZoomOut={zoomOut}
-          />
+          <React.Suspense
+            fallback={
+              <div
+                aria-busy="true"
+                className="relative z-10 shrink-0 bg-surface border-b border-line px-3 pt-1 pb-0.5 select-none"
+                data-testid="volume-histogram-placeholder"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono text-fg-muted">
+                  <span>&nbsp;</span>
+                </div>
+                <div className={`relative ${isMobile ? 'h-14' : 'h-20'}`} />
+              </div>
+            }
+          >
+            <VolumeHistogram
+              filters={filters}
+              timeZone={serverTimezone || undefined}
+              isMobile={isMobile}
+              onZoom={zoomToRange}
+              canZoomOut={zoomHistory.length > 0}
+              onZoomOut={zoomOut}
+            />
+          </React.Suspense>
         )}
       </div>
 
@@ -1171,12 +1193,13 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
 
       {/* Log Detail Slide-Over Inspector */}
       {activeLogDetail && (
-        <LogDetailModal
-          log={activeLogDetail}
-          isOpen={Boolean(activeLogDetail)}
-          onClose={() => setActiveLogDetail(null)}
-          timeZone={serverTimezone}
-          aiEnabled={aiEnabled}
+        <React.Suspense fallback={null}>
+          <LogDetailModal
+            log={activeLogDetail}
+            isOpen={Boolean(activeLogDetail)}
+            onClose={() => setActiveLogDetail(null)}
+            timeZone={serverTimezone}
+            aiEnabled={aiEnabled}
           // The AI dialog opens on top of the drawer, so closing it shows the same log again
           onExplainWithAi={(log, ctxLogs) => explainFromDrawer(ctxLogs && ctxLogs.length > 0 ? ctxLogs : [log])}
           onInspectWithContext={explainFromDrawer}
@@ -1241,6 +1264,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           hasNewerLog={detailIndex > 0}
           hasOlderLog={detailIndex >= 0 && detailIndex < logs.length - 1}
         />
+        </React.Suspense>
       )}
 
       {drawerDialog?.kind === 'alias' && (
@@ -1310,13 +1334,17 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         </React.Suspense>
       )}
 
-      <DownloadLogsDialog
-        isOpen={downloadScope !== null}
-        onClose={() => setDownloadScope(null)}
-        filters={filters}
-        selectedIds={selectedIdList}
-        initialScope={downloadScope ?? 'search'}
-      />
+      {downloadScope !== null && (
+        <React.Suspense fallback={null}>
+          <DownloadLogsDialog
+            isOpen
+            onClose={() => setDownloadScope(null)}
+            filters={filters}
+            selectedIds={selectedIdList}
+            initialScope={downloadScope}
+          />
+        </React.Suspense>
+      )}
 
       {/* Delete Selected Confirmation Modal */}
       {showDeleteSelectedConfirm && (
