@@ -52,7 +52,7 @@ export function buildIncidentConsoleUrl(
   const windowMs = ruleWindowSeconds && ruleWindowSeconds > 0 ? ruleWindowSeconds * 1000 : 0;
   const params = new URLSearchParams();
   if (item.source_alias) params.set('source', item.source_alias);
-  if (sameAppOnly && item.app_name) params.set('app', item.app_name);
+  if ((sameAppOnly || !item.source_alias) && item.app_name) params.set('app', item.app_name);
   params.set('time', new Date(triggeredMs - Math.max(CONSOLE_MARGIN_MS, windowMs)).toISOString());
   params.set('to', new Date(triggeredMs + CONSOLE_MARGIN_MS).toISOString());
   if (item.sample_log_id) params.set('focus', String(item.sample_log_id));
@@ -116,7 +116,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   const isRuleAlert = !isDigest && !isOnDemand && !item.event;
   const consoleUrl = isRuleAlert ? buildIncidentConsoleUrl(item, ruleWindowSeconds) : null;
   const sameAppConsoleUrl =
-    consoleUrl && item.app_name ? buildIncidentConsoleUrl(item, ruleWindowSeconds, true) : null;
+    consoleUrl && item.source_alias && item.app_name ? buildIncidentConsoleUrl(item, ruleWindowSeconds, true) : null;
 
   const toggleFollowUp = () => {
     setFollowUpOpened(true);
@@ -285,7 +285,9 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
             <a
               href={consoleUrl}
               onClick={(e) => openInConsole(e, consoleUrl)}
-              title={`Show logs${item.source_alias ? ` from ${item.source_alias}` : ''} around the time this alert fired`}
+              title={`Show logs${
+                item.source_alias ? ` from ${item.source_alias}` : item.app_name ? ` from ${item.app_name}` : ''
+              } around the time this alert fired`}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-raised hover:bg-raised-strong text-fg border border-line-strong rounded-sm transition font-medium cursor-pointer"
             >
               <Radio className="w-3.5 h-3.5 text-accent-400" />

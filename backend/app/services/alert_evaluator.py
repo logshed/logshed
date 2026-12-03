@@ -56,15 +56,18 @@ VALID_GROUP_BY = frozenset({"host", "app", "host_app"})
 def _bucket_key(group_by: str, entry: dict[str, Any]) -> tuple[str, Optional[str], Optional[str]]:
     """
     The grouping key and display host/app for a grouped threshold rule.
-    Empty host or app falls back to "unknown" so every matching log still belongs to a bucket.
+    Empty host or app still groups under an "unknown" bucket key, while leaving trigger_host /
+    trigger_app as None so Inspect in Console never filters to a literal "unknown".
     """
-    host = str(entry.get("source_alias") or entry.get("source_ip") or "").strip() or "unknown"
-    app = str(entry.get("app_name") or "").strip() or "unknown"
+    raw_host = str(entry.get("source_alias") or entry.get("source_ip") or "").strip()
+    raw_app = str(entry.get("app_name") or "").strip()
+    host_key = (raw_host or "unknown").lower()
+    app_key = (raw_app or "unknown").lower()
     if group_by == "host":
-        return f"host:{host.lower()}", host, None
+        return f"host:{host_key}", raw_host or None, None
     if group_by == "app":
-        return f"app:{app.lower()}", None, app
-    return f"host_app:{host.lower()}\x00{app.lower()}", host, app
+        return f"app:{app_key}", None, raw_app or None
+    return f"host_app:{host_key}\x00{app_key}", raw_host or None, raw_app or None
 
 
 class _GroupedThresholdWindows:
@@ -636,11 +639,15 @@ class AlertEvaluator:
         needed = rule.threshold_count
         max_window_size = rule.threshold_count * 2
         fired: list[tuple[list[dict[str, Any]], Optional[str], Optional[str]]] = []
+        fired_keys: set[str] = set()
         for entry in rule_entries:
             try:
                 if not rule.matches(entry):
                     continue
                 key, trigger_host, trigger_app = _bucket_key(window.group_by, entry)
+                # At most one firing per bucket per batch, matching ungrouped threshold rules
+                if key in fired_keys:
+                    continue
                 bucket = window.buckets.get(key)
                 if bucket is None:
                     if len(window.buckets) >= self.MAX_GROUP_WINDOWS:
@@ -673,6 +680,7 @@ class AlertEvaluator:
                                     del suppress_map[k]
                                 while len(suppress_map) > max_suppress:
                                     suppress_map.pop(next(iter(suppress_map)))
+                        fired_keys.add(key)
                         fired.append((triggering_logs, trigger_host, trigger_app))
             except Exception as e:
                 logger.debug(f"Error evaluating rule {rule.id}: {e}")

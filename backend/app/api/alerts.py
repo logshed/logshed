@@ -798,7 +798,7 @@ async def update_alert_rule(
     if silence_changed:
         _restart_silence_watch(rule_id)
     evaluator = get_alert_evaluator()
-    if rule_in.reset_cooldown:
+    if rule_in.reset_cooldown or ("cooldown_seconds" in fields and new_cool != row[9]):
         evaluator.clear_rule_cooldown(rule_id)
     await asyncio.to_thread(evaluator.reload_rules)
 
@@ -1015,7 +1015,16 @@ def _preset_is_regex(preset: dict[str, Any]) -> bool:
 async def list_alert_presets(user: dict = Depends(get_current_user)) -> list[AlertPresetResponse]:
     """Retrieve all available 1-click alert presets."""
     presets = get_alert_presets()
-    return [AlertPresetResponse(**{**p, "is_regex": _preset_is_regex(p)}) for p in presets]
+    return [
+        AlertPresetResponse(
+            **{
+                **p,
+                "is_regex": _preset_is_regex(p),
+                "group_by": _normalize_group_by(p.get("rule_type", "threshold"), p.get("group_by")),
+            }
+        )
+        for p in presets
+    ]
 
 
 @router.post("/presets/{preset_id}/install", response_model=AlertRuleResponse, status_code=status.HTTP_201_CREATED)

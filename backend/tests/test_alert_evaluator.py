@@ -3291,3 +3291,95 @@ class TestGroupedThresholdRules:
         evaluator.clear_rule_cooldown(rule_id)
         fired2 = evaluator._match_batch([self._entry("nas")])
         assert len(fired2) == 1
+
+    def test_zero_cooldown_fires_at_most_once_per_bucket_per_batch(self, tmp_path: Path):
+        db_file = tmp_path / "grouped_zero_cool.db"
+        run_migrations(db_file)
+        self._insert_grouped_rule(db_file, group_by="host", threshold=1, cooldown=0)
+
+        evaluator = AlertEvaluator(db_file)
+        fired = evaluator._match_batch([
+            self._entry("nas"),
+            self._entry("nas"),
+            self._entry("router"),
+            self._entry("router"),
+        ])
+        assert [(h, a) for _r, _logs, _rate, h, a in fired] == [("nas", None), ("router", None)]
+
+    def test_missing_host_groups_without_storing_literal_unknown(self, tmp_path: Path):
+        db_file = tmp_path / "grouped_empty_host.db"
+        run_migrations(db_file)
+        self._insert_grouped_rule(db_file, group_by="host", threshold=2, cooldown=60)
+
+        evaluator = AlertEvaluator(db_file)
+        bare = {
+            "id": 1,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source_alias": "",
+            "source_ip": "",
+            "app_name": "sshd",
+            "severity": 4,
+            "message": "Failed password for root",
+            "raw": "Failed password for root",
+        }
+        fired = evaluator._match_batch([bare, dict(bare)])
+        assert len(fired) == 1
+        assert fired[0][3] is None and fired[0][4] is None
+
+    @pytest.mark.asyncio
+    async def test_grouped_threshold_with_ai_enrichment(self, tmp_path: Path, monkeypatch):
+        from app.services.ai_engine import AiAnalysisResult
+        from app.services.notifier import NotifierService
+        import app.services.ai_engine as ai_engine
+
+        db_file = tmp_path / "grouped_ai.db"
+        run_migrations(db_file)
+        conn = get_connection(db_file)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES "
+                "('ai_enabled', 'true', datetime('now')), "
+                "('ai_provider', 'gemini', datetime('now')), "
+                "('ai_model', 'gemini-2.5-flash', datetime('now')), "
+                "('ai_api_key', 'k', datetime('now'))"
+            )
+            conn.execute(
+                """
+                INSERT INTO alert_rules
+                (name, rule_type, match_pattern, threshold_count, window_seconds, cooldown_seconds,
+                 ai_enrichment, is_enabled, group_by, created_at)
+                VALUES ('SSH AI', 'threshold', 'Failed password', 2, 300, 60, 1, 1, 'host', datetime('now'))
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        captured: dict = {}
+        sent: list[tuple[str, str]] = []
+
+        async def mock_ai(**kwargs):
+            captured.update(kwargs)
+            return AiAnalysisResult(
+                summary="Brute force on pve-node1.", root_cause="Exposed SSH.", remediation="Block IP.",
+                raw_response="raw", prompt_sent="prompt", tokens_in=10, tokens_out=5,
+                tokens_thoughts=0, tokens_used=15, model_used="gemini-2.5-flash",
+            )
+
+        async def mock_send(self, title, body, channel_id=None):
+            sent.append((title, body))
+            return True
+
+        monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_ai)
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(db_file)
+        await evaluator.evaluate_batch([self._entry("pve-node1"), self._entry("pve-node1")])
+        await evaluator.stop()
+
+        assert "(per host)" in captured["prompt_override"]
+        assert sent[0][0] == "LogShed: SSH AI (pve-node1)"
+        conn = get_connection(db_file)
+        row = conn.execute("SELECT trigger_host, trigger_app, ai_audit_id FROM alert_history").fetchone()
+        conn.close()
+        assert row[0] == "pve-node1" and row[1] is None and row[2] is not None

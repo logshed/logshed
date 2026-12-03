@@ -592,3 +592,29 @@ class TestQuietSourceRules:
         [section] = res.json()["sections"]
         assert section["added"] == 1
         assert [f["label"] for f in section["failed"]] == ["Quiet"] and "5 minutes" in section["failed"][0]["error"]
+
+
+class TestGroupedThresholdConfigTransfer:
+    @pytest.mark.asyncio
+    async def test_group_by_round_trips_and_pre_150_file_clears_it_on_replace(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        await client.post("/api/alerts/rules", json={
+            "name": "SSH Per Host", "rule_type": "threshold", "group_by": "host",
+            "threshold_count": 5, "window_seconds": 300,
+        }, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        [rule] = doc["sections"]["alert_rules"]
+        assert rule["group_by"] == "host"
+
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
+        assert res.json()["sections"][0]["added"] == 1
+        assert _rows(db_b, "SELECT group_by FROM alert_rules")[0][0] == "host"
+
+        # A pre-1.5.0 file without group_by replaces the grouped rule back to ungrouped (NULL)
+        del doc["sections"]["alert_rules"][0]["group_by"]
+        res2 = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
+        assert res2.json()["sections"][0]["replaced"] == 1
+        assert _rows(db_b, "SELECT group_by FROM alert_rules")[0][0] is None

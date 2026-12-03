@@ -303,6 +303,8 @@ async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dic
         d = item.data
         fields: dict[str, Any] = {"name": d["name"].strip()}
         fields.update({k: d[k] for k in names if k in d})
+        if item.action == "replace" and "group_by" not in d:
+            fields["group_by"] = None
         target = _blank(d.get("target"))
         channel_id = channels.get(target.strip().lower()) if target else None
         if target and channel_id is None:

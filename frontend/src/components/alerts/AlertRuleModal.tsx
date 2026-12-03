@@ -174,7 +174,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     } else {
       setFormName(initialName);
       setFormRuleType('threshold');
-      setFormChannelId(channels.length > 0 ? channels[0].id : null);
+      setFormChannelId(channels.find((ch) => ch.is_enabled)?.id ?? null);
       setFormFilterApps(initialFilterApps);
       setFormFilterHosts(initialFilterHosts);
       setFormFilterSeverity('');
@@ -230,7 +230,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formGroupBy !== (ruleToEdit.group_by ?? '')
       );
     } else {
-      const initialChannel = channels.length > 0 ? channels[0].id : null;
+      const initialChannel = channels.find((ch) => ch.is_enabled)?.id ?? null;
       const appsChanged =
         formFilterApps.length !== initialFilterApps.length ||
         formFilterApps.some((app, i) => app !== initialFilterApps[i]);
@@ -494,9 +494,21 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 </button>
                 .
               </p>
-            ) : formChannelId === null && !channels.some((ch) => ch.is_enabled) ? (
+            ) : !channels.some((ch) => ch.is_enabled) ? (
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-enabled-channels-warning">
                 All notification targets are disabled: enable one in{' '}
+                <button
+                  type="button"
+                  onClick={handleGoToSettings}
+                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
+                >
+                  Settings &gt; Notifications
+                </button>
+                .
+              </p>
+            ) : formChannelId !== null && channels.find((ch) => ch.id === formChannelId)?.is_enabled === false ? (
+              <p className="text-[11px] text-warning-300" data-testid="alert-rule-disabled-channel-warning">
+                This notification target is disabled: enable it in{' '}
                 <button
                   type="button"
                   onClick={handleGoToSettings}

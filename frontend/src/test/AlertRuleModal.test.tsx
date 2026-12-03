@@ -821,18 +821,19 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
     expect(onNavigateToSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('warns when All Enabled Channels is chosen and every target is disabled', () => {
+  it('warns on New Alert Rule when every target is disabled and defaults to All Enabled Channels', () => {
     const disabledOnly = mockChannels.map((ch) => ({ ...ch, is_enabled: false }));
     render(
       <AlertRuleModal
         isOpen={true}
-        ruleToEdit={{ ...mockRule, channel_id: null }}
+        ruleToEdit={null}
         channels={disabledOnly}
         availableApps={[]}
         onClose={vi.fn()}
         onSuccess={vi.fn()}
       />
     );
+    expect(screen.getByRole('button', { name: /Target Channel/i })).toHaveTextContent('All Enabled Channels');
     expect(screen.getByTestId('alert-rule-no-enabled-channels-warning')).toHaveTextContent(
       /All notification targets are disabled/
     );

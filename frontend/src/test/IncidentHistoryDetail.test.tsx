@@ -271,4 +271,25 @@ describe('IncidentHistoryDetail grouped threshold firing', () => {
     expect(consoleLink.getAttribute('href')).toContain('source=pve-node1');
     expect(consoleLink.getAttribute('href')).toContain('focus=88');
   });
+
+  it('filters Inspect in Console by app and hides duplicate Same app only for per-app firings without AI', () => {
+    const appGrouped = makeAlertHistoryItem({
+      id: 20,
+      rule_id: 6,
+      rule_name: 'Nginx 5xx',
+      trigger_count: 5,
+      sample_log: '502 Bad Gateway',
+      sample_log_id: 91,
+      incident_summary: 'Alert triggered on nginx with 5 matching event(s).',
+      ai_enrichment: false,
+      triggered_at: '2026-10-06T14:38:53Z',
+      app_name: 'nginx',
+      trigger_app: 'nginx',
+    });
+    render(<IncidentHistoryDetail item={appGrouped} ruleWindowSeconds={300} />);
+    const consoleLink = screen.getByRole('link', { name: 'Inspect in Console' });
+    expect(consoleLink.getAttribute('href')).toContain('app=nginx');
+    expect(consoleLink.getAttribute('href')).not.toContain('source=');
+    expect(screen.queryByRole('link', { name: 'Same app only' })).toBeNull();
+  });
 });
