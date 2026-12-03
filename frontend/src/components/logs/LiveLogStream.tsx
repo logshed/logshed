@@ -1034,8 +1034,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
               )}
             </div>
             {aiEnabled && (
-              <div className="text-right pr-2">
-                <span className="inline-block text-trim">ACTIONS</span>
+              <div className="flex items-center justify-end pr-2">
+                <span className="text-trim">ACTIONS</span>
               </div>
             )}
           </div>
