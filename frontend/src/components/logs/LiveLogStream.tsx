@@ -877,7 +877,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     const { min, max } = columns.bounds(col);
     return (
       <div className="relative self-stretch flex items-center min-w-0 pr-3">
-        <span className="truncate">{heading}</span>
+        <span className="truncate text-trim">{heading}</span>
         <ColumnResizeHandle
           label={name}
           width={columns.widths[col]}
@@ -1015,7 +1015,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             {resizableHeading('time', 'TIMESTAMP', 'Timestamp')}
             {/* A fixed width, so no handle: the same line as the resizable headings', drawn where theirs is */}
             <div className="relative self-stretch flex items-center min-w-0 pr-3">
-              <span>SEV</span>
+              <span className="text-trim">SEV</span>
               <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 flex w-3 justify-center">
                 <span className="w-px bg-line" />
               </span>
@@ -1023,7 +1023,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             {resizableHeading('host', 'HOST / IP', 'Host')}
             {resizableHeading('app', 'APP / CONTAINER', 'App')}
             <div className="flex min-w-0 items-center justify-between gap-2 pl-2">
-              <span>MESSAGE</span>
+              <span className="text-trim">MESSAGE</span>
               {columns.changed && (
                 // The heading is monospace; the button keeps the interface font, as every button does
                 <span className="font-sans -my-1">
@@ -1033,7 +1033,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                 </span>
               )}
             </div>
-            {aiEnabled && <div className="text-right pr-2">ACTIONS</div>}
+            {aiEnabled && (
+              <div className="text-right pr-2">
+                <span className="inline-block text-trim">ACTIONS</span>
+              </div>
+            )}
           </div>
         )}
 
