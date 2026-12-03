@@ -472,6 +472,7 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
 
 
 async def _apply_settings(cfg: ConfigFile, plan: SectionPlan, result: SectionResult, user: dict, bg: BackgroundTasks) -> None:
+    from app.main import get_backup_schedule_worker
     from app.models import BackupScheduleUpdateRequest
     from app.services.backup_scheduler import read_backup_schedule, save_backup_schedule
     from app.services.system_settings import save_settings
@@ -479,27 +480,30 @@ async def _apply_settings(cfg: ConfigFile, plan: SectionPlan, result: SectionRes
     try:
         channels = await run_db_query(_channel_ids)
         req = _settings_request(cfg, channels, result)
+        wanted = cfg.sections.get("settings")
+        sched_req: Optional[BackupScheduleUpdateRequest] = None
+        if isinstance(wanted, dict) and any(k.startswith("backup_schedule_") for k in wanted):
+            cur = await run_db_query(read_backup_schedule)
+            # Validate before saving any regular settings so a bad schedule never partially applies Settings
+            sched_req = BackupScheduleUpdateRequest(
+                enabled=wanted["backup_schedule_enabled"] if "backup_schedule_enabled" in wanted else cur.enabled,
+                frequency=wanted["backup_schedule_frequency"] if "backup_schedule_frequency" in wanted else cur.frequency,
+                day_of_week=wanted["backup_schedule_day_of_week"] if "backup_schedule_day_of_week" in wanted else cur.day_of_week,
+                schedule_time=wanted["backup_schedule_time"] if "backup_schedule_time" in wanted else cur.schedule_time,
+                keep_count=wanted["backup_schedule_keep_count"] if "backup_schedule_keep_count" in wanted else cur.keep_count,
+                include_logs=wanted["backup_schedule_include_logs"] if "backup_schedule_include_logs" in wanted else cur.include_logs,
+            )
         if req is not None:
             saved = await save_settings(req)
             for provider in saved.cleared_providers:
                 result.notes.append(
                     f"The {provider} API key was cleared because the file changes its base URL. Enter the key again if the new endpoint needs one."
                 )
-        wanted = cfg.sections.get("settings")
-        if isinstance(wanted, dict) and any(k.startswith("backup_schedule_") for k in wanted):
-            def _save_sched(conn):
-                cur = read_backup_schedule(conn)
-                sched_req = BackupScheduleUpdateRequest(
-                    enabled=bool(wanted.get("backup_schedule_enabled", cur.enabled)),
-                    frequency=wanted.get("backup_schedule_frequency", cur.frequency),
-                    day_of_week=int(wanted.get("backup_schedule_day_of_week", cur.day_of_week)),
-                    schedule_time=str(wanted.get("backup_schedule_time", cur.schedule_time)),
-                    keep_count=int(wanted.get("backup_schedule_keep_count", cur.keep_count)),
-                    include_logs=bool(wanted.get("backup_schedule_include_logs", cur.include_logs)),
-                )
-                return save_backup_schedule(conn, sched_req)
-
-            await run_db_query(_save_sched)
+        if sched_req is not None:
+            await run_db_query(lambda conn: save_backup_schedule(conn, sched_req))
+            worker = get_backup_schedule_worker()
+            if worker is not None:
+                worker.wake()
     except _ITEM_ERRORS as exc:
         result.failed.append(ItemFailure(label="Settings", error=_error_text(exc)))
         return

@@ -408,3 +408,60 @@ class TestRetryFailedAiAnalysis:
             headers={"Cookie": f"{SESSION_COOKIE_NAME}={token}"},
         )
         assert res_no_csrf.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_retry_rejects_silence_and_daily_digest_and_enforces_409_and_429(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        from app.services import alert_history
+
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc).isoformat()
+        rule_id = _insert_rule(retry_env)
+        silence_id = _insert_history(
+            retry_env, rule_id=rule_id, incident_summary="AI analysis failed: x", ai_enrichment=1, triggered_at=triggered, event="silence"
+        )
+        digest_id = _insert_history(
+            retry_env, rule_id=None, rule_name="Daily Digest", incident_summary="AI analysis failed: x", ai_enrichment=1, triggered_at=triggered
+        )
+        for hid in (silence_id, digest_id):
+            res = await client.post(f"/api/alerts/history/{hid}/retry-ai", headers=auth_headers)
+            assert res.status_code == 400
+
+        # Concurrent retry lock returns 409
+        target_id = _insert_history(retry_env, rule_id=rule_id, triggered_at=triggered)
+        alert_history._retrying_ids.add(target_id)
+        try:
+            res_busy = await client.post(f"/api/alerts/history/{target_id}/retry-ai", headers=auth_headers)
+            assert res_busy.status_code == 409
+        finally:
+            alert_history._retrying_ids.discard(target_id)
+
+        # Rate limiter returns 429 once 10 requests in the minute window are recorded
+        ai_rate_limiter.reset()
+        for _ in range(10):
+            r = await client.post(f"/api/alerts/history/{silence_id}/retry-ai", headers=auth_headers)
+            assert r.status_code == 400
+        r_429 = await client.post(f"/api/alerts/history/{silence_id}/retry-ai", headers=auth_headers)
+        assert r_429.status_code == 429
+
+    @pytest.mark.asyncio
+    async def test_retry_cleans_up_audit_row_when_history_deleted_mid_flight(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env)
+        history_id = _insert_history(retry_env, rule_id=rule_id, trigger_count=1, triggered_at=triggered.isoformat())
+        _insert_logs(retry_env, [_make_log(triggered - timedelta(seconds=10), "connection refused")])
+
+        async def delete_then_answer(**kwargs):
+            with open_db(retry_env) as conn:
+                conn.execute("DELETE FROM alert_history WHERE id = ?", (history_id,))
+                conn.commit()
+            return _mock_ai_result(prompt_sent=kwargs.get("prompt_override", ""))
+
+        with patch("app.services.ai_engine.execute_ai_analysis", new=AsyncMock(side_effect=delete_then_answer)):
+            res = await client.post(f"/api/alerts/history/{history_id}/retry-ai", headers=auth_headers)
+
+        assert res.status_code == 404
+        with open_db(retry_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM ai_audit_log").fetchone()[0] == 0

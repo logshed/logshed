@@ -298,4 +298,31 @@ describe('DatabaseBackupsCard', () => {
       expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, schedule_time: '03:00' }))
     );
   });
+
+  it('hides Day of week when switching to Daily and shows an error alert when saving fails', async () => {
+    const saveSpy = vi
+      .spyOn(backupsApi, 'updateBackupSchedule')
+      .mockRejectedValueOnce(new Error('Database busy'))
+      .mockResolvedValueOnce(makeBackupSchedule({ enabled: true, frequency: 'daily' }));
+    renderCard();
+    await screen.findByText('2 backups, 310 MB');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Scheduled backups' }));
+    expect(screen.getByRole('button', { name: /Day of week/i })).toBeInTheDocument();
+
+    // Switch Frequency dropdown to Daily
+    fireEvent.click(screen.getByRole('button', { name: /Frequency/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Daily' }));
+    expect(screen.queryByRole('button', { name: /Day of week/i })).not.toBeInTheDocument();
+
+    // First save fails: alert shown
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database busy');
+
+    // Second save succeeds with frequency daily
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true, frequency: 'daily' }))
+    );
+  });
 });

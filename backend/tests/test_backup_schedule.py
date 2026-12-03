@@ -421,6 +421,76 @@ class TestBackupScheduleApiAndConfig:
         assert restored.keep_count == 6
         assert restored.include_logs is True
 
+    @pytest.mark.asyncio
+    async def test_config_import_invalid_schedule_does_not_partially_apply_other_settings(
+        self, client: AsyncClient, auth_headers: dict, backup_schedule_env: Path
+    ):
+        with open_db(backup_schedule_env) as conn:
+            put_setting(conn, "app_url", "https://keep-me.example.test")
+            conn.commit()
+
+        doc = {
+            "format": "logshed-config",
+            "version": 1,
+            "logshed_version": "1.5.0",
+            "exported_at": "2026-12-03T00:00:00+00:00",
+            "secrets_included": False,
+            "sections": {
+                "settings": {
+                    "app_url": "https://should-not-apply.example.test",
+                    "backup_schedule_enabled": True,
+                    "backup_schedule_time": "99:99",
+                }
+            },
+        }
+        imp = await client.post(
+            "/api/config/import",
+            headers=auth_headers,
+            json={"file": doc, "sections": ["settings"]},
+        )
+        assert imp.status_code == 200
+        sections = imp.json()["sections"]
+        assert sections[0]["failed"]
+        with open_db(backup_schedule_env) as conn:
+            row = conn.execute("SELECT value FROM system_settings WHERE key = 'app_url'").fetchone()
+            assert row[0] == "https://keep-me.example.test"
+
+    @pytest.mark.asyncio
+    async def test_config_import_with_only_backup_schedule_keys_applies_and_wakes_worker(
+        self, client: AsyncClient, auth_headers: dict, backup_schedule_env: Path
+    ):
+        doc = {
+            "format": "logshed-config",
+            "version": 1,
+            "logshed_version": "1.5.0",
+            "exported_at": "2026-12-03T00:00:00+00:00",
+            "secrets_included": False,
+            "sections": {
+                "settings": {
+                    "backup_schedule_enabled": True,
+                    "backup_schedule_frequency": "daily",
+                    "backup_schedule_time": "05:45",
+                    "backup_schedule_keep_count": 3,
+                }
+            },
+        }
+        fake_worker = mock.MagicMock()
+        with mock.patch("app.main.get_backup_schedule_worker", return_value=fake_worker):
+            imp = await client.post(
+                "/api/config/import",
+                headers=auth_headers,
+                json={"file": doc, "sections": ["settings"]},
+            )
+        assert imp.status_code == 200
+        assert not imp.json()["sections"][0]["failed"]
+        fake_worker.wake.assert_called_once()
+        with open_db(backup_schedule_env) as conn:
+            sched = backup_scheduler.read_backup_schedule(conn)
+        assert sched.enabled is True
+        assert sched.frequency == "daily"
+        assert sched.schedule_time == "05:45"
+        assert sched.keep_count == 3
+
 
 @pytest.mark.asyncio
 async def test_worker_runs_when_due_and_stops_cleanly(backup_schedule_env: Path):

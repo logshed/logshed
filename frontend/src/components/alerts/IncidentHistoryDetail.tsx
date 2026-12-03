@@ -407,8 +407,8 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
 
       {/* Partial-log note after a successful retry when retention pruned some logs */}
       {retryPartialNote && !isFailed && (
-        <div className="p-3 bg-info-950/30 border border-info-800/50 rounded-lg flex items-start gap-2 text-info-200 text-xs leading-relaxed">
-          <Info className="w-4 h-4 text-info-400 shrink-0 mt-0.5" />
+        <div className="p-3 bg-info-950/30 border border-info-800/50 rounded-lg flex items-start gap-2 text-info-300 text-xs leading-relaxed">
+          <Info className="w-4 h-4 text-info-300 shrink-0 mt-0.5" />
           <span>{retryPartialNote}</span>
         </div>
       )}
