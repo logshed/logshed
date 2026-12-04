@@ -391,6 +391,31 @@ class TestLegacyTableEnd:
         with open_db(path) as conn:
             assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'logs'").fetchone() is not None
 
+    def test_readers_handle_legacy_table_dropped_after_presence_check(self, tmp_path):
+        """A reader that saw the legacy table just before PruneWorker dropped it must not crash."""
+        path = tmp_path / "logs.db"
+        run_migrations(path)
+        with open_db(path) as conn:
+            legacy_row = conn.execute(
+                "SELECT * FROM log_files WHERE day = ?", (day_files.LEGACY_DAY,)
+            ).fetchone()
+            assert legacy_row is not None
+            assert log_store.drop_empty_legacy(conn) is True
+            # Re-insert the catalogue row to reproduce a reader that read log_files before COMMIT
+            placeholders = ",".join("?" for _ in legacy_row)
+            conn.execute(f"INSERT INTO log_files VALUES ({placeholders})", legacy_row)
+            conn.commit()
+            with mock.patch.object(day_store, "has_legacy_table", return_value=True):
+                assert day_store._legacy_part(conn) is None
+                assert day_store.parts(conn) == []
+                assert log_store.files(conn) == []
+                assert log_store.legacy_count(conn) is None
+                assert log_store.count_prunable(conn, "2026-12-01T00:00:00+00:00") == 0
+            stale_legacy_part = day_store.Part(day_files.LEGACY_DAY, conn, True, 1, 1, None, None)
+            with mock.patch.object(day_store, "parts", return_value=[stale_legacy_part]):
+                assert log_store.count_rows(conn) == 0
+                assert log_store.count_rows(conn, after_id=0) == 0
+
 
 class TestStartUpCheck:
     def test_unfinished_deletes_are_finished_and_unlisted_files_named_not_used(self, three_days):

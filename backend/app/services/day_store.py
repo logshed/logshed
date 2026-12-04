@@ -279,11 +279,21 @@ def _time_or_none(value: Any) -> Optional[int]:
         return None
 
 
+def is_missing_table(exc: sqlite3.OperationalError) -> bool:
+    """True when SQLite reports that a table was dropped concurrently (e.g. the emptied legacy logs table)."""
+    return "no such table" in str(exc).lower()
+
+
 def _legacy_part(conn: sqlite3.Connection) -> Optional[Part]:
-    row = conn.execute(
-        "SELECT (SELECT MIN(id) FROM logs), (SELECT MAX(id) FROM logs), "
-        "(SELECT MIN(timestamp) FROM logs), (SELECT MAX(timestamp) FROM logs)"
-    ).fetchone()
+    try:
+        row = conn.execute(
+            "SELECT (SELECT MIN(id) FROM logs), (SELECT MAX(id) FROM logs), "
+            "(SELECT MIN(timestamp) FROM logs), (SELECT MAX(timestamp) FROM logs)"
+        ).fetchone()
+    except sqlite3.OperationalError as exc:
+        if is_missing_table(exc):
+            return None
+        raise
     if row[0] is None:
         return None
     return Part(day_files.LEGACY_DAY, conn, True, row[0], row[1], _time_or_none(row[2]), _time_or_none(row[3]))

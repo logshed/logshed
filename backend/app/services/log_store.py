@@ -684,7 +684,11 @@ def count_prunable(conn: sqlite3.Connection, cutoff_iso: str) -> int:
     """
     total = sum(rows for _day, rows in _expired_days(conn, cutoff_iso)) if _writes_day_files(conn) else 0
     if day_store.has_legacy_table(conn):
-        total += conn.execute(f"SELECT COUNT(*) FROM logs WHERE {_PRUNABLE_WHERE}", {"cutoff": cutoff_iso}).fetchone()[0]
+        try:
+            total += conn.execute(f"SELECT COUNT(*) FROM logs WHERE {_PRUNABLE_WHERE}", {"cutoff": cutoff_iso}).fetchone()[0]
+        except sqlite3.OperationalError as exc:
+            if not day_store.is_missing_table(exc):
+                raise
     return total
 
 
@@ -1938,8 +1942,13 @@ def files(conn: sqlite3.Connection) -> list[StoredFile]:
         size = day_store.file_bytes(db_path.parent / file_name) if db_path is not None else 0
         found.append(StoredFile(day, file_name, state, row_count, size, None))
     if day_store.has_legacy_table(conn):
-        newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
-        found.append(StoredFile(LEGACY_DAY, "logs.db", "legacy", None, None, newest))
+        try:
+            newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
+        except sqlite3.OperationalError as exc:
+            if not day_store.is_missing_table(exc):
+                raise
+        else:
+            found.append(StoredFile(LEGACY_DAY, "logs.db", "legacy", None, None, newest))
     return found
 
 
@@ -1947,7 +1956,12 @@ def legacy_count(conn: sqlite3.Connection) -> Optional[int]:
     """How many logs the legacy table holds, or None when it is gone."""
     if not day_store.has_legacy_table(conn):
         return None
-    return conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+    try:
+        return conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+    except sqlite3.OperationalError as exc:
+        if day_store.is_missing_table(exc):
+            return None
+        raise
 
 
 def max_id(conn: sqlite3.Connection) -> int:
@@ -1959,12 +1973,17 @@ def count_rows(conn: sqlite3.Connection, after_id: Optional[int] = None) -> int:
     """How many logs are stored, or only those with an id above after_id."""
     total = 0
     for part in day_store.parts(conn):
-        if after_id is None and part.row_count is not None:
-            total += part.row_count
-        elif after_id is None:
-            total += part.conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-        elif part.max_id is not None and part.max_id > after_id:
-            total += part.conn.execute("SELECT COUNT(*) FROM logs WHERE id > ?", (after_id,)).fetchone()[0]
+        try:
+            if after_id is None and part.row_count is not None:
+                total += part.row_count
+            elif after_id is None:
+                total += part.conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+            elif part.max_id is not None and part.max_id > after_id:
+                total += part.conn.execute("SELECT COUNT(*) FROM logs WHERE id > ?", (after_id,)).fetchone()[0]
+        except sqlite3.OperationalError as exc:
+            if part.legacy and day_store.is_missing_table(exc):
+                continue
+            raise
     return total
 
 
