@@ -1373,6 +1373,19 @@ class AlertHistoryListResponse(BaseModel):
     offset: int
 
 
+class AlertHistoryRetryRequest(BaseModel):
+    """Optional provider and model overrides when retrying a failed AI alert analysis."""
+    provider: Optional[str] = Field(None, max_length=64)
+    model: Optional[str] = Field(None, max_length=255)
+
+    @field_validator("provider", "model", mode="before")
+    @classmethod
+    def blank_override_to_none(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
+
 class AlertHistoryRetryResponse(BaseModel):
     """Result of retrying a failed AI analysis on an alert history record."""
     item: AlertHistoryItem

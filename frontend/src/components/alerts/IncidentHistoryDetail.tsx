@@ -18,12 +18,14 @@ import {
 } from 'lucide-react';
 import { AlertHistoryItem } from '../../types.ts';
 import { fetchAlertHistoryItem, retryAlertHistoryAi } from '../../api/alerts.ts';
+import { fetchSettings } from '../../api/settings.ts';
 import { Button } from '../common/Button.tsx';
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { useServerTimezone } from '../../utils/hooks.ts';
-import { IncidentStatusBadge } from './IncidentStatusBadge.tsx';
+import { IncidentStatusBadge, isFailedAiSummary } from './IncidentStatusBadge.tsx';
 import { SilenceEventBadge, silenceCountLabel } from './SilenceEventBadge.tsx';
 import { AiFollowUpThread } from '../ai/AiFollowUpThread.tsx';
+import { AiModelSelector, useAiModelSelection } from '../ai/AiModelSelector.tsx';
 import { DEFAULT_SYSTEM_PROMPT, buildFullEnvelope } from '../../utils/aiPrompt.ts';
 import {
   isMaintenanceItem,
@@ -98,30 +100,33 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   const activeItemIdRef = useRef<number>(item.id);
   const mountedRef = useRef<boolean>(true);
   const serverTimezone = useServerTimezone();
+  const modelSelection = useAiModelSelection();
+  const {
+    initialize: initModelSelection,
+    reset: resetModelSelection,
+    cancelInFlight: cancelModelSelection,
+  } = modelSelection;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      cancelModelSelection();
     };
-  }, []);
+  }, [cancelModelSelection]);
 
   useEffect(() => {
     activeItemIdRef.current = item.id;
     setIsRetrying(false);
     setRetryError(null);
     setRetryPartialNote(null);
-  }, [item.id]);
+    resetModelSelection();
+  }, [item.id, resetModelSelection]);
 
   const isDigest = item.rule_name === 'Daily Digest';
   const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
   const isAiAlert = !isOnDemand && !isDigest && Boolean(item.ai_enrichment);
-  const isFailed = Boolean(
-    item.ai_enrichment &&
-      (!item.incident_summary ||
-        item.incident_summary.startsWith('AI analysis failed:') ||
-        item.incident_summary.startsWith('AI enrichment failed:'))
-  );
+  const isFailed = Boolean(item.ai_enrichment && isFailedAiSummary(item.incident_summary));
 
   const displayTarget = isDigest
     ? 'Daily Digest'
@@ -147,14 +152,37 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
   const sameAppConsoleUrl =
     consoleUrl && item.source_alias && item.app_name ? buildIncidentConsoleUrl(item, ruleWindowSeconds, true) : null;
 
+  useEffect(() => {
+    if (!canRetryAi || !aiEnabled) return;
+    let cancelled = false;
+    fetchSettings()
+      .then((settRes) => {
+        if (!cancelled) {
+          initModelSelection(settRes, undefined, { fetchModels: false });
+        }
+      })
+      .catch(() => {
+        // Keep the retry button working with server defaults if Settings could not be read
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, canRetryAi, aiEnabled, initModelSelection]);
+
   const handleRetryAi = async () => {
-    if (!canRetryAi || !aiEnabled || isRetrying) return;
+    if (!canRetryAi || !aiEnabled || isRetrying || modelSelection.isMissingKey) return;
     const targetId = item.id;
     setIsRetrying(true);
     setRetryError(null);
     setRetryPartialNote(null);
     try {
-      const res = await retryAlertHistoryAi(targetId);
+      const overrides = modelSelection.hasOverride
+        ? {
+            provider: modelSelection.provider,
+            model: modelSelection.model.trim() || undefined,
+          }
+        : undefined;
+      const res = await retryAlertHistoryAi(targetId, overrides);
       if (!mountedRef.current || activeItemIdRef.current !== targetId) return;
       if (res.logs_found < res.logs_expected) {
         setRetryPartialNote(
@@ -455,7 +483,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={handleRetryAi}
-                disabled={!aiEnabled || isRetrying}
+                disabled={!aiEnabled || isRetrying || modelSelection.isMissingKey}
                 icon={<RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />}
               >
                 {isRetrying ? 'Retrying...' : 'Retry analysis'}
@@ -486,9 +514,19 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
           )}
 
           {isFailed ? (
-            <div className="p-3 bg-danger-950/30 border border-danger-900/60 rounded-sm text-xs text-danger-300 leading-relaxed font-mono whitespace-pre-wrap">
-              {item.incident_summary || 'AI analysis failed.'}
-            </div>
+            <>
+              <div className="p-3 bg-danger-950/30 border border-danger-900/60 rounded-sm text-xs text-danger-300 leading-relaxed font-mono whitespace-pre-wrap">
+                {item.incident_summary || 'AI analysis failed.'}
+              </div>
+              {canRetryAi && aiEnabled && (
+                <div className="mt-3">
+                  <AiModelSelector
+                    selection={modelSelection}
+                    disabled={isRetrying}
+                  />
+                </div>
+              )}
+            </>
           ) : (
             <MarkdownRenderer content={displaySummary} />
           )}

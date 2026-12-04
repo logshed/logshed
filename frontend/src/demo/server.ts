@@ -440,12 +440,12 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     return { items: items.slice(offset, offset + limit), total: items.length, limit, offset } satisfies G.AlertHistoryListResponse;
   }],
   ['GET', /^\/api\/alerts\/history\/(\d+)$/, (m) => found(store.history.get(Number(m[1])))],
-  ['POST', /^\/api\/alerts\/history\/(\d+)\/retry-ai$/, (m) => {
+  ['POST', /^\/api\/alerts\/history\/(\d+)\/retry-ai$/, (m, _q, b) => {
     const item = found(store.history.get(Number(m[1])));
     const auditId = nextAuditId++;
     conversations.set(auditId, []);
     item.incident_summary = 'Retried demo analysis: the repeated errors match the alert window.\n\n### Root Cause\nTransient provider timeout cleared on retry.\n\n### Remediation\nVerify the affected service is healthy.';
-    item.ai_model = String(settings.ai_model);
+    item.ai_model = String(b?.model || settings.ai_model);
     item.ai_audit_id = auditId;
     item.tokens_in = 420;
     item.tokens_out = 110;

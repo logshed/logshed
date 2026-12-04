@@ -2,6 +2,7 @@ import { apiFetch, apiFetchBlob } from './client.ts';
 import {
   AlertHistoryItem,
   AlertHistoryResponse,
+  AlertHistoryRetryRequest,
   AlertHistoryRetryResponse,
   AlertPreset,
   AlertRule,
@@ -104,9 +105,16 @@ export async function fetchAlertHistoryItem(id: number): Promise<AlertHistoryIte
   return apiFetch<AlertHistoryItem>('/api/alerts/history/' + id);
 }
 
-export async function retryAlertHistoryAi(id: number): Promise<AlertHistoryRetryResponse> {
+export async function retryAlertHistoryAi(
+  id: number,
+  options?: AlertHistoryRetryRequest
+): Promise<AlertHistoryRetryResponse> {
+  const payload: AlertHistoryRetryRequest = {};
+  if (options?.provider) payload.provider = options.provider;
+  if (options?.model) payload.model = options.model;
   return apiFetch<AlertHistoryRetryResponse>(`/api/alerts/history/${id}/retry-ai`, {
     method: 'POST',
+    ...(Object.keys(payload).length > 0 ? { body: JSON.stringify(payload) } : {}),
   });
 }
 

@@ -169,6 +169,12 @@ export interface AlertHistoryListResponse {
   offset: number;
 }
 
+/** Optional provider and model overrides when retrying a failed AI alert analysis. */
+export interface AlertHistoryRetryRequest {
+  provider?: string | null;
+  model?: string | null;
+}
+
 /** Result of retrying a failed AI analysis on an alert history record. */
 export interface AlertHistoryRetryResponse {
   item: AlertHistoryItem;

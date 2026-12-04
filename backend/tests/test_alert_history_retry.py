@@ -169,7 +169,7 @@ def _make_log(ts: datetime, message: str, *, app_name: str = "postgres", source_
     }
 
 
-def _mock_ai_result(prompt_sent: str = "") -> AiAnalysisResult:
+def _mock_ai_result(prompt_sent: str = "", model_used: str = "gpt-4o-mini") -> AiAnalysisResult:
     return AiAnalysisResult(
         summary="Database refused connections twice.",
         root_cause="PostgreSQL was restarting during backup.",
@@ -180,7 +180,7 @@ def _mock_ai_result(prompt_sent: str = "") -> AiAnalysisResult:
         tokens_out=45,
         tokens_thoughts=0,
         tokens_used=165,
-        model_used="gpt-4o-mini",
+        model_used=model_used,
     )
 
 
@@ -465,3 +465,92 @@ class TestRetryFailedAiAnalysis:
         assert res.status_code == 404
         with open_db(retry_env) as conn:
             assert conn.execute("SELECT COUNT(*) FROM ai_audit_log").fetchone()[0] == 0
+
+    @pytest.mark.asyncio
+    async def test_retry_uses_optional_provider_and_model_overrides(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        with open_db(retry_env) as conn:
+            put_setting(
+                conn,
+                "ai_api_key_anthropic",
+                encrypt_value("anth-key-" + "value"),
+                encrypted=True,
+            )
+            conn.commit()
+
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env)
+        history_id = _insert_history(retry_env, rule_id=rule_id, trigger_count=1, triggered_at=triggered.isoformat())
+        _insert_logs(retry_env, [_make_log(triggered - timedelta(seconds=10), "connection refused")])
+
+        captured: dict = {}
+
+        async def fake_execute(**kwargs):
+            captured.update(kwargs)
+            return _mock_ai_result(model_used=kwargs["model"], prompt_sent=kwargs.get("prompt_override", ""))
+
+        with patch("app.services.ai_engine.execute_ai_analysis", new=AsyncMock(side_effect=fake_execute)):
+            res = await client.post(
+                f"/api/alerts/history/{history_id}/retry-ai",
+                headers=auth_headers,
+                json={"provider": "anthropic", "model": "claude-sonnet-5-5"},
+            )
+
+        assert res.status_code == 200
+        assert captured["provider"] == "anthropic"
+        assert captured["model"] == "claude-sonnet-5-5"
+        assert captured["api_key"] == "anth-key-value"
+        assert res.json()["item"]["ai_model"] == "claude-sonnet-5-5"
+
+        # Model-only override keeps the active provider from Settings
+        history_id_2 = _insert_history(retry_env, rule_id=rule_id, trigger_count=1, triggered_at=triggered.isoformat())
+        captured.clear()
+        with patch("app.services.ai_engine.execute_ai_analysis", new=AsyncMock(side_effect=fake_execute)):
+            res2 = await client.post(
+                f"/api/alerts/history/{history_id_2}/retry-ai",
+                headers=auth_headers,
+                json={"model": "gpt-4o"},
+            )
+
+        assert res2.status_code == 200
+        assert captured["provider"] == "openai"
+        assert captured["model"] == "gpt-4o"
+        assert res2.json()["item"]["ai_model"] == "gpt-4o"
+
+    @pytest.mark.asyncio
+    async def test_retry_rejects_unknown_provider_and_missing_key_on_override(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env)
+        original_note = "AI analysis failed: original timeout"
+        history_id = _insert_history(
+            retry_env,
+            rule_id=rule_id,
+            trigger_count=1,
+            incident_summary=original_note,
+            triggered_at=triggered.isoformat(),
+        )
+        _insert_logs(retry_env, [_make_log(triggered - timedelta(seconds=10), "connection refused")])
+
+        res_unknown = await client.post(
+            f"/api/alerts/history/{history_id}/retry-ai",
+            headers=auth_headers,
+            json={"provider": "not_a_provider"},
+        )
+        assert res_unknown.status_code == 400
+        assert "Unsupported AI provider" in res_unknown.json()["detail"]
+
+        res_no_key = await client.post(
+            f"/api/alerts/history/{history_id}/retry-ai",
+            headers=auth_headers,
+            json={"provider": "anthropic", "model": "claude-sonnet-5-5"},
+        )
+        assert res_no_key.status_code == 400
+        assert "No API key configured for Anthropic Claude" in res_no_key.json()["detail"]
+
+        # Stored failure note was not overwritten by validation errors
+        with open_db(retry_env) as conn:
+            row = conn.execute("SELECT incident_summary FROM alert_history WHERE id = ?", (history_id,)).fetchone()
+            assert row[0] == original_note

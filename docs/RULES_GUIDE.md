@@ -136,7 +136,7 @@ When enabled, LogShed automatically masks sensitive data (passwords, tokens, API
 - Each log line sent to the model gives its time in UTC and in the server's time zone (`TZ`), so the diagnosis can name both.
 - The model gets the AI System Instructions saved in **Settings**, as Analyze with AI does.
 - In notification messages, a concise summary is included along with a link to review the full remediation steps in the LogShed UI.
-- If the AI provider times out, is overloaded or declines the request, the alert is still sent, and its notification and Incident History say why it has no AI diagnosis. Failed AI alert entries in Incident History include a **Retry analysis** button (when AI is enabled in Settings) that rebuilds the rule's matching logs from storage around the trigger time, applies best-effort secret redaction, runs the configured model, and replaces the failure details in place.
+- If the AI provider times out, is overloaded or declines the request, the alert is still sent, and its notification and Incident History say why it has no AI diagnosis. Failed AI alert entries are marked with a red dot beside the **AI Alert** badge in the History list and include a **Retry analysis** button (when AI is enabled in Settings), plus an expandable **Model & Provider Settings** selector so you can retry with a different provider or model without changing global Settings. Retrying rebuilds the rule's matching logs from storage around the trigger time, applies best-effort secret redaction, and replaces the failure details in place.
 
 <a id="quiet-sources"></a>
 ### Quiet Sources

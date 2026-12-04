@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import {
   Sparkles,
   Shield,
@@ -7,21 +7,16 @@ import {
   Info,
   RotateCcw,
   Clock,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
   ExternalLink,
   MessageSquare,
 } from 'lucide-react';
-import { LogEntry, AiPreviewResponse, AiDiagnosisResponse, AiModelInfo } from '../../types.ts';
-import { previewAiPrompt, diagnoseLogs, getAiModels, isAbortError } from '../../api/ai.ts';
+import { LogEntry, AiDiagnosisResponse } from '../../types.ts';
+import { previewAiPrompt, diagnoseLogs, isAbortError } from '../../api/ai.ts';
 import { fetchSettings, getCachedServerTimezone, getCachedServerTzOffset } from '../../api/settings.ts';
-import { DEFAULT_AI_MODEL, DEFAULT_PROVIDER_MODELS, aiModelOption } from '../../utils/aiPrompt.ts';
-import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, aiProviderOptions, getAiProvider, providerNeedsApiKey } from '../../utils/aiProviders.ts';
 import { Modal } from '../common/Modal.tsx';
-import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { AiFollowUpThread } from './AiFollowUpThread.tsx';
+import { AiModelSelector, useAiModelSelection } from './AiModelSelector.tsx';
 import { AI_USER_CONTEXT_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { usePromptPreview } from './usePromptPreview.ts';
@@ -32,17 +27,6 @@ import { LABEL_CLASS, controlClass } from '../common/Field.tsx';
 
 // Same limit as AI_USER_CONTEXT_MAX_CHARS in backend/app/models.py
 export const MAX_USER_CONTEXT_LENGTH = AI_USER_CONTEXT_MAX_LENGTH;
-
-const PROVIDER_OPTIONS: SelectOption[] = aiProviderOptions(2);
-
-interface ProviderLocalState {
-  hasKey: boolean;
-  model: string;
-}
-
-// One entry per provider in the registry; a provider that needs no key counts as having one
-const defaultProviderConfigs = (): Record<string, ProviderLocalState> =>
-  Object.fromEntries(AI_PROVIDERS.map((p) => [p.id, { hasKey: !p.needsApiKey, model: p.defaultModel }]));
 
 interface AiAnalysisModalProps {
   isOpen: boolean;
@@ -57,8 +41,9 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   selectedLogs,
   onNavigateToSettings,
 }) => {
-  const fieldId = useId();
   const prompt = usePromptPreview();
+  const modelSelection = useAiModelSelection();
+  const { provider, model, cancelInFlight: cancelModelSelection } = modelSelection;
   const {
     preview,
     isLoadingPreview,
@@ -78,18 +63,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
     handleResetPrompt,
     promptToCopy,
   } = prompt;
-  const [provider, setProvider] = useState<string>(DEFAULT_AI_PROVIDER);
-  const [model, setModel] = useState<string>(DEFAULT_AI_MODEL);
-
-  const [providerConfigs, setProviderConfigs] = useState<Record<string, ProviderLocalState>>(defaultProviderConfigs);
-
-  // Model discovery states
-  const [availableModels, setAvailableModels] = useState<AiModelInfo[]>([]);
-  const [isLoadingModels, setIsLoadingModels] = useState<boolean>(false);
-  const [hasApiKeyForProvider, setHasApiKeyForProvider] = useState<boolean>(true);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [isCustomModel, setIsCustomModel] = useState<boolean>(false);
-  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState<boolean>(false);
 
   const [isDiagnosing, setIsDiagnosing] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -116,19 +89,18 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   const previewAbortRef = useRef<AbortController | null>(null);
   const diagnoseRunRef = useRef<number>(0);
   const diagnoseAbortRef = useRef<AbortController | null>(null);
-  const modelsRunRef = useRef<number>(0);
 
-  const cancelInFlightRuns = () => {
+  const cancelInFlightRuns = useCallback(() => {
     previewRunRef.current += 1;
     diagnoseRunRef.current += 1;
-    modelsRunRef.current += 1;
+    cancelModelSelection();
     previewAbortRef.current?.abort();
     diagnoseAbortRef.current?.abort();
     previewAbortRef.current = null;
     diagnoseAbortRef.current = null;
-  };
+  }, [cancelModelSelection]);
 
-  useEffect(() => cancelInFlightRuns, []);
+  useEffect(() => cancelInFlightRuns, [cancelInFlightRuns]);
 
   const isStreamingAnswer = !analysisResult && streamText !== '';
   const showResult = analysisResult !== null || isStreamingAnswer;
@@ -158,7 +130,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
   };
 
   const isAiDisabled = preview?.ai_enabled === false;
-  const isAiMissingKey = !hasApiKeyForProvider && providerNeedsApiKey(provider);
+  const isAiMissingKey = modelSelection.isMissingKey;
   const isAiUnavailable = Boolean(isAiDisabled || isAiMissingKey);
 
   useEffect(() => {
@@ -168,13 +140,13 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       loadPreview();
     } else {
       prompt.reset();
+      modelSelection.reset();
       setIsFollowUpSending(false);
       setAnalysisResult(null);
       setStreamText('');
       setAnalysisError(null);
       setStreamProgress({ stage: 'init' });
       setElapsedSeconds(0);
-      setIsAiSettingsOpen(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the dialog opens or the selection changes; loadPreview is a new function each render
   }, [isOpen, selectedLogs]);
@@ -254,33 +226,15 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       if (isStale()) return;
 
       prompt.applyPreview(res);
-      const activeP = res.provider || DEFAULT_AI_PROVIDER;
-      setProvider(activeP);
-
-      setModel(res.model || DEFAULT_PROVIDER_MODELS[activeP] || DEFAULT_AI_MODEL);
-
-      // Initialize provider configs from system settings
-      const configs = defaultProviderConfigs();
-
-      if (settRes?.ai_providers_config) {
-        for (const [p, pCfg] of Object.entries(settRes.ai_providers_config)) {
-          if (configs[p]) {
-            configs[p] = {
-              hasKey: pCfg.has_api_key,
-              model: pCfg.ai_model || DEFAULT_PROVIDER_MODELS[p] || DEFAULT_AI_MODEL,
-            };
-          }
-        }
-      }
-
-      // Ensure active provider matches the preview values
-      configs[activeP] = {
-        hasKey: res.has_ai_api_key ?? configs[activeP]?.hasKey ?? true,
-        model: res.model || configs[activeP]?.model || DEFAULT_PROVIDER_MODELS[activeP] || DEFAULT_AI_MODEL,
-      };
-
-      setProviderConfigs(configs);
-      loadModels(activeP, res);
+      modelSelection.initialize(
+        settRes,
+        {
+          provider: res.provider,
+          model: res.model,
+          hasApiKey: res.has_ai_api_key,
+        },
+        { fetchModels: true }
+      );
     } catch (err: any) {
       if (isStale() || isAbortError(err)) return;
       setPreviewError(err.message || 'Failed to generate redacted AI preview.');
@@ -290,72 +244,6 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
         previewAbortRef.current = null;
       }
     }
-  };
-
-  const loadModels = async (prov: string, currentPreview?: AiPreviewResponse) => {
-    const runId = ++modelsRunRef.current;
-    const isStale = () => runId !== modelsRunRef.current;
-    try {
-      setIsLoadingModels(true);
-      setModelsError(null);
-      const res = await getAiModels(prov);
-      if (isStale()) return;
-      const discovered = res.models || [];
-      setAvailableModels(discovered);
-      const activePrev = currentPreview || preview;
-      const resKey = (activePrev && prov === activePrev.provider && activePrev.has_ai_api_key !== undefined)
-        ? activePrev.has_ai_api_key
-        : res.has_api_key;
-      const effectiveHasKey = resKey !== undefined ? resKey : true;
-      setHasApiKeyForProvider(effectiveHasKey);
-      if (res.error) setModelsError(res.error);
-
-      // Keep providerConfigs updated with live key status
-      setProviderConfigs((prev) => ({
-        ...prev,
-        [prov]: {
-          ...prev[prov],
-          hasKey: effectiveHasKey,
-        },
-      }));
-    } catch (err: any) {
-      if (isStale()) return;
-      setModelsError(err.message || 'Failed to load models.');
-      setAvailableModels([]);
-    } finally {
-      if (!isStale()) setIsLoadingModels(false);
-    }
-  };
-
-  const handleProviderChange = (newProvider: string) => {
-    // 1. Save current provider's model
-    const updatedConfigs: Record<string, ProviderLocalState> = {
-      ...providerConfigs,
-      [provider]: {
-        hasKey: hasApiKeyForProvider,
-        model,
-      },
-    };
-    setProviderConfigs(updatedConfigs);
-
-    // 2. Load target provider's settings
-    const target = updatedConfigs[newProvider] || {
-      hasKey: !providerNeedsApiKey(newProvider),
-      model: DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL,
-    };
-
-    setProvider(newProvider);
-    setModel(target.model || DEFAULT_PROVIDER_MODELS[newProvider] || DEFAULT_AI_MODEL);
-    setHasApiKeyForProvider(target.hasKey);
-    setIsCustomModel(false);
-    setModelsError(null);
-    setAvailableModels([]);
-
-    loadModels(newProvider);
-  };
-
-  const handlePrimaryModelChange = (newModel: string) => {
-    setModel(newModel);
   };
 
   const handleRunAnalysis = async () => {
@@ -640,143 +528,11 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
             </div>
 
             {/* Collapsible Provider & Model Configuration Section */}
-            <div className="border border-line/80 rounded-lg bg-surface/60 overflow-hidden transition-colors">
-              <button
-                type="button"
-                onClick={() => setIsAiSettingsOpen(!isAiSettingsOpen)}
-                className="w-full p-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-raised/60 transition cursor-pointer text-left select-none"
-                aria-expanded={isAiSettingsOpen}
-                aria-controls="ai-model-settings-content"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-accent-400 shrink-0" />
-                  <span className="text-[11px] font-semibold text-fg-soft uppercase tracking-wider">
-                    Model & Provider Settings
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                    <span className="px-1.5 py-0.5 rounded-sm bg-canvas border border-line text-fg-soft truncate max-w-[150px] sm:max-w-[220px]">
-                      {model || DEFAULT_AI_MODEL}
-                    </span>
-                    {!hasApiKeyForProvider && providerNeedsApiKey(provider) && (
-                      <span className="px-1.5 py-0.5 rounded-sm bg-warning-500/20 text-warning-300 border border-warning-500/40 text-[10px] flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3 text-warning-400" />
-                        Key required
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 text-fg-muted text-[11px] font-mono shrink-0 ml-auto">
-                  <span className="text-[10px] text-fg-muted hover:text-fg">
-                    {isAiSettingsOpen ? 'Hide' : 'Configure'}
-                  </span>
-                  {isAiSettingsOpen ? (
-                    <ChevronUp className="w-4 h-4 text-fg-muted" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-fg-muted" />
-                  )}
-                </div>
-              </button>
-
-              {/* Collapsible Content */}
-              <div
-                id="ai-model-settings-content"
-                className={isAiSettingsOpen ? 'p-3 pt-2.5 space-y-3 border-t border-line-subtle' : 'hidden'}
-              >
-                {/* Missing API Key Warning */}
-                {!hasApiKeyForProvider && providerNeedsApiKey(provider) && (
-                  <div className="p-2.5 bg-warning-950/40 border border-warning-800/60 rounded-lg flex items-start gap-2 text-warning-300 text-xs">
-                    <AlertCircle className="w-4 h-4 text-warning-400 shrink-0 mt-0.5" />
-                    <span>
-                      No API key configured for {getAiProvider(provider)?.label ?? 'your endpoint'}. Please configure your API key in Settings to load models and run AI analysis.
-                    </span>
-                  </div>
-                )}
-
-                {/* Models Loading Error Notice */}
-                {modelsError && (hasApiKeyForProvider || !providerNeedsApiKey(provider)) && (
-                  <div className="p-2.5 bg-danger-950/40 border border-danger-800/60 rounded-lg flex items-start gap-2 text-danger-300 text-xs">
-                    <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
-                    <span>{modelsError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label id={`${fieldId}-provider-label`} htmlFor={`${fieldId}-provider`} className={LABEL_CLASS}>
-                      AI Provider
-                    </label>
-                    <SelectDropdown
-                      variant="panel"
-                      fieldClassName="bg-canvas border-line rounded-sm px-2.5 py-1.5 font-mono text-fg"
-                      id={`${fieldId}-provider`}
-                      labelledBy={`${fieldId}-provider-label`}
-                      label="AI Provider"
-                      options={PROVIDER_OPTIONS}
-                      value={provider}
-                      onChange={handleProviderChange}
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label id={`${fieldId}-model-label`} htmlFor={`${fieldId}-model`} className="flex items-center gap-1.5 text-xs font-medium text-fg-soft">
-                        <span>AI Model</span>
-                        {isLoadingModels && (
-                          <RefreshCw className="w-3 h-3 text-accent-400 animate-spin" />
-                        )}
-                      </label>
-                      {isCustomModel && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomModel(false);
-                            if (availableModels.length > 0) {
-                              handlePrimaryModelChange(availableModels[0].id);
-                            }
-                          }}
-                          className="text-[10px] text-accent-400 hover:text-accent-300 underline cursor-pointer"
-                        >
-                          Use dropdown
-                        </button>
-                      )}
-                    </div>
-
-                    {availableModels.length > 0 && !isCustomModel ? (
-                      <SelectDropdown
-                        variant="panel"
-                        fieldClassName="bg-canvas border-line rounded-sm px-2.5 py-1.5 font-mono text-fg"
-                        id={`${fieldId}-model`}
-                        labelledBy={`${fieldId}-model-label`}
-                        label="AI Model"
-                        searchable
-                        options={[
-                          ...availableModels.map(aiModelOption),
-                          { value: '__custom__', label: 'Custom model name...', pinned: true },
-                        ]}
-                        value={availableModels.some((m) => m.id === model) ? model : '__custom__'}
-                        onChange={(v) => {
-                          if (v === '__custom__') {
-                            setIsCustomModel(true);
-                          } else {
-                            handlePrimaryModelChange(v);
-                          }
-                        }}
-                      />
-                    ) : (
-                      <input
-                        id={`${fieldId}-model`}
-                        type="text"
-                        value={model}
-                        onChange={(e) => handlePrimaryModelChange(e.target.value)}
-                        placeholder={DEFAULT_PROVIDER_MODELS[provider] ?? DEFAULT_PROVIDER_MODELS.openai_compatible}
-                        className={controlClass({ mono: true })}
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <AiModelSelector
+              selection={modelSelection}
+              contentId="ai-model-settings-content"
+              disabled={isDiagnosing}
+            />
 
             {/* Free-text user context input */}
             <div>

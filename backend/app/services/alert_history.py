@@ -290,10 +290,15 @@ def rebuild_alert_logs(
     return newest_matches, found_count
 
 
-async def retry_alert_history_ai(history_id: int) -> AlertHistoryRetryResponse:
+async def retry_alert_history_ai(
+    history_id: int,
+    *,
+    provider_override: Optional[str] = None,
+    model_override: Optional[str] = None,
+) -> AlertHistoryRetryResponse:
     """
-    Rebuild the triggering logs for a failed AI alert history entry, run the configured AI model,
-    and update the history entry in place with the diagnosis (or the latest failure note).
+    Rebuild the triggering logs for a failed AI alert history entry, run the configured (or overridden)
+    AI provider and model, and update the history entry in place with the diagnosis (or the latest failure note).
     """
     if history_id in _retrying_ids:
         raise HTTPException(
@@ -317,6 +322,7 @@ async def retry_alert_history_ai(history_id: int) -> AlertHistoryRetryResponse:
             )
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
+        from app.core.ai_providers import get_ai_provider, provider_needs_api_key
         from app.services.ai_engine import execute_ai_analysis
         from app.services.ai_service import read_ai_settings, resolve_ai_provider_settings, save_diagnosis_audit
         from app.services.alert_evaluator import AlertEvaluator
@@ -327,12 +333,29 @@ async def retry_alert_history_ai(history_id: int) -> AlertHistoryRetryResponse:
             short_error_note,
         )
 
+        if provider_override is not None and get_ai_provider(provider_override) is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported AI provider: {provider_override}",
+            )
+
         ai_settings, _ = await run_db_query(read_ai_settings)
-        provider_settings = resolve_ai_provider_settings(ai_settings)
+        provider_settings = resolve_ai_provider_settings(
+            ai_settings,
+            provider_override=provider_override,
+            model_override=model_override,
+        )
         if not provider_settings["ai_enabled"]:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="AI provider is disabled in settings. Enable AI in Settings to retry this analysis.",
+            )
+        if provider_needs_api_key(provider_settings["provider"]) and not provider_settings["has_ai_api_key"]:
+            provider_entry = get_ai_provider(provider_settings["provider"])
+            provider_label = provider_entry.label if provider_entry else provider_settings["provider"]
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No API key configured for {provider_label}. Configure an API key in Settings or choose another provider.",
             )
 
         if item.rule_id is None:

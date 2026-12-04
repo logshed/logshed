@@ -23,6 +23,7 @@ import {
 } from '../../../utils/maintenanceHistory.ts';
 import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
+import { isFailedAiSummary } from '../IncidentStatusBadge.tsx';
 import { SilenceEventBadge, silenceCountLabel } from '../SilenceEventBadge.tsx';
 
 function groupedBucketLabel(item: AlertHistoryItem): string | null {
@@ -100,6 +101,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             const isMaintenance = isMaintenanceItem(item);
             const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
             const isAiAlert = !isOnDemand && !isDigest && Boolean(item.ai_enrichment);
+            const isAiFailed = isAiAlert && isFailedAiSummary(item.incident_summary);
             const bucketLabel = !isMaintenance && !isDigest && !isOnDemand ? groupedBucketLabel(item) : null;
             const displayTarget = isMaintenance
               ? MAINTENANCE_RULE_NAME
@@ -141,9 +143,19 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                         On-Demand
                       </span>
                     ) : isAiAlert ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60 shrink-0">
-                        <Zap className="w-2.5 h-2.5 shrink-0" />
-                        AI Alert
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60 shrink-0">
+                          <Zap className="w-2.5 h-2.5 shrink-0" />
+                          AI Alert
+                        </span>
+                        {isAiFailed && (
+                          <span
+                            className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
+                            title="AI analysis failed"
+                            role="img"
+                            aria-label="AI analysis failed"
+                          />
+                        )}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-fg-soft bg-raised border border-line-hover shrink-0">
@@ -223,6 +235,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             const isMaintenance = isMaintenanceItem(item);
             const isOnDemand = !isDigest && !item.rule_id && (item.rule_name === 'On-Demand Analysis' || Boolean(item.ai_audit_id && !item.sample_log));
             const isAiAlert = !isOnDemand && !isDigest && Boolean(item.ai_enrichment);
+            const isAiFailed = isAiAlert && isFailedAiSummary(item.incident_summary);
             const bucketLabel = !isMaintenance && !isDigest && !isOnDemand ? groupedBucketLabel(item) : null;
             const displayTarget = isMaintenance
               ? MAINTENANCE_RULE_NAME
@@ -265,9 +278,19 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                       On-Demand
                     </span>
                   ) : isAiAlert ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60">
-                      <Zap className="w-2.5 h-2.5 shrink-0" />
-                      AI Alert
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60">
+                        <Zap className="w-2.5 h-2.5 shrink-0" />
+                        AI Alert
+                      </span>
+                      {isAiFailed && (
+                        <span
+                          className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
+                          title="AI analysis failed"
+                          role="img"
+                          aria-label="AI analysis failed"
+                        />
+                      )}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-fg-soft bg-raised border border-line-hover">

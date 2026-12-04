@@ -189,6 +189,8 @@ export type AlertHistoryItem = G.AlertHistoryItem;
 
 export type AlertHistoryResponse = G.AlertHistoryListResponse;
 
+export type AlertHistoryRetryRequest = G.AlertHistoryRetryRequest;
+
 export type AlertHistoryRetryResponse = G.AlertHistoryRetryResponse;
 
 export type MaintenanceLogHandling = 'silence_alerts' | 'drop_errors';

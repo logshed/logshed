@@ -25,6 +25,7 @@ from app.api.rule_transfer import (
 from app.models import (
     AlertHistoryItem,
     AlertHistoryListResponse,
+    AlertHistoryRetryRequest,
     AlertHistoryRetryResponse,
     AlertPresetInstallRequest,
     AlertPresetResponse,
@@ -1126,6 +1127,7 @@ async def get_alert_history_item(
 async def retry_alert_history_ai(
     history_id: int,
     request: Request,
+    payload: Optional[AlertHistoryRetryRequest] = Body(default=None),
     user: dict = Depends(get_current_user),
 ) -> AlertHistoryRetryResponse:
     """Retry a failed AI analysis for an alert history entry, updating the entry in place."""
@@ -1133,7 +1135,11 @@ async def retry_alert_history_ai(
 
     _check_ai_rate_limit(request, user)
     try:
-        return await alert_history.retry_alert_history_ai(history_id)
+        return await alert_history.retry_alert_history_ai(
+            history_id,
+            provider_override=payload.provider if payload else None,
+            model_override=payload.model if payload else None,
+        )
     except HTTPException:
         raise
     except Exception as exc:

@@ -74,6 +74,23 @@ describe.each([
     expect(props.onDeleteHistoryItem).toHaveBeenCalledWith(ITEMS[2]);
     expect(props.onSelectHistoryItem).toHaveBeenCalledTimes(selectCalls);
   });
+
+  it('shows a red indicator beside AI Alert only when the AI analysis failed', () => {
+    const failedItem = makeAlertHistoryItem({
+      ...base,
+      id: 99,
+      rule_id: 11,
+      rule_name: 'TLS handshake errors',
+      trigger_count: 5,
+      ai_enrichment: true,
+      incident_summary: 'AI analysis failed: 503 provider overloaded',
+    });
+    renderTab({ isMobile, historyItems: [...ITEMS, failedItem], historyTotal: ITEMS.length + 1 });
+
+    expect(within(rowOf('TLS handshake errors')).getByRole('img', { name: 'AI analysis failed' })).toBeInTheDocument();
+    expect(within(rowOf('Auth failures')).queryByRole('img', { name: 'AI analysis failed' })).toBeNull();
+    expect(within(rowOf('Disk full')).queryByRole('img', { name: 'AI analysis failed' })).toBeNull();
+  });
 });
 
 describe('AlertHistoryTab empty state and paging', () => {

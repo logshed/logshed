@@ -4,6 +4,8 @@ import { IncidentHistoryDetail } from '../components/alerts/IncidentHistoryDetai
 import { AlertHistoryItem } from '../types.ts';
 import { parseFiltersFromUrl } from '../utils/filters.ts';
 import * as alertsApi from '../api/alerts.ts';
+import * as aiApi from '../api/ai.ts';
+import { makeSystemSettings } from './apiFixtures.ts';
 import * as settingsApi from '../api/settings.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { buildFullEnvelope } from '../utils/aiPrompt.ts';
@@ -395,5 +397,108 @@ describe('IncidentHistoryDetail Retry analysis', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('AI analysis retry failed: Request timed out')
     );
     expect(onItemUpdated).toHaveBeenCalledWith(refreshedItem);
+  });
+
+  it('lets the user pick a different provider and model before retrying', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(
+      makeSystemSettings({
+        ai_enabled: true,
+        ai_provider: 'openai',
+        ai_model: 'gpt-4o-mini',
+        ai_providers_config: {
+          openai: { ai_api_key: '********', has_api_key: true, ai_model: 'gpt-4o-mini', ai_base_url: '' },
+          anthropic: { ai_api_key: '********', has_api_key: true, ai_model: 'claude-sonnet-5-5', ai_base_url: '' },
+          gemini: { ai_api_key: '', has_api_key: false, ai_model: 'gemini-3.7-flash', ai_base_url: '' },
+        },
+      })
+    );
+    vi.spyOn(aiApi, 'getAiModels').mockImplementation(async (provider) => {
+      if (provider === 'anthropic') {
+        return {
+          provider: 'anthropic',
+          has_api_key: true,
+          models: [
+            { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', description: null, is_deprecated: false },
+            { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', description: null, is_deprecated: false },
+          ],
+          cached_at: null,
+          is_live: true,
+          error: null,
+        };
+      }
+      return {
+        provider: provider || 'openai',
+        has_api_key: provider !== 'gemini',
+        models: [{ id: 'gpt-4o-mini', name: 'GPT-4o mini', description: null, is_deprecated: false }],
+        cached_at: null,
+        is_live: true,
+        error: null,
+      };
+    });
+    const retrySpy = vi.spyOn(alertsApi, 'retryAlertHistoryAi').mockResolvedValue({
+      item: { ...failedAlert, incident_summary: 'Retried with Claude.', ai_model: 'claude-haiku-4-5', ai_audit_id: 202 },
+      logs_found: 4,
+      logs_expected: 4,
+    });
+
+    render(<IncidentHistoryDetail item={failedAlert} aiEnabled={true} />);
+
+    // Wait for settings to initialize the collapsed pill with the current model
+    await waitFor(() => expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument());
+
+    // Expand Model & Provider Settings
+    fireEvent.click(screen.getByRole('button', { name: /Model & Provider Settings/i }));
+
+    // Switch provider to Anthropic Claude
+    const providerTrigger = screen.getByRole('button', { name: /AI Provider/i });
+    fireEvent.click(providerTrigger);
+    fireEvent.click(screen.getByRole('option', { name: /Anthropic Claude/i }));
+
+    // Wait for Anthropic models to load and pick claude-haiku-4-5
+    await waitFor(() => expect(aiApi.getAiModels).toHaveBeenCalledWith('anthropic'));
+    const modelTrigger = await screen.findByRole('button', { name: /AI Model/i });
+    fireEvent.click(modelTrigger);
+    fireEvent.click(await screen.findByRole('option', { name: /claude-haiku-4-5/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() =>
+      expect(retrySpy).toHaveBeenCalledWith(failedAlert.id, {
+        provider: 'anthropic',
+        model: 'claude-haiku-4-5',
+      })
+    );
+  });
+
+  it('disables Retry analysis when the chosen provider has no API key configured', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(
+      makeSystemSettings({
+        ai_enabled: true,
+        ai_provider: 'openai',
+        ai_model: 'gpt-4o-mini',
+        ai_providers_config: {
+          openai: { ai_api_key: '********', has_api_key: true, ai_model: 'gpt-4o-mini', ai_base_url: '' },
+          gemini: { ai_api_key: '', has_api_key: false, ai_model: 'gemini-3.7-flash', ai_base_url: '' },
+        },
+      })
+    );
+    vi.spyOn(aiApi, 'getAiModels').mockResolvedValue({
+      provider: 'gemini',
+      has_api_key: false,
+      models: [],
+      cached_at: null,
+      is_live: false,
+      error: null,
+    });
+
+    render(<IncidentHistoryDetail item={failedAlert} aiEnabled={true} />);
+    await waitFor(() => expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Model & Provider Settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: /AI Provider/i }));
+    fireEvent.click(screen.getByRole('option', { name: /Google Gemini/i }));
+
+    await waitFor(() => expect(screen.getByText('Key required')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Retry analysis' })).toBeDisabled();
   });
 });
