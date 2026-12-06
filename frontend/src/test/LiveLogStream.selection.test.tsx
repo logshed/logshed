@@ -2,6 +2,7 @@
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
+import { buttonClass } from '../components/common/Button.tsx';
 import { DESKTOP_LOG_ROW_HEIGHT, LOG_GRID_COLS_WITH_AI, LOG_GRID_COLS_WITHOUT_AI } from '../components/logs/LogRow.tsx';
 import * as settingsApi from '../api/settings.ts';
 import * as logsApi from '../api/logs.ts';
@@ -756,6 +757,20 @@ describe('Console selection, AI and drawer controls', () => {
     expect(group.className).toContain('hidden md:flex');
     expect(group.className).not.toContain('sm:flex');
     expect(within(group).getByRole('button', { name: 'Select All' })).toBeInTheDocument();
+  });
+
+  it('draws Select All and Deselect All as small buttons, as tall as Auto-Scroll beside them', async () => {
+    mockSettings({});
+    renderStream();
+    await waitForRows();
+    const group = screen.getByTestId('select-all-group');
+    fireEvent.click(within(group).getByRole('button', { name: 'Select All' }));
+    // Auto-Scroll is py-1 with 16 px of text, 26 px tall; the md size (py-1.5) made these 30 px
+    for (const name of ['Select All', 'Deselect All']) {
+      const button = within(group).getByRole('button', { name });
+      expect(button.className).toContain(buttonClass('secondary', 'sm'));
+      expect(button.className).not.toContain('py-1.5');
+    }
   });
 });
 

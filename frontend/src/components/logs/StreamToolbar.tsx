@@ -265,7 +265,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
           <button
             onClick={onSelectAll}
             disabled={bufferSize === 0}
-            className={buttonClass('secondary', 'md')}
+            className={buttonClass('secondary', 'sm')}
           >
             Select All
           </button>
@@ -274,7 +274,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
           <Tooltip content="Deselect all selected logs">
             <button
               onClick={onDeselectAll}
-              className={buttonClass('secondary', 'md')}
+              className={buttonClass('secondary', 'sm')}
             >
               Deselect All
             </button>
