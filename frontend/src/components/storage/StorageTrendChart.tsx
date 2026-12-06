@@ -22,12 +22,19 @@ interface StorageTrendChartProps {
 // The chart's snapshots are hourly, so ticks are at least an hour apart
 const MIN_TICK_STEP_MS = HOUR_MS;
 
+// Snapshots are kept 30 days (prune_old_metrics) whatever the retention, so the title names no span:
+// on a newer install the chart is shorter than 30 days
+const TITLE = 'Storage & Volume Trend';
+const HELP =
+  'Hourly snapshots of the database size and log count, kept 30 days whatever the log retention. ' +
+  'With retention under 30 days, the line levels off once old days are deleted.';
+
 export const StorageTrendChart: React.FC<StorageTrendChartProps> = ({ history }) => {
   const serverTimezone = useServerTimezone();
   if (!history || history.length === 0) {
     return (
       <Card>
-        <CardHeader icon={<TrendingUp />} title="30-Day Storage & Volume Trend" />
+        <CardHeader icon={<TrendingUp />} title={TITLE} help={HELP} />
         <div className="h-48 flex items-center justify-center text-fg-muted font-mono text-xs">
           No historical storage metrics recorded yet. Metrics are sampled hourly.
         </div>
@@ -57,7 +64,8 @@ export const StorageTrendChart: React.FC<StorageTrendChartProps> = ({ history })
     <Card>
       <CardHeader
         icon={<TrendingUp />}
-        title="30-Day Storage & Volume Trend"
+        title={TITLE}
+        help={HELP}
         actions={<span className="text-[11px] font-mono text-fg-muted">Hourly Snapshots</span>}
       />
 

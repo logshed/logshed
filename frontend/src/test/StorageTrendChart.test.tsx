@@ -3,6 +3,11 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { StorageTrendChart } from '../components/storage/StorageTrendChart.tsx';
 import type { StorageMetricsSnapshot } from '../types.ts';
+import { helpText } from './tooltipQueries.ts';
+
+const HELP =
+  'Hourly snapshots of the database size and log count, kept 30 days whatever the log retention. ' +
+  'With retention under 30 days, the line levels off once old days are deleted.';
 
 // A server zone other than the runner's: the axis must follow it, not the browser
 vi.mock('../utils/hooks.ts', async (importOriginal) => ({
@@ -45,8 +50,17 @@ describe('StorageTrendChart', () => {
     expect([...axis.querySelectorAll('text')].map((t) => t.textContent)).toEqual(['20 Oct 18:00', '20 Oct 21:00', '21 Oct 00:00', '21 Oct 03:00', '21 Oct 06:00', '21 Oct 09:00', '21 Oct 12:00']);
   });
 
-  it('shows the empty state without snapshots', () => {
+  it('shows the empty state without snapshots, under the same title and help', () => {
     render(<StorageTrendChart history={[]} />);
     expect(screen.getByText(/No historical storage metrics recorded yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Storage & Volume Trend' })).toBeInTheDocument();
+    expect(helpText('Storage & Volume Trend')).toBe(HELP);
+  });
+
+  it('names no span in its title, and says in its help that snapshots are kept 30 days whatever the retention', () => {
+    render(<StorageTrendChart history={[snapshot(tokyo(20, 16))]} />);
+    expect(screen.getByRole('heading', { name: 'Storage & Volume Trend' })).toBeInTheDocument();
+    expect(screen.queryByText(/30-Day/)).toBeNull();
+    expect(helpText('Storage & Volume Trend')).toBe(HELP);
   });
 });

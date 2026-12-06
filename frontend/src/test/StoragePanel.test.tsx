@@ -70,7 +70,7 @@ describe('StoragePanel Component', () => {
     expect(screen.getByTestId('db-split-display')).toHaveTextContent('logs.db 1 GB + 2 day files 2 GB');
     const following = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(following(screen.getByTestId('database-backups-card'), card)).toBe(true);
-    expect(following(screen.getByText('30-Day Storage & Volume Trend'), card)).toBe(true);
+    expect(following(screen.getByText('Storage & Volume Trend'), card)).toBe(true);
     expect(following(card, screen.getByText('Targeted Log Deletion'))).toBe(true);
   });
 
