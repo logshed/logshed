@@ -74,7 +74,7 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
       <CardHeader
         icon={<Brain />}
         title="On-Demand AI Provider Configuration"
-        help="API keys are encrypted (Fernet) in the database, so database exports, disk copies and backups do not expose them."
+        help="API keys are encrypted in the database, so database exports, disk copies and backups do not expose them."
         actions={
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-success-950/60 border border-success-800 text-[11px] text-success-400">
             <Lock className="w-3 h-3 text-success-400" />

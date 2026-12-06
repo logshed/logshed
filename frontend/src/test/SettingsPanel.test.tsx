@@ -373,7 +373,7 @@ describe('SettingsPanel Component', () => {
     expect(error.closest('.font-mono')).toBeNull();
   });
 
-  it('renders "Keys encrypted at rest" badge, card title, and explanatory Fernet caption', async () => {
+  it('renders "Keys encrypted at rest" badge, card title, and explanatory encryption help', async () => {
     render(<SettingsPanel />);
 
     await waitFor(() => {
@@ -384,7 +384,9 @@ describe('SettingsPanel Component', () => {
     expect(screen.getByText('Keys encrypted at rest')).toBeInTheDocument();
 
     // How the keys are kept, behind the card's help
-    expect(helpText('On-Demand AI Provider Configuration')).toMatch(/encrypted \(Fernet\) in the database/);
+    expect(helpText('On-Demand AI Provider Configuration')).toBe(
+      'API keys are encrypted in the database, so database exports, disk copies and backups do not expose them.',
+    );
   });
 
   it('renders internal log severity dropdown, marks form dirty on change, and saves internal_log_level', async () => {
