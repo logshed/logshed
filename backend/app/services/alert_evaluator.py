@@ -174,6 +174,7 @@ class CompiledAlertRule:
         is_regex: Optional[bool] = None,
         notify_recovery: bool = True,
         group_by: Optional[str] = None,
+        notify: bool = True,
     ):
         self.id = id
         self.name = name
@@ -196,6 +197,8 @@ class CompiledAlertRule:
         self.notify_recovery = bool(notify_recovery)
         # Threshold rules only: count matches separately per host, per app, or per host and app
         self.group_by: Optional[str] = group_by if (rule_type == "threshold" and group_by in VALID_GROUP_BY) else None
+        # Off: the rule only records to History, and sends no notification
+        self.notify = bool(notify)
         self.suppress_until_epoch: Optional[float] = None
         self._recompute_suppress_epoch()
 
@@ -384,7 +387,7 @@ class AlertEvaluator:
                 SELECT id, name, rule_type, channel_id, filter_app, filter_severity,
                        match_pattern, threshold_count, window_seconds, cooldown_seconds,
                        ai_enrichment, is_enabled, trigger_count, last_triggered_at, suppress_until,
-                       display_order, filter_host, is_regex, notify_recovery, group_by
+                       display_order, filter_host, is_regex, notify_recovery, group_by, notify
                 FROM alert_rules
                 WHERE is_enabled = 1
                 ORDER BY display_order ASC, id ASC
@@ -426,6 +429,7 @@ class AlertEvaluator:
                 is_regex=r[17],
                 notify_recovery=bool(r[18]),
                 group_by=r[19] if len(r) > 19 else None,
+                notify=bool(r[20]) if len(r) > 20 else True,
             )
             if rule.compiled_regex is not None:
                 rule.on_pattern_timeout = self._make_timeout_callback(rule)
@@ -871,7 +875,7 @@ class AlertEvaluator:
         """
         Process alert firing: store the rule's trigger state, read the facts of the triggering
         logs, ask the AI for a diagnosis if the rule wants one, record the alert in history and,
-        outside maintenance, send the notification.
+        for a rule that notifies, outside maintenance, send the notification.
         """
         await asyncio.to_thread(self._update_rule_trigger_state, rule)
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -884,6 +888,9 @@ class AlertEvaluator:
 
         # The notification links to this record, or to the history list when it was not saved
         history_id = await self._record_alert_history(rule, facts, ai, now_iso)
+
+        if not rule.notify:
+            return
 
         if await asyncio.to_thread(self._is_maintenance_active):
             logger.info(

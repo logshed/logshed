@@ -226,8 +226,10 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
        created_at DATETIME NOT NULL,
        notify_recovery BOOLEAN NOT NULL DEFAULT 1,
        -- Added in migration 5: a quiet-source (rule_type 'silence') rule also notifies when logs arrive again
-       group_by TEXT
+       group_by TEXT,
        -- Added in migration 5: threshold rules only ('host', 'app' or 'host_app'; NULL counts all matches together)
+       notify BOOLEAN NOT NULL DEFAULT 1
+       -- Added in migration 5: 0 records firings in alert_history only and sends no notification (channel_id is NULL)
    );
 
    ```
@@ -282,7 +284,7 @@ Migration v2 constitutes the complete schema upgrade from LogShed v1.1.0 to v1.2
    ) WITHOUT ROWID;
    ```
    - The row with `source_key` `''` (`state` `armed`) records when the rule started watching. The others name a source (`alias:<name>`, `docker:<endpoint id>@<address>` (the address its containers' logs carry, so an edited URL or alias starts it afresh), `address:<ip>`, `app:<name>`, or a host's key with `|app:<name>`): `dormant` (already quiet longer than the window when the rule started; `since_us` is that moment, and its next log ends the state) or `quiet` (reported; `since_us` is its last log then, 0 for none, and a newer log is its recovery).
-   - `fingerprint` is a hash of the rule's name, type, target, hosts, apps, window and `notify_recovery`. Rows from other settings are discarded, so an edit made any way (the form, a config import, an alias rename) starts the rule afresh. Editing, enabling or disabling a rule through the API deletes its rows, and deleting the rule deletes them (`ON DELETE CASCADE`).
+   - `fingerprint` is a hash of the rule's name, type, target, hosts, apps, window and `notify_recovery`, with a marker added when `notify` is off (so rules that notify kept the value they had before `notify` existed). Rows from other settings are discarded, so an edit made any way (the form, a config import, an alias rename) starts the rule afresh. Editing, enabling or disabling a rule through the API deletes its rows, and deleting the rule deletes them (`ON DELETE CASCADE`).
 7. **Schema Additions, Default Settings & Data Migration:**
    - Adds `trigger_source TEXT NOT NULL DEFAULT 'on-demand'` column to `ai_audit_log`.
    - Creates composite index `CREATE INDEX IF NOT EXISTS idx_logs_source_app_ip ON logs(source_alias, app_name, source_ip);`.
@@ -437,6 +439,7 @@ The upgrade step of the 1.5.0 release; later 1.5.0 work adds to it until it ship
 - **The local Docker host's settings in its row only:** up to 1.4.x the switch, alias and excluded containers of Docker host 1 were kept both in its `docker_endpoints` row and in `system_settings` (`enable_docker`, `docker_source_alias`, `docker_exclude_containers`), and host 1 collected only while both switches were on. v5 sets the row's `enabled` to 0 when `enable_docker` was off, then deletes the three rows. A stored `docker_source_alias` that is not the row's alias (and not `docker`) joins `former_docker_aliases` while the legacy `logs` table exists, because it counted as a Docker alias for legacy rows until now.
 - **Quiet-source alert rules:** `ALTER TABLE alert_rules ADD COLUMN notify_recovery BOOLEAN NOT NULL DEFAULT 1`, `ALTER TABLE alert_history ADD COLUMN event TEXT` and the `alert_silence_state` table (see 6a). Existing rules and rows are unchanged.
 - **Grouped threshold alert rules:** `ALTER TABLE alert_rules ADD COLUMN group_by TEXT` (`'host'`, `'app'`, `'host_app'` or `NULL`) and `ALTER TABLE alert_history ADD COLUMN trigger_host TEXT`, `trigger_app TEXT`. Existing rules and rows stay `NULL`.
+- **History-only alert rules:** `ALTER TABLE alert_rules ADD COLUMN notify BOOLEAN NOT NULL DEFAULT 1`. Existing rules notify as before.
 - **Maintenance `drop_errors` retired:** rewrites active `maintenance_sessions` rows and saved `maintenance_schedules` entries from `drop_errors` to `silence_alerts`. Historical ended sessions and the `dropped_count` column are left intact.
 - **Host alias addresses in standard form:** rewrites each `host_aliases.ip` into the form syslog peers arrive in (`str(ipaddress.ip_address(...))`: IPv6 compressed and lower case, so `2001:DB8:0::1` becomes `2001:db8::1`), because the alias lookup compares text. When two rows name the same address, the one already in that form is kept, otherwise the newest. `docker` and anything that does not parse are left as they are. Logs stored before the upgrade keep the names they were stored with: an alias that never matched does not rename them.
 

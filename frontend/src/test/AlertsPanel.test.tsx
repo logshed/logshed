@@ -10,7 +10,7 @@ import * as settingsApi from '../api/settings.ts';
 import type { SettingsResponseData } from '../api/settings.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { ApiError } from '../api/client.ts';
-import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
+import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeAlertHistoryItem, makeAlertHistoryResponse, makeAlertPreset, makeAlertRule, makeAlertTestResponse, makeDropRule, makeLogFacetsResponse, makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
 import { getByTooltip, helpText, queryByTooltip } from './tooltipQueries.ts';
 
@@ -646,8 +646,24 @@ describe('AlertsPanel Component', () => {
     fireEvent.click(installBtns[0]); // OOM is not already installed
 
     await waitFor(() => {
-      expect(installSpy).toHaveBeenCalledWith('oom_killer', 1);
+      expect(installSpy).toHaveBeenCalledWith('oom_killer', 1, true);
       expect(screen.getByText(/Alert preset "Kernel Out-Of-Memory \(OOM\) Kill" installed and active\./i)).toBeInTheDocument();
+    });
+  });
+
+  it('installs a preset as History only from the presets modal', async () => {
+    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue(makeAlertRule({
+      id: 3, name: 'Kernel Out-Of-Memory (OOM) Kill', rule_type: 'pattern', notify: false,
+    }));
+    render(<AlertsPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Presets/i }));
+    await screen.findByText('Alert Presets Library');
+    const channelSelect = screen.getByLabelText(/Target Channel:/i);
+    expect(optionLabels(channelSelect).at(-1)).toBe('None (History only)');
+    chooseOption(channelSelect, 'None (History only)');
+    fireEvent.click(screen.getAllByRole('button', { name: /Install Rule/i })[0]);
+    await waitFor(() => {
+      expect(installSpy).toHaveBeenCalledWith('oom_killer', null, false);
     });
   });
 

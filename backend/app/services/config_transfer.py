@@ -295,6 +295,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
             "is_enabled": bool(row["is_enabled"]),
             "notify_recovery": bool(row["notify_recovery"]),
             "group_by": row["group_by"],
+            "notify": bool(row["notify"]),
         })
 
     drop_rules = [
@@ -576,7 +577,8 @@ def _plan_alert_rules(
 ) -> SectionPlan:
     plan = _plan_by_name(conn, cfg, "alert_rules", "alert_rules")
     for item in plan.items:
-        target = item.data.get("target") if item.data else None
+        # A rule that only records to History uses no target
+        target = item.data.get("target") if item.data and item.data.get("notify", True) else None
         if not isinstance(target, str) or not target.strip() or target.strip().lower() in target_names:
             continue
         if target.strip().lower() in file_targets:
@@ -756,8 +758,8 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
         if item.action == "replace" and _same(item.data, aliases.get(item.data["ip"]), ("alias", "notes")):
             item.action = "unchanged"
 
-    # A file from before 1.5.0 has no notify_recovery or group_by; importing it keeps the defaults
-    file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True, "group_by": None}}
+    # A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults
+    file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True, "group_by": None, "notify": True}}
     for section in ("alert_rules", "saved_views", "maintenance_schedules"):
         named = by(section, lambda r: (r.get("name") or "").strip().lower())
         for item in plans[section].items:

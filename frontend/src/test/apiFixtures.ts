@@ -69,7 +69,7 @@ export const makeDockerEndpointTestResult = (fields: Partial<DockerEndpointTestR
 });
 
 export const makeAlertRule = (fields: Partial<AlertRule> = {}): AlertRule => ({
-  id: 1, name: '', rule_type: 'threshold', channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, notify_recovery: true, group_by: null, trigger_count: 0, display_order: 0, last_triggered_at: null, suppress_until: null, created_at: '',
+  id: 1, name: '', rule_type: 'threshold', channel_id: null, filter_app: null, filter_host: null, filter_severity: null, match_pattern: null, is_regex: false, threshold_count: 1, window_seconds: 60, cooldown_seconds: 300, ai_enrichment: false, is_enabled: true, notify_recovery: true, group_by: null, notify: true, trigger_count: 0, display_order: 0, last_triggered_at: null, suppress_until: null, created_at: '',
   ...fields,
 });
 

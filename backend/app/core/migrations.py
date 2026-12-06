@@ -909,7 +909,8 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
       all matching logs together), and alert_history.trigger_host / trigger_app naming the bucket
       that fired;
     - host alias addresses are rewritten into the form syslog peers arrive in (IPv6 compressed and
-      lower case), so an alias typed in another form matches.
+      lower case), so an alias typed in another form matches;
+    - alert_rules.notify: a rule with notify off only records to History (existing rules notify).
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
@@ -917,6 +918,7 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
     _retire_maintenance_drop_errors(conn)
     _add_column(conn, "alert_rules", "notify_recovery", "BOOLEAN NOT NULL DEFAULT 1")
     _add_column(conn, "alert_rules", "group_by", "TEXT")
+    _add_column(conn, "alert_rules", "notify", "BOOLEAN NOT NULL DEFAULT 1")
     _add_column(conn, "alert_history", "event", "TEXT")
     _add_column(conn, "alert_history", "trigger_host", "TEXT")
     _add_column(conn, "alert_history", "trigger_app", "TEXT")

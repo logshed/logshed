@@ -79,6 +79,18 @@ describe('AlertTestModal Component', () => {
     });
   });
 
+  it('says a History-only rule sends nothing when it matches', async () => {
+    vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({ matched: true }));
+    const { rerender } = render(
+      <AlertTestModal isOpen={true} rule={{ ...mockRule, notify: false }} availableApps={['sshd']} onClose={onClose} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Run Test' }));
+    expect(await screen.findByTestId('alert-test-history-only')).toHaveTextContent('no notification is sent');
+
+    rerender(<AlertTestModal isOpen={true} rule={mockRule} availableApps={['sshd']} onClose={onClose} />);
+    expect(screen.queryByTestId('alert-test-history-only')).not.toBeInTheDocument();
+  });
+
   it('handles negative pattern match gracefully', async () => {
     vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({
       matched: false,

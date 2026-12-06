@@ -80,11 +80,12 @@ export async function fetchAlertPresets(): Promise<AlertPreset[]> {
 
 export async function installAlertPreset(
   presetId: string,
-  channelId?: number | null
+  channelId?: number | null,
+  notify: boolean = true
 ): Promise<AlertRule> {
   return apiFetch<AlertRule>('/api/alerts/presets/' + encodeURIComponent(presetId) + '/install', {
     method: 'POST',
-    body: JSON.stringify({ channel_id: channelId ?? null }),
+    body: JSON.stringify({ channel_id: notify ? (channelId ?? null) : null, notify }),
   });
 }
 

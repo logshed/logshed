@@ -148,7 +148,7 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
                 labelledBy={labelId}
                 label="Target Channel"
                 options={[
-                  { value: '', label: hasActiveChannel ? 'All Enabled Channels' : 'None (History Only)' },
+                  { value: '', label: hasActiveChannel ? 'All Enabled Channels' : 'None (History only)' },
                   ...channels.map((ch) => ({
                     value: String(ch.id),
                     label: `Channel: ${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}`,

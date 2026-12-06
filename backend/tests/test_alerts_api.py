@@ -1122,6 +1122,9 @@ class TestQuietSourceRulesApi:
         await client.put(f"/api/alerts/rules/{rule['id']}", json={"window_seconds": 900}, headers=auth_headers)
         assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
         self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"notify": False}, headers=auth_headers)
+        assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
+        self._rows(insert, rule["id"])
         await client.put(f"/api/alerts/rules/{rule['id']}", json={"is_enabled": False}, headers=auth_headers)
         assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
         self._rows(insert, rule["id"])
@@ -1242,3 +1245,80 @@ class TestQuietSourceRulesApi:
         for preset_id in ("q_bad", "q_short"):
             res = await client.post(f"/api/alerts/presets/{preset_id}/install", headers=auth_headers)
             assert res.status_code == 422, (preset_id, res.text)
+
+
+class TestHistoryOnlyRulesApi:
+    """A rule with notify off records to History only: it keeps no channel, and its choice travels with exports."""
+
+    @staticmethod
+    def _add_channel() -> int:
+        import os
+        conn = get_connection(Path(os.environ["DB_PATH"]))
+        try:
+            cur = conn.execute(
+                "INSERT INTO notification_channels (name, url, is_enabled, created_at, updated_at) "
+                "VALUES ('Ops', 'x', 1, '2026-01-01', '2026-01-01')"
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    @pytest.mark.asyncio
+    async def test_notify_off_stores_no_channel_and_back_on_targets_every_channel(
+        self, client: AsyncClient, auth_headers: dict
+    ):
+        channel_id = self._add_channel()
+        res = await client.post("/api/alerts/rules", json={
+            "name": "Quiet log", "rule_type": "pattern", "match_pattern": "fan", "channel_id": channel_id, "notify": False,
+        }, headers=auth_headers)
+        assert res.status_code == 201, res.text
+        rule = res.json()
+        assert (rule["notify"], rule["channel_id"]) == (False, None)
+
+        # A channel sent while notify stays off is ignored, so an unknown one is not refused either
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"channel_id": 99999}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        assert (res.json()["notify"], res.json()["channel_id"]) == (False, None)
+
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"notify": True}, headers=auth_headers)
+        assert (res.json()["notify"], res.json()["channel_id"]) == (True, None)
+        res = await client.put(
+            f"/api/alerts/rules/{rule['id']}", json={"channel_id": channel_id}, headers=auth_headers
+        )
+        assert (res.json()["notify"], res.json()["channel_id"]) == (True, channel_id)
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"notify": False}, headers=auth_headers)
+        assert (res.json()["notify"], res.json()["channel_id"]) == (False, None)
+        listed = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
+        assert [(r["name"], r["notify"], r["channel_id"]) for r in listed] == [("Quiet log", False, None)]
+
+    @pytest.mark.asyncio
+    async def test_a_rule_left_without_notify_notifies(self, client: AsyncClient, auth_headers: dict):
+        res = await client.post("/api/alerts/rules", json={"name": "Fan", "rule_type": "pattern", "match_pattern": "fan"}, headers=auth_headers)
+        assert res.json()["notify"] is True
+
+    @pytest.mark.asyncio
+    async def test_a_preset_installs_history_only(self, client: AsyncClient, auth_headers: dict):
+        channel_id = self._add_channel()
+        res = await client.post(
+            "/api/alerts/presets/quiet_source/install", json={"channel_id": channel_id, "notify": False}, headers=auth_headers
+        )
+        assert res.status_code == 201, res.text
+        assert (res.json()["notify"], res.json()["channel_id"]) == (False, None)
+        listed = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
+        assert [(r["notify"], r["channel_id"]) for r in listed] == [(False, None)]
+
+    @pytest.mark.asyncio
+    async def test_export_keeps_notify_and_an_old_export_imports_notifying(self, client: AsyncClient, auth_headers: dict):
+        await client.post("/api/alerts/rules", json={
+            "name": "Quiet log", "rule_type": "pattern", "match_pattern": "fan", "notify": False,
+        }, headers=auth_headers)
+        bundle = (await client.get("/api/alerts/rules/export", headers=auth_headers)).json()
+        [item] = bundle["alert_rules"]
+        assert item["notify"] is False
+        old_item = {k: v for k, v in item.items() if k != "notify"}
+        bundle["alert_rules"] = [{**item, "name": "Copy"}, {**old_item, "name": "From 1.4"}]
+        res = await client.post("/api/alerts/rules/import", json=bundle, headers=auth_headers)
+        assert res.json()["imported"] == 2
+        listed = {r["name"]: r["notify"] for r in (await client.get("/api/alerts/rules", headers=auth_headers)).json()}
+        assert listed == {"Quiet log": False, "Copy": False, "From 1.4": True}

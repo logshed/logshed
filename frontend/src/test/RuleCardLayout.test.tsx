@@ -100,3 +100,42 @@ describe('Rule cards: name on its own line, badges below', () => {
     expectNameAboveBadges(screen.getByText('AI Enriched'));
   });
 });
+
+describe('Alert rule target', () => {
+  it('shows a History-only rule as History only, with no warning, whatever its channel status', () => {
+    const getChannelStatus = vi.fn(() => ({ name: 'All Enabled Channels', warning: '1 or more target channels disabled', isInvalid: true }));
+    render(
+      <AlertRulesTab
+        rules={[{ ...alertRule(1, 0), notify: false }, alertRule(2, 0)]}
+        channels={[]}
+        isMaintenanceActiveNow={false}
+        maintenance={makeMaintenanceWindowResponse()}
+        onClearMaintenance={vi.fn()}
+        onNavigateToMaintenance={vi.fn()}
+        onOpenPresetsModal={vi.fn()}
+        onExportAll={vi.fn()}
+        onFileImport={vi.fn()}
+        fileInputRef={{ current: null }}
+        onOpenCreateModal={vi.fn()}
+        onToggleRule={vi.fn()}
+        onOpenTestModal={vi.fn()}
+        onExportSingle={vi.fn()}
+        onOpenEditModal={vi.fn()}
+        onDeleteRule={vi.fn()}
+        onNavigateToSettings={vi.fn()}
+        onResetAllCounters={vi.fn()}
+        getChannelStatus={getChannelStatus}
+      />
+    );
+    expect(screen.getAllByText('History only')).toHaveLength(1);
+    expect(screen.getAllByText('(1 or more target channels disabled)')).toHaveLength(1);
+    expect(getChannelStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls the recovery of a History-only quiet-source rule a record, not a notice', () => {
+    const quiet = { ...alertRule(1, 0), rule_type: 'silence' as const, window_seconds: 1800, match_pattern: null };
+    renderAlertTab([{ ...quiet, notify: false }, { ...quiet, id: 2, name: 'Alert 2' }]);
+    expect(screen.getAllByText(', with recovery record')).toHaveLength(1);
+    expect(screen.getAllByText(', with recovery notice')).toHaveLength(1);
+  });
+});

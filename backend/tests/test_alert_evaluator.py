@@ -1049,6 +1049,59 @@ class TestQueueConsumerAlertIntegration:
         conn.close()
 
     @pytest.mark.asyncio
+    async def test_a_history_only_rule_records_its_analysis_and_sends_nothing(self, test_db: Path, monkeypatch):
+        _turn_ai_on(test_db)
+        conn = get_connection(test_db)
+        conn.execute(
+            """
+            INSERT INTO alert_rules
+            (name, rule_type, filter_app, match_pattern, threshold_count, window_seconds, cooldown_seconds,
+             ai_enrichment, is_enabled, notify, created_at)
+            VALUES ('Fan noise', 'threshold', 'api', 'fan', 1, 60, 300, 1, 1, 0, ?)
+            """,
+            (datetime.now(timezone.utc).isoformat(),),
+        )
+        conn.commit()
+        conn.close()
+
+        ai_calls = []
+
+        async def mock_ai(**kwargs):
+            ai_calls.append(kwargs)
+            return AiAnalysisResult(
+                summary="The fan is loud", root_cause="Dust", remediation="Clean it", raw_response="raw",
+                prompt_sent="prompt", tokens_in=1, tokens_out=1, tokens_thoughts=0, tokens_used=2, model_used="mock-model",
+            )
+
+        monkeypatch.setattr("app.services.ai_engine.execute_ai_analysis", mock_ai)
+        sent = []
+
+        async def mock_send(self, title, body, channel_id=None, **kwargs):
+            sent.append(title)
+            return True
+
+        from app.services.notifier import NotifierService
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(test_db)
+        await evaluator.evaluate_batch([{
+            "id": 7, "app_name": "api", "message": "fan speed high", "timestamp": datetime.now(timezone.utc).isoformat(),
+        }])
+        await evaluator.stop()
+
+        assert len(ai_calls) == 1
+        assert sent == []
+        conn = get_connection(test_db)
+        try:
+            row = conn.execute("SELECT rule_name, channel_id, ai_model, incident_summary FROM alert_history").fetchone()
+            count = conn.execute("SELECT trigger_count FROM alert_rules").fetchone()[0]
+        finally:
+            conn.close()
+        assert (row[0], row[1], row[2]) == ("Fan noise", None, "mock-model")
+        assert "The fan is loud" in row[3]
+        assert count == 1
+
+    @pytest.mark.asyncio
     async def test_ai_enrichment_skipped_when_ai_disabled_in_settings(self, test_db: Path, monkeypatch):
         """Verify that when AI is disabled in settings, rules with ai_enrichment trigger cleanly without calling LLM."""
         conn = get_connection(test_db)

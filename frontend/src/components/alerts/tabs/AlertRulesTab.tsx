@@ -25,6 +25,7 @@ import { Card } from '../../common/Card.tsx';
 import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
 import { Tooltip } from '../../common/Tooltip.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
+import { HISTORY_ONLY_TARGET } from '../../../utils/targetChannel.ts';
 
 const GROUP_BY_LABELS: Record<AlertGroupBy, string> = {
   host: 'per host',
@@ -246,7 +247,9 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
         ) : (
           <div className="divide-y divide-line-subtle">
             {rules.map((rule, index) => {
-              const channelStatus = getChannelStatus(rule.channel_id);
+              const channelStatus = rule.notify
+                ? getChannelStatus(rule.channel_id)
+                : { name: HISTORY_ONLY_TARGET, warning: null, isInvalid: false };
 
               return (
                 <div
@@ -302,7 +305,9 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       {rule.rule_type === 'silence' ? (
                         <span>
                           No logs for: <span className="text-fg-soft">{formatSilenceWindow(rule.window_seconds)}</span>
-                          {rule.notify_recovery && <span className="text-fg-soft">, with recovery notice</span>}
+                          {rule.notify_recovery && (
+                            <span className="text-fg-soft">{rule.notify ? ', with recovery notice' : ', with recovery record'}</span>
+                          )}
                         </span>
                       ) : (
                         <>

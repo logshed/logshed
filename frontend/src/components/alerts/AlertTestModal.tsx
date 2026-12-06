@@ -198,6 +198,11 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
               )}
               <span>{testResult.matched ? 'Pattern Matched Successfully' : 'No Match Found'}</span>
             </div>
+            {testResult.matched && rule && !rule.notify && (
+              <div className="text-[11px] text-fg-soft" data-testid="alert-test-history-only">
+                This rule is History only: a firing is recorded in History and no notification is sent.
+              </div>
+            )}
             {testResult.extracted_ip && (
               <div className="text-[11px] text-fg-soft">
                 Extracted IP address:{' '}

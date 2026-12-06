@@ -83,11 +83,11 @@ class Env:
         return watcher
 
     def add_rule(self, name: str = "Quiet", hosts: str | None = None, apps: str | None = None,
-                 window: int = WINDOW, recovery: bool = True, enabled: bool = True) -> int:
+                 window: int = WINDOW, recovery: bool = True, enabled: bool = True, notify: bool = True) -> int:
         self.sql(
             "INSERT INTO alert_rules (name, rule_type, filter_host, filter_app, window_seconds, cooldown_seconds, "
-            "is_enabled, notify_recovery, created_at) VALUES (?, 'silence', ?, ?, ?, 300, ?, ?, '2026-01-01T00:00:00Z')",
-            name, hosts, apps, window, int(enabled), int(recovery),
+            "is_enabled, notify_recovery, notify, created_at) VALUES (?, 'silence', ?, ?, ?, 300, ?, ?, ?, '2026-01-01T00:00:00Z')",
+            name, hosts, apps, window, int(enabled), int(recovery), int(notify),
         )
         self.evaluator.reload_rules()
         return self.sql("SELECT max(id) FROM alert_rules")[0][0]
@@ -203,6 +203,37 @@ async def test_no_recovery_notice_when_the_rule_asks_for_none(env):
     assert await env.check(30) == []
     # Watching goes on: it can be reported quiet again
     assert len(await env.check(WINDOW + 1)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_history_only_rule_records_quiet_and_recovery_and_sends_nothing(env):
+    await _start(env, hosts="nas", notify=False)
+    assert await env.check(WINDOW + 1) == []
+    env.hear(NAS)
+    assert await env.check(30) == []
+    assert [row[1] for row in env.history()] == ["silence", "recovery"]
+
+
+@pytest.mark.asyncio
+async def test_a_history_only_rule_without_recovery_records_only_the_quiet_spell(env):
+    await _start(env, hosts="nas", recovery=False, notify=False)
+    await env.check(WINDOW + 1)
+    env.hear(NAS)
+    await env.check(30)
+    assert [row[1] for row in env.history()] == ["silence"]
+
+
+def test_switching_to_history_only_changes_the_fingerprint_and_notifying_rules_keep_theirs():
+    from types import SimpleNamespace
+    from app.services.silence_watcher import rule_fingerprint
+    base = dict(name="Quiet", rule_type="silence", channel_id=None, filter_host="nas", filter_app=None,
+                window_seconds=WINDOW, notify_recovery=True)
+    notifying = rule_fingerprint(SimpleNamespace(**base, notify=True))
+    # The value rules stored before notify existed
+    import hashlib
+    old = hashlib.sha256("\x1f".join(["Quiet", "silence", "None", "nas", "", str(WINDOW), "1"]).encode()).hexdigest()[:16]
+    assert notifying == old
+    assert rule_fingerprint(SimpleNamespace(**base, notify=False)) != notifying
 
 
 @pytest.mark.asyncio

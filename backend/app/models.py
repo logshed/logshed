@@ -1122,7 +1122,9 @@ class AlertRuleCreate(BaseModel):
     """Payload for creating a new alert rule."""
     name: str = Field(..., min_length=1, max_length=100, description="Friendly alert rule name")
     rule_type: AlertRuleType = Field("threshold", description=_RULE_TYPE_HELP)
-    channel_id: Optional[int] = Field(None, description="Target notification channel ID (null dispatches to all enabled channels)")
+    channel_id: Optional[int] = Field(
+        None, description="Target notification channel ID (null dispatches to all enabled channels); ignored when notify is false"
+    )
     filter_app: Optional[str] = Field(None, max_length=100, description="Optional application or container filter")
     filter_host: Optional[str] = Field(
         None, max_length=255, description="Optional comma-separated host name or IP patterns (wildcards * and ?)"
@@ -1148,6 +1150,9 @@ class AlertRuleCreate(BaseModel):
     group_by: Optional[AlertGroupBy] = Field(
         None,
         description="Threshold rules: count matches separately per host, per app, or per host and app (null counts all together)",
+    )
+    notify: bool = Field(
+        True, description="Whether a firing sends a notification; false only records it in History (channel_id is then stored as null)"
     )
 
     @model_validator(mode="after")
@@ -1175,6 +1180,7 @@ class AlertRuleUpdate(BaseModel):
     is_enabled: Optional[bool] = None
     notify_recovery: Optional[bool] = None
     group_by: Optional[AlertGroupBy] = None
+    notify: Optional[bool] = Field(None, description="Whether a firing sends a notification; false only records it in History")
     reset_cooldown: Optional[bool] = Field(False, description="Clear active cooldown suppression immediately")
 
 
@@ -1196,6 +1202,7 @@ class AlertRuleResponse(BaseModel):
     is_enabled: bool = True
     notify_recovery: bool = True
     group_by: Optional[AlertGroupBy] = None
+    notify: bool = True
     trigger_count: int = 0
     display_order: int = 0
     last_triggered_at: Optional[str] = None
@@ -1296,6 +1303,7 @@ class AlertRuleExportItem(BaseModel):
     is_enabled: bool = True
     notify_recovery: bool = True
     group_by: Optional[AlertGroupBy] = None
+    notify: bool = True
     display_order: int = 0
 
 
@@ -1322,7 +1330,8 @@ class AlertRuleImportResponse(BaseModel):
 
 class AlertPresetInstallRequest(BaseModel):
     """Payload for installing a security preset."""
-    channel_id: Optional[int] = Field(None, description="Target notification channel ID")
+    channel_id: Optional[int] = Field(None, description="Target notification channel ID (null dispatches to all enabled channels)")
+    notify: bool = Field(True, description="Whether the installed rule sends notifications; false only records to History")
 
 
 class AlertHistoryItem(BaseModel):

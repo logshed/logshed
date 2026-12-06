@@ -185,6 +185,9 @@ def rule_fingerprint(rule: Any) -> str:
         rule.name, rule.rule_type, rule.channel_id, rule.filter_host or "", rule.filter_app or "",
         rule.window_seconds, int(bool(rule.notify_recovery)),
     ))
+    # Switching to History only counts as a change of target; rules that notify keep their old value
+    if not rule.notify:
+        text += "\x1fhistory-only"
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -706,6 +709,8 @@ class SilenceWatcher:
             logger.warning(f"Alert rule '{rule.name}': no logs for {format_duration(rule.window_seconds)} from {labels}")
         else:
             logger.info(f"Alert rule '{rule.name}': logs are arriving again from {labels}")
+        if not rule.notify:
+            return
         if maintenance_all:
             logger.info(f"Maintenance window for every source active: skipping notification dispatch for alert rule '{rule.name}'")
             return

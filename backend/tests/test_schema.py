@@ -1815,7 +1815,8 @@ def test_v5_adds_the_quiet_source_rule_columns_and_state_table(tmp_path: Path, m
     monkeypatch.undo()
     run_migrations(p, backup=False)
     with open_db(p) as conn:
-        assert conn.execute("SELECT notify_recovery, group_by FROM alert_rules").fetchall() == [(1, None)]
+        # Rules from before 1.5.0 keep notifying
+        assert conn.execute("SELECT notify_recovery, group_by, notify FROM alert_rules").fetchall() == [(1, None, 1)]
         assert conn.execute("SELECT event, trigger_host, trigger_app FROM alert_history").fetchall() == [(None, None, None)]
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute(

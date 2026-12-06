@@ -182,7 +182,7 @@ def _load_rule_for_retry(conn: sqlite3.Connection, rule_id: int) -> Optional[Any
         SELECT id, name, rule_type, channel_id, filter_app, filter_severity,
                match_pattern, threshold_count, window_seconds, cooldown_seconds,
                ai_enrichment, is_enabled, trigger_count, last_triggered_at, suppress_until,
-               display_order, filter_host, is_regex, notify_recovery, group_by
+               display_order, filter_host, is_regex, notify_recovery, group_by, notify
         FROM alert_rules
         WHERE id = ?
         """,
@@ -212,6 +212,7 @@ def _load_rule_for_retry(conn: sqlite3.Connection, rule_id: int) -> Optional[Any
         is_regex=row[17],
         notify_recovery=bool(row[18]),
         group_by=row[19],
+        notify=bool(row[20]),
     )
 
 

@@ -79,7 +79,7 @@ _ALERT_RULE_COLUMNS = """
     id, name, rule_type, channel_id, filter_app, filter_severity,
     match_pattern, threshold_count, window_seconds, cooldown_seconds,
     ai_enrichment, is_enabled, trigger_count, last_triggered_at,
-    suppress_until, display_order, created_at, filter_host, is_regex, notify_recovery, group_by
+    suppress_until, display_order, created_at, filter_host, is_regex, notify_recovery, group_by, notify
 """
 
 _VALID_GROUP_BY = frozenset({"host", "app", "host_app"})
@@ -139,6 +139,7 @@ def _row_to_alert_rule_response(r: Any) -> AlertRuleResponse:
         created_at=created_at,
         notify_recovery=bool(r[19]) if len(r) > 19 else True,
         group_by=_normalize_group_by(r[2], r[20]) if len(r) > 20 else None,
+        notify=bool(r[21]) if len(r) > 21 else True,
     )
 
 
@@ -159,6 +160,11 @@ def _silence_fields(rule: dict[str, Any]) -> dict[str, Any]:
         "threshold_count": 1,
         "ai_enrichment": False,
     }
+
+
+def _notify_fields(rule: dict[str, Any]) -> dict[str, Any]:
+    """A rule that only records to History has no target channel."""
+    return rule if rule.get("notify", True) else {**rule, "channel_id": None}
 
 
 def _check_rule_limits(rule_type: str, window_seconds: int, filter_app: Optional[str]) -> None:
@@ -331,7 +337,7 @@ async def list_alert_rules(user: dict = Depends(get_current_user)) -> list[Alert
 _ALERT_EXPORT_COLUMNS = """
     name, rule_type, filter_app, filter_severity, match_pattern,
     threshold_count, window_seconds, cooldown_seconds, ai_enrichment, is_enabled,
-    display_order, filter_host, is_regex, notify_recovery, group_by
+    display_order, filter_host, is_regex, notify_recovery, group_by, notify
 """
 
 
@@ -353,6 +359,7 @@ def _row_to_alert_export_item(r: Any) -> AlertRuleExportItem:
         is_enabled=bool(r["is_enabled"]),
         notify_recovery=bool(r["notify_recovery"]),
         group_by=_normalize_group_by(rule_type, r["group_by"]) if "group_by" in r.keys() else None,
+        notify=bool(r["notify"]) if "notify" in r.keys() else True,
         display_order=r["display_order"] if "display_order" in r.keys() else 0,
     )
 
@@ -374,8 +381,8 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
         INSERT INTO alert_rules
         (name, rule_type, channel_id, filter_app, filter_host, filter_severity, match_pattern, is_regex,
          threshold_count, window_seconds, cooldown_seconds, ai_enrichment,
-         is_enabled, trigger_count, display_order, created_at, notify_recovery, group_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+         is_enabled, trigger_count, display_order, created_at, notify_recovery, group_by, notify)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
         """,
         (
             rule["name"],
@@ -395,6 +402,7 @@ def _insert_alert_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_a
             created_at,
             int(rule.get("notify_recovery", True)),
             _normalize_group_by(rule["rule_type"], rule.get("group_by")),
+            int(rule.get("notify", True)),
         ),
     )
     return cur.lastrowid, display_order
@@ -572,6 +580,8 @@ async def import_alert_rules(
         is_enabled = bool(raw_item.get("is_enabled", True))
         notify_recovery = bool(raw_item.get("notify_recovery", True))
         group_by = _normalize_group_by(rule_type, raw_item.get("group_by"))
+        # An export from before 1.5.0 has no notify: its rules notify, as they did
+        notify = bool(raw_item.get("notify", True))
 
         if name.lower() in existing_names:
             skipped += 1
@@ -594,6 +604,7 @@ async def import_alert_rules(
             "is_enabled": is_enabled,
             "notify_recovery": notify_recovery,
             "group_by": group_by,
+            "notify": notify,
         }))
 
     if to_insert:
@@ -626,7 +637,7 @@ async def create_alert_rule(
         validate_regex_pattern(match_pattern)
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    rule = _silence_fields({
+    rule = _notify_fields(_silence_fields({
         "name": rule_in.name.strip(),
         "rule_type": rule_in.rule_type.strip(),
         "channel_id": rule_in.channel_id,
@@ -642,11 +653,12 @@ async def create_alert_rule(
         "is_enabled": rule_in.is_enabled,
         "notify_recovery": rule_in.notify_recovery,
         "group_by": _normalize_group_by(rule_in.rule_type.strip(), rule_in.group_by),
-    })
+        "notify": rule_in.notify,
+    }))
 
     def _insert(conn):
-        if rule_in.channel_id is not None:
-            _require_notification_channel(conn, rule_in.channel_id)
+        if rule["channel_id"] is not None:
+            _require_notification_channel(conn, rule["channel_id"])
         rule_id, display_order = _insert_alert_rule(conn, rule, now_iso)
         conn.commit()
         return rule_id, display_order
@@ -701,6 +713,10 @@ async def update_alert_rule(
     new_recovery = (
         rule_in.notify_recovery if "notify_recovery" in fields and rule_in.notify_recovery is not None else bool(row[19])
     )
+    new_notify = rule_in.notify if "notify" in fields and rule_in.notify is not None else bool(row[21])
+    # While a rule only records to History, a channel sent with it is ignored
+    if not new_notify:
+        new_channel = None
     existing_group_by = row[20] if len(row) > 20 else None
     new_group_by = _normalize_group_by(
         new_type, rule_in.group_by if "group_by" in fields else existing_group_by
@@ -718,8 +734,8 @@ async def update_alert_rule(
         new_is_regex, new_thresh, new_ai = normalized["is_regex"], normalized["threshold_count"], normalized["ai_enrichment"]
     # A quiet-source rule watches afresh after any change to what it watches or reports, or being enabled
     silence_changed = "silence" in (row[2], new_type) and (
-        (new_name, new_type, new_channel, new_app, new_host, new_win, new_recovery, new_enabled)
-        != (row[1], row[2], row[3], row[4], row[17], row[8], bool(row[19]), bool(row[11]))
+        (new_name, new_type, new_channel, new_app, new_host, new_win, new_recovery, new_enabled, new_notify)
+        != (row[1], row[2], row[3], row[4], row[17], row[8], bool(row[19]), bool(row[11]), bool(row[21]))
     )
 
     # Recompute or expire suppress_until when cooldown_seconds is modified or reset requested
@@ -758,7 +774,7 @@ async def update_alert_rule(
             SET name = ?, rule_type = ?, channel_id = ?, filter_app = ?, filter_host = ?,
                 filter_severity = ?, match_pattern = ?, is_regex = ?, threshold_count = ?,
                 window_seconds = ?, cooldown_seconds = ?, ai_enrichment = ?,
-                is_enabled = ?, suppress_until = ?, notify_recovery = ?, group_by = ?
+                is_enabled = ?, suppress_until = ?, notify_recovery = ?, group_by = ?, notify = ?
             WHERE id = ?
             """,
             (
@@ -778,6 +794,7 @@ async def update_alert_rule(
                 suppress_until,
                 int(new_recovery),
                 new_group_by,
+                int(new_notify),
                 rule_id,
             ),
         )
@@ -1050,7 +1067,8 @@ async def install_preset(
     if preset.get("match_pattern") and is_regex:
         validate_regex_pattern(preset["match_pattern"])
 
-    channel_id = payload.channel_id if payload else None
+    notify = payload.notify if payload else True
+    channel_id = payload.channel_id if payload and notify else None
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     # Custom presets are user-written JSON: a quiet-source preset gets the limits of a new rule; the
     # other types install as they did before these limits
@@ -1078,6 +1096,7 @@ async def install_preset(
         "is_enabled": True,
         "notify_recovery": bool(preset.get("notify_recovery", True)),
         "group_by": _normalize_group_by(preset["rule_type"], preset.get("group_by")),
+        "notify": notify,
     })
 
     def _insert(conn):

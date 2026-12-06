@@ -39,8 +39,8 @@ function renderAlerts(presets: AlertPreset[], isOpen = true) {
       presets={presets}
       rules={[]}
       channels={[]}
-      presetChannelId={null}
-      onSelectChannelId={vi.fn()}
+      presetTarget=""
+      onSelectTarget={vi.fn()}
       onInstallPreset={vi.fn()}
       installingPresetId={null}
     />
@@ -97,8 +97,8 @@ describe('preset category filter', () => {
       presets: alerts,
       rules: [],
       channels: [],
-      presetChannelId: null,
-      onSelectChannelId: vi.fn(),
+      presetTarget: '',
+      onSelectTarget: vi.fn(),
       onInstallPreset: vi.fn(),
       installingPresetId: null,
     };

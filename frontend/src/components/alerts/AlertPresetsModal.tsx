@@ -6,6 +6,7 @@ import { PresetCard } from './PresetCard.tsx';
 import { PresetCategoryFilter, usePresetCategoryFilter } from './PresetCategoryFilter.tsx';
 import { AlertPreset, AlertRule, NotificationChannel } from '../../types.ts';
 import { formatSilenceWindow } from '../../utils/silenceWindow.ts';
+import { targetChannelOptions } from '../../utils/targetChannel.ts';
 
 export interface AlertPresetsModalProps {
   isOpen: boolean;
@@ -13,8 +14,9 @@ export interface AlertPresetsModalProps {
   presets: AlertPreset[];
   rules: AlertRule[];
   channels: NotificationChannel[];
-  presetChannelId: number | null;
-  onSelectChannelId: (id: number | null) => void;
+  /** The Target Channel picker's value (see utils/targetChannel.ts) */
+  presetTarget: string;
+  onSelectTarget: (value: string) => void;
   onInstallPreset: (preset: AlertPreset) => Promise<void> | void;
   installingPresetId: string | null;
 }
@@ -25,8 +27,8 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
   presets,
   rules,
   channels,
-  presetChannelId,
-  onSelectChannelId,
+  presetTarget,
+  onSelectTarget,
   onInstallPreset,
   installingPresetId,
 }) => {
@@ -64,12 +66,9 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
                     id="target-channel-select"
                     labelledBy="target-channel-select-label"
                     label="Target Channel"
-                    options={[
-                      { value: '', label: 'All Enabled Channels' },
-                      ...channels.map((ch) => ({ value: String(ch.id), label: ch.name })),
-                    ]}
-                    value={String(presetChannelId ?? '')}
-                    onChange={(v) => onSelectChannelId(v ? Number(v) : null)}
+                    options={targetChannelOptions(channels)}
+                    value={presetTarget}
+                    onChange={onSelectTarget}
                   />
                 </div>
               </div>

@@ -305,7 +305,9 @@ async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dic
         fields.update({k: d[k] for k in names if k in d})
         if item.action == "replace" and "group_by" not in d:
             fields["group_by"] = None
-        target = _blank(d.get("target"))
+        # A file from before 1.5.0 has no notify: its rules notify
+        fields["notify"] = bool(d.get("notify", True))
+        target = _blank(d.get("target")) if fields["notify"] else None
         channel_id = channels.get(target.strip().lower()) if target else None
         if target and channel_id is None:
             # Not sent to every target instead of the one it named: kept off until one is chosen

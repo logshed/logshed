@@ -184,8 +184,10 @@ export interface AlertHistoryRetryResponse {
 
 /** Payload for installing a security preset. */
 export interface AlertPresetInstallRequest {
-  /** Target notification channel ID */
+  /** Target notification channel ID (null dispatches to all enabled channels) */
   channel_id?: number | null;
+  /** Whether the installed rule sends notifications; false only records to History */
+  notify?: boolean;
 }
 
 /** Predefined alert preset. */
@@ -224,7 +226,7 @@ export interface AlertRuleCreate {
   name: string;
   /** Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds) */
   rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence';
-  /** Target notification channel ID (null dispatches to all enabled channels) */
+  /** Target notification channel ID (null dispatches to all enabled channels); ignored when notify is false */
   channel_id?: number | null;
   /** Optional application or container filter */
   filter_app?: string | null;
@@ -250,6 +252,8 @@ export interface AlertRuleCreate {
   notify_recovery?: boolean;
   /** Threshold rules: count matches separately per host, per app, or per host and app (null counts all together) */
   group_by?: 'host' | 'app' | 'host_app' | null;
+  /** Whether a firing sends a notification; false only records it in History (channel_id is then stored as null) */
+  notify?: boolean;
 }
 
 /** Bundle containing multiple exported alert rules. */
@@ -275,6 +279,7 @@ export interface AlertRuleExportItem {
   is_enabled: boolean;
   notify_recovery: boolean;
   group_by: 'host' | 'app' | 'host_app' | null;
+  notify: boolean;
   display_order: number;
 }
 
@@ -310,6 +315,7 @@ export interface AlertRuleResponse {
   is_enabled: boolean;
   notify_recovery: boolean;
   group_by: 'host' | 'app' | 'host_app' | null;
+  notify: boolean;
   trigger_count: number;
   display_order: number;
   last_triggered_at: string | null;
@@ -335,6 +341,8 @@ export interface AlertRuleUpdate {
   is_enabled?: boolean | null;
   notify_recovery?: boolean | null;
   group_by?: 'host' | 'app' | 'host_app' | null;
+  /** Whether a firing sends a notification; false only records it in History */
+  notify?: boolean | null;
   /** Clear active cooldown suppression immediately */
   reset_cooldown?: boolean | null;
 }

@@ -74,7 +74,7 @@ A clear, descriptive name identifying the alert (for example, `SSH Auth Failure 
 Select between `Threshold (Sliding Window)`, `Pattern (Immediate Match)`, or `Rate Spike (Velocity Detection)`.
 
 #### 3. Target Channel
-Select a specific notification target or choose **All Enabled Channels** to broadcast alerts across all active webhooks and endpoints configured in Settings.
+Select a specific notification target or choose **All Enabled Channels** to broadcast alerts across all active webhooks and endpoints configured in Settings. Choose **None (History only)** for a rule you want on record but not on your phone: each firing is recorded in Incident History as usual (with its AI analysis when the rule has AI enrichment on), but no notification is sent. The rules list shows such a rule's target as **History only**, and the Presets dialog offers the same choice once a notification target exists. For a Quiet Source rule, the recovery checkbox then reads **Also record when logs arrive again**.
 
 #### 4. Host Filter (Optional)
 A multi-select dropdown listing the hosts in your logs, as the Console's host list does.

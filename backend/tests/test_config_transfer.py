@@ -628,3 +628,52 @@ class TestGroupedThresholdConfigTransfer:
         res2 = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
         assert res2.json()["sections"][0]["replaced"] == 1
         assert _rows(db_b, "SELECT group_by FROM alert_rules")[0][0] is None
+
+
+class TestHistoryOnlyRuleConfigTransfer:
+    @pytest.mark.asyncio
+    async def test_notify_round_trips_and_a_pre_150_file_makes_the_rule_notify(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        await client.post("/api/alerts/rules", json={
+            "name": "Fan", "rule_type": "pattern", "match_pattern": "fan", "notify": False,
+        }, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        [rule] = doc["sections"]["alert_rules"]
+        assert (rule["notify"], rule["target"]) == (False, None)
+
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
+        assert res.json()["sections"][0]["added"] == 1
+        assert tuple(_rows(db_b, "SELECT notify, channel_id FROM alert_rules")[0]) == (0, None)
+
+        # A file from before notify existed: its rules notify, so the History-only rule is replaced
+        del doc["sections"]["alert_rules"][0]["notify"]
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=h)
+        assert res.json()["sections"][0]["replaced"] == 1
+        assert _rows(db_b, "SELECT notify FROM alert_rules")[0][0] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_pre_150_file_leaves_a_notifying_rule_unchanged(self, client, auth_headers):
+        await client.post("/api/alerts/rules", json={"name": "Fan", "rule_type": "pattern", "match_pattern": "fan"}, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        for rule in doc["sections"]["alert_rules"]:
+            del rule["notify"]
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        rules = next(s for s in res.json()["sections"] if s["name"] == "alert_rules")
+        assert (rules["replace"], rules["unchanged"]) == (0, 1)
+
+    @pytest.mark.asyncio
+    async def test_a_history_only_rule_naming_a_missing_target_stays_on(self, client, auth_headers, tmp_path):
+        doc = _file({"alert_rules": [
+            {"name": "Fan", "rule_type": "pattern", "match_pattern": "fan", "is_enabled": True,
+             "notify": False, "target": "Gone"},
+        ]})
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        rules = next(s for s in res.json()["sections"] if s["name"] == "alert_rules")
+        assert all(not item.get("note") for item in rules["items"])
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=auth_headers)
+        assert res.json()["sections"][0]["added"] == 1
+        listed = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
+        assert [(r["is_enabled"], r["notify"], r["channel_id"]) for r in listed] == [(True, False, None)]

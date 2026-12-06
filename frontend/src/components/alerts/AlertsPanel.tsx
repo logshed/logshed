@@ -61,6 +61,7 @@ import { Badge } from '../common/Badge.tsx';
 import { IconButton } from '../common/Button.tsx';
 import { Tabs } from '../common/Tabs.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { parseTargetChannel } from '../../utils/targetChannel.ts';
 export { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath, parseIncidentIdFromUrl } from './alertRoutes.ts';
 
 const SplitCountBadge: React.FC<{ active: number; total: number; title?: string }> = ({ active, total, title }) => (
@@ -161,7 +162,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
 
   // Presets installation state
   const [installingPresetId, setInstallingPresetId] = useState<string | null>(null);
-  const [presetChannelId, setPresetChannelId] = useState<number | null>(null);
+  // The Presets dialog's Target Channel, as its picker's value
+  const [presetTarget, setPresetTarget] = useState<string>('');
 
   // Pre-index notification channels into a lookup Map using useMemo for O(1) lookups
   const channelMap = useMemo(() => new Map(channels.map((c) => [c.id, c])), [channels]);
@@ -329,7 +331,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   const handleInstallPreset = async (preset: AlertPreset) => {
     setInstallingPresetId(preset.id);
     try {
-      const created = await installAlertPreset(preset.id, presetChannelId);
+      const target = parseTargetChannel(presetTarget);
+      const created = await installAlertPreset(preset.id, target.channelId, target.notify);
       setRules((prev) => [...prev, created]);
       setFeedbackMsg({ text: `Alert preset "${preset.name}" installed and active.`, isError: false });
       setActiveSubTab('rules');
@@ -621,8 +624,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         presets={presets}
         rules={rules}
         channels={channels}
-        presetChannelId={presetChannelId}
-        onSelectChannelId={setPresetChannelId}
+        presetTarget={presetTarget}
+        onSelectTarget={setPresetTarget}
         onInstallPreset={handleInstallPreset}
         installingPresetId={installingPresetId}
       />

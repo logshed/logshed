@@ -168,7 +168,7 @@ describe('AlertRuleModal Component', () => {
     expect(shownValue(ruleType)).toBe('Threshold (Sliding Window)');
     expect(shownValue(channel)).toBe('Discord Ops');
     expect(shownValue(severity)).toBe('Error (3) and more severe');
-    expect(optionLabels(channel)).toEqual(['All Enabled Channels', 'Discord Ops', 'Email (Disabled)']);
+    expect(optionLabels(channel)).toEqual(['All Enabled Channels', 'Discord Ops', 'Email (Disabled)', 'None (History only)']);
 
     chooseOption(ruleType, 'Pattern (Immediate Match)');
     chooseOption(channel, 'Email (Disabled)');
@@ -180,6 +180,54 @@ describe('AlertRuleModal Component', () => {
         42,
         expect.objectContaining({ rule_type: 'pattern', channel_id: 2, filter_severity: null })
       );
+    });
+  });
+
+  it('saves None as a History-only rule with no channel, and hides the channel warnings', async () => {
+    const updateSpy = vi.spyOn(alertsApi, 'updateAlertRule').mockResolvedValue(mockRule);
+    const channels = [{ ...mockChannels[0], is_enabled: false }];
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={mockRule} channels={channels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
+    );
+    expect(screen.getByTestId('alert-rule-no-enabled-channels-warning')).toBeInTheDocument();
+    chooseOption(screen.getByLabelText('Target Channel'), 'None (History only)');
+    expect(screen.queryByTestId('alert-rule-no-enabled-channels-warning')).not.toBeInTheDocument();
+    expect(screen.getByTestId('alert-rule-history-only-note')).toHaveTextContent('no notification is sent');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Rule' }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(42, expect.objectContaining({ notify: false, channel_id: null }));
+    });
+  });
+
+  it('shows a History-only quiet-source rule as None, with its recovery choice as a record', async () => {
+    const updateSpy = vi.spyOn(alertsApi, 'updateAlertRule').mockResolvedValue(mockRule);
+    const rule = makeAlertRule({ id: 7, name: 'Quiet NAS', rule_type: 'silence', window_seconds: 1800, notify: false });
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={rule} channels={mockChannels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
+    );
+    const channel = screen.getByLabelText('Target Channel');
+    expect(shownValue(channel)).toBe('None (History only)');
+    expect(screen.getByLabelText('Also record when logs arrive again')).toBeChecked();
+    expect(screen.queryByLabelText('Tell me when logs arrive again')).not.toBeInTheDocument();
+
+    chooseOption(channel, 'Discord Ops');
+    expect(screen.getByLabelText('Tell me when logs arrive again')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Update Rule' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(7, expect.objectContaining({ notify: true, channel_id: 1 }));
+    });
+  });
+
+  it('creates a rule that notifies by default', async () => {
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue(mockRule);
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={null} channels={mockChannels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
+    );
+    fireEvent.change(screen.getByPlaceholderText('e.g. Critical Auth Failure Spike'), { target: { value: 'New' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ notify: true, channel_id: 1 }));
     });
   });
 

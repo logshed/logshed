@@ -17,6 +17,7 @@ import { RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { alertPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { parseTargetChannel, targetChannelOptions, targetChannelValue } from '../../utils/targetChannel.ts';
 
 /** Starting values for a new rule created from a log ("Create Alert Rule" in the log detail drawer). */
 export interface AlertRulePrefill {
@@ -112,6 +113,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   const [resetError, setResetError] = useState<string | null>(null);
   const [formRuleType, setFormRuleType] = useState<AlertRuleType>('threshold');
   const [formChannelId, setFormChannelId] = useState<number | null>(null);
+  // Off: the rule only records to History (Target Channel "None")
+  const [formNotify, setFormNotify] = useState<boolean>(true);
   const [formFilterApps, setFormFilterApps] = useState<string[]>([]);
   const [formFilterHosts, setFormFilterHosts] = useState<string[]>([]);
   const [formFilterSeverity, setFormFilterSeverity] = useState<number | ''>('');
@@ -152,6 +155,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormName(ruleToEdit.name);
       setFormRuleType(ruleToEdit.rule_type);
       setFormChannelId(ruleToEdit.channel_id ?? null);
+      setFormNotify(ruleToEdit.notify);
       setFormFilterApps(
         ruleToEdit.filter_app
           ? ruleToEdit.filter_app.split(',').map((s) => s.trim()).filter(Boolean)
@@ -177,6 +181,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormName(initialName);
       setFormRuleType('threshold');
       setFormChannelId(channels.find((ch) => ch.is_enabled)?.id ?? null);
+      setFormNotify(true);
       setFormFilterApps(initialFilterApps);
       setFormFilterHosts(initialFilterHosts);
       setFormFilterSeverity('');
@@ -218,6 +223,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formName !== ruleToEdit.name ||
         formRuleType !== ruleToEdit.rule_type ||
         formChannelId !== (ruleToEdit.channel_id ?? null) ||
+        formNotify !== ruleToEdit.notify ||
         appsChanged ||
         hostPattern !== joinPatternList(splitPatternList(ruleToEdit.filter_host)) ||
         formFilterSeverity !== initialSeverity ||
@@ -240,6 +246,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formName !== initialName ||
         formRuleType !== 'threshold' ||
         formChannelId !== initialChannel ||
+        formNotify !== true ||
         appsChanged ||
         hostPattern !== joinPatternList(initialFilterHosts) ||
         formFilterSeverity !== '' ||
@@ -265,6 +272,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     formName,
     formRuleType,
     formChannelId,
+    formNotify,
     formFilterApps,
     formFilterSeverity,
     formMatchPattern,
@@ -354,7 +362,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         const updatePayload: AlertRuleUpdate = {
           name: formName.trim(),
           rule_type: formRuleType,
-          channel_id: formChannelId,
+          channel_id: formNotify ? formChannelId : null,
+          notify: formNotify,
           filter_app: filterAppPayload,
           filter_host: filterHostPayload,
           filter_severity: finalSeverity,
@@ -375,7 +384,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         const createPayload: AlertRuleCreate = {
           name: formName.trim(),
           rule_type: formRuleType,
-          channel_id: formChannelId,
+          channel_id: formNotify ? formChannelId : null,
+          notify: formNotify,
           filter_app: filterAppPayload,
           filter_host: filterHostPayload,
           filter_severity: finalSeverity,
@@ -478,14 +488,19 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               id={`${fieldId}-target-channel`}
               labelledBy={`${fieldId}-target-channel-label`}
               label="Target Channel"
-              options={[
-                { value: '', label: 'All Enabled Channels' },
-                ...channels.map((ch) => ({ value: String(ch.id), label: `${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}` })),
-              ]}
-              value={String(formChannelId ?? '')}
-              onChange={(v) => setFormChannelId(v ? Number(v) : null)}
+              options={targetChannelOptions(channels)}
+              value={targetChannelValue(formNotify, formChannelId)}
+              onChange={(v) => {
+                const target = parseTargetChannel(v);
+                setFormNotify(target.notify);
+                setFormChannelId(target.channelId);
+              }}
             />
-            {channels.length === 0 ? (
+            {!formNotify ? (
+              <p className="text-[11px] text-fg-muted" data-testid="alert-rule-history-only-note">
+                Firings are recorded in History; no notification is sent.
+              </p>
+            ) : channels.length === 0 ? (
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-channels-warning">
                 No notification targets yet: add one in{' '}
                 <button
@@ -579,7 +594,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             <div className="flex items-center gap-2.5 text-[11px] font-medium text-fg-max">
               <span>Quiet Source Settings</span>
               <HelpTip topic="Quiet Source Settings">
-                Checked about every 30 seconds. Notifies once when a source sends nothing for the window, and not again
+                Checked about every 30 seconds. Fires once when a source sends nothing for the window, and not again
                 until it has sent logs. After LogShed starts, and after a maintenance window covering the source ends,
                 each source gets one full window before it counts as quiet.
               </HelpTip>
@@ -608,7 +623,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               </p>
             </div>
             <Checkbox
-              label="Tell me when logs arrive again"
+              label={formNotify ? 'Tell me when logs arrive again' : 'Also record when logs arrive again'}
               checked={formNotifyRecovery}
               onChange={(e) => setFormNotifyRecovery(e.target.checked)}
             />
