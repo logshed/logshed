@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as logsApi from '../api/logs.ts';
 import { ApiError } from '../api/client.ts';
 import type { LogHistogram } from '../api/logs.ts';
+import type { LogFilterParams } from '../types.ts';
 import {
   HISTOGRAM_DEBOUNCE_MS,
   HISTOGRAM_REFRESH_MS,
@@ -100,10 +101,10 @@ describe('VolumeHistogram', () => {
   it('shows the total and describes the chart for screen readers', async () => {
     render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
-    expect(screen.getByText('Log volume, all logs kept')).toBeInTheDocument();
+    expect(screen.getByText('Logs')).toBeInTheDocument();
     expect(screen.getByText(': 8')).toBeInTheDocument();
     expect(chartBox()).toHaveAccessibleName(
-      'Log volume, all logs kept: 8 logs and 2 errors from 28 Mar 11:00 to 28 Mar 12:00, most between 28 Mar 11:00 - 11:30 (7)',
+      'Logs: 8, 2 of them errors, from 28 Mar 11:00 to 28 Mar 12:00, most between 28 Mar 11:00 - 11:30 (7)',
     );
   });
 
@@ -118,7 +119,7 @@ describe('VolumeHistogram', () => {
     render(<VolumeHistogram filters={{ from: '1h' }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
     expect(screen.getByText('No logs in this range')).toBeInTheDocument();
-    expect(screen.getByText('Log volume')).toBeInTheDocument();
+    expect(screen.getByText('Logs')).toBeInTheDocument();
   });
 
   it('zooms to the bar whose column is clicked, however short the bar', async () => {
@@ -256,10 +257,64 @@ describe('VolumeHistogram', () => {
     expect(chartBox().getAttribute('aria-label')).toContain('most between 28 Mar 11:00:00 - 11:00:15 (3)');
   });
 
-  it('says up to To when only To is set', async () => {
-    render(<VolumeHistogram filters={{ to: HOUR.range_to }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+  it('says Logs whatever the time fields, since the axis shows the range', async () => {
+    const { rerender } = render(<VolumeHistogram filters={{ to: HOUR.range_to }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
-    expect(screen.getByText('Log volume up to To')).toBeInTheDocument();
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+    rerender(<VolumeHistogram filters={{ from: HOUR.range_from, to: HOUR.range_to }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+  });
+
+  it.each<[string, LogFilterParams]>([
+    ['a search', { query: 'disk' }],
+    ['a severity', { severity_max: 3 }],
+    ['a host', { sources: ['nas'] }],
+    ['a host from an old link', { source: 'nas' }],
+    ['an app', { apps: ['nginx'] }],
+    ['an app from an old link', { app_name: ['nginx'] }],
+  ])('says Matching logs with %s, and Logs again once it is removed', async (_name, narrowing) => {
+    const { rerender } = render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+    rerender(<VolumeHistogram filters={narrowing} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
+    expect(chartBox().getAttribute('aria-label')).toMatch(/^Matching logs: 8, 2 of them errors, from /);
+    rerender(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+  });
+
+  it('keeps the caption of the shown total until the new filters are counted', async () => {
+    const { rerender } = render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    rerender(<VolumeHistogram filters={{ sources: ['nas'] }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    // Still counting: the total beside the caption is the unfiltered one
+    expect(screen.getByText('Counting logs...')).toBeInTheDocument();
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+    expect(chartBox().getAttribute('aria-label')).toMatch(/^Logs: 8, /);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
+  });
+
+  it('reads hosts and apps as the request does: the legacy field when the list is empty', async () => {
+    render(<VolumeHistogram filters={{ sources: [], source: 'nas' }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
+  });
+
+  it('says one error in the singular', async () => {
+    fetchSpy.mockResolvedValue({ ...HOUR, buckets: [bucket(HOUR.buckets[0].start, HOUR.buckets[0].end, { error: 1, info: 2 }), HOUR.buckets[1]] });
+    render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(chartBox().getAttribute('aria-label')).toMatch(/^Logs: 4, 1 of them an error, from /);
+  });
+
+  it('says Logs for an empty search or empty lists', async () => {
+    render(<VolumeHistogram filters={{ query: '  ', sources: [], apps: [] }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Logs')).toBeInTheDocument();
   });
 
   it('fetches again every few seconds while the Console follows new logs', async () => {

@@ -4,6 +4,7 @@ import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 
 import { fetchLogHistogram, LogHistogram, LogHistogramBucket } from '../../api/logs.ts';
 import { ApiError } from '../../api/client.ts';
 import { LogFilterParams } from '../../types.ts';
+import { appFilterList, hostFilterList } from '../../utils/filters.ts';
 import { DAY_MS, buildTimeTicks, formatTimePoint, formatTimeTick } from '../../utils/timeAxis.ts';
 import { readBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 import { openDialogCount } from '../../utils/dialogStack.ts';
@@ -180,6 +181,10 @@ const CountingNote: React.FC = () => (
   </span>
 );
 
+/** A search, severity, host or app filter narrows the count; the time fields do not (the axis shows them). */
+const hasNarrowingFilter = (f: LogFilterParams) =>
+  !!f.query?.trim() || (f.severity_max !== undefined && f.severity_max !== null) || hostFilterList(f).length > 0 || appFilterList(f).length > 0;
+
 /** Only the parts of the filters the counts depend on, as a key that changes when they do. */
 const filterKey = (f: LogFilterParams) =>
   JSON.stringify([f.query ?? '', f.severity_max ?? null, f.sources ?? f.source ?? [], f.apps ?? f.app_name ?? [], f.from ?? '', f.to ?? '']);
@@ -203,6 +208,9 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
   // The filters the shown counts are for: bars of earlier filters are dimmed and cannot be
   // clicked until the new counts arrive, so a click never zooms the new filters to an old bar
   const [dataKey, setDataKey] = useState<string | null>(null);
+  // Whether the shown counts' filters narrowed them, so the caption matches the total beside it
+  // while new filters are counted
+  const [dataNarrowed, setDataNarrowed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The server stopped a count that took too long (504): its message, shown until the filters change
   const [tooSlow, setTooSlow] = useState<string | null>(null);
@@ -257,6 +265,7 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
         if (cancelled) return;
         setData(result);
         setDataKey(key);
+        setDataNarrowed(hasNarrowingFilter(filtersRef.current));
         bucketSeconds = result.bucket_seconds;
         setError(null);
         setTooSlow(null);
@@ -338,8 +347,7 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
   const domain = bars.length > 0 ? [bars[0].mid - bucketMs / 2, bars[bars.length - 1].mid + bucketMs / 2] : [0, 1];
   const plotWidth = Math.max(chartWidth - CHART_MARGIN.left - CHART_MARGIN.right, 0);
   const barSize = Math.max(1, Math.floor((plotWidth * bucketMs) / Math.max(domain[1] - domain[0], 1)) - 1);
-  let caption = 'Log volume';
-  if (!filters.from) caption = filters.to ? 'Log volume up to To' : 'Log volume, all logs kept';
+  const caption = (stale ? dataNarrowed : hasNarrowingFilter(filters)) ? 'Matching logs' : 'Logs';
   const pinned = pinnedStart === null ? null : (bars.find((b) => b.start === pinnedStart) ?? null);
   const zoomTo = (bar: VolumeBar) => {
     setPinnedStart(null);
@@ -379,7 +387,7 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
   const busiest = bars.reduce<VolumeBar | null>((top, b) => (!top || b.total > top.total ? b : top), null);
   const errors = bars.reduce((sum, b) => sum + b.error, 0);
   const summary = data
-    ? `${caption}: ${total.toLocaleString()} logs${errors > 0 ? ` and ${errors.toLocaleString()} ${errors === 1 ? 'error' : 'errors'}` : ''} from ${formatTimePoint(rangeFrom, timeZone, withSeconds)} to ${formatTimePoint(rangeTo, timeZone, withSeconds)}` +
+    ? `${caption}: ${total.toLocaleString()}${errors > 0 ? `, ${errors.toLocaleString()} of them ${errors === 1 ? 'an error' : 'errors'}` : ''}, from ${formatTimePoint(rangeFrom, timeZone, withSeconds)} to ${formatTimePoint(rangeTo, timeZone, withSeconds)}` +
       (busiest && busiest.total > 0 ? `, most between ${spanLabel(busiest, timeZone, withSeconds)} (${busiest.total.toLocaleString()})` : '') +
       (scale === 'log' ? ', on a log scale' : '')
     : `${caption}: loading`;
