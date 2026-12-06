@@ -1823,3 +1823,39 @@ def test_v5_adds_the_quiet_source_rule_columns_and_state_table(tmp_path: Path, m
         )
         conn.execute("DELETE FROM alert_rules")
         assert conn.execute("SELECT count(*) FROM alert_silence_state").fetchone()[0] == 0
+
+
+def test_v5_rewrites_host_alias_addresses_into_the_form_peers_arrive_in(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v4.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 4])
+    m.run_migrations(p)
+    rows = [
+        ("192.168.1.10", "nas", "2026-01-01"),
+        ("docker", "unraid", "2026-01-01"),
+        ("2001:DB8::1", "router", "2026-01-02"),
+        # Two forms of one address: the newer one is kept
+        ("2001:db8:0::2", "old-switch", "2026-01-03"),
+        ("2001:DB8::2", "switch", "2026-01-04"),
+        # One already in the standard form is kept over a newer long form
+        ("fd00::5", "printer", "2026-01-05"),
+        ("FD00:0::5", "printer-new", "2026-01-06"),
+        ("not-an-address", "legacy", "2026-01-07"),
+        (None, "no-address", "2026-01-08"),
+    ]
+    with open_db(p) as conn:
+        conn.executemany("INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, ?, ?)", rows)
+        conn.commit()
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        assert dict(conn.execute("SELECT ip, alias FROM host_aliases").fetchall()) == {
+            "192.168.1.10": "nas",
+            "docker": "unraid",
+            "2001:db8::1": "router",
+            "2001:db8::2": "switch",
+            "fd00::5": "printer",
+            "not-an-address": "legacy",
+            None: "no-address",
+        }

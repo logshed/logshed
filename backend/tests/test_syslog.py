@@ -4,6 +4,7 @@ Tests for RFC 3164 and RFC 5424 parsing, timestamp handling, network listeners, 
 
 import asyncio
 import datetime
+import errno
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import pytest
@@ -2544,7 +2545,7 @@ class TestSyslogUdpReceiveBuffer:
 
         calls = []
         monkeypatch.setattr(
-            syslog_mod, "configure_udp_receive_buffer", lambda sock, requested: calls.append((sock, requested))
+            syslog_mod, "configure_udp_receive_buffer", lambda sock, requested, quiet=False: calls.append((sock, requested))
         )
         monkeypatch.setenv("SYSLOG_UDP_RECEIVE_BUFFER_BYTES", "262144")
         server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
@@ -2581,7 +2582,7 @@ class TestUdpReceiveErrorCounter:
         assert counters["RcvbufErrors"] == 812722
         assert counters["InErrors"] == 812722
         assert counters["InDatagrams"] == 1017038
-        assert read_udp_receive_buffer_errors(snmp) == 812722
+        assert read_udp_receive_buffer_errors(snmp, tmp_path / "no_snmp6") == 812722
 
     def test_missing_or_malformed_file_gives_none(self, tmp_path: Path):
         from app.collectors.syslog import read_udp_receive_buffer_errors
@@ -2631,3 +2632,236 @@ class TestUdpReceiveErrorCounter:
             # A listener restart in the same process keeps counting from the first start
             current["value"] = 450
         assert syslog_mod.get_udp_receive_errors() == 50
+
+
+def _ipv6_loopback_available() -> bool:
+    import socket as socket_mod
+
+    try:
+        with socket_mod.socket(socket_mod.AF_INET6, socket_mod.SOCK_DGRAM) as sock:
+            sock.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+needs_ipv6 = pytest.mark.skipif(not _ipv6_loopback_available(), reason="no IPv6 loopback on this machine")
+
+
+def _listening_on(server: SyslogServer, families: int) -> bool:
+    return len(getattr(server, "udp_endpoints", [])) == families and len(getattr(server, "tcp_servers", [])) == families
+
+
+class TestSyslogListensOnIpv4AndIpv6:
+    """With no host given, UDP and TCP listen on every IPv4 and IPv6 address, on separate sockets."""
+
+    @needs_ipv6
+    @pytest.mark.asyncio
+    async def test_receives_udp_and_tcp_over_both_families(self, db_path: Path, monkeypatch):
+        import socket as socket_mod
+        import app.collectors.syslog as syslog_mod
+
+        received: list[tuple[str, bytes]] = []
+
+        async def record(data, source_ip, alias_cache, assembler):
+            received.append((source_ip, data))
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=0)
+        task = asyncio.create_task(server.start())
+        try:
+            await wait_until(lambda: _listening_on(server, 2))
+            udp_port = server.udp_transport.get_extra_info("sockname")[1]
+            tcp_port = server.tcp_server.sockets[0].getsockname()[1]
+            for family, address in ((socket_mod.AF_INET, "127.0.0.1"), (socket_mod.AF_INET6, "::1")):
+                with socket_mod.socket(family, socket_mod.SOCK_DGRAM) as udp:
+                    udp.sendto(f"<14>udp from {address}".encode(), (address, udp_port))
+                _, writer = await asyncio.open_connection(address, tcp_port)
+                writer.write(f"<14>tcp from {address}\n".encode())
+                await writer.drain()
+                writer.close()
+            await wait_until(lambda: len(received) == 4)
+            # IPv4 senders keep their plain address: aliases and host filters match it as typed
+            assert sorted(received) == sorted([
+                ("127.0.0.1", b"<14>udp from 127.0.0.1"),
+                ("127.0.0.1", b"<14>tcp from 127.0.0.1"),
+                ("::1", b"<14>udp from ::1"),
+                ("::1", b"<14>tcp from ::1"),
+            ])
+            ipv6_sockets = [server.udp_endpoints[1][0].get_extra_info("socket"), server.tcp_servers[1].sockets[0]]
+            for sock in ipv6_sockets:
+                assert sock.family == socket_mod.AF_INET6
+                assert sock.getsockopt(socket_mod.IPPROTO_IPV6, socket_mod.IPV6_V6ONLY) == 1
+        finally:
+            await server.stop()
+            await asyncio.wait_for(task, timeout=2.0)
+        assert server.udp_endpoints == [] and server.tcp_servers == []
+
+    @pytest.mark.asyncio
+    async def test_without_ipv6_runs_on_ipv4_with_one_warning(self, db_path: Path, monkeypatch, caplog):
+        import logging
+        import app.collectors.syslog as syslog_mod
+
+        def no_ipv6(kind, port):
+            raise OSError(errno.EAFNOSUPPORT, "Address family not supported by protocol")
+
+        monkeypatch.setattr(syslog_mod, "make_ipv6_only_socket", no_ipv6)
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=0)
+        with caplog.at_level(logging.WARNING, logger=syslog_mod.logger.name):
+            task = asyncio.create_task(server.start())
+            try:
+                await wait_until(lambda: _listening_on(server, 1))
+                await stays_true(lambda: not task.done(), 0.05, "start() running on IPv4 only")
+                assert server.udp_transport.get_extra_info("socket").family.name == "AF_INET"
+            finally:
+                await server.stop()
+                await asyncio.wait_for(task, timeout=2.0)
+        warnings = [r.getMessage() for r in caplog.records if "IPv4 only" in r.getMessage()]
+        assert len(warnings) == 1
+        assert "IPv6 is not available" in warnings[0]
+
+    @needs_ipv6
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("held", ["udp", "tcp"])
+    async def test_ipv6_port_in_use_runs_on_ipv4_with_one_warning(self, db_path: Path, held: str, caplog):
+        """A port taken on IPv6 alone leaves syslog on IPv4, as before IPv6 was added, with nothing half-bound."""
+        import logging
+        import app.collectors.syslog as syslog_mod
+
+        import socket as socket_mod
+        from app.collectors.syslog import make_ipv6_only_socket
+
+        for _ in range(20):
+            kind = socket_mod.SOCK_DGRAM if held == "udp" else socket_mod.SOCK_STREAM
+            holder = make_ipv6_only_socket(kind, 0)
+            port = holder.getsockname()[1]
+            try:
+                # The IPv4 side of the port must be free, so the IPv6 bind is what fails
+                for k in (socket_mod.SOCK_DGRAM, socket_mod.SOCK_STREAM):
+                    with socket_mod.socket(socket_mod.AF_INET, k) as probe:
+                        probe.bind(("0.0.0.0", port))
+                break
+            except OSError:
+                holder.close()
+        else:
+            pytest.skip("no port free on IPv4 to pair with an IPv6 one")
+        if kind == socket_mod.SOCK_STREAM:
+            holder.listen()
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=port)
+        with caplog.at_level(logging.WARNING, logger=syslog_mod.logger.name):
+            task = asyncio.create_task(server.start())
+            try:
+                await wait_until(lambda: _listening_on(server, 1))
+                await stays_true(lambda: _listening_on(server, 1) and not task.done(), 0.05, "IPv4 listeners up")
+            finally:
+                holder.close()
+                await server.stop()
+                await asyncio.wait_for(task, timeout=2.0)
+        warnings = [r.getMessage() for r in caplog.records if "IPv4 only" in r.getMessage()]
+        assert len(warnings) == 1 and f"port {port} is already in use on IPv6" in warnings[0]
+
+    @needs_ipv6
+    @pytest.mark.asyncio
+    async def test_unexpected_ipv6_udp_listener_loss_raises_for_supervisor(self, db_path: Path):
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=0)
+        task = asyncio.create_task(server.start())
+        try:
+            await wait_until(lambda: _listening_on(server, 2))
+            server.udp_endpoints[1][0].close()
+            with pytest.raises(OSError):
+                await asyncio.wait_for(task, timeout=2.0)
+            assert server.udp_endpoints == [] and server.tcp_servers == []
+        finally:
+            await server.stop()
+
+    @pytest.mark.asyncio
+    async def test_a_given_host_binds_that_address_only(self, db_path: Path):
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
+        task = asyncio.create_task(server.start())
+        try:
+            await wait_until(lambda: _listening(server))
+            await stays_true(lambda: _listening_on(server, 1), 0.05, "one listener of each kind")
+            assert server.udp_transport.get_extra_info("sockname")[0] == "127.0.0.1"
+        finally:
+            await server.stop()
+            await asyncio.wait_for(task, timeout=2.0)
+
+    @needs_ipv6
+    @pytest.mark.asyncio
+    async def test_receive_buffer_is_reported_once_per_start(self, db_path: Path, monkeypatch, caplog):
+        import logging
+        import app.collectors.syslog as syslog_mod
+
+        # More than any default net.core.rmem_max grants, so the warning fires
+        monkeypatch.setattr(syslog_mod, "get_syslog_udp_receive_buffer_bytes", lambda: 2147483647)
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=0)
+        with caplog.at_level(logging.INFO, logger=syslog_mod.logger.name):
+            task = asyncio.create_task(server.start())
+            try:
+                await wait_until(lambda: _listening_on(server, 2))
+            finally:
+                await server.stop()
+                await asyncio.wait_for(task, timeout=2.0)
+        lines = [r.getMessage() for r in caplog.records if "Syslog UDP receive buffer" in r.getMessage()]
+        assert len(lines) == 1, lines
+
+    @pytest.mark.asyncio
+    async def test_stop_during_the_tcp_bind_ends_start_cleanly(self, db_path: Path):
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, port=0)
+        real_bind_tcp = server._bind_tcp
+
+        async def bind_tcp_while_stopping(host, port, sock=None):
+            stopping = asyncio.create_task(server.stop())
+            await asyncio.sleep(0)  # stop() closes the UDP listener while the bind is under way
+            await real_bind_tcp(host, port, sock=sock)
+            await stopping
+
+        server._bind_tcp = bind_tcp_while_stopping
+        await asyncio.wait_for(server.start(), timeout=2.0)
+        assert server.udp_endpoints == [] and server.tcp_servers == []
+
+    def test_ipv6_unavailable_tells_a_missing_family_from_a_busy_port(self):
+        from app.collectors.syslog import ipv6_unavailable
+
+        assert ipv6_unavailable(OSError(errno.EAFNOSUPPORT, "x"))
+        assert ipv6_unavailable(OSError(errno.EADDRNOTAVAIL, "x"))
+        assert not ipv6_unavailable(OSError(errno.EADDRINUSE, "x"))
+        assert not ipv6_unavailable(OSError(errno.EACCES, "x"))
+
+
+SAMPLE_PROC_NET_SNMP6 = """Ip6InReceives                   \t1200
+Udp6InDatagrams                 \t550
+Udp6NoPorts                     \t0
+Udp6InErrors                    \t31
+Udp6OutDatagrams                \t16
+Udp6RcvbufErrors                \t31
+UdpLite6RcvbufErrors            \t9
+"""
+
+
+class TestUdp6ReceiveErrorCounter:
+    """IPv6 drops (Udp6RcvbufErrors in /proc/net/snmp6) are added into the one UDP drop figure."""
+
+    def test_ipv4_and_ipv6_drops_are_added(self, tmp_path: Path):
+        from app.collectors.syslog import read_udp6_receive_buffer_errors, read_udp_receive_buffer_errors
+
+        snmp, snmp6 = tmp_path / "snmp", tmp_path / "snmp6"
+        snmp.write_text(SAMPLE_PROC_NET_SNMP)
+        snmp6.write_text(SAMPLE_PROC_NET_SNMP6)
+        assert read_udp6_receive_buffer_errors(snmp6) == 31
+        assert read_udp_receive_buffer_errors(snmp, snmp6) == 812722 + 31
+
+    def test_missing_ipv6_counter_counts_as_zero(self, tmp_path: Path):
+        from app.collectors.syslog import read_udp6_receive_buffer_errors, read_udp_receive_buffer_errors
+
+        snmp = tmp_path / "snmp"
+        snmp.write_text(SAMPLE_PROC_NET_SNMP)
+        assert read_udp6_receive_buffer_errors(tmp_path / "missing") is None
+        assert read_udp_receive_buffer_errors(snmp, tmp_path / "missing") == 812722
+        bad = tmp_path / "bad6"
+        bad.write_text("Udp6RcvbufErrors abc\n")
+        assert read_udp6_receive_buffer_errors(bad) is None
+        # The IPv4 counter stays required: without it the figure is unknown
+        snmp6 = tmp_path / "snmp6"
+        snmp6.write_text(SAMPLE_PROC_NET_SNMP6)
+        assert read_udp_receive_buffer_errors(tmp_path / "missing", snmp6) is None

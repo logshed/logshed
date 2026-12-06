@@ -3,6 +3,7 @@ Pytest configuration and global fixtures for LogShed backend test suite.
 """
 
 import atexit
+import errno
 import ipaddress
 import os
 import shutil
@@ -220,8 +221,23 @@ def reset_shared_app_overrides():
 
 @pytest.fixture
 def free_syslog_port(monkeypatch) -> int:
-    """Set SYSLOG_PORT to a port that is free for both TCP and UDP on 127.0.0.1, for tests that run the lifespan."""
+    """
+    Set SYSLOG_PORT to a port that is free for both TCP and UDP on 127.0.0.1, and on IPv6 where the
+    machine has it (the syslog server binds both), for tests that run the lifespan.
+    """
     import socket
+
+    def free_on_ipv6(port: int) -> bool:
+        for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            try:
+                with socket.socket(socket.AF_INET6, kind) as sock:
+                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    sock.bind(("::", port))
+            except OSError as e:
+                if e.errno == errno.EADDRINUSE:
+                    return False
+                return True  # no IPv6 here: the server runs on IPv4 only
+        return True
 
     for _ in range(20):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
@@ -232,6 +248,8 @@ def free_syslog_port(monkeypatch) -> int:
                     udp.bind(("127.0.0.1", port))
                 except OSError:
                     continue
+        if not free_on_ipv6(port):
+            continue
         monkeypatch.setenv("SYSLOG_PORT", str(port))
         return port
     raise RuntimeError("no free port for both TCP and UDP")

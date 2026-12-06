@@ -4,6 +4,7 @@ Host aliases API endpoints for IP to Hostname mapping management.
 
 import asyncio
 import datetime
+import ipaddress
 import json
 import logging
 import sqlite3
@@ -230,6 +231,10 @@ async def delete_alias(
     user: dict = Depends(get_current_user),
 ) -> MessageResponse:
     """Delete a host alias mapping by IP address, reverting existing logs to raw IP."""
+    try:
+        ip = str(ipaddress.ip_address(ip.strip()))  # saved aliases are in this form
+    except ValueError:
+        pass  # 'docker', or a row saved before addresses were checked
     followed: list = [None]
     previous: list = [None]
 

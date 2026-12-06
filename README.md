@@ -60,7 +60,7 @@ LogShed gives you a central place for your homelab logs in a **single container*
 
 ## What LogShed Solves
 
-- **All your homelab logs in one place**: A built-in syslog server (UDP and TCP on port `1514`) receives logs from firewalls, routers, NAS appliances, and hypervisors (OPNsense, pfSense, UniFi, Synology, TrueNAS, Proxmox). LogShed also tails Docker containers on the local machine and on remote Docker hosts, and accepts logs over HTTP (`POST /api/v1/ingest`) from scripts, Vector, or Fluent Bit.
+- **All your homelab logs in one place**: A built-in syslog server (UDP and TCP on port `1514`, over IPv4 and IPv6) receives logs from firewalls, routers, NAS appliances, and hypervisors (OPNsense, pfSense, UniFi, Synology, TrueNAS, Proxmox). LogShed also tails Docker containers on the local machine and on remote Docker hosts, and accepts logs over HTTP (`POST /api/v1/ingest`) from scripts, Vector, or Fluent Bit.
 - **Readable device and app names**: Map syslog IP addresses to friendly names and notes in the Sources hub. Container names automatically use their `logshed.alias` or `logshed.name` label, or their Docker Compose service name.
 - **Live streaming and fast search**: Watch logs arrive in real time or search across hundreds of thousands of stored records in milliseconds. Filter by host, application, severity, and relative time (`15m`, `24h`, `today`), pin saved views to the toolbar, and inspect the lines immediately before and after any log entry.
 - **Drop repetitive noise before it hits disk**: Homelab services produce plenty of cron chatter, health checks, and debug spam. Ingestion drop rules discard matching lines in memory before they are stored. Create a drop rule in one click from any log line or enable a built-in preset.

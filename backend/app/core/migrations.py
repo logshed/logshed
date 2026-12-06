@@ -20,6 +20,7 @@ Before the pending steps of an existing database run, the database is backed up 
 the `backup_before_migration` setting when the variable is not set).
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -868,6 +869,29 @@ CREATE TABLE IF NOT EXISTS alert_silence_state (
 """
 
 
+def _normalize_host_alias_ips(conn: sqlite3.Connection) -> None:
+    """
+    Rewrite each host alias address into the form syslog peers arrive in (IPv6 compressed and
+    lower case, such as 2001:db8::1 for 2001:DB8:0::1), since the alias lookup compares text.
+    When two rows name the same address, the one already in that form is kept, else the newest.
+    Rows that are not an address ('docker', NULL, or anything unparseable) stay as they are.
+    """
+    rows = conn.execute("SELECT ip FROM host_aliases ORDER BY created_at DESC, rowid DESC").fetchall()
+    for (ip,) in rows:
+        if not isinstance(ip, str):
+            continue
+        try:
+            normal = str(ipaddress.ip_address(ip.strip()))
+        except ValueError:
+            continue
+        if normal == ip:
+            continue
+        if conn.execute("SELECT 1 FROM host_aliases WHERE ip = ?", (normal,)).fetchone():
+            conn.execute("DELETE FROM host_aliases WHERE ip = ?", (ip,))
+        else:
+            conn.execute("UPDATE host_aliases SET ip = ? WHERE ip = ?", (normal, ip))
+
+
 def migrate_v5(conn: sqlite3.Connection) -> None:
     """
     Execute Migration 5 (LogShed 1.5.0):
@@ -883,7 +907,9 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
       alert_silence_state table;
     - grouped threshold alert rules: alert_rules.group_by ('host', 'app' or 'host_app'; NULL counts
       all matching logs together), and alert_history.trigger_host / trigger_app naming the bucket
-      that fired.
+      that fired;
+    - host alias addresses are rewritten into the form syslog peers arrive in (IPv6 compressed and
+      lower case), so an alias typed in another form matches.
     """
     logger.info("Running migration v5...")
     conn.execute(_RETIRED_AI_SETTINGS_SQL)
@@ -895,6 +921,7 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
     _add_column(conn, "alert_history", "trigger_host", "TEXT")
     _add_column(conn, "alert_history", "trigger_app", "TEXT")
     _run_script(conn, ALERT_SILENCE_STATE_SCHEMA)
+    _normalize_host_alias_ips(conn)
 
 
 MIGRATIONS = [

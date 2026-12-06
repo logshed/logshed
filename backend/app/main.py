@@ -482,7 +482,6 @@ async def _start_services(db_path) -> None:
         _syslog_server = SyslogServer(
             assembler=_assembler,
             db_path=db_path,
-            host="0.0.0.0",
             port=syslog_port,
             max_tcp_connections=get_syslog_max_tcp_connections(),
             tcp_inactivity_timeout=get_syslog_tcp_inactivity_timeout(),

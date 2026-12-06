@@ -532,10 +532,10 @@ class HostAliasCreate(BaseModel):
         if clean.lower() == "docker":
             return clean.lower()
         try:
-            ipaddress.ip_address(clean)
+            # The form syslog peers arrive in (IPv6 compressed and lower case): the lookup compares text
+            return str(ipaddress.ip_address(clean))
         except ValueError:
             raise ValueError("Invalid IP address format. Expected valid IPv4 or IPv6 address.")
-        return clean
 
 
 class HostAliasResponse(BaseModel):

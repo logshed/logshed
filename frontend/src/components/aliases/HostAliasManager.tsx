@@ -239,9 +239,11 @@ export const HostAliasManager: React.FC = () => {
           <div className="divide-y divide-line-subtle">
             {aliases.map((item) => (
               <div key={item.ip} className="p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-accent-400 font-semibold text-xs sm:text-sm">{item.ip}</span>
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span title={item.ip} className="font-mono text-accent-400 font-semibold text-xs sm:text-sm truncate min-w-0">
+                    {item.ip}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <AliasRowActions
                       item={item}
                       isDeleting={isDeletingIp === item.ip}
@@ -309,7 +311,7 @@ export const HostAliasManager: React.FC = () => {
                 key={item.ip}
                 className="grid grid-cols-[160px_200px_1fr_110px_160px] px-4 py-2.5 items-center hover:bg-raised/50 transition"
               >
-                <div className="font-mono text-accent-400 font-semibold">{item.ip}</div>
+                <div title={item.ip} className="font-mono text-accent-400 font-semibold truncate pr-2">{item.ip}</div>
                 <div className="font-mono text-fg">{item.alias}</div>
                 <div className="text-fg-muted truncate pr-2">
                   {item.notes || '-'}
@@ -334,7 +336,7 @@ export const HostAliasManager: React.FC = () => {
                 data-testid="self-reported-row"
                 className="grid grid-cols-[160px_200px_1fr_110px_160px] px-4 py-2.5 items-center hover:bg-raised/50 transition"
               >
-                <div className="font-mono text-accent-400 font-semibold">{host.ip}</div>
+                <div title={host.ip} className="font-mono text-accent-400 font-semibold truncate pr-2">{host.ip}</div>
                 <div className="flex items-center gap-1.5 min-w-0 pr-2">
                   <span title={host.names[0]} className="font-mono text-fg-soft truncate">{host.names[0]}</span>
                   <SelfReportedBadge host={host} />

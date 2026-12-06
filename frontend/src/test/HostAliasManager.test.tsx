@@ -233,3 +233,43 @@ describe('HostAliasManager View logs action', () => {
     }
   });
 });
+
+describe('HostAliasManager long addresses', () => {
+  const longIp = 'fd5e:7777:8888:9999:aaaa:bbbb:cccc:dddd';
+
+  const mockMatchMedia = (mobile: boolean) =>
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: mobile && query.includes('max-width: 767px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
+      makeHostAlias({ ip: longIp, alias: 'core-switch', notes: null, created_at: '2026-12-06T10:00:00Z' }),
+    ]);
+  });
+
+  it.each([
+    ['phone', true],
+    ['desktop', false],
+  ])('cuts a full-length IPv6 address short on %s, with the whole address in its title', async (_name, mobile) => {
+    mockMatchMedia(mobile);
+    render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <HostAliasManager />
+      </AliasContext.Provider>
+    );
+
+    const address = await screen.findByText(longIp);
+    // The address gives way, so the row's actions stay inside the card
+    expect(address).toHaveClass('truncate');
+    expect(address).toHaveAttribute('title', longIp);
+  });
+});

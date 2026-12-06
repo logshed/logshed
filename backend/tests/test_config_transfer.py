@@ -364,6 +364,16 @@ class TestMerge:
         assert _rows(db_b, "SELECT COUNT(*) FROM drop_rules")[0][0] == 0
 
     @pytest.mark.asyncio
+    async def test_an_ipv6_alias_written_in_another_form_matches_the_saved_one(self, client, auth_headers):
+        await client.post("/api/aliases", json={"ip": "2001:db8::1", "alias": "router"}, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        # A file from before 1.5.0 kept the address as it was typed
+        doc["sections"]["host_aliases"] = [{"ip": "2001:DB8:0::1", "alias": "router", "notes": None}]
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        aliases = next(s for s in res.json()["sections"] if s["name"] == "host_aliases")
+        assert (aliases["add"], aliases["replace"], aliases["unchanged"]) == (0, 0, 1)
+
+    @pytest.mark.asyncio
     async def test_importing_a_server_into_itself_changes_nothing(self, client, auth_headers, tmp_path):
         await _seed(client, auth_headers)
         doc = await _export(client, auth_headers, include_secrets=True, password=PASSWORD, admin_password=ADMIN_PASSWORD)

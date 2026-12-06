@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 import sqlite3
@@ -545,6 +546,11 @@ def _plan_aliases(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
         if not ip or not alias:
             plan.items.append(PlanItem(label=ip or "(no address)", action="skip", note="An alias needs an address and a name."))
             continue
+        try:
+            # Saved aliases are in this form; a file from before 1.5.0 may hold another one
+            ip = str(ipaddress.ip_address(ip))
+        except ValueError:
+            pass  # 'docker'; an address that does not parse is refused when applied
         data = {"ip": ip, "alias": alias, "notes": raw.get("notes") if isinstance(raw.get("notes"), str) else None}
         plan.items.append(PlanItem(label=f"{ip} = {alias}", action="replace" if ip in existing else "add", data=data,
                                    existing_id=ip if ip in existing else None))

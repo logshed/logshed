@@ -6,7 +6,9 @@ This guide provides step-by-step instructions for forwarding syslog traffic and 
 
 > [!IMPORTANT]
 > **Default Ports & Port Mapping:**
-> LogShed listens on UDP port `1514` and TCP port `1514` by default.
+> LogShed listens on UDP port `1514` and TCP port `1514` by default, over IPv4 and IPv6.
+>
+> **IPv6 senders** need IPv6 on the container's network: for example Unraid's `br0` with IPv6 turned on, or a Docker Compose network with `enable_ipv6: true`. On a network without IPv6, Docker's proxy (`docker-proxy`, on by default) forwards IPv6 senders that reach a published port over IPv4, so LogShed sees them all as the network's gateway address (such as `172.17.0.1`) and one alias cannot tell them apart; with the proxy turned off they do not arrive at all. A container with no IPv6 at all logs one warning at start and listens on IPv4 only. A link-local sender (an `fe80::` address) arrives with its interface, such as `fe80::1%eth0`: give its alias the address in that form.
 >
 > Many appliances and network devices forward to the standard syslog port `514` by default. If your forwarders cannot specify a custom destination port, map host port `514` to container port `1514` in your `docker-compose.yml` or `docker run` command:
 >
@@ -52,7 +54,7 @@ Most devices let you choose UDP or TCP when you add LogShed as a syslog target. 
 
   Then restart the LogShed container. Do not try to set this with a `sysctls:` entry in `docker-compose.yml`: Docker refuses `net.core.rmem_max` there because it is a host-wide setting. If you cannot change the host, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size the startup log reports to silence the warning (the buffer then stays small).
 - **Watch the processing load.** When LogShed gets close to the most it can handle, UDP messages start to be lost before anything else goes wrong. The navbar shows how close it is: see [Reading the Navbar Health Figures](#reading-the-navbar-health-figures).
-- **What "UDP lost" counts.** It is the kernel's receive-buffer error counter for UDP since the syslog listener started. The counter belongs to the network namespace: in a normal container it counts only LogShed's own sockets, but with `network_mode: host` it counts every UDP socket on the host, including ones that have nothing to do with syslog. It is blank (and the navbar hides it) when LogShed cannot read it, for example on a host that is not Linux.
+- **What "UDP lost" counts.** It is the kernel's receive-buffer error counter for UDP, over IPv4 and IPv6 together, since the syslog listener started. The counter belongs to the network namespace: in a normal container it counts only LogShed's own sockets, but with `network_mode: host` it counts every UDP socket on the host, including ones that have nothing to do with syslog. It is blank (and the navbar hides it) when LogShed cannot read it, for example on a host that is not Linux.
 
 ---
 

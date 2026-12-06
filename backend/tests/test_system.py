@@ -1495,6 +1495,31 @@ class TestHostAliases:
             assert res_bad.status_code == 422
             assert "Invalid IP address format" in res_bad.json()["detail"]
 
+    @pytest.mark.asyncio
+    async def test_ipv6_alias_is_saved_in_the_form_peers_arrive_in(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
+    ):
+        """An IPv6 alias typed in capitals or long form matches the compressed lower-case peer address."""
+        from app.collectors.syslog import AliasCache
+
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        res = await client.post("/api/aliases", json={"ip": " 2001:DB8:0:0::A ", "alias": "router"})
+        assert res.status_code == 200
+        assert res.json()["ip"] == "2001:db8::a"
+
+        # Another form of the same address updates that row rather than adding one
+        res = await client.post("/api/aliases", json={"ip": "2001:0db8::000a", "alias": "core-router"})
+        assert res.json()["ip"] == "2001:db8::a"
+        rows = [a for a in (await client.get("/api/aliases")).json() if a["ip"] != "docker"]
+        assert [(a["ip"], a["alias"]) for a in rows] == [("2001:db8::a", "core-router")]
+
+        cache = AliasCache(tmp_path / "logs.db")
+        assert cache.resolve("2001:db8::a") == "core-router"
+
+        res = await client.delete("/api/aliases/2001:DB8::A")
+        assert res.status_code == 200
+        assert [a for a in (await client.get("/api/aliases")).json() if a["ip"] != "docker"] == []
+
     def test_batch_update_log_aliases_orders_by_id_desc(self, tmp_path: Path, monkeypatch):
         """_batch_update_log_aliases processes the newest logs (highest id) first."""
         from app.api.aliases import _batch_update_log_aliases

@@ -5,6 +5,7 @@ Supports UDP and TCP on port 1514, parsing RFC 3164 and RFC 5424.
 
 import asyncio
 import datetime
+import errno
 import ipaddress
 import logging
 import re
@@ -617,14 +618,50 @@ class AliasCache:
                 logger.error(f"Error refreshing alias cache: {e}")
 
 
+# The addresses the syslog listeners bind when no host is given: every IPv4 and every IPv6 address.
+IPV4_ANY = "0.0.0.0"
+IPV6_ANY = "::"
+
+# Errors that mean the container has no IPv6 (the kernel has it turned off, or no IPv6 address),
+# as opposed to a port in use or a permission error.
+_IPV6_UNAVAILABLE_ERRNOS = frozenset({errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL})
+
+
+def ipv6_unavailable(exc: OSError) -> bool:
+    """True when binding an IPv6 socket failed because there is no IPv6, not because of the port."""
+    return exc.errno in _IPV6_UNAVAILABLE_ERRNOS
+
+
+def make_ipv6_only_socket(kind: int, port: int) -> socket.socket:
+    """
+    A socket bound to every IPv6 address on `port`, with IPV6_V6ONLY set so it takes no IPv4
+    traffic: IPv4 senders reach the IPv4 socket and keep their plain address (1.2.3.4, not
+    ::ffff:1.2.3.4), which is what host aliases and host filters match.
+    """
+    if not socket.has_ipv6:
+        raise OSError(errno.EAFNOSUPPORT, "Python was built without IPv6")
+    sock = socket.socket(socket.AF_INET6, kind)
+    try:
+        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        if kind == socket.SOCK_STREAM:
+            # As asyncio does for the IPv4 TCP server, so a restart can rebind at once
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((IPV6_ANY, port))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 # Linux stores (and getsockopt reports) double the SO_RCVBUF value requested, keeping half for overhead.
 _KERNEL_DOUBLES_RCVBUF = sys.platform.startswith("linux")
 
 
-def configure_udp_receive_buffer(sock: Any, requested: int) -> Optional[int]:
+def configure_udp_receive_buffer(sock: Any, requested: int, quiet: bool = False) -> Optional[int]:
     """
     Ask for a `requested`-byte receive buffer on the UDP syslog socket (0 leaves the OS default),
-    then log the size the kernel granted, with a hint when net.core.rmem_max capped it.
+    then log the size the kernel granted, with a hint when net.core.rmem_max capped it. `quiet`
+    skips the log lines, for a second socket whose grant the first one's lines already report.
     Never raises; returns the granted size in the same units as `requested` (on Linux, half of
     what getsockopt reports), or None if it is unknown.
     """
@@ -634,19 +671,23 @@ def configure_udp_receive_buffer(sock: Any, requested: int) -> Optional[int]:
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, requested)
         except (OSError, OverflowError, ValueError) as e:
-            logger.warning(
-                f"Could not set the Syslog UDP receive buffer to {requested} bytes "
-                f"(SYSLOG_UDP_RECEIVE_BUFFER_BYTES): {e}"
-            )
+            if not quiet:
+                logger.warning(
+                    f"Could not set the Syslog UDP receive buffer to {requested} bytes "
+                    f"(SYSLOG_UDP_RECEIVE_BUFFER_BYTES): {e}"
+                )
     try:
         granted = int(sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF))
     except (OSError, TypeError, ValueError) as e:
-        logger.warning(f"Could not read the Syslog UDP receive buffer size: {e}")
+        if not quiet:
+            logger.warning(f"Could not read the Syslog UDP receive buffer size: {e}")
         return None
 
     # Compare and report in the units the user set, not the doubled figure Linux reports
     size = granted // 2 if _KERNEL_DOUBLES_RCVBUF else granted
 
+    if quiet:
+        return size
     if requested <= 0:
         logger.info(f"Syslog UDP receive buffer: {size} bytes (OS default)")
         return size
@@ -665,10 +706,11 @@ def configure_udp_receive_buffer(sock: Any, requested: int) -> Optional[int]:
     return size
 
 
-# Kernel UDP counters for this network namespace (Linux only).
+# Kernel UDP counters for this network namespace (Linux only): IPv4 in snmp, IPv6 in snmp6.
 PROC_NET_SNMP_PATH = "/proc/net/snmp"
+PROC_NET_SNMP6_PATH = "/proc/net/snmp6"
 
-# RcvbufErrors when the syslog listener first started in this process; None until then.
+# RcvbufErrors (IPv4 and IPv6) when the syslog listener first started in this process; None until then.
 _udp_receive_errors_baseline: Optional[int] = None
 
 
@@ -690,12 +732,40 @@ def read_udp_snmp_counters(path: str | Path | None = None) -> Optional[dict[str,
         return None
 
 
-def read_udp_receive_buffer_errors(path: str | Path | None = None) -> Optional[int]:
-    """UDP datagrams the kernel dropped because a socket receive buffer was full (RcvbufErrors), or None."""
+def read_udp6_receive_buffer_errors(path: str | Path | None = None) -> Optional[int]:
+    """
+    Udp6RcvbufErrors from /proc/net/snmp6 (one `name value` pair per line), or None when the file
+    or the counter is missing or unreadable (such as with IPv6 turned off in the kernel).
+    """
+    try:
+        text = Path(path or PROC_NET_SNMP6_PATH).read_text()
+    except (OSError, ValueError):
+        return None
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "Udp6RcvbufErrors":
+            try:
+                return int(parts[1])
+            except ValueError:
+                return None
+    return None
+
+
+def read_udp_receive_buffer_errors(
+    path: str | Path | None = None, path6: str | Path | None = None
+) -> Optional[int]:
+    """
+    UDP datagrams the kernel dropped because a socket receive buffer was full (RcvbufErrors), over
+    IPv4 and IPv6 together, or None when the IPv4 counter is unknown. A missing IPv6 counter counts
+    as 0, since a kernel without IPv6 has none.
+    """
     counters = read_udp_snmp_counters(path)
     if counters is None:
         return None
-    return counters.get("RcvbufErrors")
+    ipv4 = counters.get("RcvbufErrors")
+    if ipv4 is None:
+        return None
+    return ipv4 + (read_udp6_receive_buffer_errors(path6) or 0)
 
 
 def record_udp_receive_errors_baseline() -> None:
@@ -709,7 +779,7 @@ def get_udp_receive_errors() -> Optional[int]:
     """
     UDP datagrams dropped by the kernel because a receive buffer was full since the syslog
     listener started, or None when unknown (listener not started in this process, or the
-    counter cannot be read). Counts every UDP socket in the network namespace.
+    counter cannot be read). Counts every UDP socket in the network namespace, IPv4 and IPv6.
     """
     baseline = _udp_receive_errors_baseline
     if baseline is None:
@@ -1056,7 +1126,7 @@ class SyslogUDPProtocol(asyncio.DatagramProtocol):
 
     def connection_made(self, transport):
         self.transport = transport
-        logger.info("Syslog UDP Server started")
+        logger.debug(f"Syslog UDP socket open on {transport.get_extra_info('sockname')}")
 
     def connection_lost(self, exc):
         if self.on_lost:
@@ -1314,7 +1384,7 @@ class SyslogServer:
         self,
         assembler: KeyedMultilineAssembler,
         db_path: str | Path,
-        host: str = '0.0.0.0',
+        host: Optional[str] = None,
         port: int = 1514,
         max_tcp_connections: int = MAX_TCP_CONNECTIONS,
         tcp_inactivity_timeout: float = TCP_INACTIVITY_TIMEOUT,
@@ -1327,9 +1397,10 @@ class SyslogServer:
         self.max_tcp_connections = max_tcp_connections
         self.tcp_inactivity_timeout = tcp_inactivity_timeout
         self.max_tcp_connections_per_ip = max(1, max_tcp_connections_per_ip)
-        self.udp_transport = None
-        self.udp_protocol: SyslogUDPProtocol | None = None
-        self.tcp_server = None
+        # One UDP endpoint and one TCP server per bound address: IPv4 first, then IPv6 when the
+        # container has it. A host given to the constructor binds that one address only.
+        self.udp_endpoints: list[tuple[asyncio.DatagramTransport, SyslogUDPProtocol]] = []
+        self.tcp_servers: list[asyncio.Server] = []
         self.tcp_protocols: set[SyslogTCPProtocol] = set()
         self.alias_cache = AliasCache(db_path, preload=False)
         # One parse queue and worker for the UDP listener and every TCP connection
@@ -1342,6 +1413,20 @@ class SyslogServer:
     @property
     def active_tcp_connections(self) -> int:
         return len(self.tcp_protocols)
+
+    @property
+    def udp_transport(self) -> Optional[asyncio.DatagramTransport]:
+        """The first (IPv4) UDP transport, or None when not listening."""
+        return self.udp_endpoints[0][0] if self.udp_endpoints else None
+
+    @property
+    def udp_protocol(self) -> Optional[SyslogUDPProtocol]:
+        return self.udp_endpoints[0][1] if self.udp_endpoints else None
+
+    @property
+    def tcp_server(self) -> Optional[asyncio.Server]:
+        """The first (IPv4) TCP server, or None when not listening."""
+        return self.tcp_servers[0] if self.tcp_servers else None
 
     def update_limits(
         self,
@@ -1422,48 +1507,117 @@ class SyslogServer:
 
     def _on_udp_lost(self, proto: SyslogUDPProtocol, exc: Optional[Exception]) -> None:
         """A UDP listener closed by anything other than stop() fails the running start()."""
-        if self._stopped or proto is not self.udp_protocol:
+        if self._stopped or not any(proto is p for _, p in self.udp_endpoints):
             return
         fut = self._run_future
         if fut is not None and not fut.done():
             fut.set_exception(OSError(f"Syslog UDP listener closed unexpectedly: {exc}"))
 
     async def _close_listeners(self) -> None:
-        """Close both listeners and every TCP connection, then drain the parse queue. Idempotent."""
+        """Close every listener and TCP connection, then drain the parse queue. Idempotent."""
         # Detach everything first, so a concurrent caller finds nothing left to close.
-        tcp_server, self.tcp_server = self.tcp_server, None
-        udp_protocol, self.udp_protocol = self.udp_protocol, None
-        udp_transport, self.udp_transport = self.udp_transport, None
+        tcp_servers, self.tcp_servers = self.tcp_servers, []
+        udp_endpoints, self.udp_endpoints = self.udp_endpoints, []
         protocols = list(self.tcp_protocols)
         self.tcp_protocols.clear()
 
-        if tcp_server is not None:
+        for tcp_server in tcp_servers:
             tcp_server.close()  # stop accepting new connections
-        if udp_transport is not None:
+        for udp_transport, _ in udp_endpoints:
             udp_transport.close()
 
         closes: list[Any] = [proto.stop() for proto in protocols]
-        if udp_protocol is not None:
-            closes.append(udp_protocol.stop())
+        closes.extend(udp_protocol.stop() for _, udp_protocol in udp_endpoints)
         if closes:
             await asyncio.gather(*closes, return_exceptions=True)
         # Bounded by WORKER_DRAIN_TIMEOUT
         await self.parse_queue.close()
 
-        if tcp_server is not None:
+        for tcp_server in tcp_servers:
             # Every client transport is closed above, so this returns once they detach.
             try:
                 await asyncio.wait_for(tcp_server.wait_closed(), timeout=WORKER_DRAIN_TIMEOUT)
             except asyncio.TimeoutError:
                 logger.warning("Syslog TCP server did not close all client connections in time.")
 
+    async def _bind_udp(self, host: Optional[str], port: int, sock: Optional[socket.socket] = None) -> None:
+        loop = asyncio.get_running_loop()
+        udp_protocol = SyslogUDPProtocol(
+            self.assembler, self.alias_cache, on_lost=self._on_udp_lost,
+            parse_queue=self.parse_queue,
+        )
+        if sock is not None:
+            try:
+                transport, _ = await loop.create_datagram_endpoint(lambda: udp_protocol, sock=sock)
+            except BaseException:
+                sock.close()
+                raise
+        else:
+            transport, _ = await loop.create_datagram_endpoint(lambda: udp_protocol, local_addr=(host, port))
+        # Both sockets get the same buffer; the IPv4 one's lines report it, once per start
+        quiet = bool(self.udp_endpoints)
+        self.udp_endpoints.append((transport, udp_protocol))
+        configure_udp_receive_buffer(
+            transport.get_extra_info("socket"), get_syslog_udp_receive_buffer_bytes(), quiet=quiet
+        )
+
+    async def _bind_tcp(self, host: Optional[str], port: int, sock: Optional[socket.socket] = None) -> None:
+        loop = asyncio.get_running_loop()
+        if sock is not None:
+            try:
+                server = await loop.create_server(self._create_tcp_protocol, sock=sock)
+            except BaseException:
+                sock.close()
+                raise
+        else:
+            server = await loop.create_server(self._create_tcp_protocol, host, port)
+        self.tcp_servers.append(server)
+
+    async def _bind_ipv6(self, udp_port: int, tcp_port: int) -> bool:
+        """
+        Bind the IPv6 UDP and TCP listeners beside the IPv4 ones. Returns False, after one warning,
+        when the container has no IPv6 or the port is taken on IPv6 alone (syslog then runs on
+        IPv4, as before IPv6 was added); any other failure raises.
+        """
+        udp_sock = None
+        try:
+            udp_sock = make_ipv6_only_socket(socket.SOCK_DGRAM, udp_port)
+            tcp_sock = make_ipv6_only_socket(socket.SOCK_STREAM, tcp_port)
+        except OSError as e:
+            if udp_sock is not None:
+                udp_sock.close()
+            if ipv6_unavailable(e):
+                logger.warning(
+                    f"Syslog is listening on IPv4 only: IPv6 is not available in this container ({e}). "
+                    f"To receive syslog over IPv6, give the container's network IPv6."
+                )
+                return False
+            if e.errno == errno.EADDRINUSE:
+                logger.warning(
+                    f"Syslog is listening on IPv4 only: port {self.port} is already in use on IPv6 ({e}). "
+                    f"Stop whatever holds [::]:{self.port}, then restart LogShed to receive syslog over IPv6."
+                )
+                return False
+            logger.error(f"Failed to start Syslog server on [::]:{self.port}: {e}")
+            raise
+        try:
+            await self._bind_udp(None, udp_port, sock=udp_sock)
+        except BaseException:
+            tcp_sock.close()
+            raise
+        await self._bind_tcp(None, tcp_port, sock=tcp_sock)
+        return True
+
     async def start(self) -> None:
         """
         Start the alias cache refresh, bind the UDP and TCP listeners, then run until stop().
 
-        A bind failure (such as the port being in use) raises after closing whatever was bound,
-        so the worker supervisor retries with backoff. An unexpected loss of the UDP listener
-        also raises. A normal return means stop() was called.
+        With no host given, both listeners bind every IPv4 address and, when the container has
+        IPv6, every IPv6 address on separate IPv6-only sockets, so IPv4 senders keep arriving as
+        plain IPv4 addresses. A bind failure (such as the port being in use) raises after closing
+        whatever was bound, so the worker supervisor retries with backoff; a container without
+        IPv6 runs on IPv4 only. An unexpected loss of a UDP listener also raises. A normal return
+        means stop() was called.
         """
         if self._stopped:
             return
@@ -1475,36 +1629,29 @@ class SyslogServer:
             await self.alias_cache.stop()
             return
 
+        host = self.host or IPV4_ANY
         self._run_future = loop.create_future()
         try:
             try:
-                udp_protocol = SyslogUDPProtocol(
-                    self.assembler, self.alias_cache, on_lost=self._on_udp_lost,
-                    parse_queue=self.parse_queue,
-                )
-                self.udp_protocol = udp_protocol
-                self.udp_transport, _ = await loop.create_datagram_endpoint(
-                    lambda: udp_protocol,
-                    local_addr=(self.host, self.port)
-                )
+                await self._bind_udp(host, self.port)
             except Exception as e:
-                logger.error(f"Failed to start Syslog UDP server on {self.host}:{self.port}: {e}")
+                logger.error(f"Failed to start Syslog UDP server on {host}:{self.port}: {e}")
                 raise
-            logger.info(f"Started Syslog UDP server on {self.host}:{self.port}")
-            configure_udp_receive_buffer(
-                self.udp_transport.get_extra_info("socket"), get_syslog_udp_receive_buffer_bytes()
-            )
             record_udp_receive_errors_baseline()
-
             try:
-                self.tcp_server = await loop.create_server(
-                    self._create_tcp_protocol,
-                    self.host, self.port
-                )
+                await self._bind_tcp(host, self.port)
             except Exception as e:
-                logger.error(f"Failed to start Syslog TCP server on {self.host}:{self.port}: {e}")
+                logger.error(f"Failed to start Syslog TCP server on {host}:{self.port}: {e}")
                 raise
-            logger.info(f"Started Syslog TCP server on {self.host}:{self.port}")
+
+            addresses = f"{host}:{self.port}"
+            if self.host is None and not self._stopped:  # stop() may have run during the TCP bind
+                # Port 0 (tests) lets the OS choose: IPv6 takes the ports IPv4 got.
+                udp_port = self.udp_transport.get_extra_info("sockname")[1]
+                tcp_port = self.tcp_server.sockets[0].getsockname()[1]
+                if await self._bind_ipv6(udp_port, tcp_port):
+                    addresses += f" and [{IPV6_ANY}]:{self.port}"
+            logger.info(f"Started Syslog UDP and TCP servers on {addresses}")
 
             if not self._stopped:  # stop() may have run while a bind was in progress
                 await self._run_future
