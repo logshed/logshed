@@ -39,10 +39,18 @@ describe('Top sources card', () => {
     expect(within(truenas).getByText('75%')).toBeInTheDocument();
     expect(within(pve).getByText('0.8%')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Apps' })).getByText('45%')).toBeInTheDocument();
-    expect(screen.getByText('20,000 logs since 2026-11-14 13:00')).toBeInTheDocument();
+    expect(screen.getByText('20,000 logs since 14 Nov 13:00 (whole hours)')).toBeInTheDocument();
     expect(helpText('Top Sources (Last 24h)')).toBe(
-      "The hosts and apps that sent the most logs, counted by each log's own time. Updated every 5 minutes, last at 2026-11-15 12:05."
+      "The hosts and apps that sent the most logs, counted by each log's own time in whole hours, from the start of the hour 23 hours ago up to now. Updated every 5 minutes, last at 12:05."
     );
+  });
+
+  it('gives the window start and the update time on the server clock', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ server_timezone: 'Asia/Tokyo' }));
+    vi.spyOn(systemApi, 'fetchTopSources').mockResolvedValue(FIGURES);
+    render(<TopSourcesCard />);
+    expect(await screen.findByText('20,000 logs since 14 Nov 22:00 (whole hours)')).toBeInTheDocument();
+    expect(helpText('Top Sources (Last 24h)')).toMatch(/, last at 21:05\.$/);
   });
 
   it('Filter in Console opens the Console on that host from the start of the card window', async () => {

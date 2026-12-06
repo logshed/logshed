@@ -3,6 +3,7 @@ import { BarChart3, Filter, ShieldOff } from 'lucide-react';
 import { fetchTopSources } from '../../api/system.ts';
 import { SourceCount, TopSources } from '../../types.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
+import { formatTimePoint } from '../../utils/timeAxis.ts';
 import { usePolling, useServerTimezone } from '../../utils/hooks.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { IconButton } from '../common/Button.tsx';
@@ -108,7 +109,8 @@ export const TopSourcesCard: React.FC = () => {
   }, []);
   usePolling(load, REFRESH_MS);
 
-  const asOf = data?.as_of ? formatLocalTimestamp(data.as_of, false, serverTimezone) : null;
+  // The time of day only: the count is refreshed every 5 minutes, so it is today's
+  const asOf = data?.as_of ? formatLocalTimestamp(data.as_of, false, serverTimezone).slice(-5) : null;
 
   let body: React.ReactNode;
   if (failed && !data) {
@@ -135,11 +137,11 @@ export const TopSourcesCard: React.FC = () => {
         title="Top Sources (Last 24h)"
         description={
           data?.as_of
-            ? `${data.total.toLocaleString()} logs since ${formatLocalTimestamp(data.since, false, serverTimezone)}`
+            ? `${data.total.toLocaleString()} logs since ${data.since ? formatTimePoint(Date.parse(data.since), serverTimezone) : ''} (whole hours)`
             : undefined
         }
         help={
-          `The hosts and apps that sent the most logs, counted by each log's own time. Updated every 5 minutes` +
+          `The hosts and apps that sent the most logs, counted by each log's own time in whole hours, from the start of the hour 23 hours ago up to now. Updated every 5 minutes` +
           (asOf ? `, last at ${asOf}.` : '.')
         }
         className="mb-4"
