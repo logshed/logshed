@@ -6,6 +6,7 @@ import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
 import { Button, buttonClass, IconButton } from '../common/Button.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 /** The quick filter chips: pinned saved views, then the busiest hosts and apps */
 export interface QuickFilterChipsProps {
@@ -76,22 +77,22 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
       {pinnedViews.map((view) => {
         const isActive = activeSavedView?.id === view.id;
         return (
-          <button
-            key={`view-${view.id}`}
-            type="button"
-            data-testid="quick-filter-view"
-            onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
-            aria-pressed={isActive}
-            title={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}
-            className={`flex items-center gap-1 px-2 h-6.5 md:h-5.5 rounded text-[11px] border transition cursor-pointer shrink-0 ${
-              isActive
-                ? 'bg-accent-950 text-accent-300 border-accent-500 font-semibold'
-                : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
-            }`}
-          >
-            <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
-            <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
-          </button>
+          <Tooltip key={`view-${view.id}`} content={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}>
+            <button
+              type="button"
+              data-testid="quick-filter-view"
+              onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
+              aria-pressed={isActive}
+              className={`flex items-center gap-1 px-2 h-6.5 md:h-5.5 rounded text-[11px] border transition cursor-pointer shrink-0 ${
+                isActive
+                  ? 'bg-accent-950 text-accent-300 border-accent-500 font-semibold'
+                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
+              }`}
+            >
+              <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
+              <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
+            </button>
+          </Tooltip>
         );
       })}
       {hostChips.length > 0 && (
@@ -105,28 +106,28 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
         const isDisabled = !isSelected && !selectableHosts.has(src);
         const reportedBy = selfReportedHosts[src];
         return (
-          <button
-            key={src}
-            data-testid="quick-filter-host"
-            onClick={() => onToggleHost(src)}
-            disabled={isDisabled}
-            title={
+          <Tooltip key={src} content={
               isDisabled
                 ? `No logs from ${src} for the selected app${activeApps.length > 1 ? 's' : ''}`
                 : reportedBy
                 ? selfReportedTitle(src, reportedBy)
                 : undefined
-            }
-            className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition shrink-0 ${
-              isSelected
-                ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold cursor-pointer'
-                : isDisabled
-                ? 'bg-raised text-fg-soft border-line opacity-40 cursor-not-allowed'
-                : 'bg-raised text-fg-soft border-line hover:border-line-stronger cursor-pointer'
-            }`}
-          >
-            <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
-          </button>
+            }>
+            <button
+              data-testid="quick-filter-host"
+              onClick={() => onToggleHost(src)}
+              disabled={isDisabled}
+              className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition shrink-0 ${
+                isSelected
+                  ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold cursor-pointer'
+                  : isDisabled
+                  ? 'bg-raised text-fg-soft border-line opacity-40 cursor-not-allowed'
+                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger cursor-pointer'
+              }`}
+            >
+              <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
+            </button>
+          </Tooltip>
         );
       })}
       {appChips.length > 0 && (
@@ -260,22 +261,24 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">
       {/* md, not sm: below 768px the table becomes cards, which have no multi-select */}
       <div data-testid="select-all-group" className="hidden md:flex items-center gap-1.5 border-r border-line pr-3 mr-1">
-        <button
-          onClick={onSelectAll}
-          disabled={bufferSize === 0}
-          className={buttonClass('secondary', 'md')}
-          title={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}
-        >
-          Select All
-        </button>
-        {hasSelection && (
+        <Tooltip content={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}>
           <button
-            onClick={onDeselectAll}
+            onClick={onSelectAll}
+            disabled={bufferSize === 0}
             className={buttonClass('secondary', 'md')}
-            title="Deselect all selected logs"
           >
-            Deselect All
+            Select All
           </button>
+        </Tooltip>
+        {hasSelection && (
+          <Tooltip content="Deselect all selected logs">
+            <button
+              onClick={onDeselectAll}
+              className={buttonClass('secondary', 'md')}
+            >
+              Deselect All
+            </button>
+          </Tooltip>
         )}
       </div>
 
@@ -284,50 +287,53 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       </span>
 
       {historicalRange ? (
-        <span
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs font-medium bg-warning-950/50 text-warning-300 border border-warning-800/70 font-mono select-none"
-          title="A historical end-time (To) is set. Live stream is paused to preserve historical boundaries."
-        >
-          <Clock className="w-3.5 h-3.5 text-warning-400" />
-          <span>{isMobile ? 'History' : 'Historical Range (Stream Paused)'}</span>
-        </span>
+        <Tooltip content="A historical end-time (To) is set. Live stream is paused to preserve historical boundaries.">
+          <span
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs font-medium bg-warning-950/50 text-warning-300 border border-warning-800/70 font-mono select-none"
+          >
+            <Clock className="w-3.5 h-3.5 text-warning-400" />
+            <span>{isMobile ? 'History' : 'Historical Range (Stream Paused)'}</span>
+          </span>
+        </Tooltip>
       ) : (
-        <button
-          onClick={onToggleAutoScroll}
-          title={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}
-          className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
-            autoScroll
-              ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
-              : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
-          }`}
-        >
-          {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-          {/* Short label on phones, where the bar is narrow */}
-          <span>{autoScroll ? (isMobile ? 'Scroll' : 'Auto-Scroll ON') : 'Paused'}</span>
-        </button>
+        <Tooltip content={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}>
+          <button
+            onClick={onToggleAutoScroll}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
+              autoScroll
+                ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
+                : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
+            }`}
+          >
+            {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {/* Short label on phones, where the bar is narrow */}
+            <span>{autoScroll ? (isMobile ? 'Scroll' : 'Auto-Scroll ON') : 'Paused'}</span>
+          </button>
+        </Tooltip>
       )}
 
       {/* Sized as the auto-scroll button beside it (not IconButton, whose phone tap size is taller) */}
-      <button
-        ref={chartBtnRef}
-        type="button"
-        onClick={onToggleHistogram}
-        aria-pressed={histogramShown}
-        aria-label={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
-        title={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
-        className={`relative flex items-center px-1.5 py-1 rounded text-xs border transition cursor-pointer ${
-          histogramShown
-            ? 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong'
-            : calloutVisible
-              ? 'bg-accent-950/70 text-accent-300 border-accent-500 hover:bg-accent-950'
-              : 'text-fg-muted border-line hover:text-fg hover:bg-raised'
-        }`}
-      >
-        {/* A line box as tall as the auto-scroll button's text, around the icon */}
-        <span className="flex items-center h-4">
-          <ChartColumn className="w-3.5 h-3.5" />
-        </span>
-      </button>
+      <Tooltip content={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}>
+        <button
+          ref={chartBtnRef}
+          type="button"
+          onClick={onToggleHistogram}
+          aria-pressed={histogramShown}
+          aria-label={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
+          className={`relative flex items-center px-1.5 py-1 rounded text-xs border transition cursor-pointer ${
+            histogramShown
+              ? 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong'
+              : calloutVisible
+                ? 'bg-accent-950/70 text-accent-300 border-accent-500 hover:bg-accent-950'
+                : 'text-fg-muted border-line hover:text-fg hover:bg-raised'
+          }`}
+        >
+          {/* A line box as tall as the auto-scroll button's text, around the icon */}
+          <span className="flex items-center h-4">
+            <ChartColumn className="w-3.5 h-3.5" />
+          </span>
+        </button>
+      </Tooltip>
 
       {floatingCallout && calloutPos && createPortal(
         <div
@@ -378,14 +384,15 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         </IconButton>
       )}
       {!isMobile && (
-        <button
-          onClick={onClearBuffer}
-          title="Clear screen buffer (clears browser view only; does not delete logs from disk)"
-          aria-label="Clear screen buffer (clears browser view only; does not delete logs from disk)"
-          className="p-1 text-fg-muted hover:text-danger-400 hover:bg-raised rounded-sm transition cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+        <Tooltip content="Clear screen buffer (clears browser view only; does not delete logs from disk)">
+          <button
+            onClick={onClearBuffer}
+            aria-label="Clear screen buffer (clears browser view only; does not delete logs from disk)"
+            className="p-1 text-fg-muted hover:text-danger-400 hover:bg-raised rounded-sm transition cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
       )}
     </div>
   </>

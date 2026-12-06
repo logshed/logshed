@@ -6,6 +6,7 @@ import * as alertsApi from '../api/alerts.ts';
 import { AlertRule, NotificationChannel } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeAlertRule } from './apiFixtures.ts';
+import { getByTooltip, helpText } from './tooltipQueries.ts';
 
 const mockChannels: NotificationChannel[] = [
   {
@@ -227,7 +228,7 @@ describe('AlertRuleModal Component', () => {
     expect(enrichmentCheckbox).not.toBeChecked();
 
     expect(
-      screen.getByText(/AI enrichment requires an active AI provider/i)
+      screen.getByText('Needs an AI provider, set in Settings.')
     ).toBeInTheDocument();
 
     const configureBtn = screen.getByRole('button', { name: /Configure in Settings/i });
@@ -418,7 +419,7 @@ describe('AlertRuleModal severity wording', () => {
     );
     expect(screen.getByText('Severity Filter (Optional)')).toBeInTheDocument();
     expect(screen.queryByText(/Max Severity/)).toBeNull();
-    expect(screen.getByText('Only logs at this level or more severe are checked.')).toBeInTheDocument();
+    expect(helpText('Severity Filter (Optional)')).toBe('Only logs at this level or more severe are checked.');
   });
 });
 
@@ -623,7 +624,7 @@ describe('AlertRuleModal host filter', () => {
 
   it('shows the hosts of a rule it edits, and a change to them counts as unsaved', () => {
     renderModal({ ruleToEdit: { ...mockRule, filter_host: 'nas, 10.0.0.*' } });
-    expect(screen.getByTitle('nas, 10.0.0.*')).toHaveTextContent('nas, 10.0.0.*');
+    expect(getByTooltip(document.body, 'nas, 10.0.0.*')).toHaveTextContent('nas, 10.0.0.*');
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(screen.queryByText('Unsaved Changes')).toBeNull();
   });
@@ -732,7 +733,7 @@ describe('AlertRuleModal AI notices', () => {
     const { unmount } = render(
       <AlertRuleModal isOpen={true} ruleToEdit={null} channels={mockChannels} availableApps={[]} isAiConfigured={false} onClose={vi.fn()} onSuccess={vi.fn()} />
     );
-    const notice = screen.getByText(/AI enrichment requires an active AI provider/).parentElement!;
+    const notice = screen.getByText('Needs an AI provider, set in Settings.').parentElement!;
     expect(notice.className).not.toContain('font-mono');
     unmount();
     render(
@@ -760,7 +761,7 @@ describe('AlertRuleModal grouped thresholds', () => {
       />
     );
     fireEvent.change(screen.getByLabelText('Rule Name'), { target: { value: 'SSH per host' } });
-    fireEvent.click(screen.getByRole('button', { name: /Count matches/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Count matches/i }));
     fireEvent.click(screen.getByRole('option', { name: 'Per host' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
     await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ group_by: 'host' })));
@@ -777,10 +778,10 @@ describe('AlertRuleModal grouped thresholds', () => {
         onSuccess={vi.fn()}
       />
     );
-    expect(screen.getByRole('button', { name: /Count matches/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Count matches/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Rule Type/i }));
     fireEvent.click(screen.getByRole('option', { name: 'Pattern (Immediate Match)' }));
-    expect(screen.queryByRole('button', { name: /Count matches/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Count matches/i })).toBeNull();
   });
 });
 
@@ -796,7 +797,7 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
         onSuccess={vi.fn()}
       />
     );
-    expect(screen.getByText('Fires when this many or more logs match within the window.')).toBeInTheDocument();
+    expect(helpText('Threshold Count')).toBe('Fires when this many or more logs match within the window.');
   });
 
   it('warns under Target Channel when no notification targets exist and links to Settings', () => {

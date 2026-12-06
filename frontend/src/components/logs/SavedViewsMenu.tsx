@@ -7,6 +7,7 @@ import { isSavedViewNameTaken } from './useSavedViews.ts';
 import { NAME_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { buttonClass } from '../common/Button.tsx';
 import { CHECKBOX_CLASS, LABEL_CLASS, controlClass } from '../common/Field.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 export const DUPLICATE_VIEW_NAME_MESSAGE = 'A saved view with this name already exists.';
 
@@ -115,37 +116,38 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
       <div className="ml-auto flex items-center" ref={dropdownRef}>
         {/* Dropdown Trigger Button */}
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => setIsOpen((prev) => !prev)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
-              activeView
-                ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
-                : isOpen
-                  ? 'bg-raised text-fg-max border-line-strong'
-                  : 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger'
-            }`}
-            title={activeView ? `Saved views menu (active view: ${activeView.name})` : 'Saved views menu'}
-            aria-label={activeView ? `Saved views menu, active view ${activeView.name}` : 'Saved views menu'}
-            aria-expanded={isOpen}
-          >
-            <Bookmark className={`w-3 h-3 text-accent-400 shrink-0 ${activeView ? 'fill-accent-400' : ''}`} />
-            {activeView ? (
-              <span data-testid="views-button-label" className="truncate">View: {activeView.name}</span>
-            ) : (
-              <span data-testid="views-button-label">Views</span>
-            )}
-            {!activeView && views.length > 0 && (
-              <span className="bg-raised text-fg-muted text-[10px] font-mono px-1 rounded-full">
-                {views.length}
-              </span>
-            )}
-            <ChevronDown
-              className={`w-3 h-3 text-fg-muted transition-transform duration-150 ${
-                isOpen ? 'rotate-180' : ''
+          <Tooltip content={activeView ? `Saved views menu (active view: ${activeView.name})` : 'Saved views menu'}>
+            <button
+              type="button"
+              onClick={() => setIsOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
+                activeView
+                  ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
+                  : isOpen
+                    ? 'bg-raised text-fg-max border-line-strong'
+                    : 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger'
               }`}
-            />
-          </button>
+              aria-label={activeView ? `Saved views menu, active view ${activeView.name}` : 'Saved views menu'}
+              aria-expanded={isOpen}
+            >
+              <Bookmark className={`w-3 h-3 text-accent-400 shrink-0 ${activeView ? 'fill-accent-400' : ''}`} />
+              {activeView ? (
+                <span data-testid="views-button-label" className="truncate">View: {activeView.name}</span>
+              ) : (
+                <span data-testid="views-button-label">Views</span>
+              )}
+              {!activeView && views.length > 0 && (
+                <span className="bg-raised text-fg-muted text-[10px] font-mono px-1 rounded-full">
+                  {views.length}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3 h-3 text-fg-muted transition-transform duration-150 ${
+                  isOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </Tooltip>
 
           {/* Floating Dropdown Panel & Transparent Click-Away Backdrop */}
           {isOpen && (
@@ -211,41 +213,44 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                           <span className="truncate">{view.name}</span>
                         </div>
                         <div className="flex items-center ml-2 gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onTogglePin(e, view);
-                            }}
-                            className="p-1 hover:text-accent-300 text-fg-muted rounded-sm transition cursor-pointer"
-                            title={view.is_pinned ? 'Unpin view' : 'Pin view'}
-                            aria-label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
-                          >
-                            <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
-                          </button>
-                          {onRenameView && (
+                          <Tooltip content={view.is_pinned ? 'Unpin view' : 'Pin view'}>
                             <button
                               type="button"
-                              onClick={(e) => openRename(e, view)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onTogglePin(e, view);
+                              }}
                               className="p-1 hover:text-accent-300 text-fg-muted rounded-sm transition cursor-pointer"
-                              title="Rename view"
-                              aria-label={`Rename view ${view.name}`}
+                              aria-label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
                             >
-                              <Pencil className="w-2.5 h-2.5" />
+                              <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
                             </button>
+                          </Tooltip>
+                          {onRenameView && (
+                            <Tooltip content="Rename view">
+                              <button
+                                type="button"
+                                onClick={(e) => openRename(e, view)}
+                                className="p-1 hover:text-accent-300 text-fg-muted rounded-sm transition cursor-pointer"
+                                aria-label={`Rename view ${view.name}`}
+                              >
+                                <Pencil className="w-2.5 h-2.5" />
+                              </button>
+                            </Tooltip>
                           )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setViewToDelete(view);
-                            }}
-                            className="p-1 hover:text-danger-400 text-fg-muted rounded-sm transition cursor-pointer"
-                            title="Delete view"
-                            aria-label={`Delete view ${view.name}`}
-                          >
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
+                          <Tooltip content="Delete view">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setViewToDelete(view);
+                              }}
+                              className="p-1 hover:text-danger-400 text-fg-muted rounded-sm transition cursor-pointer"
+                              aria-label={`Delete view ${view.name}`}
+                            >
+                              <Trash2 className="w-2.5 h-2.5" />
+                            </button>
+                          </Tooltip>
                         </div>
                       </div>
                     ))
@@ -319,15 +324,16 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                   <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
                 </button>
                 {onRenameView && (
-                  <button
-                    type="button"
-                    onClick={(e) => openRename(e, view)}
-                    className="p-0.5 hover:text-accent-300 text-fg-muted cursor-pointer"
-                    title="Rename view"
-                    aria-label={`Rename view ${view.name}`}
-                  >
-                    <Pencil className="w-2.5 h-2.5" />
-                  </button>
+                  <Tooltip content="Rename view">
+                    <button
+                      type="button"
+                      onClick={(e) => openRename(e, view)}
+                      className="p-0.5 hover:text-accent-300 text-fg-muted cursor-pointer"
+                      aria-label={`Rename view ${view.name}`}
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                    </button>
+                  </Tooltip>
                 )}
                 <button
                   type="button"

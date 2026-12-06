@@ -12,9 +12,11 @@ import { lessSevereLabel } from '../../utils/severityLabels.ts';
 import { MESSAGE_PATTERN_MAX_LENGTH, NAME_MAX_LENGTH, RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
 import { Button, buttonClass } from '../common/Button.tsx';
-import { CHECKBOX_CLASS, controlClass, LABEL_CLASS, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { CHECKBOX_CLASS, controlClass, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 import { dropPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 const SEVERITY_RANGE_OPTIONS: SelectOption[] = [
   { value: '', label: 'Any severity' },
@@ -360,16 +362,17 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             <label className={LABEL_TEXT_CLASS}>
               Rule Name <span className="text-danger-400">*</span>
             </label>
-            <a
-              href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#ingestion-drop-rules"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
-              title="Open Drop Rules Documentation"
-            >
-              <span>Rule Guide &amp; Examples</span>
-              <ExternalLink className="w-2.5 h-2.5" />
-            </a>
+            <Tooltip content="Open Drop Rules Documentation">
+              <a
+                href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#ingestion-drop-rules"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
+              >
+                <span>Rule Guide &amp; Examples</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </Tooltip>
           </div>
           <input
             type="text"
@@ -384,9 +387,14 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         </div>
 
         <div>
-          <label className={LABEL_CLASS}>
-            Message Pattern <span className="text-fg-muted font-normal text-[11px]">(Optional if Host or App is selected)</span>
-          </label>
+          <div className="flex items-center gap-2.5 mb-1">
+            <label className={LABEL_TEXT_CLASS}>
+              Message Pattern <span className="text-fg-muted font-normal text-[11px]">(Optional if Host or App is selected)</span>
+            </label>
+            <HelpTip topic="Message Pattern">
+              Case-insensitive match string. Use * or leave empty to drop all messages matching the selected host or app.
+            </HelpTip>
+          </div>
           <input
             type="text"
             value={messagePattern}
@@ -395,9 +403,6 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             maxLength={MESSAGE_PATTERN_MAX_LENGTH}
             className={controlClass({ mono: true })}
           />
-          <span className="text-[11px] text-fg-muted mt-1 block">
-            Case-insensitive match string. Use * or leave empty to drop all messages matching the selected host or app.
-          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -416,9 +421,14 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Host / IP Filter */}
           <div>
-            <span id="modal-host-label" className={LABEL_CLASS}>
-              Hosts or IPs (Optional)
-            </span>
+            <div className="flex items-center gap-2.5 mb-1">
+              <span id="modal-host-label" className={LABEL_TEXT_CLASS}>
+                Hosts or IPs (Optional)
+              </span>
+              <HelpTip topic="Hosts or IPs">
+                Any one must match the alias or IP. Type a pattern such as 192.168.1.* or router* to add it.
+              </HelpTip>
+            </div>
             <MultiSelectDropdown
               label="Host"
               placeholder="Any host or IP"
@@ -439,11 +449,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
               <span role="alert" className="text-[11px] text-danger-400 mt-1 block">
                 The host list is longer than {RULE_FILTER_MAX_LENGTH} characters. Remove some, or use a wildcard pattern.
               </span>
-            ) : (
-              <span className="text-[11px] text-fg-muted mt-1 block">
-                Any one must match the alias or IP. Type a pattern such as 192.168.1.* or router* to add it.
-              </span>
-            )}
+            ) : null}
             {sources
               .filter((src) => hostAliases.aliasByIp.has(src.trim().toLowerCase()))
               .map((ip) => (
@@ -455,9 +461,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
           {/* Application or Container Filter */}
           <div>
-            <span id="modal-app-label" className={LABEL_CLASS}>
-              Apps or Containers (Optional)
-            </span>
+            <div className="flex items-center gap-2.5 mb-1">
+              <span id="modal-app-label" className={LABEL_TEXT_CLASS}>
+                Apps or Containers (Optional)
+              </span>
+              <HelpTip topic="Apps or Containers">Any one must match. Type a pattern such as smartbulb* to add it.</HelpTip>
+            </div>
             <MultiSelectDropdown
               label="App"
               placeholder="Any app or container"
@@ -477,18 +486,20 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
               <span role="alert" className="text-[11px] text-danger-400 mt-1 block">
                 The app list is longer than {RULE_FILTER_MAX_LENGTH} characters. Remove some, or use a wildcard pattern.
               </span>
-            ) : (
-              <span className="text-[11px] text-fg-muted mt-1 block">
-                Any one must match. Type a pattern such as smartbulb* to add it.
-              </span>
-            )}
+            ) : null}
           </div>
         </div>
 
         <div>
-          <label id="modal-severity-select-label" htmlFor="modal-severity-select" className={LABEL_CLASS}>
-            Severity Range (Optional)
-          </label>
+          <div className="flex items-center gap-2.5 mb-1">
+            <label id="modal-severity-select-label" htmlFor="modal-severity-select" className={LABEL_TEXT_CLASS}>
+              Severity Range (Optional)
+            </label>
+            <HelpTip topic="Severity Range">
+              Only logs at this level or less severe are dropped. More severe logs are always kept. Leave blank to match
+              every level.
+            </HelpTip>
+          </div>
           <SelectDropdown
             variant="panel"
             fieldClassName={`${SELECT_FIELD_CLASS} font-mono`}
@@ -499,9 +510,6 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             value={severityThreshold === null ? '' : severityThreshold.toString()}
             onChange={(v) => setSeverityThreshold(v === '' ? null : Number(v))}
           />
-          <span className="text-[11px] text-fg-muted mt-1 block">
-            Only logs at this level or less severe are dropped. More severe logs are always kept. Leave blank to match every level.
-          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -656,17 +664,18 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-line-subtle">
           {ruleToEdit ? (
-            <button
-              type="button"
-              onClick={handleResetInModal}
-              disabled={isResetting || currentCount === 0}
-              aria-label="Reset counter to 0"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs text-fg-muted hover:text-fg bg-surface hover:bg-raised border border-line transition disabled:opacity-50 cursor-pointer"
-              title="Reset dropped counter to 0"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-              <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
-            </button>
+            <Tooltip content="Reset dropped counter to 0">
+              <button
+                type="button"
+                onClick={handleResetInModal}
+                disabled={isResetting || currentCount === 0}
+                aria-label="Reset counter to 0"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs text-fg-muted hover:text-fg bg-surface hover:bg-raised border border-line transition disabled:opacity-50 cursor-pointer"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
+                <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
+              </button>
+            </Tooltip>
           ) : (
             <div />
           )}

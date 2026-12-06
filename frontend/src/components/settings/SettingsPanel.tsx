@@ -443,9 +443,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <Settings className="w-5 h-5 text-accent-500" />
           <span>System Configuration</span>
         </h2>
-        <p className="text-xs text-fg-muted mt-0.5">
-          Configure application logging levels, on-demand AI root-cause diagnosis providers, and account security.
-        </p>
       </div>
 
       {errorMsg && (
@@ -477,7 +474,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <CardHeader
             icon={<FileText />}
             title="Internal Application Logging"
-            description="Configure minimum severity level for LogShed operational diagnostics captured into its database and stream."
+            help="LogShed's own logs, stored under the source logshed like any other."
             actions={
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-canvas border border-line-subtle text-[11px] font-mono text-fg-muted">
                 <span>Source: <code className="text-accent-400">logshed</code></span>
@@ -486,7 +483,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Internal Log Severity Threshold" id="internal-log-level">
+            <Field
+              label="Internal Log Severity Threshold"
+              id="internal-log-level"
+              help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
+            >
               {({ id, labelId }) => (
                 <SelectDropdown
                   variant="panel"
@@ -500,11 +501,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 />
               )}
             </Field>
-            <div className="flex items-center text-xs text-fg-muted sm:pt-4">
-              <span>
-                Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured.
-              </span>
-            </div>
           </div>
         </Card>
 
@@ -529,7 +525,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <CardHeader
             icon={<ArrowUpCircle />}
             title="Version Updates"
-            description="Periodically check GitHub Container Registry for new stable releases and display notification badges"
+            help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
           />
 
           <div className="pt-1">
@@ -538,9 +534,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               checked={checkForUpdates}
               onChange={(e) => setAppField('check_for_updates', e.target.checked)}
             />
-            <p className="text-xs text-fg-muted mt-1 pl-6">
-              When disabled, LogShed will not query external registries or display update notifications.
-            </p>
           </div>
         </Card>
 

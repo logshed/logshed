@@ -122,9 +122,6 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
       maxWidth="max-w-lg"
     >
       <div className="space-y-4 text-xs">
-        <p className="text-fg-muted">
-          Verify pattern matching and IP address extraction against a sample log payload.
-        </p>
 
         <div className="space-y-1">
           <label className={LABEL_TEXT_CLASS}>Active Pattern</label>
@@ -183,9 +180,6 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
             onChange={(e) => setTestSampleMessage(e.target.value)}
             className={controlClass({ mono: true })}
           />
-          <p className="text-[11px] text-fg-muted">
-            Enter a sample log line payload to evaluate pattern matching and IP extraction.
-          </p>
         </div>
 
         {testResult && (

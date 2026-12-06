@@ -7,6 +7,7 @@ import { LoadingSpinner } from '../common/LoadingSpinner.tsx';
 import { AI_FOLLOW_UP_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { buttonClass } from '../common/Button.tsx';
 import { controlClass } from '../common/Field.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 const DEFAULT_MAX_TURNS = 10;
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40;
@@ -312,7 +313,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
         </div>
       ) : (
         <p className="text-fg-muted text-[11px] leading-relaxed">
-          Ask about commands, flags, error codes or next steps for this diagnosis. Questions are redacted before they are sent to your AI provider.
+          Ask a follow-up question. It is redacted before it is sent to your AI provider.
         </p>
       )}
 
@@ -345,16 +346,19 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
               aria-label="Follow-up question"
               className={`${controlClass()} flex-1 min-h-[44px] resize-y`}
             />
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={isSending || !draft.trim()}
-              className={`${buttonClass('primary', 'md')} justify-center min-h-[44px] min-w-[44px] touch-manipulation`}
-              title="Send (Ctrl+Enter or Cmd+Enter)"
-            >
-              {isSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span className="hidden sm:inline">Send</span>
-            </button>
+            <Tooltip content="Send (Ctrl+Enter or Cmd+Enter)">
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={isSending || !draft.trim()}
+                // Its text is hidden on a phone, so it is named here
+                aria-label="Send"
+                className={`${buttonClass('primary', 'md')} justify-center min-h-[44px] min-w-[44px] touch-manipulation`}
+              >
+                {isSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <span className="hidden sm:inline">Send</span>
+              </button>
+            </Tooltip>
           </div>
           <div className="flex items-center justify-between font-mono text-[11px] text-fg-muted">
             <span className="hidden sm:inline">Ctrl+Enter or Cmd+Enter to send</span>

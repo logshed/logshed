@@ -275,14 +275,9 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
         <CardHeader
           icon={<Key />}
           title="External API Access"
-          description={
-            <>
-              Generate secure Bearer tokens for external automation, Home Assistant integrations,
-              and AI assistants. All API requests authenticate via HTTP header{' '}
-              <code className="text-accent-400 font-mono text-[11px] bg-canvas px-1.5 py-0.5 rounded-sm border border-line-subtle">
-                Authorization: Bearer ls_live_...
-              </code>
-            </>
+          help={
+            'Tokens for automation, the Home Assistant integration and AI assistants. Each request sends its ' +
+            'token in the header Authorization: Bearer ls_live_...'
           }
           actions={
             <Button variant="primary" onClick={handleOpenGenerateModal} icon={<Plus className="w-4 h-4" />}>
@@ -314,7 +309,7 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({
             <Key className="w-8 h-8 text-fg-faint mx-auto" />
             <p className="text-xs font-medium text-fg-soft">No API tokens generated yet</p>
             <p className="text-xs text-fg-muted max-w-sm mx-auto">
-              Create a token to allow Home Assistant, backup runners, or AI agents to access LogShed.
+              Create a token for Home Assistant, a script or an AI assistant.
             </p>
           </div>
         ) : isMobile ? (

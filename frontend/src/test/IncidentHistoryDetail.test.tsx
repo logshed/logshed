@@ -11,6 +11,7 @@ import * as clipboardModule from '../utils/clipboard.ts';
 import { buildFullEnvelope } from '../utils/aiPrompt.ts';
 import { setBrowserTimeZone } from './browserTimeZone.ts';
 import { makeAlertHistoryItem } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 describe('IncidentHistoryDetail Component', () => {
   it('renders daily digest and hides link to LogShed from history view', () => {
@@ -235,19 +236,19 @@ describe('IncidentHistoryDetail copy buttons', () => {
     render(<IncidentHistoryDetail item={item} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy triggering log'));
+      fireEvent.click(getByTooltip(document.body, 'Copy triggering log'));
     });
     expect(copySpy).toHaveBeenLastCalledWith('kernel: I/O error, dev sda, sector 1234');
 
     fireEvent.click(screen.getByText('Expand'));
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy prompt'));
+      fireEvent.click(getByTooltip(document.body, 'Copy prompt'));
     });
     expect(copySpy).toHaveBeenLastCalledWith('Analyse these logs');
 
     fireEvent.click(screen.getByRole('button', { name: 'Full LLM Prompt' }));
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy prompt'));
+      fireEvent.click(getByTooltip(document.body, 'Copy prompt'));
     });
     expect(copySpy).toHaveBeenLastCalledWith(buildFullEnvelope('You are a log analyst.', 'Analyse these logs'));
   });

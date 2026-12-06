@@ -9,6 +9,7 @@ import * as logsApi from '../api/logs.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { MockEventSource, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
 import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { getAllByTooltip, getByTooltip, queryByTooltip } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -22,7 +23,7 @@ describe('Console layout and time display', () => {
       expect(screen.getByText(/Screen Buffer:/)).toBeInTheDocument();
     });
 
-    const trashBtn = screen.getByTitle('Clear screen buffer (clears browser view only; does not delete logs from disk)');
+    const trashBtn = getByTooltip(document.body, 'Clear screen buffer (clears browser view only; does not delete logs from disk)');
     expect(trashBtn).toBeInTheDocument();
   });
 
@@ -35,9 +36,9 @@ describe('Console layout and time display', () => {
     });
 
     // Ensure Maximize2 "Inspect Detail & Context" button is absent
-    expect(screen.queryByTitle('Inspect Detail & Context')).toBeNull();
+    expect(queryByTooltip(document.body, 'Inspect Detail & Context')).toBeNull();
     // Verify "Explain with AI" is present (AI is on)
-    await waitFor(() => expect(screen.getAllByTitle('Explain with AI').length).toBeGreaterThan(0));
+    await waitFor(() => expect(getAllByTooltip(document.body, 'Explain with AI').length).toBeGreaterThan(0));
   });
 
   it('formats timestamps and renders UTC + received_at tooltip', async () => {
@@ -100,8 +101,8 @@ describe('Console layout and time display', () => {
     });
     expect(screen.getByText('Scroll')).toBeInTheDocument();
     expect(screen.queryByText('Auto-Scroll ON')).toBeNull();
-    expect(screen.getByTitle('Auto-scroll is on: click to pause')).toBeInTheDocument();
-    expect(screen.queryByTitle(/Clear screen buffer/i)).toBeNull();
+    expect(getByTooltip(document.body, 'Auto-scroll is on: click to pause')).toBeInTheDocument();
+    expect(queryByTooltip(document.body, /Clear screen buffer/i)).toBeNull();
   });
 
   it('on a phone, puts the quick filters and stream controls on the Filters line, with no filter row while nothing filters', async () => {
@@ -122,9 +123,9 @@ describe('Console layout and time display', () => {
       expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument();
     });
     const line = screen.getByTestId('search-bar-mobile-line');
-    expect(line).toContainElement(screen.getByTitle('Open filters drawer'));
-    expect(line).toContainElement(screen.getByTitle('Auto-scroll is on: click to pause'));
-    expect(screen.getAllByTitle('Auto-scroll is on: click to pause')).toHaveLength(1);
+    expect(line).toContainElement(getByTooltip(document.body, 'Open filters drawer'));
+    expect(line).toContainElement(getByTooltip(document.body, 'Auto-scroll is on: click to pause'));
+    expect(getAllByTooltip(document.body, 'Auto-scroll is on: click to pause')).toHaveLength(1);
     expect(screen.queryByText('Quick Filters:')).toBeNull();
     const hostChips = await screen.findAllByTestId('quick-filter-host');
     for (const chip of hostChips) expect(line).toContainElement(chip);
@@ -133,8 +134,8 @@ describe('Console layout and time display', () => {
     // A chip sets a filter: the count and Reset get a row of their own, and the chips stay on the line
     fireEvent.click(hostChips[0]);
     const row = await screen.findByTestId('search-bar-filter-row');
-    expect(row).toContainElement(screen.getByTitle('Reset all active filters'));
-    expect(line).not.toContainElement(screen.getByTitle('Reset all active filters'));
+    expect(row).toContainElement(getByTooltip(document.body, 'Reset all active filters'));
+    expect(line).not.toContainElement(getByTooltip(document.body, 'Reset all active filters'));
     for (const chip of screen.getAllByTestId('quick-filter-host')) expect(line).toContainElement(chip);
   });
 
@@ -147,7 +148,7 @@ describe('Console layout and time display', () => {
     expect(screen.getByText('Quick Filters:')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Quick filters' })).toBeNull();
     expect(screen.getByTestId('search-bar-mobile-line')).not.toContainElement(
-      screen.getByTitle('Auto-scroll is on: click to pause')
+      getByTooltip(document.body, 'Auto-scroll is on: click to pause')
     );
   });
 });
@@ -222,7 +223,7 @@ describe('Console empty states', () => {
       vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
       renderStream();
       await waitForRows();
-      fireEvent.click(screen.getByTitle(/Clear screen buffer/i));
+      fireEvent.click(getByTooltip(document.body, /Clear screen buffer/i));
       expect(screen.getByText('Waiting for new logs...')).toBeInTheDocument();
       expect(screen.queryByText('No logs yet')).toBeNull();
     });

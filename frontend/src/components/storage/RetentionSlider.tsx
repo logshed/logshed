@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, Check, RefreshCw, AlertCircle, Info, Lock } from 'lucide-react';
+import { Clock, Check, RefreshCw, AlertCircle, Lock } from 'lucide-react';
 import { fetchPrunePreview, triggerManualPrune } from '../../api/system.ts';
 import { formatBytes } from '../../utils/formatters.ts';
 import { PrunePreview, PruneResponse } from '../../types.ts';
@@ -7,6 +7,7 @@ import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 interface RetentionSliderProps {
   retentionDays: number;
@@ -165,6 +166,14 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       <CardHeader
         icon={<Clock />}
         title="Log Retention Policy"
+        help={
+          'Cleanup runs at start-up and a few minutes after each midnight UTC, and deletes old logs and history.\n\n' +
+          'Logs are kept in one file per UTC day, by the time LogShed received them. A day\'s file is deleted whole ' +
+          'once the whole day is older than the retention, so a log can stay up to a day longer (Log Files lists ' +
+          'each day and when it goes).\n\n' +
+          'Lowering retention shows what would be deleted, and lets you delete it now or at the next cleanup. Day ' +
+          'files are compacted automatically after large partial deletes.'
+        }
         actions={
           <span className="font-mono text-xs text-accent-400 font-bold">
             {days} Day{days === 1 ? '' : 's'}
@@ -188,7 +197,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
           </div>
           {max > 30 && (
             <p className="text-[11px] text-fg-muted leading-relaxed">
-              Extended retention (&gt;30 days) requires additional disk storage and may increase search times over large log volumes.
+              Over 30 days needs more disk and can slow searches.
             </p>
           )}
         </div>
@@ -234,38 +243,38 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
         <div className="relative h-6 text-[10px] font-mono text-fg-muted mt-1 select-none">
           {presets.map((val) => {
             return (
-              <div
-                key={val}
-                style={{ left: sliderMarkLeft(val, min, max) }}
-                onClick={() => !retentionOverridden && setDays(val)}
-                onKeyDown={(e) => {
-                  if (!retentionOverridden && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    setDays(val);
-                  }
-                }}
-                role="button"
-                tabIndex={retentionOverridden ? -1 : 0}
-                className={`absolute -translate-x-1/2 flex flex-col items-center group transition ${
-                  retentionOverridden
-                    ? 'cursor-not-allowed opacity-40'
-                    : 'cursor-pointer hover:text-accent-400 focus:text-accent-400'
-                }`}
-                title={`Set retention to ${val} day${val === 1 ? '' : 's'}`}
-              >
+              <Tooltip key={val} content={`Set retention to ${val} day${val === 1 ? '' : 's'}`}>
                 <div
-                  className={`w-0.5 h-1.5 mb-0.5 transition ${
-                    days === val ? 'bg-accent-400' : 'bg-neutral-600 group-hover:bg-neutral-400'
-                  }`}
-                />
-                <span
-                  className={`transition whitespace-nowrap ${
-                    days === val ? 'text-accent-400 font-bold' : 'group-hover:text-fg-soft'
+                  style={{ left: sliderMarkLeft(val, min, max) }}
+                  onClick={() => !retentionOverridden && setDays(val)}
+                  onKeyDown={(e) => {
+                    if (!retentionOverridden && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setDays(val);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={retentionOverridden ? -1 : 0}
+                  className={`absolute -translate-x-1/2 flex flex-col items-center group transition ${
+                    retentionOverridden
+                      ? 'cursor-not-allowed opacity-40'
+                      : 'cursor-pointer hover:text-accent-400 focus:text-accent-400'
                   }`}
                 >
-                  {`${val}d`}
-                </span>
-              </div>
+                  <div
+                    className={`w-0.5 h-1.5 mb-0.5 transition ${
+                      days === val ? 'bg-accent-400' : 'bg-neutral-600 group-hover:bg-neutral-400'
+                    }`}
+                  />
+                  <span
+                    className={`transition whitespace-nowrap ${
+                      days === val ? 'text-accent-400 font-bold' : 'group-hover:text-fg-soft'
+                    }`}
+                  >
+                    {`${val}d`}
+                  </span>
+                </div>
+              </Tooltip>
             );
           })}
         </div>
@@ -289,19 +298,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
         >
           {saveSuccess ? 'Saved!' : 'Save Retention Policy'}
         </Button>
-
-        <div
-          className="text-fg-subtle hover:text-fg-soft transition cursor-help p-0.5"
-          title="Cleanup runs at start-up and a few minutes after each midnight UTC. Logs are kept in one file per UTC day, by the time LogShed received them, and a day's file is deleted whole once the whole day is older than the retention, so a log can stay up to a day longer (Log Files below lists each day and when it goes). Lowering retention shows what would be deleted and lets you delete it now or at the next cleanup. Sealed day files are compacted automatically after large partial deletes."
-        >
-          <Info className="w-4 h-4" />
-        </div>
       </div>
-
-      {/* Explanatory Caption */}
-      <p className="text-[11px] text-fg-muted leading-relaxed">
-        Old logs and history are automatically cleaned up daily. Lowering retention lets you delete expired data immediately or wait for the next cleanup.
-      </p>
 
       {/* Prune Result Banner */}
       {pruneResult && (

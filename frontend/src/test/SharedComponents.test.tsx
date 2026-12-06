@@ -6,6 +6,7 @@ import { Tabs } from '../components/common/Tabs.tsx';
 import { TableHead } from '../components/common/Table.tsx';
 import { Card, CardHeader } from '../components/common/Card.tsx';
 import { Badge } from '../components/common/Badge.tsx';
+import { tooltipOf } from './tooltipQueries.ts';
 
 describe('Button', () => {
   it('is a plain button by default, so it never submits a form by accident', () => {
@@ -63,8 +64,8 @@ describe('IconButton', () => {
         </IconButton>
       </>
     );
-    expect(screen.getByRole('button', { name: 'Delete rule' })).toHaveAttribute('title', 'Delete rule');
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('title', 'Close (Esc)');
+    expect(tooltipOf(screen.getByRole('button', { name: 'Delete rule' }))).toBe('Delete rule');
+    expect(tooltipOf(screen.getByRole('button', { name: 'Close' }))).toBe('Close (Esc)');
   });
 });
 

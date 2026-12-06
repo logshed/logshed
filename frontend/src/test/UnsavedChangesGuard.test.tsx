@@ -6,6 +6,7 @@ import * as aiApi from '../api/ai.ts';
 import * as systemApi from '../api/system.ts';
 import { chooseOption } from './selectDropdownHelpers.ts';
 import { makeAiModelInfo, makeAiModelsResponse, makeSettingsUpdateResponse, makeSystemSettings } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -220,7 +221,7 @@ describe('UnsavedChangesGuard Integration', () => {
     chooseOption(select, /^ERROR /);
 
     // Click brand logo (title="Go to Console View")
-    const brandLogo = screen.getByTitle('Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console View');
     fireEvent.click(brandLogo);
 
     await waitFor(() => {

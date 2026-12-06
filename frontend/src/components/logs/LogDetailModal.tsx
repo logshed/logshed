@@ -13,6 +13,7 @@ import { Button, buttonClass } from '../common/Button.tsx';
 import { JsonTree } from './JsonTree.tsx';
 import { parseJsonMessage } from '../../utils/jsonMessage.ts';
 import { CHECKBOX_CLASS } from '../common/Field.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 interface LogDetailModalProps {
   log: LogEntry | null;
@@ -282,28 +283,30 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
       subtitle={
         (onNavigateNewer || onNavigateOlder) ? (
           <div className="flex items-center gap-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={onNavigateNewer}
-              disabled={!hasNewerLog}
-              className={buttonClass('secondary', 'sm')}
-              aria-label="Newer log"
-              title="Newer log (Up or K)"
-            >
-              <ChevronUp className="w-3.5 h-3.5" />
-              <span>Newer</span>
-            </button>
-            <button
-              type="button"
-              onClick={onNavigateOlder}
-              disabled={!hasOlderLog}
-              className={buttonClass('secondary', 'sm')}
-              aria-label="Older log"
-              title="Older log (Down or J)"
-            >
-              <ChevronDown className="w-3.5 h-3.5" />
-              <span>Older</span>
-            </button>
+            <Tooltip content="Newer log (Up or K)">
+              <button
+                type="button"
+                onClick={onNavigateNewer}
+                disabled={!hasNewerLog}
+                className={buttonClass('secondary', 'sm')}
+                aria-label="Newer log"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+                <span>Newer</span>
+              </button>
+            </Tooltip>
+            <Tooltip content="Older log (Down or J)">
+              <button
+                type="button"
+                onClick={onNavigateOlder}
+                disabled={!hasOlderLog}
+                className={buttonClass('secondary', 'sm')}
+                aria-label="Older log"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span>Older</span>
+              </button>
+            </Tooltip>
           </div>
         ) : undefined
       }
@@ -377,36 +380,39 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             ) : null}
 
             {onCreateDropRule && (
-              <button
-                onClick={() => onCreateDropRule(log)}
-                className={`${buttonClass('secondary', 'md')} justify-center`}
-                title="Create an ingestion drop rule for similar logs"
-              >
-                <FilterX className="w-3.5 h-3.5 text-accent-400" />
-                <span>Create Drop Rule</span>
-              </button>
+              <Tooltip content="Create an ingestion drop rule for similar logs">
+                <button
+                  onClick={() => onCreateDropRule(log)}
+                  className={`${buttonClass('secondary', 'md')} justify-center`}
+                >
+                  <FilterX className="w-3.5 h-3.5 text-accent-400" />
+                  <span>Create Drop Rule</span>
+                </button>
+              </Tooltip>
             )}
 
             {onCreateAlertRule && (
-              <button
-                onClick={() => onCreateAlertRule(log)}
-                className={`${buttonClass('secondary', 'md')} justify-center`}
-                title="Create an alert rule for this app, with this log shown for reference"
-              >
-                <BellPlus className="w-3.5 h-3.5 text-accent-400" />
-                <span>Create Alert Rule</span>
-              </button>
+              <Tooltip content="Create an alert rule for this app, with this log shown for reference">
+                <button
+                  onClick={() => onCreateAlertRule(log)}
+                  className={`${buttonClass('secondary', 'md')} justify-center`}
+                >
+                  <BellPlus className="w-3.5 h-3.5 text-accent-400" />
+                  <span>Create Alert Rule</span>
+                </button>
+              </Tooltip>
             )}
 
             {onDeleteLog && (
-              <button
-                onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
-                className={`${buttonClass('secondary', 'md')} justify-center`}
-                title="Delete this log record permanently"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-danger-400" />
-                <span>Delete</span>
-              </button>
+              <Tooltip content="Delete this log record permanently">
+                <button
+                  onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
+                  className={`${buttonClass('secondary', 'md')} justify-center`}
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-danger-400" />
+                  <span>Delete</span>
+                </button>
+              </Tooltip>
             )}
 
             {aiEnabled ? (
@@ -419,14 +425,15 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
               </button>
             ) : (
               // Kept so AI stays discoverable: the AI modal explains how to turn it on
-              <button
-                onClick={() => onExplainWithAi(log)}
-                title={AI_OFF_TITLE}
-                className={`${buttonClass('secondary', 'md')} col-span-2 justify-center`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-fg-subtle" />
-                <span>Explain with AI</span>
-              </button>
+              <Tooltip content={AI_OFF_TITLE}>
+                <button
+                  onClick={() => onExplainWithAi(log)}
+                  className={`${buttonClass('secondary', 'md')} col-span-2 justify-center`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-fg-subtle" />
+                  <span>Explain with AI</span>
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -492,9 +499,11 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             <span className="font-mono text-fg text-xs select-all block">
               <TimeParts text={formatFullTimestamp(log.timestamp, effectiveTimezone)} />
             </span>
-            <span className="text-[11px] font-mono text-fg-muted select-all block mt-0.5" title="Universal Coordinated Time stored in database">
-              <TimeParts text={`UTC: ${log.timestamp}`} />
-            </span>
+            <Tooltip content="Universal Coordinated Time stored in database">
+              <span className="text-[11px] font-mono text-fg-muted select-all block mt-0.5">
+                <TimeParts text={`UTC: ${log.timestamp}`} />
+              </span>
+            </Tooltip>
           </div>
           <div className="bg-canvas p-2.5 rounded-sm border border-line">
             <span className="text-[10px] uppercase font-semibold text-fg-muted block mb-1">
@@ -503,9 +512,11 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             <span className="font-mono text-fg text-xs select-all block">
               <TimeParts text={formatFullTimestamp(log.received_at, effectiveTimezone)} />
             </span>
-            <span className="text-[11px] font-mono text-fg-muted select-all block mt-0.5" title="Universal Coordinated Time stored in database">
-              <TimeParts text={`UTC: ${log.received_at}`} />
-            </span>
+            <Tooltip content="Universal Coordinated Time stored in database">
+              <span className="text-[11px] font-mono text-fg-muted select-all block mt-0.5">
+                <TimeParts text={`UTC: ${log.received_at}`} />
+              </span>
+            </Tooltip>
           </div>
           <div className="bg-canvas p-2.5 rounded-sm border border-line">
             <span className="text-[10px] uppercase font-semibold text-fg-muted block mb-1">Facility</span>
@@ -628,14 +639,15 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
                 </label>
 
                 {aiEnabled && contextLogs.length > 0 && !isLoadingContext && (
-                  <button
-                    onClick={handleInspectTargetAndContext}
-                    title="Add Context to AI Analysis"
-                    className={buttonClass('primary', 'sm')}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Inspect Target + Context ({targetAndContextLogs.length} logs)</span>
-                  </button>
+                  <Tooltip content="Add Context to AI Analysis">
+                    <button
+                      onClick={handleInspectTargetAndContext}
+                      className={buttonClass('primary', 'sm')}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Inspect Target + Context ({targetAndContextLogs.length} logs)</span>
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             )}
@@ -667,10 +679,9 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
                         <SeverityBadge severity={ctxLog.severity} className="shrink-0" />
                         {/* With "Same App Only" every row shares the app, so the column is left out */}
                         {!sameAppOnly && (
-                          <span
+                          <span title={ctxLog.app_name}
                             data-testid="context-app-name"
                             className="text-fg-muted shrink-0 w-24 truncate"
-                            title={ctxLog.app_name}
                           >
                             {ctxLog.app_name}
                           </span>

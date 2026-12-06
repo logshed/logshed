@@ -278,7 +278,8 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
           </span>
         }
         icon={<Archive />}
-        description="Archives in the backups folder beside the database. Manual and pre-upgrade backups are deleted after 30 days; scheduled backups keep the last N."
+        helpTopic="Database Backups"
+        help="Archives in the backups folder beside the database. Manual and pre-upgrade backups are deleted after 30 days; scheduled backups keep the last N."
         actions={
           <Button
             variant="primary"
@@ -298,11 +299,8 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
           checked={backupBeforeMigration}
           disabled={backupBeforeMigrationOverridden || isSavingToggle}
           onChange={(e) => handleToggle(e.target.checked)}
+          help="Recommended. Before a new version changes the database, LogShed saves a copy here, and stops the upgrade if there is no room for it. Logging carries on while you create a backup by hand."
         />
-        <p className="text-[11px] text-fg-muted leading-relaxed">
-          Recommended. Before a new version changes the database, LogShed saves a copy here, and stops the upgrade if
-          there is no room for it. Logging carries on while you create a backup by hand.
-        </p>
         {backupBeforeMigrationOverridden && (
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning-500/10 border border-warning-500/20 text-[11px] font-mono text-warning-300">
             <Lock className="w-3.5 h-3.5 text-warning-400 shrink-0" />
@@ -324,10 +322,8 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
                 setScheduleNotice(null);
                 setScheduleError(null);
               }}
+              help="Back up settings, rules and history on a schedule."
             />
-            <p className="text-[11px] text-fg-muted leading-relaxed">
-              Automatically back up settings, rules and history on a schedule (off by default).
-            </p>
           </div>
           {(schedEnabled || scheduleDirty) && (
             <Button
@@ -433,12 +429,8 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
                   setSchedIncludeLogs(e.target.checked);
                   setScheduleNotice(null);
                 }}
+                help="Off by default: a scheduled backup holds settings, rules and history only (small and fast). Turn this on to archive every day file of logs too; on a large log store each run uses a lot of disk space and SSD writes. LogShed still checks the free-space floor before writing."
               />
-              <p className="text-[11px] text-fg-muted leading-relaxed">
-                Off by default: backs up settings, rules and history only (small and fast). Turn on to archive every day
-                file of logs too; on large log stores this uses significant disk space and SSD writes on each run.
-                LogShed still checks the free-space floor before writing.
-              </p>
             </div>
           </div>
         )}

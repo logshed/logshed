@@ -36,6 +36,7 @@ import {
 import { cleanIsoString, formatLocalTimestamp } from '../../utils/formatters.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { TokenUsage } from '../ai/TokenUsage.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 const CONSOLE_MARGIN_MS = 60 * 1000;
 
@@ -373,26 +374,28 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
         {/* Row: Open the Console around this alert (host-wide, or the same app only) */}
         {consoleUrl && (
           <div className="flex flex-wrap items-center gap-3 pt-2.5 border-t border-line-subtle text-[11px]">
-            <a
-              href={consoleUrl}
-              onClick={(e) => openInConsole(e, consoleUrl)}
-              title={`Show logs${
+            <Tooltip content={`Show logs${
                 item.source_alias ? ` from ${item.source_alias}` : item.app_name ? ` from ${item.app_name}` : ''
-              } around the time this alert fired`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-raised hover:bg-raised-strong text-fg border border-line-strong rounded-sm transition font-medium cursor-pointer"
-            >
-              <Radio className="w-3.5 h-3.5 text-accent-400" />
-              <span>Inspect in Console</span>
-            </a>
-            {sameAppConsoleUrl && (
+              } around the time this alert fired`}>
               <a
-                href={sameAppConsoleUrl}
-                onClick={(e) => openInConsole(e, sameAppConsoleUrl)}
-                title={`Show only ${item.app_name} logs around the time this alert fired`}
-                className="text-accent-400 hover:text-accent-300 hover:underline font-medium cursor-pointer"
+                href={consoleUrl}
+                onClick={(e) => openInConsole(e, consoleUrl)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-raised hover:bg-raised-strong text-fg border border-line-strong rounded-sm transition font-medium cursor-pointer"
               >
-                Same app only
+                <Radio className="w-3.5 h-3.5 text-accent-400" />
+                <span>Inspect in Console</span>
               </a>
+            </Tooltip>
+            {sameAppConsoleUrl && (
+              <Tooltip content={`Show only ${item.app_name} logs around the time this alert fired`}>
+                <a
+                  href={sameAppConsoleUrl}
+                  onClick={(e) => openInConsole(e, sameAppConsoleUrl)}
+                  className="text-accent-400 hover:text-accent-300 hover:underline font-medium cursor-pointer"
+                >
+                  Same app only
+                </a>
+              </Tooltip>
             )}
           </div>
         )}
@@ -644,14 +647,15 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
                 Triggering Log Snippet
               </h3>
               {consoleUrl && (
-                <a
-                  href={consoleUrl}
-                  onClick={(e) => openInConsole(e, consoleUrl)}
-                  title="Show the logs around this alert in the Console"
-                  className="text-[11px] text-accent-400 hover:text-accent-300 hover:underline font-medium cursor-pointer shrink-0"
-                >
-                  View in Console
-                </a>
+                <Tooltip content="Show the logs around this alert in the Console">
+                  <a
+                    href={consoleUrl}
+                    onClick={(e) => openInConsole(e, consoleUrl)}
+                    className="text-[11px] text-accent-400 hover:text-accent-300 hover:underline font-medium cursor-pointer shrink-0"
+                  >
+                    View in Console
+                  </a>
+                </Tooltip>
               )}
             </div>
             <CopyButton

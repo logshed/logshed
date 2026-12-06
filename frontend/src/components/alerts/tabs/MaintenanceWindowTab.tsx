@@ -22,6 +22,8 @@ import {
   MaintenanceScope,
   MaintenanceScopeFields,
 } from '../MaintenanceScopeFields.tsx';
+import { Tooltip } from '../../common/Tooltip.tsx';
+import { HelpTip } from '../../common/HelpTip.tsx';
 
 export { formatScheduleRecurrence } from '../../../utils/maintenanceSchedule.ts';
 
@@ -107,13 +109,13 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
       <Card padding="flush">
         <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-              <Zap className="w-4 h-4 text-accent-500" />
-              <span>On-Demand Maintenance</span>
-            </h3>
-            <p className="text-xs text-fg-muted mt-0.5">
-              Instantly silence external notifications for ad-hoc maintenance or testing without changing alert rules.
-            </p>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
+                <Zap className="w-4 h-4 text-accent-500" />
+                <span>On-Demand Maintenance</span>
+              </h3>
+              <HelpTip topic="On-Demand Maintenance">Silence notifications at once for maintenance or testing, without changing alert rules. Logs are still stored.</HelpTip>
+            </div>
           </div>
           <div>
             {isOnDemandActiveNow ? (
@@ -242,15 +244,16 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                       <span className="text-[11px] text-fg-muted">
                         Expires: <strong className="text-fg-max">{formatMaintenanceTime(sess.expires_at, serverTimezone)}</strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onExtendSession(sess.session_id)}
-                        title="Move this session's end one hour later"
-                        aria-label={`+1h: extend session ${sess.reason || 'On-Demand Session'} by one hour`}
-                        className="px-2.5 py-1 text-xs font-medium bg-warning-950/30 hover:bg-warning-950/50 text-warning-200 hover:text-fg-max border border-warning-800/60 rounded-sm transition cursor-pointer"
-                      >
-                        +1h
-                      </button>
+                      <Tooltip content="Move this session's end one hour later">
+                        <button
+                          type="button"
+                          onClick={() => onExtendSession(sess.session_id)}
+                          aria-label={`+1h: extend session ${sess.reason || 'On-Demand Session'} by one hour`}
+                          className="px-2.5 py-1 text-xs font-medium bg-warning-950/30 hover:bg-warning-950/50 text-warning-200 hover:text-fg-max border border-warning-800/60 rounded-sm transition cursor-pointer"
+                        >
+                          +1h
+                        </button>
+                      </Tooltip>
                       {onDisableSession && (
                         <button
                           type="button"
@@ -273,13 +276,13 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
       <Card padding="flush">
         <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-              <Clock className="w-4 h-4 text-accent-500" />
-              <span>Scheduled Maintenance Windows</span>
-            </h3>
-            <p className="text-xs text-fg-muted mt-0.5">
-              Define daily, weekly, or monthly recurring windows that silence alerts from every source or chosen targets.
-            </p>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
+                <Clock className="w-4 h-4 text-accent-500" />
+                <span>Scheduled Maintenance Windows</span>
+              </h3>
+              <HelpTip topic="Scheduled Maintenance Windows">Daily, weekly or monthly windows that silence alerts from every source or chosen ones.</HelpTip>
+            </div>
           </div>
           <button
             type="button"
@@ -297,7 +300,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
               <Clock className="w-8 h-8 mx-auto text-fg-faint mb-2" />
               <p className="font-medium text-fg-soft">No scheduled windows configured</p>
               <p className="text-fg-muted mt-1 max-w-sm mx-auto">
-                Add recurring daily, weekly, or monthly schedules to automatically suppress notifications during routine maintenance.
+                Silence alerts every day, week or month.
               </p>
               <button
                 type="button"
@@ -351,38 +354,41 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                         Active Now
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => onToggleScheduleEnabled(sched)}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
-                          sched.enabled
-                            ? 'bg-success-950/60 text-success-400 border border-success-800/60 hover:bg-success-900/60'
-                            : 'bg-raised text-fg-muted border border-line hover:text-fg-soft'
-                        }`}
-                        title={sched.enabled ? 'Click to disable' : 'Click to enable'}
-                      >
-                        {sched.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
+                      <Tooltip content={sched.enabled ? 'Click to disable' : 'Click to enable'}>
+                        <button
+                          type="button"
+                          onClick={() => onToggleScheduleEnabled(sched)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                            sched.enabled
+                              ? 'bg-success-950/60 text-success-400 border border-success-800/60 hover:bg-success-900/60'
+                              : 'bg-raised text-fg-muted border border-line hover:text-fg-soft'
+                          }`}
+                        >
+                          {sched.enabled ? 'Enabled' : 'Disabled'}
+                        </button>
+                      </Tooltip>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenEditScheduleModal(sched)}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                      title="Edit schedule"
-                      aria-label={`Edit ${sched.name}`}
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSchedule(sched)}
-                      className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/40 rounded-sm transition cursor-pointer"
-                      title="Delete schedule"
-                      aria-label={`Delete ${sched.name}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <Tooltip content="Edit schedule">
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditScheduleModal(sched)}
+                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
+                        aria-label={`Edit ${sched.name}`}
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Delete schedule">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSchedule(sched)}
+                        className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/40 rounded-sm transition cursor-pointer"
+                        aria-label={`Delete ${sched.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
               ))}
@@ -394,13 +400,13 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
       {/* Card 3: External Automation & API Snippets */}
       <Card padding="flush">
         <div className="px-5 py-4 border-b border-line">
-          <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-accent-500" />
-            <span>External Automation (API cURL Snippets)</span>
-          </h3>
-          <p className="text-xs text-fg-muted mt-0.5">
-            Use these commands in backup runners, Proxmox VE scripts, or Home Assistant automations to start and stop windows.
-          </p>
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-accent-500" />
+              <span>External Automation (API cURL Snippets)</span>
+            </h3>
+            <HelpTip topic="External Automation (API cURL Snippets)">Use these commands in backup scripts, Proxmox VE hooks or Home Assistant automations to start and stop maintenance.</HelpTip>
+          </div>
         </div>
 
         <div className="p-5 space-y-4">

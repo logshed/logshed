@@ -59,6 +59,7 @@ import { useSkippedNote } from './useSkippedNote.ts';
 import { useNearLimit } from '../../utils/nearLimit.ts';
 import { fetchAliases, saveAlias } from '../../api/aliases.ts';
 import { useAlias } from '../../context/AliasContext.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 // Whether the volume histogram shows, remembered by this browser
 const HISTOGRAM_PREF = 'console.histogram.v1';
@@ -1012,19 +1013,20 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             className={`grid bg-canvas border-b border-line border-l-2 border-l-transparent text-fg-muted text-[11px] font-mono font-semibold ${logGridCols(aiEnabled)} px-3 py-1.5 select-none items-center`}
           >
             <div className="flex items-center justify-center">
-              <button
-                onClick={selectedLogIds.size > 0 ? selection.deselectAll : selection.selectAll}
-                disabled={logs.length === 0}
-                title={selectedLogIds.size > 0 ? 'Deselect all rows' : (logs.length > SELECT_ALL_LIMIT ? `Select all rows (capped at ${SELECT_ALL_LIMIT})` : 'Select all rows')}
-                aria-label={selectedLogIds.size > 0 ? 'Toggle deselect all in table' : 'Toggle select all in table'}
-                className="p-1 hover:text-fg transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {selectedLogIds.size > 0 ? (
-                  <CheckSquare className="w-3.5 h-3.5 text-accent-400" />
-                ) : (
-                  <Square className="w-3.5 h-3.5 opacity-50 hover:opacity-100" />
-                )}
-              </button>
+              <Tooltip content={selectedLogIds.size > 0 ? 'Deselect all rows' : (logs.length > SELECT_ALL_LIMIT ? `Select all rows (capped at ${SELECT_ALL_LIMIT})` : 'Select all rows')}>
+                <button
+                  onClick={selectedLogIds.size > 0 ? selection.deselectAll : selection.selectAll}
+                  disabled={logs.length === 0}
+                  aria-label={selectedLogIds.size > 0 ? 'Toggle deselect all in table' : 'Toggle select all in table'}
+                  className="p-1 hover:text-fg transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {selectedLogIds.size > 0 ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-accent-400" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5 opacity-50 hover:opacity-100" />
+                  )}
+                </button>
+              </Tooltip>
             </div>
             {resizableHeading('time', 'TIMESTAMP', 'Timestamp')}
             {/* A fixed width, so no handle: the same line as the resizable headings', drawn where theirs is */}

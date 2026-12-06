@@ -7,6 +7,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as clipboardUtil from '../utils/clipboard.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeAiConversationMessage, makeAiDiagnosisResponse, makeAiModelInfo, makeAiModelsResponse, makeAiPreviewResponse, makeSystemSettings } from './apiFixtures.ts';
+import { getAllByTooltip, getByTooltip } from './tooltipQueries.ts';
 
 const modelDropdown = (name: 'AI Model' | 'AI Provider') =>
   screen.getByRole('button', { name: new RegExp(`^${name} `) });
@@ -154,7 +155,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     const tooltipText =
       'Estimated prompt/input tokens only (includes system instructions and metadata). Does not include model thinking or response output tokens.';
 
-    const tokenBadges = screen.getAllByTitle(tooltipText);
+    const tokenBadges = getAllByTooltip(document.body, tooltipText);
     expect(tokenBadges.length).toBeGreaterThan(0);
     expect(tokenBadges[0].textContent).toMatch(/~\d+ tokens/);
   });
@@ -171,7 +172,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
     await screen.findByPlaceholderText('Redacted prompt...');
 
     const disclaimerText =
-      'AI root-cause analyses and remediation commands are advisory only. Always verify proposed commands and configurations before executing on systems. API calls consume tokens billed to your provider.';
+      'Check AI suggestions before you run them. Each analysis and question uses tokens your provider may charge for.';
 
     expect(screen.getByText(disclaimerText)).toBeInTheDocument();
   });
@@ -845,7 +846,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       expect(backBtn).not.toBeDisabled();
 
       fireEvent.change(input, { target: { value: 'Which port?' } });
-      fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+      fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
 
       await waitFor(() => expect(screen.getByRole('button', { name: /Back to Preview/i })).toBeDisabled());
       fireEvent.click(screen.getByRole('button', { name: /Back to Preview/i }));
@@ -872,7 +873,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       expect(diagnoseRequest).toEqual(expect.objectContaining({ provider: 'gemini', model: 'gemini-3.7-flash' }));
       expect(diagnoseRequest).not.toHaveProperty('fallback_models');
       fireEvent.change(input, { target: { value: 'Which port?' } });
-      fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+      fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
 
       await waitFor(() => {
         expect(followUpSpy).toHaveBeenCalledWith(
@@ -1100,7 +1101,7 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       expect(scrollsToTop()).toHaveLength(1);
 
       fireEvent.change(input, { target: { value: 'Which port?' } });
-      fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+      fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
       await waitFor(() => expect(aiApi.sendAiFollowUp).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(aiApi.fetchConversationMessages).toHaveBeenCalledTimes(2));
 

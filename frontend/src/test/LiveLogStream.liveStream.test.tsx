@@ -16,6 +16,7 @@ import { announceNearLimit } from '../utils/nearLimit.ts';
 import { SKIPPED_NOTE_MS } from '../components/logs/useSkippedNote.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
 import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -926,7 +927,7 @@ describe('LiveLogStream loading, connection and selection', () => {
     // Open log 101 (row 0) and delete it from the detail modal
     fireEvent.click(screen.getByText('Nginx upstream connection timeout'));
     await screen.findByText(/Log Record #101/i);
-    fireEvent.click(screen.getByTitle('Delete this log record permanently'));
+    fireEvent.click(getByTooltip(document.body, 'Delete this log record permanently'));
     fireEvent.click(screen.getByText('Confirm Delete'));
     await waitFor(() => expect(document.querySelectorAll('.log-row').length).toBe(3));
     // Shift-click row 0 (id 102): with a stale anchor this would select a whole range of 3

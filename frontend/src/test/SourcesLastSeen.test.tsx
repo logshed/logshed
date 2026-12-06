@@ -9,6 +9,7 @@ import { AliasContext } from '../context/AliasContext.tsx';
 import { formatAgo } from '../utils/formatters.ts';
 import { DockerEndpoint, HostAlias } from '../types.ts';
 import { makeDockerEndpoint, makeSystemSettings } from './apiFixtures.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 const NOW = new Date('2026-11-15T12:00:00Z');
 
@@ -63,7 +64,7 @@ describe('Last seen on Settings -> Sources', () => {
     });
 
     const recent = screen.getByText('2 min ago');
-    expect(recent).toHaveAttribute('title', 'Last log received 2026-11-15 11:58:00');
+    expect(tooltipOf(recent)).toBe('Last log received 2026-11-15 11:58:00');
     expect(screen.getByText('Not seen')).toBeInTheDocument();
   });
 

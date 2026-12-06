@@ -212,7 +212,7 @@ export const HostAliasManager: React.FC = () => {
           className="p-3.5 sm:p-5 border-b border-line"
           icon={<Server />}
           title="Syslog Host Aliases"
-          description="Map incoming syslog source IP addresses to friendly host names (e.g. 192.168.1.1 to OPNsense Firewall). A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
+          help="Give a syslog sender's IP address a name (192.168.1.1 to OPNsense Firewall). A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
           actions={
             <Button variant="primary" onClick={openAddModal} icon={<Plus className="w-3.5 h-3.5" />}>
               Add Host Alias
@@ -268,7 +268,7 @@ export const HostAliasManager: React.FC = () => {
             {selfReported.map((host) => (
               <div key={`reported-${host.ip}`} className="p-3.5 space-y-2" data-testid="self-reported-row">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-accent-400 font-semibold text-xs sm:text-sm truncate min-w-0" title={host.ip}>
+                  <span title={host.ip} className="font-mono text-accent-400 font-semibold text-xs sm:text-sm truncate min-w-0">
                     {host.ip}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -282,7 +282,7 @@ export const HostAliasManager: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-fg-soft font-mono truncate" title={host.names[0]}>{host.names[0]}</span>
+                    <span title={host.names[0]} className="text-fg-soft font-mono truncate">{host.names[0]}</span>
                     <SelfReportedBadge host={host} />
                   </span>
                   <span className="text-fg-soft shrink-0 whitespace-nowrap">
@@ -336,7 +336,7 @@ export const HostAliasManager: React.FC = () => {
               >
                 <div className="font-mono text-accent-400 font-semibold">{host.ip}</div>
                 <div className="flex items-center gap-1.5 min-w-0 pr-2">
-                  <span className="font-mono text-fg-soft truncate" title={host.names[0]}>{host.names[0]}</span>
+                  <span title={host.names[0]} className="font-mono text-fg-soft truncate">{host.names[0]}</span>
                   <SelfReportedBadge host={host} />
                 </div>
                 <div className="text-fg-muted truncate pr-2">No alias set</div>

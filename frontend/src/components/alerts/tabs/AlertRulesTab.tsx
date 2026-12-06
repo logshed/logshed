@@ -23,6 +23,8 @@ import { ResetCountersButton } from '../ResetCountersButton.tsx';
 import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
 import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
+import { Tooltip } from '../../common/Tooltip.tsx';
+import { HelpTip } from '../../common/HelpTip.tsx';
 
 const GROUP_BY_LABELS: Record<AlertGroupBy, string> = {
   host: 'per host',
@@ -144,24 +146,25 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
       <Card padding="flush">
         <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-              <Bell className="w-4 h-4 text-accent-500" />
-              <span>Configured Alert Rules</span>
-            </h3>
-            <p className="text-xs text-fg-muted mt-0.5">
-              Rules evaluated continuously against ingested log batches.
-            </p>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
+                <Bell className="w-4 h-4 text-accent-500" />
+                <span>Alert Rules</span>
+              </h3>
+              <HelpTip topic="Alert Rules">Each rule is checked against new logs as they arrive.</HelpTip>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={onOpenPresetsModal}
-              className={buttonClass('secondary', 'md')}
-              title="Browse and install pre-configured alert presets"
-            >
-              <Zap className="w-3.5 h-3.5 text-accent-500" />
-              <span>Presets</span>
-            </button>
+            <Tooltip content="Browse and install pre-configured alert presets">
+              <button
+                type="button"
+                onClick={onOpenPresetsModal}
+                className={buttonClass('secondary', 'md')}
+              >
+                <Zap className="w-3.5 h-3.5 text-accent-500" />
+                <span>Presets</span>
+              </button>
+            </Tooltip>
 
             <ResetCountersButton
               ruleNoun="alert rule"
@@ -172,15 +175,16 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
               onReset={onResetAllCounters}
             />
 
-            <button
-              type="button"
-              onClick={onExportAll}
-              className={buttonClass('secondary', 'md')}
-              title="Export all alert rules"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export All</span>
-            </button>
+            <Tooltip content="Export all alert rules">
+              <button
+                type="button"
+                onClick={onExportAll}
+                className={buttonClass('secondary', 'md')}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export All</span>
+              </button>
+            </Tooltip>
 
             <input
               type="file"
@@ -189,15 +193,16 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
               accept=".json,application/json"
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={buttonClass('secondary', 'md')}
-              title="Import alert rules from JSON file"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import</span>
-            </button>
+            <Tooltip content="Import alert rules from JSON file">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={buttonClass('secondary', 'md')}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+              </button>
+            </Tooltip>
 
             <button
               type="button"
@@ -217,7 +222,7 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
             </div>
             <p className="text-xs text-fg-soft font-medium">No alert rules configured yet.</p>
             <p className="text-xs text-fg-muted max-w-md mx-auto">
-              Set up real-time threshold and pattern alerts to get notified of critical system events and errors.
+              Get notified of errors and critical events.
             </p>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
               <button
@@ -321,13 +326,14 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       <span>
                         Target: <span className="text-fg-soft">{channelStatus.name}</span>
                         {channelStatus.isInvalid && (
-                          <span
-                            className="inline-flex items-center gap-1 text-warning-400 ml-1.5 font-medium"
-                            title={channelStatus.warning || undefined}
-                          >
-                            <AlertTriangle className="w-3 h-3 inline" />
-                            <span className="text-[11px] text-warning-300">({channelStatus.warning})</span>
-                          </span>
+                          <Tooltip content={channelStatus.warning || undefined}>
+                            <span
+                              className="inline-flex items-center gap-1 text-warning-400 ml-1.5 font-medium"
+                            >
+                              <AlertTriangle className="w-3 h-3 inline" />
+                              <span className="text-[11px] text-warning-300">({channelStatus.warning})</span>
+                            </span>
+                          </Tooltip>
                         )}
                       </span>
                     </div>
@@ -343,59 +349,64 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                 {/* Actions */}
                 <div className="flex items-center gap-2.5 shrink-0">
                     {/* Status Pill Switch */}
-                    <button
-                      type="button"
-                      onClick={() => onToggleRule(rule)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
-                        rule.is_enabled
-                          ? 'bg-success-950 text-success-400 border border-success-800'
-                          : 'bg-raised text-fg-muted border border-line'
-                      }`}
-                      title={rule.is_enabled ? 'Click to disable' : 'Click to enable'}
-                    >
-                      {rule.is_enabled ? 'Active' : 'Disabled'}
-                    </button>
+                    <Tooltip content={rule.is_enabled ? 'Click to disable' : 'Click to enable'}>
+                      <button
+                        type="button"
+                        onClick={() => onToggleRule(rule)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
+                          rule.is_enabled
+                            ? 'bg-success-950 text-success-400 border border-success-800'
+                            : 'bg-raised text-fg-muted border border-line'
+                        }`}
+                      >
+                        {rule.is_enabled ? 'Active' : 'Disabled'}
+                      </button>
+                    </Tooltip>
 
                     {/* A quiet-source rule matches no log, so there is no sample to test it with */}
                     {rule.rule_type !== 'silence' && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenTestModal(rule)}
-                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                        title="Test Rule"
-                        aria-label={`Test rule ${rule.name}`}
-                      >
-                        <FlaskConical className="w-4 h-4" />
-                      </button>
+                      <Tooltip content="Test Rule">
+                        <button
+                          type="button"
+                          onClick={() => onOpenTestModal(rule)}
+                          className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
+                          aria-label={`Test rule ${rule.name}`}
+                        >
+                          <FlaskConical className="w-4 h-4" />
+                        </button>
+                      </Tooltip>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => onExportSingle(rule)}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                      title="Export rule"
-                      aria-label={`Export rule ${rule.name}`}
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
+                    <Tooltip content="Export rule">
+                      <button
+                        type="button"
+                        onClick={() => onExportSingle(rule)}
+                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
+                        aria-label={`Export rule ${rule.name}`}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenEditModal(rule)}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                      title="Edit rule"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    <Tooltip content="Edit rule">
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditModal(rule)}
+                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
 
-                    <button
-                      type="button"
-                      onClick={() => onDeleteRule(rule)}
-                      className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/20 rounded-sm transition cursor-pointer"
-                      title="Delete rule"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <Tooltip content="Delete rule">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRule(rule)}
+                        className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/20 rounded-sm transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
               );
@@ -418,9 +429,9 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
           <div className="flex items-start gap-2.5">
             <Bell className="w-4 h-4 text-accent-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-fg">No Notification Channels Configured</p>
+              <p className="font-semibold text-fg">No notification targets</p>
               <p className="text-fg-muted mt-0.5">
-                Alert rules will record incidents in the History tab. To receive push notifications, configure a notification channel in Settings.
+                Alerts are kept in History only.
               </p>
             </div>
           </div>

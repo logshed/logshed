@@ -50,7 +50,7 @@ const SourceList: React.FC<{
         {rows.map((row) => (
           <li key={row.name} className="text-xs" data-testid={`top-${kind}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-fg truncate min-w-0" title={row.name}>
+              <span title={row.name} className="font-mono text-fg truncate min-w-0">
                 {row.name}
               </span>
               <span className="flex items-center gap-1 shrink-0">
@@ -135,8 +135,12 @@ export const TopSourcesCard: React.FC = () => {
         title="Top Sources (Last 24h)"
         description={
           data?.as_of
-            ? `${data.total.toLocaleString()} logs since ${formatLocalTimestamp(data.since, false, serverTimezone)}, by each log's own time. Updated every 5 minutes, last at ${asOf}.`
-            : 'The hosts and apps that sent the most logs, updated every 5 minutes.'
+            ? `${data.total.toLocaleString()} logs since ${formatLocalTimestamp(data.since, false, serverTimezone)}`
+            : undefined
+        }
+        help={
+          `The hosts and apps that sent the most logs, counted by each log's own time. Updated every 5 minutes` +
+          (asOf ? `, last at ${asOf}.` : '.')
         }
         className="mb-4"
       />

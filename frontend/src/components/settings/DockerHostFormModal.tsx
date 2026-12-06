@@ -207,7 +207,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
 
           <TextField
             label={<>Host Alias {REQUIRED_MARK}</>}
-            hint="Label assigned to logs under the Host / IP column (defaults to host name)."
+            help="The name its logs show under Host / IP (the host name unless set)."
             id="host-alias"
             type="text"
             placeholder="docker"
@@ -221,7 +221,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
 
         <TextField
           label={<>Docker Endpoint URL {REQUIRED_MARK}</>}
-          hint="Supports local socket paths or remote TCP addresses (e.g. tcp://192.168.1.50:2375)."
+          help="A local socket path (unix:///var/run/docker.sock) or a remote TCP address (tcp://192.168.1.50:2375)."
           id="host-url"
           type="text"
           placeholder="unix:///var/run/docker.sock or tcp://192.168.1.50:2375"
@@ -233,7 +233,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
 
         <TextField
           label="Excluded Containers"
-          hint="Comma-separated list of container names or IDs to exclude from ingestion."
+          help="Comma-separated container names or IDs whose logs are not collected."
           id="host-exclude"
           type="text"
           placeholder="gluetun, qbittorrent"
@@ -259,10 +259,8 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
                 label="Verify TLS host name"
                 checked={verifyHostname}
                 onChange={(e) => setVerifyHostname(e.target.checked)}
+                help="Turn off only for daemons reached by IP whose certificate does not list that IP."
               />
-              <p className="text-[11px] text-fg-muted mt-1 pl-6">
-                Turn off only for daemons reached by IP whose certificate does not list that IP.
-              </p>
             </div>
 
             <TextArea
@@ -320,9 +318,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
                 onChange={(e) => setClientKey(e.target.value)}
                 mono
               />
-              <p className="text-[11px] text-fg-muted mt-1">
-                Encrypted at rest in database using application master key. Decrypted to memory only during connection setup.
-              </p>
+              <p className="text-[11px] text-fg-muted mt-1">Stored encrypted; decrypted only while connecting.</p>
             </div>
           </div>
         )}

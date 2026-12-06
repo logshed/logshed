@@ -13,6 +13,7 @@ import { AliasContext } from '../context/AliasContext.tsx';
 import { chooseOption, shownValue, toolbarSelect } from './selectDropdownHelpers.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
 import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { getByTooltip, queryByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -166,7 +167,7 @@ describe('Console search and filters', () => {
     });
 
     // Clear the screen buffer
-    const clearBtn = screen.getByTitle(/Clear screen buffer/i);
+    const clearBtn = getByTooltip(document.body, /Clear screen buffer/i);
     act(() => {
       fireEvent.click(clearBtn);
     });
@@ -299,11 +300,11 @@ describe('Console search and filters', () => {
 
     // Reset button should appear
     await waitFor(() => {
-      expect(screen.getByTitle('Reset all active filters')).toBeInTheDocument();
+      expect(getByTooltip(document.body, 'Reset all active filters')).toBeInTheDocument();
     });
 
     // Click Reset button
-    const resetBtn = screen.getByTitle('Reset all active filters');
+    const resetBtn = getByTooltip(document.body, 'Reset all active filters');
     fireEvent.click(resetBtn);
 
     // Verify the stream refreshes and displays all logs again
@@ -314,7 +315,7 @@ describe('Console search and filters', () => {
     });
 
     // Reset button should now be gone
-    expect(screen.queryByTitle('Reset all active filters')).toBeNull();
+    expect(queryByTooltip(document.body, 'Reset all active filters')).toBeNull();
   });
 
   it('prevents race conditions where a slow filtered fetch resolves after Reset is clicked', async () => {
@@ -357,9 +358,9 @@ describe('Console search and filters', () => {
 
     // Before the filtered request finishes, user clicks Reset
     await waitFor(() => {
-      expect(screen.getByTitle('Reset all active filters')).toBeInTheDocument();
+      expect(getByTooltip(document.body, 'Reset all active filters')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTitle('Reset all active filters'));
+    fireEvent.click(getByTooltip(document.body, 'Reset all active filters'));
 
     // Now fast reset resolves first
     if (fastResolve) (fastResolve as () => void)();
@@ -584,7 +585,7 @@ describe('Console filter controls', () => {
         expect(chipTexts('quick-filter-host')).toEqual(hostsBefore);
         expect(chipTexts('quick-filter-app')).toEqual(appsBefore);
         expect(chip('quick-filter-host', 'zeta')).toBeEnabled();
-        expect(chip('quick-filter-host', 'alpha')).toHaveAttribute('title', 'No logs from alpha for the selected app');
+        expect(tooltipOf(chip('quick-filter-host', 'alpha'))).toBe('No logs from alpha for the selected app');
         // A disabled chip does nothing
         fireEvent.click(chip('quick-filter-host', 'mid'));
         expect(chip('quick-filter-host', 'mid')).toBeDisabled();
@@ -733,7 +734,7 @@ describe('Pinned saved views on the Quick Filters bar', () => {
     const chip = (await screen.findAllByTestId('quick-filter-view'))[0];
     fireEvent.click(chip);
     await waitFor(() => expect(screen.getAllByTestId('quick-filter-view')[0]).toHaveAttribute('aria-pressed', 'true'));
-    expect(screen.getAllByTestId('quick-filter-view')[0]).toHaveAttribute('title', 'Clear saved view Nginx errors');
+    expect(tooltipOf(screen.getAllByTestId('quick-filter-view')[0])).toBe('Clear saved view Nginx errors');
     const fetchSpy = vi.mocked(logsApi.fetchLogs);
     fetchSpy.mockClear();
 

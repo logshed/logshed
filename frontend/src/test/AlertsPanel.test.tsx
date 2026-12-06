@@ -12,6 +12,7 @@ import { stubDownloads } from './downloadStubs.ts';
 import { ApiError } from '../api/client.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
 import { makeAlertHistoryItem, makeAlertHistoryResponse, makeAlertPreset, makeAlertRule, makeAlertTestResponse, makeDropRule, makeLogFacetsResponse, makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
+import { getByTooltip, helpText, queryByTooltip } from './tooltipQueries.ts';
 
 const mockRules: AlertRule[] = [
   makeAlertRule({
@@ -134,12 +135,11 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     expect(screen.getByRole('heading', { level: 2, name: /Rules & History/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Configure real-time threshold and pattern alert rules, manage ingestion drop rules/i)
-    ).toBeInTheDocument();
+    // The page opens on its controls: no subtitle under the heading
+    expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 
     // Verify top refresh button and Total active are removed
-    expect(screen.queryByTitle('Refresh rules and status')).toBeNull();
+    expect(queryByTooltip(document.body, 'Refresh rules and status')).toBeNull();
     expect(screen.queryByText(/Total active:/i)).toBeNull();
 
     await waitFor(() => {
@@ -192,7 +192,7 @@ describe('AlertsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Alert Presets Library')).toBeInTheDocument();
       expect(screen.getByText('Kernel Out-Of-Memory (OOM) Kill')).toBeInTheDocument();
-      expect(screen.getByText('Pre-tuned Monitoring Rules')).toBeInTheDocument();
+      expect(screen.getByText(/^Ready-made rules for failing disks/)).toBeInTheDocument();
     });
 
     // Close Presets modal
@@ -225,7 +225,7 @@ describe('AlertsPanel Component', () => {
     fireEvent.click(dropRulesTab);
 
     await waitFor(() => {
-      expect(screen.getByText('Ingestion Drop Rules')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Drop Rules' })).toBeInTheDocument();
     });
   });
 
@@ -242,7 +242,7 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByRole('button', { name: /Alert Rules.*1\s*\/\s*1/i })).toBeInTheDocument();
     });
 
-    const toggleBtn = screen.getByTitle('Click to disable');
+    const toggleBtn = getByTooltip(document.body, 'Click to disable');
     fireEvent.click(toggleBtn);
 
     await waitFor(() => {
@@ -360,7 +360,7 @@ describe('AlertsPanel Component', () => {
     });
 
     // Verify Test Rule button
-    const testBtn = screen.getByTitle('Test Rule');
+    const testBtn = getByTooltip(document.body, 'Test Rule');
     expect(testBtn).toBeInTheDocument();
 
     // Switch to History tab
@@ -422,7 +422,7 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
       expect(screen.getByText('AI Incident Diagnosis & Remediation')).toBeInTheDocument();
       expect(screen.getByText('Triggering Log Snippet')).toBeInTheDocument();
-      expect(screen.getByTitle('Copy triggering log')).toBeInTheDocument();
+      expect(getByTooltip(document.body, 'Copy triggering log')).toBeInTheDocument();
     });
   });
 
@@ -439,7 +439,7 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByText('SSH Brute-Force Detection')).toBeInTheDocument();
     });
 
-    const deleteBtn = screen.getByTitle('Delete history record');
+    const deleteBtn = getByTooltip(document.body, 'Delete history record');
     fireEvent.click(deleteBtn);
 
     // Confirmation modal should appear
@@ -468,7 +468,7 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByText('SSH Brute-Force Detection')).toBeInTheDocument();
     });
 
-    const testBtn = screen.getByTitle('Test Rule');
+    const testBtn = getByTooltip(document.body, 'Test Rule');
     fireEvent.click(testBtn);
 
     expect(screen.getByRole('heading', { name: /Dry-Run Test:/i })).toBeInTheDocument();
@@ -655,7 +655,7 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('Rules evaluated continuously against ingested log batches.')).toBeInTheDocument();
+      expect(helpText('Alert Rules')).toBe('Each rule is checked against new logs as they arrive.');
       expect(screen.queryByText(/by QueueConsumer/)).toBeNull();
     });
 
@@ -664,7 +664,7 @@ describe('AlertsPanel Component', () => {
     fireEvent.click(newRuleBtn);
 
     await waitFor(() => {
-      const docLink = screen.getByTitle('Open Alert Rules Documentation');
+      const docLink = getByTooltip(document.body, 'Open Alert Rules Documentation');
       expect(docLink).toBeInTheDocument();
       expect(docLink.className).toContain('hover:underline');
       expect(docLink.className).toContain('inline-flex');
@@ -1330,11 +1330,11 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel onNavigateToSettings={onNavigateToSettings} />);
 
     await waitFor(() => {
-      expect(screen.getByText('No Notification Channels Configured')).toBeInTheDocument();
+      expect(screen.getByText('No notification targets')).toBeInTheDocument();
     });
 
     expect(
-      screen.getByText(/Alert rules will record incidents in the History tab\. To receive push notifications, configure a notification channel in Settings\./i)
+      screen.getByText('Alerts are kept in History only.')
     ).toBeInTheDocument();
 
     const configureBtn = screen.getByRole('button', { name: /Configure in Settings/i });

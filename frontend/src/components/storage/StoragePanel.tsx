@@ -87,9 +87,6 @@ export const StoragePanel: React.FC = () => {
           <Database className="w-5 h-5 text-accent-500" />
           <span>Storage & Retention</span>
         </h2>
-        <p className="text-xs text-fg-muted mt-0.5">
-          Monitor SQLite database growth and configure log retention policies.
-        </p>
       </div>
 
       {errorMsg && (

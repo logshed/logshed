@@ -5,6 +5,7 @@ import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 
 import type { ProcessedLogEntry } from '../../utils/logEntry.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 export type { ProcessedLogEntry };
 
@@ -164,18 +165,19 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
           {aiEnabled && (
             // A touch target, 32px tall; the negative margin keeps the 16px footer height unchanged.
             // Not a control: see the desktop row's action below.
-            <div
-              aria-hidden="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDiagnoseAi([log]);
-              }}
-              className="text-accent-400 hover:text-accent-300 min-h-8 px-2 -my-2 flex items-center gap-1 shrink-0 cursor-pointer select-none"
-              title="Explain with AI"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span className="text-[10px] font-sans font-medium">AI</span>
-            </div>
+            <Tooltip content="Explain with AI">
+              <div
+                aria-hidden="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDiagnoseAi([log]);
+                }}
+                className="text-accent-400 hover:text-accent-300 min-h-8 px-2 -my-2 flex items-center gap-1 shrink-0 cursor-pointer select-none"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span className="text-[10px] font-sans font-medium">AI</span>
+              </div>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -214,9 +216,8 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
       </div>
 
       {/* Timestamp */}
-      <div
+      <div title={`UTC: ${log.timestamp}\nReceived: ${log.received_at}`}
         className="text-fg-muted truncate pr-2"
-        title={`UTC: ${log.timestamp}\nReceived: ${log.received_at}`}
       >
         {displayTimestamp}
       </div>
@@ -227,15 +228,14 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
       </div>
 
       {/* Host Alias / IP */}
-      <div
+      <div title={log.host_self_reported ? selfReportedTitle(log.source_alias, [log.source_ip]) : `${log.source_alias} (${log.source_ip})`}
         className="text-fg-soft truncate pr-2"
-        title={log.host_self_reported ? selfReportedTitle(log.source_alias, [log.source_ip]) : `${log.source_alias} (${log.source_ip})`}
       >
         <HostName name={log.source_alias} selfReported={log.host_self_reported} flat />
       </div>
 
       {/* App Name */}
-      <div className="text-fg-muted truncate pr-2 font-medium" title={log.app_name}>
+      <div title={log.app_name} className="text-fg-muted truncate pr-2 font-medium">
         {log.app_name}
       </div>
 
@@ -254,16 +254,17 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
           use the toolbar's AI action. */}
       {aiEnabled && (
         <div className="flex items-center justify-end gap-1 pr-1" onClick={(e) => e.stopPropagation()}>
-          <div
-            aria-hidden="true"
-            onClick={() => {
-              onDiagnoseAi([log]);
-            }}
-            title="Explain with AI"
-            className="p-1 text-fg-muted hover:text-accent-400 hover:bg-raised rounded-sm transition cursor-pointer"
-          >
-            <Sparkles className="w-3 h-3" />
-          </div>
+          <Tooltip content="Explain with AI">
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                onDiagnoseAi([log]);
+              }}
+              className="p-1 text-fg-muted hover:text-accent-400 hover:bg-raised rounded-sm transition cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+            </div>
+          </Tooltip>
         </div>
       )}
     </div>

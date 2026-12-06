@@ -143,12 +143,8 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
             checked={maskSecrets}
             onChange={(e) => setMaskSecrets(e.target.checked)}
             disabled={busy}
-            aria-describedby="download-mask-hint"
+            help="Replaces passwords, tokens and keys in each message with [REDACTED], as LogShed does before sending logs to an AI provider. Off: the logs are exactly as stored."
           />
-          <p id="download-mask-hint" className="text-[11px] text-fg-muted">
-            Replaces passwords, tokens and keys in each message with [REDACTED], as LogShed does before sending logs to
-            an AI provider. Off: the logs are exactly as stored.
-          </p>
         </div>
         <p className="text-[11px] text-fg-muted">
           {scope === 'selected'

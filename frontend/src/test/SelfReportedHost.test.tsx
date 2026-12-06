@@ -6,6 +6,7 @@ import { LogDetailModal } from '../components/logs/LogDetailModal.tsx';
 import { diffSources } from '../components/logs/useSourcesConfig.ts';
 import { prepareLogEntry, ProcessedLogEntry } from '../utils/logEntry.ts';
 import { DockerEndpoint } from '../types.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 // A device at 172.17.0.4 with no alias sends the hostname printer-hp, which no configured host uses
 const reportedLog: ProcessedLogEntry = {
@@ -46,7 +47,7 @@ describe('Self-reported host names', () => {
   it('marks a self-reported name in the host column, with the address on hover', () => {
     row(reportedLog);
     const cell = screen.getByText('printer-hp').closest('[title]');
-    expect(cell).toHaveAttribute('title', 'printer-hp: the name 172.17.0.4 reports for itself (no alias set)');
+    expect(tooltipOf(cell)).toBe('printer-hp: the name 172.17.0.4 reports for itself (no alias set)');
     expect(screen.getByText('(self-reported)')).toHaveClass('sr-only');
   });
 
@@ -102,7 +103,7 @@ describe('Self-reported host names', () => {
     const [plain, reported] = screen.getAllByTestId('quick-filter-host');
     expect(plain).not.toHaveAttribute('title');
     expect(plain).not.toHaveTextContent('(self-reported)');
-    expect(reported).toHaveAttribute('title', 'printer-hp: the name 172.17.0.4, 172.17.0.5 report for themselves (no alias set)');
+    expect(tooltipOf(reported)).toBe('printer-hp: the name 172.17.0.4, 172.17.0.5 report for themselves (no alias set)');
     expect(reported).toHaveTextContent('(self-reported)');
   });
 

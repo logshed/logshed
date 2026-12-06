@@ -6,6 +6,7 @@ import * as aiApi from '../api/ai.ts';
 import { ApiError } from '../api/client.ts';
 import { AiConversationMessage, AiFollowUpResponse, AiFollowUpStreamEvent, AlertHistoryItem } from '../types.ts';
 import { makeAlertHistoryItem } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 const userMessage = (id: number, content: string): AiConversationMessage => ({
   id,
@@ -121,7 +122,7 @@ describe('AiFollowUpThread', () => {
     render(<AiFollowUpThread auditId={7} />);
     const input = await screen.findByLabelText('Follow-up question');
     fireEvent.change(input, { target: { value: 'q' } });
-    fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+    fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
 
     act(() => {
       emit({ stage: 'calling', model: 'model-a' });
@@ -160,7 +161,7 @@ describe('AiFollowUpThread', () => {
     const { unmount } = render(<AiFollowUpThread auditId={7} onSendingChange={onSendingChange} />);
     const input = await screen.findByLabelText('Follow-up question');
     fireEvent.change(input, { target: { value: 'q' } });
-    fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+    fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
 
     await waitFor(() => expect(onSendingChange).toHaveBeenLastCalledWith(true));
     expect(signal?.aborted).toBe(false);
@@ -178,7 +179,7 @@ describe('AiFollowUpThread', () => {
     render(<AiFollowUpThread auditId={7} onSendingChange={onSendingChange} />);
     const input = await screen.findByLabelText('Follow-up question');
     fireEvent.change(input, { target: { value: 'q' } });
-    fireEvent.click(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)'));
+    fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
 
     expect(await screen.findByText('Request timed out')).toBeInTheDocument();
     expect(onSendingChange).toHaveBeenCalledWith(true);
@@ -197,7 +198,7 @@ describe('AiFollowUpThread', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(sendSpy).not.toHaveBeenCalled();
-    expect(screen.getByTitle('Send (Ctrl+Enter or Cmd+Enter)')).not.toBeDisabled();
+    expect(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)')).not.toBeDisabled();
   });
 
   it('disables input with an advisory once the turn limit is reached', async () => {

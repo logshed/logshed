@@ -7,6 +7,7 @@ import * as aliasesApi from '../api/aliases.ts';
 import { DropRule } from '../types.ts';
 import { optionLabels } from './selectDropdownHelpers.ts';
 import { makeDropRule, makeHostAlias } from './apiFixtures.ts';
+import { getByTooltip, helpText } from './tooltipQueries.ts';
 
 const mockRule: DropRule = makeDropRule({
   id: 10,
@@ -141,7 +142,7 @@ describe('CreateDropRuleModal Component', () => {
 
   it('links the drop rules guide to the Ingestion Drop Rules anchor', () => {
     render(<CreateDropRuleModal isOpen={true} onClose={onClose} onSuccess={onSuccess} ruleToEdit={null} />);
-    const link = screen.getByTitle('Open Drop Rules Documentation');
+    const link = getByTooltip(document.body, 'Open Drop Rules Documentation');
     expect(link.getAttribute('href')).toMatch(/RULES_GUIDE\.md#ingestion-drop-rules$/);
   });
 });
@@ -159,11 +160,9 @@ describe('CreateDropRuleModal severity range and whole-line hint', () => {
       'Warning (4) and less severe',
       'Error (3) and less severe',
     ]);
-    expect(
-      screen.getByText(
-        'Only logs at this level or less severe are dropped. More severe logs are always kept. Leave blank to match every level.'
-      )
-    ).toBeInTheDocument();
+    expect(helpText('Severity Range')).toBe(
+      'Only logs at this level or less severe are dropped. More severe logs are always kept. Leave blank to match every level.'
+    );
   });
 
   it('shows the hint when the pattern is the whole sample line and hides it once edited', () => {

@@ -45,6 +45,12 @@ export default tseslint.config(
           selector: "JSXOpeningElement[name.name=/^(input|TextField)$/] > JSXAttribute[name.name='list']",
           message: 'Use MultiSelectDropdown (components/common/MultiSelectDropdown.tsx; variant "form", with singleSelect for one value and allowCustomInput for typed names), not a text box with list=.',
         },
+        {
+          // The browser's delayed title stays only on truncated text, for its full value: an instant
+          // tooltip over every cell of a list would flash as the mouse crosses it
+          selector: "JSXOpeningElement[name.name=/^[a-z]/]:not(:has(JSXAttribute[name.name='className'][value.value=/\\b(truncate|line-clamp-\\d)\\b/])) > JSXAttribute[name.name='title']",
+          message: 'Use Tooltip (components/common/Tooltip.tsx), or the title prop of Button, IconButton or Badge, not the browser\'s title tooltip. title stays only on truncated text (a className with truncate or line-clamp), for its full value.',
+        },
       ],
     },
   },

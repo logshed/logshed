@@ -61,7 +61,7 @@ describe('ConfigTransferCard', () => {
     const spy = vi.spyOn(configApi, 'exportConfiguration').mockResolvedValue(new Blob(['{}']));
     try {
       render(<ConfigTransferCard onImported={vi.fn()} />);
-      fireEvent.click(screen.getByLabelText(/Include secrets/i));
+      fireEvent.click(screen.getByLabelText(/^Include secrets/i));
       const exportButton = screen.getByRole('button', { name: /Export Configuration/i });
       expect(exportButton).toBeDisabled();
       fireEvent.change(screen.getByLabelText(/^File Password/), { target: { value: 'short' } });

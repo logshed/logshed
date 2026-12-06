@@ -24,6 +24,7 @@ import { TokenUsage } from './TokenUsage.tsx';
 import { buttonClass } from '../common/Button.tsx';
 import { splitStreamedDiagnosis } from '../../utils/aiDiagnosis.ts';
 import { LABEL_CLASS, controlClass } from '../common/Field.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 // Same limit as AI_USER_CONTEXT_MAX_CHARS in backend/app/models.py
 export const MAX_USER_CONTEXT_LENGTH = AI_USER_CONTEXT_MAX_LENGTH;
@@ -368,13 +369,15 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
           {preview && (
             <div className="flex items-center gap-2 font-mono text-[11px] text-fg-muted">
-              <span
-                className="px-2 py-0.5 bg-raised rounded-sm border border-line flex items-center gap-1.5 cursor-help"
-                title="Estimated prompt/input tokens only (includes system instructions and metadata). Does not include model thinking or response output tokens."
-              >
-                <span>~{estimatedTokens.toLocaleString()} tokens</span>
-                <Info className="w-3.5 h-3.5 text-fg-muted hover:text-fg transition" />
-              </span>
+              <Tooltip content="Estimated prompt/input tokens only (includes system instructions and metadata). Does not include model thinking or response output tokens.">
+                <span
+                  tabIndex={0}
+                  className="px-2 py-0.5 bg-raised rounded-sm border border-line flex items-center gap-1.5 cursor-help focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                >
+                  <span>~{estimatedTokens.toLocaleString()} tokens</span>
+                  <Info className="w-3.5 h-3.5 text-fg-muted hover:text-fg transition" />
+                </span>
+              </Tooltip>
             </div>
           )}
         </div>
@@ -483,16 +486,17 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                   </div>
 
                   {isModified && (
-                    <button
-                      type="button"
-                      onClick={handleResetPrompt}
-                      className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
-                      title="Reset prompt to original generated text"
-                      aria-label="Reset prompt to default"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset Prompt</span>
-                    </button>
+                    <Tooltip content="Reset prompt to original generated text">
+                      <button
+                        type="button"
+                        onClick={handleResetPrompt}
+                        className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
+                        aria-label="Reset prompt to default"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Prompt</span>
+                      </button>
+                    </Tooltip>
                   )}
                   <CopyButton
                     text={promptToCopy}
@@ -577,7 +581,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
             <div className="p-3 bg-canvas/80 border border-line/80 rounded-lg flex items-start gap-2.5 text-fg-muted text-[11px] leading-relaxed">
               <AlertCircle className="w-4 h-4 text-warning-400/90 shrink-0 mt-0.5" />
               <span>
-                AI root-cause analyses and remediation commands are advisory only. Always verify proposed commands and configurations before executing on systems. API calls consume tokens billed to your provider.
+                Check AI suggestions before you run them. Each analysis and question uses tokens your provider may charge for.
               </span>
             </div>
 
@@ -680,21 +684,22 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                 <div className="p-3 bg-canvas/80 border border-line/80 rounded-lg flex items-start gap-2.5 text-fg-muted text-[11px] leading-relaxed">
                   <AlertCircle className="w-4 h-4 text-warning-400/90 shrink-0 mt-0.5" />
                   <span>
-                    AI root-cause analyses and remediation commands are advisory only. Always verify proposed commands and configurations before executing on systems. API calls consume tokens billed to your provider.
+                    Check AI suggestions before you run them. Each analysis and question uses tokens your provider may charge for.
                   </span>
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex items-center justify-between pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setAnalysisResult(null)}
-                    disabled={isFollowUpSending}
-                    title={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}
-                    className="text-xs text-fg-muted hover:text-fg underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-fg-muted"
-                  >
-                    Back to Preview & Edit
-                  </button>
+                  <Tooltip content={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}>
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisResult(null)}
+                      disabled={isFollowUpSending}
+                      className="text-xs text-fg-muted hover:text-fg underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-fg-muted"
+                    >
+                      Back to Preview & Edit
+                    </button>
+                  </Tooltip>
 
                   <button
                     type="button"

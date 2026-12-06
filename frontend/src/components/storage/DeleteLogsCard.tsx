@@ -225,7 +225,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
       <CardHeader
         icon={<Trash2 />}
         title="Targeted Log Deletion"
-        description="Permanently delete specific logs by host, application, severity, time period, or text search query. Deleted logs are purged from the database and search index."
+        help="Permanently delete the logs that match a host, app, severity, time range or search. They are removed from the database and the search index."
       />
 
       {/* Messages */}

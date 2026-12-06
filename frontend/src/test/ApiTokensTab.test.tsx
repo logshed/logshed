@@ -7,6 +7,7 @@ import * as clipboardModule from '../utils/clipboard.ts';
 import { ApiToken } from '../types.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeApiToken, makeApiTokenCreateResponse, makeSettingsUpdateResponse } from './apiFixtures.ts';
+import { getAllByTooltip, getByTooltip, helpText } from './tooltipQueries.ts';
 
 const mockTokens: ApiToken[] = [
   {
@@ -189,7 +190,7 @@ describe('ApiTokensTab Component', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // Revoke: named, and Esc cancels
-    fireEvent.click(screen.getAllByTitle('Revoke Token')[0]);
+    fireEvent.click(getAllByTooltip(document.body, 'Revoke Token')[0]);
     expect(screen.getByRole('dialog', { name: 'Revoke Token' })).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -231,7 +232,7 @@ describe('ApiTokensTab Component', () => {
     });
 
     // Click revoke button for Backup Script
-    const revokeBtns = screen.getAllByTitle('Revoke Token');
+    const revokeBtns = getAllByTooltip(document.body, 'Revoke Token');
     fireEvent.click(revokeBtns[0]);
 
     expect(screen.getByText('Revoke Token')).toBeInTheDocument();
@@ -316,10 +317,10 @@ describe('ApiTokensTab Component', () => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
     });
 
-    const help = screen.getByText(/needs a Bearer token with at least/i);
-    expect(help).toHaveTextContent('logs:read');
-    expect(help).toHaveTextContent('maintenance:write');
-    expect(help).toHaveTextContent(/untrusted/i);
+    const help = helpText('MCP authentication');
+    expect(help).toMatch(/needs a Bearer token with at least logs:read/);
+    expect(help).toContain('maintenance:write');
+    expect(help).toMatch(/untrusted/i);
   });
 
   it('renders MCP section disabled by default and shows disabled message', async () => {
@@ -334,7 +335,7 @@ describe('ApiTokensTab Component', () => {
     const mcpToggle = screen.getByLabelText(/Enable Model Context Protocol/i);
     expect(mcpToggle).not.toBeChecked();
     expect(screen.getByText('Disabled')).toBeInTheDocument();
-    expect(screen.getByText(/MCP server is currently disabled/i)).toBeInTheDocument();
+    expect(screen.getByText(/MCP is off/i)).toBeInTheDocument();
     expect(screen.queryByText(/Automated AI Redaction Notice/i)).not.toBeInTheDocument();
   });
 
@@ -514,7 +515,7 @@ describe('ApiTokensTab Component', () => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getAllByTitle('Revoke Token')[0]);
+    fireEvent.click(getAllByTooltip(document.body, 'Revoke Token')[0]);
     fireEvent.click(screen.getByRole('button', { name: /Yes, Revoke/i }));
 
     const alert = await screen.findByText('Revoke failed upstream');
@@ -545,11 +546,11 @@ describe('ApiTokensTab Component', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: /Done/i }));
 
-      fireEvent.click(screen.getAllByTitle('Edit Token')[0]);
+      fireEvent.click(getAllByTooltip(document.body, 'Edit Token')[0]);
       expect(screen.getByTestId('edit-token-modal').parentElement).toBe(document.body);
       fireEvent.click(within(screen.getByTestId('edit-token-modal')).getByRole('button', { name: /Cancel/i }));
 
-      fireEvent.click(screen.getAllByTitle('Revoke Token')[0]);
+      fireEvent.click(getAllByTooltip(document.body, 'Revoke Token')[0]);
       expect(screen.getByTestId('revoke-token-modal').parentElement).toBe(document.body);
     });
   });
@@ -739,7 +740,7 @@ describe('ApiTokensTab Component', () => {
       await waitFor(() => {
         expect(screen.getByText('Active Tokens (1)')).toBeInTheDocument();
       });
-      fireEvent.click(screen.getByTitle('Edit Token'));
+      fireEvent.click(getByTooltip(document.body, 'Edit Token'));
       const modal = within(screen.getByTestId('edit-token-modal'));
       return { fetchSpy, updateSpy, modal };
     };

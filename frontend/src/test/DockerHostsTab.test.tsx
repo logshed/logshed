@@ -4,6 +4,7 @@ import { DockerHostsTab } from '../components/settings/DockerHostsTab.tsx';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { makeDockerEndpoint, makeDockerEndpointTestResult } from './apiFixtures.ts';
+import { getAllByTooltip, getByTooltip, helpText, tooltipOf } from './tooltipQueries.ts';
 
 const mockEndpoints: DockerEndpoint[] = [
   makeDockerEndpoint({
@@ -119,7 +120,7 @@ describe('DockerHostsTab Component', () => {
     expect(screen.getByRole('heading', { name: 'Add Docker Host' })).toBeInTheDocument();
 
     const nameInput = screen.getByLabelText(/Host Name/i);
-    const urlInput = screen.getByLabelText(/Docker Endpoint URL/i);
+    const urlInput = screen.getByLabelText(/^Docker Endpoint URL/i);
     const aliasInput = screen.getByLabelText(/^Host Alias/i);
 
     fireEvent.change(nameInput, { target: { value: 'Mini PC' } });
@@ -156,7 +157,7 @@ describe('DockerHostsTab Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Add Docker Host/i }));
 
-    const urlInput = screen.getByLabelText(/Docker Endpoint URL/i);
+    const urlInput = screen.getByLabelText(/^Docker Endpoint URL/i);
     fireEvent.change(urlInput, { target: { value: 'tcp://192.168.1.50:2375' } });
 
     const testBtn = screen.getAllByRole('button', { name: /Test Connection/i })[0];
@@ -184,7 +185,7 @@ describe('DockerHostsTab Component', () => {
       expect(screen.getByText('Remote Worker')).toBeInTheDocument();
     });
 
-    const deleteBtns = screen.getAllByTitle('Delete Host');
+    const deleteBtns = getAllByTooltip(document.body, 'Delete Host');
     expect(deleteBtns.length).toBe(1); // Only for host id 2
 
     fireEvent.click(deleteBtns[0]);
@@ -224,7 +225,7 @@ const openEditFor = async (hostName: string) => {
   });
   const row = screen.getByText(hostName).closest('tr') as HTMLElement;
   const editBtn = Array.from(row.querySelectorAll('button')).find(
-    (b) => b.getAttribute('title') === 'Edit Host'
+    (b) => tooltipOf(b) === 'Edit Host'
   ) as HTMLButtonElement;
   fireEvent.click(editBtn);
   expect(screen.getByRole('heading', { name: 'Edit Docker Host' })).toBeInTheDocument();
@@ -337,16 +338,16 @@ describe('DockerHostsTab TLS host name verification', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Add Docker Host/i }));
     fireEvent.change(screen.getByLabelText(/Host Name/i), { target: { value: 'By IP' } });
-    fireEvent.change(screen.getByLabelText(/Docker Endpoint URL/i), {
+    fireEvent.change(screen.getByLabelText(/^Docker Endpoint URL/i), {
       target: { value: 'tcp://192.168.1.80:2376' },
     });
     fireEvent.click(screen.getByLabelText(/Use Mutual TLS/i));
 
     const toggle = screen.getByLabelText('Verify TLS host name') as HTMLInputElement;
     expect(toggle.checked).toBe(true);
-    expect(
-      screen.getByText(/Turn off only for daemons reached by IP whose certificate does not list that IP/)
-    ).toBeInTheDocument();
+    expect(helpText('Verify TLS host name')).toBe(
+      'Turn off only for daemons reached by IP whose certificate does not list that IP.'
+    );
 
     fireEvent.click(screen.getAllByRole('button', { name: /Test Connection/i }).at(-1) as HTMLElement);
     await waitFor(() => {
@@ -427,9 +428,9 @@ describe('DockerHostsTab row controls', () => {
     await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
 
     const disable = screen.getByRole('button', { name: 'Disable host Primary Docker' });
-    expect(disable).toHaveAttribute('title', 'Disable host Primary Docker');
+    expect(tooltipOf(disable)).toBe('Disable host Primary Docker');
     const enable = screen.getByRole('button', { name: 'Enable host Remote Worker' });
-    expect(enable).toHaveAttribute('title', 'Enable host Remote Worker');
+    expect(tooltipOf(enable)).toBe('Enable host Remote Worker');
     // Disabled hosts are muted
     expect(enable.querySelector('svg')!.getAttribute('class')).toContain('text-fg-faint');
     expect(disable.querySelector('svg')!.getAttribute('class')).not.toContain('text-fg-faint');
@@ -441,7 +442,7 @@ describe('DockerHostsTab row controls', () => {
     await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
 
     const row = screen.getByText('Remote Worker').closest('tr') as HTMLElement;
-    const testBtn = row.querySelector('button[title="Test Connection"]') as HTMLButtonElement;
+    const testBtn = getByTooltip(row, 'Test Connection') as HTMLButtonElement;
     expect(testBtn).toHaveTextContent('Test');
   });
 
@@ -452,9 +453,9 @@ describe('DockerHostsTab row controls', () => {
 
     const row = screen.getByText('Remote Worker').closest('tr') as HTMLElement;
     for (const title of ['Edit Host', 'Delete Host']) {
-      const btn = row.querySelector(`button[title="${title}"]`) as HTMLButtonElement;
+      const btn = getByTooltip(row, title) as HTMLButtonElement;
       expect(btn.className).toContain('max-md:min-w-8 max-md:min-h-8');
     }
-    expect(row.querySelector('button[title="Edit Host"]')!.parentElement!.className).toContain('gap-1.5');
+    expect(getByTooltip(row, 'Edit Host').parentElement!.className).toContain('gap-1.5');
   });
 });

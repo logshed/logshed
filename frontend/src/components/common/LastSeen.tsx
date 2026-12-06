@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
+import { Tooltip } from './Tooltip.tsx';
 
 /**
  * When a source last sent a log, as "12s ago" with the full time (server time zone) on hover,
@@ -7,11 +8,15 @@ import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
  */
 export const LastSeen: React.FC<{ at?: string | null; now: number; timeZone?: string }> = ({ at, now, timeZone }) =>
   at ? (
-    <span className="whitespace-nowrap" title={`Last log received ${formatLocalTimestamp(at, true, timeZone)}`}>
-      {formatAgo(at, now)}
-    </span>
+    <Tooltip content={`Last log received ${formatLocalTimestamp(at, true, timeZone)}`}>
+      <span className="whitespace-nowrap">
+        {formatAgo(at, now)}
+      </span>
+    </Tooltip>
   ) : (
-    <span className="whitespace-nowrap text-fg-muted" title="No log received from this source since LogShed 1.4.0">
-      Not seen
-    </span>
+    <Tooltip content="No log received from this source since LogShed 1.4.0">
+      <span className="whitespace-nowrap text-fg-muted">
+        Not seen
+      </span>
+    </Tooltip>
   );

@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { COLUMN_KEY_STEP } from './useColumnWidths.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 interface ColumnResizeHandleProps {
   /** The column's heading, for the handle's name ("Resize Timestamp column"). */
@@ -72,25 +73,26 @@ export const ColumnResizeHandle: React.FC<ColumnResizeHandleProps> = ({ label, w
   };
 
   return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={`Resize ${label} column`}
-      aria-valuenow={width}
-      aria-valuemin={min}
-      aria-valuemax={max}
-      tabIndex={0}
-      title="Drag to resize; double-click to reset"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onLostPointerCapture={endDrag}
-      onDoubleClick={onReset}
-      onKeyDown={handleKeyDown}
-      className="group/handle absolute right-0 top-0 bottom-0 z-10 flex w-3 cursor-col-resize touch-none justify-center outline-hidden"
-    >
-      <span className="w-px bg-line group-hover/handle:w-0.5 group-hover/handle:bg-accent-500 group-focus-visible/handle:w-0.5 group-focus-visible/handle:bg-accent-400" />
-    </div>
+    <Tooltip content="Drag to resize; double-click to reset" tapToOpen={false}>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize ${label} column`}
+        aria-valuenow={width}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        tabIndex={0}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onDoubleClick={onReset}
+        onKeyDown={handleKeyDown}
+        className="group/handle absolute right-0 top-0 bottom-0 z-10 flex w-3 cursor-col-resize touch-none justify-center outline-hidden"
+      >
+        <span className="w-px bg-line group-hover/handle:w-0.5 group-hover/handle:bg-accent-500 group-focus-visible/handle:w-0.5 group-focus-visible/handle:bg-accent-400" />
+      </div>
+    </Tooltip>
   );
 };

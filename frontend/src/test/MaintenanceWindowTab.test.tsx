@@ -6,6 +6,7 @@ import { copyToClipboard } from '../utils/clipboard.ts';
 import { EMPTY_MAINTENANCE_SCOPE } from '../components/alerts/MaintenanceScopeFields.tsx';
 import { ScheduleEditorModal } from '../components/alerts/ScheduleEditorModal.tsx';
 import { makeMaintenanceSchedule, makeMaintenanceSessionDetail, makeMaintenanceWindowResponse } from './apiFixtures.ts';
+import { getAllByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('../api/settings.ts', () => ({
   fetchSettings: vi.fn().mockResolvedValue({ server_timezone: 'UTC' }),
@@ -137,8 +138,8 @@ describe('MaintenanceWindowTab', () => {
     // Only the enabled schedule that is not running shows its next run
     expect(screen.getAllByText(/^Next:/)).toHaveLength(1);
 
-    const toggles = [...screen.getAllByTitle(/Click to (disable|enable)/)];
-    expect(toggles.map((t) => t.getAttribute('title'))).toEqual(['Click to disable', 'Click to enable']);
+    const toggles = [...getAllByTooltip(document.body, /Click to (disable|enable)/)];
+    expect(toggles.map((t) => tooltipOf(t))).toEqual(['Click to disable', 'Click to enable']);
     fireEvent.click(toggles[1]);
     expect(handlers.onToggleScheduleEnabled).toHaveBeenCalledWith(SCHEDULES[2]);
 

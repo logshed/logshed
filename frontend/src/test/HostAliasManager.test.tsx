@@ -5,6 +5,7 @@ import { HostAliasManager } from '../components/aliases/HostAliasManager.tsx';
 import * as aliasesApi from '../api/aliases.ts';
 import { AliasContext, AliasContextValue } from '../context/AliasContext.tsx';
 import { makeHostAlias } from './apiFixtures.ts';
+import { getAllByTooltip } from './tooltipQueries.ts';
 
 describe('HostAliasManager Component', () => {
   const mockAliases = [
@@ -112,7 +113,7 @@ describe('HostAliasManager Component', () => {
       expect(screen.getByText('192.168.1.1')).toBeInTheDocument();
     });
 
-    const deleteButtons = screen.getAllByTitle('Delete Alias');
+    const deleteButtons = getAllByTooltip(document.body, 'Delete Alias');
     const firstDeleteBtn = deleteButtons[0];
 
     // Click trash button to trigger confirmation modal
@@ -186,8 +187,8 @@ describe('HostAliasManager Component', () => {
     expect(screen.getByText('Main router')).toBeInTheDocument();
 
     // Edit and Delete buttons should be present
-    expect(screen.getAllByTitle('Edit Alias').length).toBe(2);
-    expect(screen.getAllByTitle('Delete Alias').length).toBe(2);
+    expect(getAllByTooltip(document.body, 'Edit Alias').length).toBe(2);
+    expect(getAllByTooltip(document.body, 'Delete Alias').length).toBe(2);
   });
 });
 
@@ -224,10 +225,10 @@ describe('HostAliasManager View logs action', () => {
     renderManager();
     await screen.findByText('router.local');
     expect(screen.getAllByRole('button', { name: /^View logs for / })).toHaveLength(2);
-    for (const btn of screen.getAllByTitle('Edit Alias')) {
+    for (const btn of getAllByTooltip(document.body, 'Edit Alias')) {
       expect(btn.className).toContain('max-md:min-w-8 max-md:min-h-8');
     }
-    for (const btn of screen.getAllByTitle('Delete Alias')) {
+    for (const btn of getAllByTooltip(document.body, 'Delete Alias')) {
       expect(btn.className).toContain('max-md:min-w-8 max-md:min-h-8');
     }
   });

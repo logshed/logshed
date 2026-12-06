@@ -5,6 +5,7 @@ import * as logsApi from '../api/logs.ts';
 import * as settingsApi from '../api/settings.ts';
 import { setBrowserTimeZone } from './browserTimeZone.ts';
 import { makeLogFacetsResponse, makeSystemSettings } from './apiFixtures.ts';
+import { getAllByTooltip } from './tooltipQueries.ts';
 
 // Runs the preview debounce at once instead of waiting it out
 const passPreviewDebounce = () => act(() => vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS));
@@ -37,7 +38,7 @@ describe('DeleteLogsCard Component', () => {
     expect(screen.getByPlaceholderText(/e\.g\. timeout, connection reset, error/i)).toBeInTheDocument();
 
     // Default dropdown titles should be "None"
-    const noneElements = screen.getAllByTitle('None');
+    const noneElements = getAllByTooltip(document.body, 'None');
     expect(noneElements.length).toBeGreaterThanOrEqual(2);
 
     // Initial state should indicate no criteria selected and no high-risk warning
@@ -56,7 +57,7 @@ describe('DeleteLogsCard Component', () => {
     render(<DeleteLogsCard />);
 
     // Open Host dropdown
-    const hostTrigger = screen.getAllByTitle('None')[0];
+    const hostTrigger = getAllByTooltip(document.body, 'None')[0];
     fireEvent.click(hostTrigger);
 
     // Click 'server-1' option

@@ -6,6 +6,7 @@ import * as notifApi from '../api/notifications.ts';
 import type { SystemSettings } from '../types.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
 import { makeDailyDigestRunResponse } from './apiFixtures.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('../api/notifications.ts', () => ({
   fetchNotificationChannels: vi.fn(),
@@ -76,7 +77,7 @@ describe('NotificationsCard Component', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/No notification targets configured/i)
+        screen.getByText(/No notification targets yet/i)
       ).toBeInTheDocument();
     });
     expect(screen.getByText('0 targets')).toBeInTheDocument();
@@ -216,7 +217,7 @@ describe('NotificationsCard Component', () => {
     const checkbox = screen.getByLabelText(/Enable 24-hour daily digest rollup/i);
     expect(checkbox).not.toBeDisabled();
     expect(
-      screen.getByText(/No active notification targets configured\. Digests will still be recorded and viewable in History\./i)
+      screen.getByText('No active notification target: digests are kept in History only.')
     ).toBeInTheDocument();
     expect(screen.getByText('Send Digest Now')).toBeInTheDocument();
   });
@@ -417,7 +418,7 @@ describe('NotificationsCard layout', () => {
     const url = await screen.findByText(channel.url);
     expect(url.tagName).toBe('TD');
     expect(url.className).toContain('max-w-0 w-full truncate');
-    expect(url).toHaveAttribute('title', channel.url);
+    expect(tooltipOf(url)).toBe(channel.url);
   });
 
   it('stacks each target on a phone, as the other settings tables do, with no table to scroll sideways', async () => {

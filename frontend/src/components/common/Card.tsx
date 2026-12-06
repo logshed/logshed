@@ -1,4 +1,5 @@
 import React from 'react';
+import { HelpTip, helpTopic as helpTopicOf } from './HelpTip.tsx';
 
 /**
  * A card: the raised box each section of a page sits in. `padded` holds a form or text, `flush` holds a
@@ -31,7 +32,12 @@ export interface CardHeaderProps {
   title: React.ReactNode;
   /** An icon element, sized and coloured here. */
   icon?: React.ReactElement<{ className?: string }>;
+  /** One short line under the title: what the card does. */
   description?: React.ReactNode;
+  /** How it works, behind a `?` beside the title, so the card opens on its controls. */
+  help?: React.ReactNode;
+  /** The help button's topic ("About <topic>") when the title is not plain text. */
+  helpTopic?: string;
   /** Buttons or a status at the right (under the title on a phone). */
   actions?: React.ReactNode;
   /** The heading level; h3 inside a page section. */
@@ -39,13 +45,22 @@ export interface CardHeaderProps {
   className?: string;
 }
 
-export const CardHeader: React.FC<CardHeaderProps> = ({ title, icon, description, actions, as: Heading = 'h3', className }) => {
+export const CardHeader: React.FC<CardHeaderProps> = ({ title, icon, description, help, helpTopic, actions, as: Heading = 'h3', className }) => {
+  const heading = (
+    <Heading className={SECTION_TITLE_CLASS}>
+      {icon && React.cloneElement(icon, { className: 'w-4 h-4 text-accent-500 shrink-0' })}
+      <span>{title}</span>
+    </Heading>
+  );
   const text = (
     <div className="min-w-0">
-      <Heading className={SECTION_TITLE_CLASS}>
-        {icon && React.cloneElement(icon, { className: 'w-4 h-4 text-accent-500 shrink-0' })}
-        <span>{title}</span>
-      </Heading>
+      {/* The ? sits beside the heading, not in it, so the heading's name stays the title alone */}
+      {help ? (
+        <div className="flex items-center gap-2">
+          {heading}
+          <HelpTip topic={helpTopic ?? helpTopicOf(title, 'this section')}>{help}</HelpTip>
+        </div>
+      ) : heading}
       {description && <p className="text-xs text-fg-muted mt-0.5">{description}</p>}
     </div>
   );

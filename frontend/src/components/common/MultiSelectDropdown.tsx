@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useId, useLayoutEffect } from 'reac
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, X, Search, Plus } from 'lucide-react';
 import { FILTER_CLEAR_BUTTON, FILTER_CLEAR_ROOM, filterTriggerClass } from './dropdownStyles.ts';
+import { Tooltip } from './Tooltip.tsx';
 
 export interface MultiSelectDropdownProps {
   label: string;
@@ -252,15 +253,16 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           />
           <Search className="w-3 h-3 text-fg-subtle absolute left-2 top-2" />
           {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              className="absolute right-1.5 top-1.5 text-fg-subtle hover:text-fg-soft"
-              aria-label="Clear search"
-              title="Clear search"
-            >
-              <X className="w-3 h-3" />
-            </button>
+            <Tooltip content="Clear search">
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-1.5 top-1.5 text-fg-subtle hover:text-fg-soft"
+                aria-label="Clear search"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -457,27 +459,29 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
       </div>
 
       {!isForm && selected.length > 0 && (
-        <button
-          type="button"
-          onClick={handleClear}
-          className={FILTER_CLEAR_BUTTON}
-          title={`Clear ${label.toLowerCase()} filter`}
-          aria-label={`Clear ${label.toLowerCase()} filter`}
-        >
-          <X className="w-3 h-3" />
-        </button>
+        <Tooltip content={`Clear ${label.toLowerCase()} filter`}>
+          <button
+            type="button"
+            onClick={handleClear}
+            className={FILTER_CLEAR_BUTTON}
+            aria-label={`Clear ${label.toLowerCase()} filter`}
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </Tooltip>
       )}
 
       {isForm && selected.length > 0 && (
-        <button
-          type="button"
-          onClick={handleClear}
-          className="absolute right-8 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg p-0.5 rounded-sm hover:bg-raised-strong transition"
-          title="Clear selection"
-          aria-label="Clear selection"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <Tooltip content="Clear selection">
+          <button
+            type="button"
+            onClick={handleClear}
+            className="absolute right-8 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg p-0.5 rounded-sm hover:bg-raised-strong transition"
+            aria-label="Clear selection"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
       )}
 
       {/* Popover Dropdown Menu & Click-Away Interceptor */}

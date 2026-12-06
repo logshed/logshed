@@ -65,7 +65,8 @@ export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays
           </span>
         }
         icon={<CalendarDays />}
-        description={
+        helpTopic="Log Files"
+        help={
           `Logs are stored in one file per UTC day and deleted a whole day at a time, once the whole day is older than ` +
           `the retention${retentionDays ? ` of ${retentionDays} ${retentionDays === 1 ? 'day' : 'days'}` : ''}, ` +
           `so a log can be kept up to a day longer. Expiry times are in the server's time zone.`

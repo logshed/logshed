@@ -11,10 +11,12 @@ import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { moreSevereLabel } from '../../utils/severityLabels.ts';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { Button, buttonClass } from '../common/Button.tsx';
-import { Checkbox, CHECKBOX_CLASS, controlClass, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea } from '../common/Field.tsx';
+import { Checkbox, CHECKBOX_CLASS, controlClass, FieldLabel, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea } from '../common/Field.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 import { RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { alertPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 /** Starting values for a new rule created from a log ("Create Alert Rule" in the log detail drawer). */
 export interface AlertRulePrefill {
@@ -428,16 +430,17 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label htmlFor={`${fieldId}-rule-name`} className={LABEL_TEXT_CLASS}>Rule Name</label>
-            <a
-              href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#alert-rules"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
-              title="Open Alert Rules Documentation"
-            >
-              <span>Rule Guide &amp; Examples</span>
-              <ExternalLink className="w-2.5 h-2.5" />
-            </a>
+            <Tooltip content="Open Alert Rules Documentation">
+              <a
+                href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#alert-rules"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
+              >
+                <span>Rule Guide &amp; Examples</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </Tooltip>
           </div>
           <input
             id={`${fieldId}-rule-name`}
@@ -525,12 +528,16 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         {/* Rate Spike options placed directly below Rule Type */}
         {formRuleType === 'rate' && (
           <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-2">
-            <div className="text-[11px] font-medium text-fg-max">
-              Rate Spike Settings (Ingestion Volume)
+            <div className="flex items-center gap-2.5 text-[11px] font-medium text-fg-max">
+              <span>Rate Spike Settings (Ingestion Volume)</span>
+              <HelpTip topic="Rate Spike Settings">
+                Fires when incoming volume stays above the rate for the whole window. The alert names the services and
+                message patterns behind the spike.
+              </HelpTip>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor={`${fieldId}-rate-threshold`} className={LABEL_TEXT_CLASS}>Rate Threshold (logs / second)</label>
+                <FieldLabel htmlFor={`${fieldId}-rate-threshold`} help="Average logs per second that fires the alert.">Rate Threshold (logs / second)</FieldLabel>
                 <input
                   id={`${fieldId}-rate-threshold`}
                   type="number"
@@ -544,11 +551,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   }
                   className={controlClass({ mono: true })}
                 />
-                <p className="text-[11px] text-fg-muted">Average logs per second to trigger alert.</p>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor={`${fieldId}-rate-window`} className={LABEL_TEXT_CLASS}>Measurement Window (seconds)</label>
+                <FieldLabel htmlFor={`${fieldId}-rate-window`} help="How long the rate must hold (for example 30 seconds).">Measurement Window (seconds)</FieldLabel>
                 <input
                   id={`${fieldId}-rate-window`}
                   type="number"
@@ -562,23 +568,29 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   }
                   className={controlClass({ mono: true })}
                 />
-                <p className="text-[11px] text-fg-muted">Sustained duration window (e.g. 30s).</p>
               </div>
             </div>
-            <p className="text-[11px] text-fg-muted pt-1">
-              Triggers when incoming volume exceeds the specified rate over the window. Identifies top culprit services and message patterns.
-            </p>
           </div>
         )}
 
         {/* Quiet-source options placed directly below Rule Type */}
         {isSilence && (
           <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-2" data-testid="silence-settings">
-            <div className="text-[11px] font-medium text-fg-max">
-              Quiet Source Settings
+            <div className="flex items-center gap-2.5 text-[11px] font-medium text-fg-max">
+              <span>Quiet Source Settings</span>
+              <HelpTip topic="Quiet Source Settings">
+                Checked about every 30 seconds. Notifies once when a source sends nothing for the window, and not again
+                until it has sent logs. After LogShed starts, and after a maintenance window covering the source ends,
+                each source gets one full window before it counts as quiet.
+              </HelpTip>
             </div>
             <div className="space-y-1">
-              <label htmlFor={`${fieldId}-silence-window`} className={LABEL_TEXT_CLASS}>No Logs For (minutes)</label>
+              <FieldLabel
+                htmlFor={`${fieldId}-silence-window`}
+                help="Chatty sources such as routers suit a short window, devices that log a few times a day a long one."
+              >
+                No Logs For (minutes)
+              </FieldLabel>
               <input
                 id={`${fieldId}-silence-window`}
                 type="number"
@@ -592,8 +604,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 className={controlClass({ mono: true })}
               />
               <p className={`text-[11px] ${silenceWindowInvalid ? 'text-danger-400' : 'text-fg-muted'}`}>
-                {SILENCE_MIN_MINUTES} minutes to 7 days ({SILENCE_MAX_MINUTES.toLocaleString()}). Chatty sources such as
-                routers suit a short window, devices that log a few times a day a long one.
+                {SILENCE_MIN_MINUTES} minutes to 7 days ({SILENCE_MAX_MINUTES.toLocaleString()}).
               </p>
             </div>
             <Checkbox
@@ -601,11 +612,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               checked={formNotifyRecovery}
               onChange={(e) => setFormNotifyRecovery(e.target.checked)}
             />
-            <p className="text-[11px] text-fg-muted">
-              Checked about every 30 seconds. Notifies once when a source sends nothing for the window, and not again
-              until it has sent logs. After LogShed starts, and after a maintenance window covering the source ends,
-              each source gets one full window before it counts as quiet.
-            </p>
           </div>
         )}
 
@@ -617,7 +623,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor={`${fieldId}-threshold-count`} className={LABEL_TEXT_CLASS}>Threshold Count</label>
+                <FieldLabel htmlFor={`${fieldId}-threshold-count`} help="Fires when this many or more logs match within the window.">Threshold Count</FieldLabel>
                 <input
                   id={`${fieldId}-threshold-count`}
                   type="number"
@@ -631,11 +637,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   }
                   className={controlClass({ mono: true })}
                 />
-                <p className="text-[11px] text-fg-muted">Fires when this many or more logs match within the window.</p>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor={`${fieldId}-window`} className={LABEL_TEXT_CLASS}>Window Duration (seconds)</label>
+                <FieldLabel htmlFor={`${fieldId}-window`} help="A sliding window: only logs from the last this many seconds count.">Window Duration (seconds)</FieldLabel>
                 <input
                   id={`${fieldId}-window`}
                   type="number"
@@ -649,13 +654,16 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   }
                   className={controlClass({ mono: true })}
                 />
-                <p className="text-[11px] text-fg-muted">Sliding time window duration.</p>
               </div>
             </div>
             <div className="space-y-1 pt-1">
-              <label id={`${fieldId}-group-by-label`} htmlFor={`${fieldId}-group-by`} className={LABEL_TEXT_CLASS}>
+              <FieldLabel
+                id={`${fieldId}-group-by-label`}
+                htmlFor={`${fieldId}-group-by`}
+                help="When set, each host or app has its own count, window and cooldown, and notifications name which one fired."
+              >
                 Count matches
-              </label>
+              </FieldLabel>
               <SelectDropdown
                 variant="panel"
                 fieldClassName={SELECT_FIELD_CLASS}
@@ -666,9 +674,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 value={formGroupBy}
                 onChange={(v) => setFormGroupBy(v as AlertGroupBy | '')}
               />
-              <p className="text-[11px] text-fg-muted">
-                When set, each host or app has its own count, window and cooldown, and notifications name which one fired.
-              </p>
             </div>
           </div>
         )}
@@ -676,7 +681,14 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         {/* Host & App Filters (Multi-Select) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <span id={`${fieldId}-host-label`} className={LABEL_TEXT_CLASS}>{isSilence ? 'Hosts (Optional)' : 'Host Filter (Optional)'}</span>
+            <div className="flex items-center gap-2.5">
+              <span id={`${fieldId}-host-label`} className={LABEL_TEXT_CLASS}>{isSilence ? 'Hosts (Optional)' : 'Host Filter (Optional)'}</span>
+              <HelpTip topic={isSilence ? 'Hosts' : 'Host Filter'}>
+                {isSilence
+                  ? 'Host aliases and Docker hosts by name or address (wildcards allowed), or an address in full.'
+                  : 'Any one must match the host name or IP. Type a pattern such as 192.168.1.* or nas* to add it.'}
+              </HelpTip>
+            </div>
             <MultiSelectDropdown
               label="Host"
               placeholder={isSilence ? 'Every alias and Docker host' : 'All hosts'}
@@ -692,15 +704,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               <span role="alert" className="text-[11px] text-danger-400 block">
                 The host list is longer than {RULE_FILTER_MAX_LENGTH} characters. Remove some, or use a wildcard pattern.
               </span>
-            ) : isSilence ? (
-              <span className="text-[11px] text-fg-muted block">
-                Host aliases and Docker hosts by name or address (wildcards allowed), or an address in full.
-              </span>
-            ) : (
-              <span className="text-[11px] text-fg-muted block">
-                Any one must match the host name or IP. Type a pattern such as 192.168.1.* or nas* to add it.
-              </span>
-            )}
+            ) : null}
             {formFilterHosts.filter(isSelfReported).map((host) => (
               <span key={host} data-testid="alert-rule-self-reported-host" className="text-[11px] text-warning-300 block">
                 {host} is a name a device reported for itself, so another device could send it too. Make it the
@@ -710,7 +714,12 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className={LABEL_TEXT_CLASS}>{isSilence ? 'Apps (Optional)' : 'App Filter (Optional)'}</label>
+            <div className="flex items-center gap-2.5">
+              <label className={LABEL_TEXT_CLASS}>{isSilence ? 'Apps (Optional)' : 'App Filter (Optional)'}</label>
+              {isSilence && (
+                <HelpTip topic="Apps">Exact names. With hosts, each app on each host; without, the app from any host.</HelpTip>
+              )}
+            </div>
             <MultiSelectDropdown
               label="Application"
               placeholder={isSilence ? 'Any app' : 'All applications'}
@@ -720,13 +729,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               allowCustomInput={true}
               variant="form"
             />
-            {isSilence && (
-              <span className="text-[11px] text-fg-muted block">
-                Exact names. With hosts, each app on each host; without, the app from any host.
-                {formFilterApps.some((app) => /[*?]/.test(app)) && (
-                  <span role="alert" className="text-danger-400 block">An app name here cannot contain * or ?.</span>
-                )}
-              </span>
+            {isSilence && formFilterApps.some((app) => /[*?]/.test(app)) && (
+              <span role="alert" className="text-[11px] text-danger-400 block">An app name here cannot contain * or ?.</span>
             )}
           </div>
         </div>
@@ -747,7 +751,13 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         {/* Severity Filter */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label id={`${fieldId}-severity-label`} htmlFor={`${fieldId}-severity`} className={LABEL_TEXT_CLASS}>Severity Filter (Optional)</label>
+            <FieldLabel
+              id={`${fieldId}-severity-label`}
+              htmlFor={`${fieldId}-severity`}
+              help="Only logs at this level or more severe are checked."
+            >
+              Severity Filter (Optional)
+            </FieldLabel>
             <SelectDropdown
               variant="panel"
               fieldClassName={SELECT_FIELD_CLASS}
@@ -758,15 +768,19 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               value={String(formFilterSeverity)}
               onChange={(v) => setFormFilterSeverity(v === '' ? '' : Number(v))}
             />
-            <span className="text-[11px] text-fg-muted block">
-              Only logs at this level or more severe are checked.
-            </span>
           </div>
         </div>
 
         {/* Match Pattern */}
         <div className="space-y-1">
-          <label htmlFor={`${fieldId}-pattern`} className={LABEL_TEXT_CLASS}>Match Pattern</label>
+          <FieldLabel
+            htmlFor={`${fieldId}-pattern`}
+            help={formIsRegex
+              ? 'Searched in the log message as a case-insensitive regular expression. Write \\\\ for a backslash.'
+              : 'Found anywhere in the log message as plain text, ignoring letter case. Every character means itself.'}
+          >
+            Match Pattern
+          </FieldLabel>
           <input
             id={`${fieldId}-pattern`}
             type="text"
@@ -781,11 +795,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             onChange={(e) => changeIsRegex(e.target.checked)}
             className="pt-0.5"
           />
-          <p className="text-[11px] text-fg-muted">
-            {formIsRegex
-              ? 'Searched in the log message as a case-insensitive regular expression. Write \\\\ for a backslash.'
-              : 'Found anywhere in the log message as plain text, ignoring letter case. Every character means itself.'}
-          </p>
           {!formIsRegex && LOOKS_LIKE_REGEX.test(formMatchPattern) && (
             <p className="text-[11px] text-fg-muted" data-testid="alert-rule-regex-hint">
               This looks like a regular expression.{' '}
@@ -810,7 +819,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 mono
                 ref={selection.boxRef}
                 onSelect={selection.onSelect}
-                hint="Select the part of the line to match, then use it as the pattern. Editing this copy changes nothing."
+                help="Select the part of the line to match, then use it as the pattern. Editing this copy changes nothing."
               />
               <Button
                 size="sm"
@@ -850,7 +859,12 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
 
         {/* Cooldown */}
         <div className="space-y-1">
-          <label htmlFor={`${fieldId}-cooldown`} className={LABEL_TEXT_CLASS}>Cooldown Flap Dampening (seconds)</label>
+          <FieldLabel
+            htmlFor={`${fieldId}-cooldown`}
+            help="After the alert fires, repeat notifications are held back for this long."
+          >
+            Cooldown Flap Dampening (seconds)
+          </FieldLabel>
           <input
             id={`${fieldId}-cooldown`}
             type="number"
@@ -864,35 +878,35 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             }
             className={controlClass({ mono: true })}
           />
-          <p className="text-[11px] text-fg-muted">
-            Minimum duration to suppress repeat notifications after an alert fires.
-          </p>
         </div>
         </>)}
 
         {/* AI Enrichment & Enable */}
         <div className="pt-2 space-y-2">
           {!isSilence && (<>
-          <label className={`flex items-center gap-2.5 ${isEnrichmentDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-            <input
-              type="checkbox"
-              checked={formAiEnrichment}
-              disabled={isEnrichmentDisabled}
-              onChange={(e) => setFormAiEnrichment(e.target.checked)}
-              className={CHECKBOX_CLASS}
-            />
-            <span className="text-fg font-medium flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-highlight-400" />
-              <span>AI Root-Cause Incident Enrichment</span>
-            </span>
-          </label>
-          <p className="text-[11px] text-fg-muted pl-6">
-            When an alert fires, redact triggering logs and query the configured LLM to append root cause and remediation insights.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <label className={`flex items-center gap-2.5 ${isEnrichmentDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+              <input
+                type="checkbox"
+                checked={formAiEnrichment}
+                disabled={isEnrichmentDisabled}
+                onChange={(e) => setFormAiEnrichment(e.target.checked)}
+                className={CHECKBOX_CLASS}
+              />
+              <span className="text-fg font-medium flex items-center gap-2.5">
+                <Sparkles className="w-3.5 h-3.5 text-highlight-400" />
+                <span>AI Root-Cause Incident Enrichment</span>
+              </span>
+            </label>
+            <HelpTip topic="AI Root-Cause Incident Enrichment">
+              When the alert fires, its logs are redacted and sent to your AI provider, and the root cause and fix it
+              suggests are added to the notification.
+            </HelpTip>
+          </div>
 
           {isEnrichmentDisabled && (
             <div className="ml-6 p-2.5 bg-warning-950/40 border border-warning-800/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-warning-300">
-              <span>AI enrichment requires an active AI provider. Configure an AI provider in Settings to enable enrichment.</span>
+              <span>Needs an AI provider, set in Settings.</span>
               <button
                 type="button"
                 onClick={handleGoToSettings}

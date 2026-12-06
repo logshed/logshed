@@ -9,6 +9,7 @@ import {
   restoreDockerAliases,
 } from '../utils/logEntry.ts';
 import { matchesSearchQuery } from '../utils/searchQuery.ts';
+import { getByTooltip, queryByTooltip } from './tooltipQueries.ts';
 
 describe('LogRow Component and Optimization', () => {
   const baseLog: ProcessedLogEntry = {
@@ -60,7 +61,7 @@ describe('LogRow Component and Optimization', () => {
     expect(onClick).toHaveBeenCalledWith(baseLog);
 
     // Check AI button click
-    const aiBtn = screen.getByTitle('Explain with AI');
+    const aiBtn = getByTooltip(document.body, 'Explain with AI');
     fireEvent.click(aiBtn);
     expect(onDiagnoseAi).toHaveBeenCalledWith([baseLog]);
   });
@@ -89,7 +90,7 @@ describe('LogRow Component and Optimization', () => {
     expect(screen.getByText('(homelab-host)')).toBeInTheDocument();
 
     // AI button in mobile
-    const aiBtn = screen.getByTitle('Explain with AI');
+    const aiBtn = getByTooltip(document.body, 'Explain with AI');
     fireEvent.click(aiBtn);
     expect(onDiagnoseAi).toHaveBeenCalledWith([baseLog]);
   });
@@ -352,7 +353,7 @@ describe('LogRow AI controls follow the AI setting', () => {
 
   it('hides the desktop AI button and drops the actions column when AI is off', () => {
     const { container } = renderRow(false, false);
-    expect(screen.queryByTitle('Explain with AI')).toBeNull();
+    expect(queryByTooltip(document.body, 'Explain with AI')).toBeNull();
     const row = container.querySelector('.log-row')!;
     expect(row.className).toContain(LOG_GRID_COLS_WITHOUT_AI);
     expect(row.className).not.toContain(LOG_GRID_COLS_WITH_AI);
@@ -361,12 +362,12 @@ describe('LogRow AI controls follow the AI setting', () => {
 
   it('treats a missing aiEnabled prop as AI off', () => {
     renderRow(false);
-    expect(screen.queryByTitle('Explain with AI')).toBeNull();
+    expect(queryByTooltip(document.body, 'Explain with AI')).toBeNull();
   });
 
   it('shows the desktop AI button and actions column when AI is on', () => {
     const { container } = renderRow(false, true);
-    expect(screen.getByTitle('Explain with AI')).toBeInTheDocument();
+    expect(getByTooltip(document.body, 'Explain with AI')).toBeInTheDocument();
     const row = container.querySelector('.log-row')!;
     expect(row.className).toContain(LOG_GRID_COLS_WITH_AI);
     expect(row.children.length).toBe(7);
@@ -395,7 +396,7 @@ describe('LogRow AI controls follow the AI setting', () => {
     expect(option.querySelectorAll('button, a, input, [tabindex], [role="button"]')).toHaveLength(0);
     expect(screen.queryByRole('button', { hidden: false })).toBeNull();
 
-    const target = screen.getByTitle('Explain with AI');
+    const target = getByTooltip(document.body, 'Explain with AI');
     expect(target.closest('[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(target);
     expect(onDiagnoseAi).toHaveBeenCalledWith([log]);
@@ -405,13 +406,13 @@ describe('LogRow AI controls follow the AI setting', () => {
 
   it('hides the mobile card AI button when AI is off', () => {
     renderRow(true, false);
-    expect(screen.queryByTitle('Explain with AI')).toBeNull();
+    expect(queryByTooltip(document.body, 'Explain with AI')).toBeNull();
     expect(screen.queryByText('AI')).toBeNull();
   });
 
   it('shows a 32px tall mobile card AI button when AI is on', () => {
     renderRow(true, true);
-    const btn = screen.getByTitle('Explain with AI');
+    const btn = getByTooltip(document.body, 'Explain with AI');
     expect(btn.className).toContain('min-h-8');
   });
 

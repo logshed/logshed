@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Brain, Info, Lock, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertCircle, Brain, Lock, RefreshCw, RotateCcw } from 'lucide-react';
 import { MASKED_SECRET } from '../../api/settings.ts';
 import { DEFAULT_PROVIDER_MODELS, DEFAULT_SYSTEM_PROMPT, aiModelOption } from '../../utils/aiPrompt.ts';
 import { aiProviderOptions, getAiProvider, isOpenRouterUrl, providerNeedsApiKey } from '../../utils/aiProviders.ts';
@@ -8,7 +8,9 @@ import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import type { AiProviderConfig } from './useAiProviderConfig.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { CHECKBOX_CLASS, Field, LABEL_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
+import { CHECKBOX_CLASS, Field, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 
 // Base URLs of common servers that accept OpenAI-style requests. Ollama and LM Studio run on the
 // Docker host, which the LogShed container reaches as host.docker.internal.
@@ -72,7 +74,7 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
       <CardHeader
         icon={<Brain />}
         title="On-Demand AI Provider Configuration"
-        description="Fernet encryption secures API keys against exposure in database exports, disk clones, and backups."
+        help="API keys are encrypted (Fernet) in the database, so database exports, disk copies and backups do not expose them."
         actions={
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-success-950/60 border border-success-800 text-[11px] text-success-400">
             <Lock className="w-3 h-3 text-success-400" />
@@ -96,27 +98,18 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
           }}
           className={`mt-0.5 ${CHECKBOX_CLASS}`}
         />
-        <div className="flex-1">
+        <div className="flex-1 flex items-center gap-2.5">
           <label htmlFor="ai-enabled-checkbox" className="text-xs font-semibold text-fg cursor-pointer select-none">
             Enable AI Features
           </label>
-          <p className="text-[11px] text-fg-muted mt-0.5">
-            Enable log inspection, incident summaries, and alert enrichment via AI models.
-          </p>
+          <HelpTip topic="Enable AI Features">
+            Explain logs with AI, and add an AI diagnosis to alerts. While this is off, the AI settings are hidden, and
+            alert rules set to use AI still fire and notify, without the diagnosis.
+          </HelpTip>
         </div>
       </div>
 
-      {!aiEnabled ? (
-        <div className="p-3.5 bg-surface border border-line rounded-xl flex items-start gap-2.5 text-xs shadow-xs">
-          <Info className="w-4 h-4 text-accent-400 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-fg">AI Features Disabled</p>
-            <p className="text-fg-muted mt-0.5">
-              AI settings are hidden while disabled. Existing alert rules configured with AI enrichment will continue to trigger and dispatch notifications, but will not be enriched.
-            </p>
-          </div>
-        </div>
-      ) : (
+      {!aiEnabled ? null : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="AI Provider" id="ai-provider">
           {({ id, labelId }) => (
@@ -151,9 +144,14 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
 
         {getAiProvider(aiProvider)?.customBaseUrl && (
           <div className="sm:col-span-2">
-            <label htmlFor="ai-base-url" className={LABEL_CLASS}>
-              Custom Base URL (Optional)
-            </label>
+            <div className="flex items-center gap-2.5 mb-1">
+              <label htmlFor="ai-base-url" className={LABEL_TEXT_CLASS}>
+                Custom Base URL (Optional)
+              </label>
+              <HelpTip topic="Custom Base URL">
+                Any server that accepts OpenAI-style requests works. Leave empty to use http://localhost:11434/v1.
+              </HelpTip>
+            </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="sm:w-56 shrink-0">
                 <SelectDropdown
@@ -178,9 +176,6 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
                 className="min-w-0"
               />
             </div>
-            <p className="text-[11px] text-fg-muted mt-1">
-              Any server that accepts OpenAI-style requests works. Leave empty to use http://localhost:11434/v1.
-            </p>
             {isOpenRouterUrl(aiBaseUrl) && (
               <p className="text-[11px] text-accent-300 mt-1">
                 OpenRouter is now a provider of its own. Choose OpenRouter as the AI Provider to use it (enter your
@@ -234,12 +229,17 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
         {/* Model Lookup Section Header */}
         <div className="sm:col-span-2 pt-2 border-t border-line-subtle flex items-center justify-between">
           <div>
-            <h4 className="text-xs font-semibold text-fg-soft">
-              Model List
-            </h4>
-            <p className="text-[11px] text-fg-muted">
-              Type a model name, or look up the provider's models and choose one.{modelsCachedAt ? ` (Looked up: ${formatLocalTimestamp(modelsCachedAt, true, serverTimezone)})` : ''}
-            </p>
+            <div className="flex items-center gap-2.5">
+              <h4 className="text-xs font-semibold text-fg-soft">
+                Model List
+              </h4>
+              <HelpTip topic="Model List">Type a model name, or look up the provider's models and choose one.</HelpTip>
+            </div>
+            {modelsCachedAt && (
+              <p className="text-[11px] text-fg-muted">
+                Looked up {formatLocalTimestamp(modelsCachedAt, true, serverTimezone)}
+              </p>
+            )}
           </div>
           <Button
             size="sm"
@@ -255,9 +255,17 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
         {/* Model */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label id="ai-model-label" htmlFor="ai-model" className="block text-xs font-medium text-fg-soft">
-              AI Model
-            </label>
+            <div className="flex items-center gap-2.5">
+              <label id="ai-model-label" htmlFor="ai-model" className="block text-xs font-medium text-fg-soft">
+                AI Model
+              </label>
+              <HelpTip topic="AI Model">
+                Used for every analysis, alert diagnosis and follow-up question.
+                {aiProvider === 'anthropic'
+                  ? ' Claude runs at its own defaults.'
+                  : ' LogShed asks it for a low reasoning effort where the model takes one.'}
+              </HelpTip>
+            </div>
             {isCustomModel && (
               <button
                 type="button"
@@ -306,42 +314,32 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
             />
           )}
 
-          <p className="text-[11px] text-fg-muted mt-1">
-            Used for every analysis, alert diagnosis and follow-up question.
-            {aiProvider === 'anthropic'
-              ? ' Claude runs at its own defaults.'
-              : ' LogShed asks it for a low reasoning effort where the model takes one.'}
-          </p>
         </div>
 
         {/* AI System Instructions Card */}
         <div className="sm:col-span-2 pt-3 border-t border-line-subtle space-y-2">
           <div className="flex items-center justify-between">
-            <div>
+            <div className="flex items-center gap-2.5">
               <h4 className="text-xs font-semibold text-fg-soft">
                 AI System Instructions (LLM Persona)
               </h4>
-              <p className="text-[11px] text-fg-muted">
-                System instructions that establish the LLM's diagnostic persona, reasoning guidelines, and response structure.
-              </p>
-              <p className="text-[11px] text-fg-muted mt-0.5">
-                The three diagnosis cards come from the{' '}
-                <code className="font-mono text-fg-soft">## Summary</code>,{' '}
-                <code className="font-mono text-fg-soft">## Root Cause</code> and{' '}
-                <code className="font-mono text-fg-soft">## Actionable Remediation</code> headings. Without them, the
-                answer is shown as one block.
-              </p>
+              <HelpTip topic="AI System Instructions">
+                {'The instructions sent with every request: how the AI diagnoses and how it lays out its answer.\n\n' +
+                  'The three diagnosis cards come from the ## Summary, ## Root Cause and ## Actionable Remediation ' +
+                  'headings. Without them, the answer is shown as one block.'}
+              </HelpTip>
             </div>
             {isAiSystemPromptModified && (
-              <button
-                type="button"
-                onClick={() => setAiSystemPrompt(DEFAULT_SYSTEM_PROMPT)}
-                className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
-                title="Reset instructions to system default"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset to Default</span>
-              </button>
+              <Tooltip content="Reset instructions to system default">
+                <button
+                  type="button"
+                  onClick={() => setAiSystemPrompt(DEFAULT_SYSTEM_PROMPT)}
+                  className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset to Default</span>
+                </button>
+              </Tooltip>
             )}
           </div>
           <TextArea

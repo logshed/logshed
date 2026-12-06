@@ -12,6 +12,7 @@ import { ConfigSnippet } from './ConfigSnippet.tsx';
 import { StickySaveBar } from './StickySaveBar.tsx';
 import { useSavedForm } from './useSavedForm.ts';
 import { useFlash } from '../../utils/hooks.ts';
+import { HelpTip } from '../common/HelpTip.tsx';
 
 export interface McpAccessCardProps {
   settings?: Partial<SystemSettings> | null;
@@ -153,7 +154,8 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
               </Badge>
             </>
           }
-          description="Expose LogShed tools and telemetry to AI assistants such as Claude Desktop, Cursor, and Windsurf via standard MCP protocol."
+          helpTopic="Model Context Protocol"
+          help="Lets AI assistants such as Claude Desktop, Cursor and Windsurf search your logs, alerts and metrics through MCP."
           actions={
             <div className="flex items-center gap-3">
               <label htmlFor="enable-mcp" className="text-xs text-fg-soft font-medium cursor-pointer">
@@ -213,16 +215,17 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
 
             {/* Quick helper for token */}
             <div className="p-3 bg-canvas border border-line-subtle rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="text-fg-muted">
-                <span className="text-fg-soft font-medium">Authentication: </span>
-                Every network MCP client needs a Bearer token with at least{' '}
-                <code className="text-accent-400 font-mono text-[11px]">logs:read</code>. The{' '}
-                <span className="text-accent-400 font-mono text-[11px]">AI Assistant / MCP (Read Only)</span>{' '}
-                preset lets the assistant search logs, alerts, and metrics. Choose{' '}
-                <span className="text-accent-400 font-mono text-[11px]">AI Assistant / MCP + Maintenance</span>{' '}
-                (adds <code className="text-accent-400 font-mono text-[11px]">maintenance:write</code>) only if
-                the assistant should start and end maintenance windows: log text is untrusted and can try to steer
-                an assistant.
+              <div className="text-fg-muted flex items-center gap-2.5">
+                <span>
+                  <span className="text-fg-soft font-medium">Authentication: </span>
+                  an API token with <code className="text-accent-400 font-mono text-[11px]">logs:read</code>
+                </span>
+                <HelpTip topic="MCP authentication">
+                  {'Every network MCP client needs a Bearer token with at least logs:read. The "AI Assistant / MCP ' +
+                    '(Read Only)" preset lets the assistant search logs, alerts and metrics.\n\n' +
+                    'Choose "AI Assistant / MCP + Maintenance" (adds maintenance:write) only if the assistant should ' +
+                    'start and end maintenance windows: log text is untrusted and can try to steer an assistant.'}
+                </HelpTip>
               </div>
               <Button
                 onClick={onGenerateToken}
@@ -267,7 +270,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
           </div>
         ) : (
           <div className="p-4 bg-canvas border border-line-subtle rounded-lg text-xs text-fg-muted text-center">
-            MCP server is currently disabled. Tick Enable Model Context Protocol above and save to activate MCP endpoints and view client configuration instructions.
+            MCP is off. Tick Enable Model Context Protocol above and save.
           </div>
         )}
       </Card>

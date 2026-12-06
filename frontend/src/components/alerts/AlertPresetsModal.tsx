@@ -43,8 +43,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
         {/* Intro, Category Filter and Channel Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line-subtle">
           <div>
-            <p className="text-xs text-fg-soft font-medium">Pre-tuned Monitoring Rules</p>
-            <p className="text-xs text-fg-muted mt-0.5">
+            <p className="text-xs text-fg-soft font-medium">
               Ready-made rules for failing disks, backups, power, network trouble and security events.
             </p>
           </div>

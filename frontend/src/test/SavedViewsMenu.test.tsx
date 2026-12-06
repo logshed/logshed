@@ -5,6 +5,7 @@ import { SavedViewsMenu, SaveViewModal } from '../components/logs/SavedViewsMenu
 import { LogSearchBar } from '../components/logs/LogSearchBar.tsx';
 import * as savedViewsApi from '../api/savedViews.ts';
 import { SavedView } from '../types.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 describe('SavedViewsMenu Component', () => {
   const mockViews: SavedView[] = [
@@ -314,7 +315,7 @@ describe('Rename saved views and the active view', () => {
     const row = screen.getByTestId('saved-view-item-2');
     const labels = Array.from(row.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'));
     expect(labels).toEqual(['Pin view DHCP Traffic', 'Rename view DHCP Traffic', 'Delete view DHCP Traffic']);
-    expect(screen.getByLabelText('Rename view DHCP Traffic')).toHaveAttribute('title', 'Rename view');
+    expect(tooltipOf(screen.getByLabelText('Rename view DHCP Traffic'))).toBe('Rename view');
   });
 
   it('opens the rename modal without applying the view, closes the dropdown and selects the name', () => {

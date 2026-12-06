@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { FILTER_CLEAR_BUTTON, FILTER_CLEAR_ROOM, POPOVER_PANEL, filterTriggerClass } from './dropdownStyles.ts';
+import { Tooltip } from './Tooltip.tsx';
 
 export interface SelectOption {
   value: string;
@@ -317,19 +318,20 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   );
 
   const clearButton = showClear && (
-    <button
-      type="button"
-      onClick={onClear}
-      className={
-        isPanel
-          ? 'text-fg-subtle hover:text-fg rounded-sm hover:bg-raised transition cursor-pointer shrink-0 p-1.5'
-          : FILTER_CLEAR_BUTTON
-      }
-      title={clearLabel}
-      aria-label={clearLabel}
-    >
-      <X className={isPanel ? 'w-4 h-4' : 'w-3 h-3'} />
-    </button>
+    <Tooltip content={clearLabel}>
+      <button
+        type="button"
+        onClick={onClear}
+        className={
+          isPanel
+            ? 'text-fg-subtle hover:text-fg rounded-sm hover:bg-raised transition cursor-pointer shrink-0 p-1.5'
+            : FILTER_CLEAR_BUTTON
+        }
+        aria-label={clearLabel}
+      >
+        <X className={isPanel ? 'w-4 h-4' : 'w-3 h-3'} />
+      </button>
+    </Tooltip>
   );
 
   const rowFont = !isPanel || fieldClassName.split(' ').includes('font-mono') ? 'font-mono' : '';
@@ -470,41 +472,42 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   );
 
   const trigger = (
-    <button
-      ref={triggerRef}
-      id={id}
-      type="button"
-      onClick={() => (isOpen ? setIsOpen(false) : open())}
-      onKeyDown={handleTriggerKeyDown}
-      disabled={disabled}
-      aria-haspopup="listbox"
-      aria-expanded={isOpen}
-      aria-controls={isOpen ? listId : undefined}
-      aria-labelledby={`${labelledBy ?? labelId} ${valueId}`}
-      title={title}
-      className={triggerClass}
-    >
-      {isPanel ? (
-        <>
-          {/* Without a visible label to point at, the panel names itself from its label prop */}
-          {!labelledBy && <span id={labelId} className="sr-only">{label}</span>}
-          <span id={valueId} className="truncate">{selectedLabel}</span>
-          {chevron}
-        </>
-      ) : (
-        <>
-          <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
-          <span
-            id={valueId}
-            className={`font-mono text-[11px] whitespace-nowrap ${active ? 'text-accent-300 font-medium' : 'text-fg-muted'}`}
-          >
-            {selectedLabel}
-          </span>
-          {showClear && <span className={FILTER_CLEAR_ROOM} aria-hidden="true" />}
-          {chevron}
-        </>
-      )}
-    </button>
+    <Tooltip content={title}>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        onClick={() => (isOpen ? setIsOpen(false) : open())}
+        onKeyDown={handleTriggerKeyDown}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? listId : undefined}
+        aria-labelledby={`${labelledBy ?? labelId} ${valueId}`}
+        className={triggerClass}
+      >
+        {isPanel ? (
+          <>
+            {/* Without a visible label to point at, the panel names itself from its label prop */}
+            {!labelledBy && <span id={labelId} className="sr-only">{label}</span>}
+            <span id={valueId} className="truncate">{selectedLabel}</span>
+            {chevron}
+          </>
+        ) : (
+          <>
+            <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
+            <span
+              id={valueId}
+              className={`font-mono text-[11px] whitespace-nowrap ${active ? 'text-accent-300 font-medium' : 'text-fg-muted'}`}
+            >
+              {selectedLabel}
+            </span>
+            {showClear && <span className={FILTER_CLEAR_ROOM} aria-hidden="true" />}
+            {chevron}
+          </>
+        )}
+      </button>
+    </Tooltip>
   );
 
   if (isPanel) {

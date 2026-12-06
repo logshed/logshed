@@ -35,10 +35,7 @@ export const DropPresetsModal: React.FC<DropPresetsModalProps> = ({
         {/* Intro */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line-subtle">
           <div>
-            <p className="text-xs text-fg-soft font-medium">Common Noise Filter Presets</p>
-            <p className="text-xs text-fg-muted mt-0.5">
-              1-click deployment of pre-configured drop rules for high-volume logs and background chatter.
-            </p>
+            <p className="text-xs text-fg-soft font-medium">Drop rules for common high-volume chatter.</p>
           </div>
           {presets.length > 0 && (
             <PresetCategoryFilter idPrefix="drop-presets" value={category} options={options} onChange={setCategory} />

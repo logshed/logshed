@@ -5,6 +5,7 @@ import * as aliasesApi from '../api/aliases.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { HostAlias, SelfReportedHosts } from '../types.ts';
 import { makeHostAlias } from './apiFixtures.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 const ALIASES: HostAlias[] = [
   { ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null },
@@ -40,8 +41,7 @@ describe('Self-reported hosts on Settings -> Sources', () => {
     expect(within(row).getByText('172.17.0.4')).toBeInTheDocument();
     expect(within(row).getByText('hp-m404')).toBeInTheDocument();
     const badge = within(row).getByText('Self-reported +1');
-    expect(badge).toHaveAttribute(
-      'title',
+    expect(tooltipOf(badge)).toBe(
       'The name 172.17.0.4 reports for itself (no alias set). It has also sent: printer-hp'
     );
     expect(within(row).getByText('1 min ago')).toBeInTheDocument();

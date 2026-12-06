@@ -122,7 +122,7 @@ export function RulePreviewPanel<T>({ request, run, verb, note, scope, disabled 
             {result.examples.length > 0 && (
               <ul className="space-y-1" aria-label={verb === 'dropped' ? 'Newest logs it would have dropped' : 'Newest matching logs'}>
                 {result.examples.map((log) => (
-                  <li key={log.id} className="text-[11px] font-mono text-fg-soft truncate" title={log.message}>
+                  <li title={log.message} key={log.id} className="text-[11px] font-mono text-fg-soft truncate">
                     <span className="text-fg-muted">{formatStreamTimestamp(log.timestamp, log.received_at, timeZone, todayKey)}</span>{' '}
                     <span className="text-fg-muted">{log.source_alias || log.source_ip}</span>{' '}
                     {log.app_name && <span className="text-fg-muted">{log.app_name}:</span>} {log.message}

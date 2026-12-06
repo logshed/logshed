@@ -5,6 +5,7 @@ import * as settingsApi from '../api/settings.ts';
 import * as aiApi from '../api/ai.ts';
 import * as systemApi from '../api/system.ts';
 import { makeAiModelInfo, makeAiModelsResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -175,7 +176,7 @@ describe('URL Routing and History API Synchronization', () => {
       expect(screen.getByText('System Configuration')).toBeInTheDocument();
 
       // Click Brand logo to return to console stream
-      const brandLogo = screen.getByTitle('Go to Console View');
+      const brandLogo = getByTooltip(document.body, 'Go to Console View');
       await act(async () => {
         fireEvent.click(brandLogo);
       });

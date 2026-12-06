@@ -15,6 +15,7 @@ import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
 import { Modal } from '../common/Modal.tsx';
 import { FeedbackBanner, type Feedback } from './FeedbackBanner.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 
 /** The shortest password that may protect exported secrets (the server checks it too). */
 export const CONFIG_PASSWORD_MIN_LENGTH = 8;
@@ -204,14 +205,15 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
       <CardHeader
         icon={<FileJson />}
         title="Configuration Export & Import"
-        description="Copy every saved setting and every list (sources, notification targets, alert and drop rules, saved views, maintenance schedules) to one file, or bring one in from another LogShed server. Logs and history are never included."
+        help="Copy every saved setting and every list (sources, notification targets, alert and drop rules, saved views, maintenance schedules) to one file, or bring one in from another LogShed server. Logs and history are never included."
       />
 
       <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       <form onSubmit={handleExport} className="space-y-3">
         <Checkbox
-          label="Include secrets (AI keys, notification URLs, Docker TLS keys) and API tokens, encrypted with a password"
+          label="Include secrets and API tokens"
+          help="AI keys, notification URLs, Docker TLS keys and API tokens, encrypted in the file with a password you choose."
           checked={includeSecrets}
           onChange={(e) => setIncludeSecrets(e.target.checked)}
         />
@@ -224,7 +226,7 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
               autoComplete="current-password"
               value={adminPassword}
               onChange={(e) => setAdminPassword(e.target.value)}
-              hint="Your sign-in password, to allow reading the secrets."
+              help="Your sign-in password, to allow reading the secrets."
               mono
             />
             <TextField
@@ -337,11 +339,15 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
                 <p className="text-xs text-fg-muted">Reading the file...</p>
               ) : (
                 <>
-                  <p className="text-xs text-fg-soft">
-                    {preview.logshed_version ? `Exported from LogShed ${preview.logshed_version}` : 'Exported from LogShed'}
-                    {preview.exported_at ? ` on ${formatLocalTimestamp(preview.exported_at, false, serverTimezone)}` : ''}.
-                    {' '}Ticked sections are imported: an item with the same name as one here replaces it, new items are added, and
-                    nothing here is removed. Sections that would change nothing cannot be ticked.
+                  <p className="text-xs text-fg-soft flex items-center gap-2.5">
+                    <span>
+                      {preview.logshed_version ? `Exported from LogShed ${preview.logshed_version}` : 'Exported from LogShed'}
+                      {preview.exported_at ? ` on ${formatLocalTimestamp(preview.exported_at, false, serverTimezone)}` : ''}.
+                    </span>
+                    <HelpTip topic="importing">
+                      Ticked sections are imported: an item with the same name as one here replaces it, new items are
+                      added, and nothing here is removed. Sections that would change nothing cannot be ticked.
+                    </HelpTip>
                   </p>
                   {preview.has_secrets && !preview.secrets_read && (
                     <p className="text-xs text-warning-300">Read without its secrets: AI keys, notification URLs, Docker TLS keys and API tokens are not imported.</p>
@@ -368,7 +374,7 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
                                 {s.items.map((item, idx) => (
                                   <li key={idx} className="flex items-center gap-2 min-w-0">
                                     <Badge tone={ACTION_TONE[item.action]}>{ACTION_TEXT[item.action]}</Badge>
-                                    <span className="font-mono text-fg-soft truncate" title={item.label}>{item.label}</span>
+                                    <span title={item.label} className="font-mono text-fg-soft truncate">{item.label}</span>
                                   </li>
                                 ))}
                               </ul>

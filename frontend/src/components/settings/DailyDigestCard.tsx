@@ -99,7 +99,7 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
       <CardHeader
         icon={<Calendar />}
         title="Daily Digest"
-        description="Automated 24-hour analytical summary covering log volume, top error sources, top logging services, and database storage delta."
+        help="A daily summary of the last 24 hours: log volume, the top error sources, the busiest senders and the change in database size."
         actions={
           <Button
             size="sm"
@@ -130,7 +130,7 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
               <span className="font-medium">Enable 24-hour daily digest rollup</span>
               {!hasActiveChannel && (
                 <p className="text-[11px] text-fg-muted mt-0.5">
-                  No active notification targets configured. Digests will still be recorded and viewable in History.
+                  No active notification target: digests are kept in History only.
                 </p>
               )}
             </div>

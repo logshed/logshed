@@ -5,6 +5,7 @@ import * as systemApi from '../api/system.ts';
 import * as settingsApi from '../api/settings.ts';
 import { TopSources } from '../types.ts';
 import { makeSystemSettings } from './apiFixtures.ts';
+import { helpText } from './tooltipQueries.ts';
 
 const FIGURES: TopSources = {
   as_of: '2026-11-15T12:05:00+00:00',
@@ -38,9 +39,10 @@ describe('Top sources card', () => {
     expect(within(truenas).getByText('75%')).toBeInTheDocument();
     expect(within(pve).getByText('0.8%')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Apps' })).getByText('45%')).toBeInTheDocument();
-    expect(
-      screen.getByText(/20,000 logs since 2026-11-14 13:00, by each log's own time\. Updated every 5 minutes, last at 2026-11-15 12:05\./)
-    ).toBeInTheDocument();
+    expect(screen.getByText('20,000 logs since 2026-11-14 13:00')).toBeInTheDocument();
+    expect(helpText('Top Sources (Last 24h)')).toBe(
+      "The hosts and apps that sent the most logs, counted by each log's own time. Updated every 5 minutes, last at 2026-11-15 12:05."
+    );
   });
 
   it('Filter in Console opens the Console on that host from the start of the card window', async () => {

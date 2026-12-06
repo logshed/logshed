@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog.tsx';
 import { CopyButton } from '../components/common/CopyButton.tsx';
 import { UnsavedChangesModal } from '../components/common/UnsavedChangesModal.tsx';
 import * as clipboardModule from '../utils/clipboard.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 describe('ConfirmDialog', () => {
   it('shows the question and calls cancel or confirm', () => {
@@ -117,7 +118,7 @@ describe('CopyButton', () => {
     const copySpy = vi.spyOn(clipboardModule, 'copyToClipboard').mockResolvedValue(true);
     render(<CopyButton text="hello" label="Copy Message" title="Copy message payload" />);
 
-    const button = screen.getByTitle('Copy message payload');
+    const button = getByTooltip(document.body, 'Copy message payload');
     expect(button).toHaveTextContent('Copy Message');
     await act(async () => {
       fireEvent.click(button);

@@ -6,6 +6,7 @@ import { DropRule } from '../types.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { chooseOption } from './selectDropdownHelpers.ts';
 import { makeDropPreset, makeDropRule } from './apiFixtures.ts';
+import { tooltipOf } from './tooltipQueries.ts';
 
 /** Add a typed pattern to the drop rule dialog's host or app dropdown, as a user does. */
 function addPattern(field: RegExp, searchPlaceholder: string, value: string) {
@@ -16,8 +17,8 @@ function addPattern(field: RegExp, searchPlaceholder: string, value: string) {
   fireEvent.click(screen.getByTestId('dropdown-backdrop'));
 }
 
-const addHost = (value: string) => addPattern(/Hosts or IPs/, 'Search or add host...', value);
-const addApp = (value: string) => addPattern(/Apps or Containers/, 'Search or add app...', value);
+const addHost = (value: string) => addPattern(/^Hosts or IPs/, 'Search or add host...', value);
+const addApp = (value: string) => addPattern(/^Apps or Containers/, 'Search or add app...', value);
 
 describe('DropRulesTab Component', () => {
   const mockRules: DropRule[] = [
@@ -56,7 +57,7 @@ describe('DropRulesTab Component', () => {
     render(<DropRulesTab />);
 
     await waitFor(() => {
-      expect(screen.getByText('Ingestion Drop Rules')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Drop Rules' })).toBeInTheDocument();
       expect(screen.getByText('Drop DHCPACK')).toBeInTheDocument();
       expect(screen.getByText('Drop Probe Requests')).toBeInTheDocument();
       expect(screen.getByText('192.168.1.*')).toBeInTheDocument();
@@ -421,7 +422,7 @@ describe('DropRulesTab Component', () => {
     fireEvent.change(nameInput, { target: { value: 'Drop Sshd Low Severity' } });
 
     // Select severity threshold: Info (6) and less severe
-    const sevSelect = screen.getByLabelText(/Severity Range/i);
+    const sevSelect = screen.getByLabelText(/^Severity Range/i);
     expect(sevSelect).toBeInTheDocument();
     chooseOption(sevSelect, 'Info (6) and less severe');
 
@@ -519,7 +520,7 @@ describe('DropRulesTab Component', () => {
 
     // Modal items visible
     expect(screen.getByText('Drop Presets Library')).toBeInTheDocument();
-    expect(screen.getByText('Common Noise Filter Presets')).toBeInTheDocument();
+    expect(screen.getByText('Drop rules for common high-volume chatter.')).toBeInTheDocument();
     expect(screen.getByText('Docker Healthcheck Noise')).toBeInTheDocument();
     expect(screen.getByText('Custom Noise Filter')).toBeInTheDocument();
     expect(screen.getByText('Custom')).toBeInTheDocument();
@@ -611,7 +612,7 @@ describe('DropRulesTab Component', () => {
     render(<DropRulesTab />);
 
     await waitFor(() => {
-      expect(screen.getByText('Ingestion Drop Rules')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Drop Rules' })).toBeInTheDocument();
       expect(screen.getByText('Drop DHCPACK')).toBeInTheDocument();
       expect(screen.getByText('Drop Probe Requests')).toBeInTheDocument();
     });
@@ -723,7 +724,7 @@ describe('DropRulesTab pattern display', () => {
     await waitFor(() => expect(screen.getByText('Has pattern')).toBeInTheDocument());
 
     const pattern = screen.getByText('DHCPACK from 10.0.0.5');
-    expect(pattern).toHaveAttribute('title', 'DHCPACK from 10.0.0.5');
+    expect(tooltipOf(pattern)).toBe('DHCPACK from 10.0.0.5');
     expect(pattern.className).toContain('font-mono');
     expect(screen.getAllByText('Pattern:')).toHaveLength(3);
     expect(screen.queryByText('*')).toBeNull();

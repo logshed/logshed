@@ -60,28 +60,33 @@ import { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath } from './alert
 import { Badge } from '../common/Badge.tsx';
 import { IconButton } from '../common/Button.tsx';
 import { Tabs } from '../common/Tabs.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 export { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath, parseIncidentIdFromUrl } from './alertRoutes.ts';
 
 const SplitCountBadge: React.FC<{ active: number; total: number; title?: string }> = ({ active, total, title }) => (
-  <span
-    title={title}
-    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-surface/90 border border-line leading-none select-none shrink-0"
-  >
-    <span className={active > 0 ? 'text-success-400 font-semibold' : 'text-fg-muted'}>
-      {active}
+  // Inside a tab button: a tap there switches the tab, so it opens no tooltip
+  <Tooltip content={title} tapToOpen={false}>
+    <span
+      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-surface/90 border border-line leading-none select-none shrink-0"
+    >
+      <span className={active > 0 ? 'text-success-400 font-semibold' : 'text-fg-muted'}>
+        {active}
+      </span>
+      <span className="text-fg-faint">/</span>
+      <span className="text-fg-muted">{total}</span>
     </span>
-    <span className="text-fg-faint">/</span>
-    <span className="text-fg-muted">{total}</span>
-  </span>
+  </Tooltip>
 );
 
 const SimpleCountBadge: React.FC<{ count: number; title?: string }> = ({ count, title }) => (
-  <span
-    title={title}
-    className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-surface/90 border border-line leading-none text-fg-muted select-none shrink-0"
-  >
-    {count}
-  </span>
+  // Inside a tab button: a tap there switches the tab, so it opens no tooltip
+  <Tooltip content={title} tapToOpen={false}>
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-surface/90 border border-line leading-none text-fg-muted select-none shrink-0"
+    >
+      {count}
+    </span>
+  </Tooltip>
 );
 
 export interface AlertsPanelProps {
@@ -399,9 +404,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           <ShieldAlert className="w-5 h-5 text-accent-500" />
           <span>Rules & History</span>
         </h2>
-        <p className="text-xs text-fg-muted mt-0.5">
-          Configure real-time threshold and pattern alert rules, manage ingestion drop rules, deploy 1-click quick rules, and review past incidents and analyses.
-        </p>
       </div>
 
       {/* Global Toast Feedback */}
@@ -502,7 +504,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         />
       )}
 
-      {/* TAB 2: Ingestion Drop Rules */}
+      {/* TAB 2: Drop Rules */}
       {activeSubTab === 'drop-rules' && <DropRulesTab onRulesChange={setDropRules} />}
 
       {/* TAB 3: History */}

@@ -140,7 +140,7 @@ describe('AdvancedSettingsCard Component', () => {
       />
     );
 
-    const trustCheckbox = screen.getByLabelText(/Trust Docker Bridge Networks/i);
+    const trustCheckbox = screen.getByLabelText(/^Trust Docker Bridge Networks/i);
     fireEvent.click(trustCheckbox);
 
     const saveButton = screen.getByRole('button', { name: /Save Changes/i });

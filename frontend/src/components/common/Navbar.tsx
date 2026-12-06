@@ -10,6 +10,7 @@ import { PullTouchHandlers } from '../../utils/usePullToRefresh.ts';
 import { formatMaintenanceTime } from '../../utils/formatters.ts';
 import { runningTargets } from '../../utils/maintenanceSchedule.ts';
 import { announceNearLimit, type NearLimitReason } from '../../utils/nearLimit.ts';
+import { Tooltip } from './Tooltip.tsx';
 
 export const formatInitiator = (initiatedBy: string): string => {
   if (!initiatedBy) return '';
@@ -190,70 +191,83 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         {/* Brand & Status Indicator */}
         <div className="flex items-center gap-x-4">
-          <div
-            onClick={handleLogoClick}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleLogoClick();
-              }
-            }}
-            role="button"
-            tabIndex={0}
-            className="flex items-center gap-2.5 cursor-pointer hover:opacity-80 transition-opacity focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500 rounded-sm"
-            title="Go to Console View"
-          >
-            <LogShedLogo className="w-6 h-6 text-accent-600" />
-            {/* The logshed.dev wordmark; 1px lower than centre looks centred next to the icon */}
-            <span className="relative top-px font-bold tracking-[-0.02em] text-[1.05rem] leading-6 text-fg-strong">LogShed</span>
-          </div>
+          <Tooltip content="Go to Console View">
+            <div
+              onClick={handleLogoClick}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleLogoClick();
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              className="flex items-center gap-2.5 cursor-pointer hover:opacity-80 transition-opacity focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500 rounded-sm"
+            >
+              <LogShedLogo className="w-6 h-6 text-accent-600" />
+              {/* The logshed.dev wordmark; 1px lower than centre looks centred next to the icon */}
+              <span className="relative top-px font-bold tracking-[-0.02em] text-[1.05rem] leading-6 text-fg-strong">LogShed</span>
+            </div>
+          </Tooltip>
 
           {/* Ingestion & Queue Health */}
           {health && (
             <div className="flex items-center gap-x-2.5 sm:gap-x-3 text-xs font-mono text-fg-muted border-l border-line pl-2.5 sm:pl-4">
               {health.status !== 'ok' ? (
-                <span
-                  role="img"
-                  aria-label="Health degraded"
-                  title="Health check degraded or unreachable"
-                  data-testid="health-degraded"
-                  className="inline-block w-2 h-2 rounded-full bg-warning-400"
-                />
+                <Tooltip content="Health check degraded or unreachable">
+                  <span
+                    role="img"
+                    aria-label="Health degraded"
+                    data-testid="health-degraded"
+                    tabIndex={0}
+                    className="inline-block w-2 h-2 rounded-full bg-warning-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                  />
+                </Tooltip>
               ) : nearLimit && (
-                <span
-                  role="img"
-                  aria-label="Near processing limit"
-                  title={getNearLimitTooltip(nearLimit)}
-                  data-testid="health-near-limit"
-                  className="inline-block w-2 h-2 rounded-full bg-warning-400"
-                />
+                <Tooltip content={getNearLimitTooltip(nearLimit)}>
+                  <span
+                    role="img"
+                    aria-label="Near processing limit"
+                    data-testid="health-near-limit"
+                    tabIndex={0}
+                    className="inline-block w-2 h-2 rounded-full bg-warning-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                  />
+                </Tooltip>
               )}
-              <span title={getRateTooltip(health)} className="text-[11px] sm:text-xs whitespace-nowrap">
-                <span className="hidden sm:inline">Rate:{' '}</span>
-                <span className="text-fg">
-                  {(health.ingest_rate ?? 0).toFixed(1)} logs/s
+              <Tooltip content={getRateTooltip(health)}>
+                <span tabIndex={0} className="text-[11px] sm:text-xs whitespace-nowrap rounded-xs focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500">
+                  <span className="hidden sm:inline">Rate:{' '}</span>
+                  <span className="text-fg">
+                    {(health.ingest_rate ?? 0).toFixed(1)} logs/s
+                  </span>
                 </span>
-              </span>
-              <span title="Queue Depth" className="hidden sm:inline">
-                Queue: <span className="text-fg">{health.queue_depth ?? 0}</span>
-              </span>
+              </Tooltip>
+              <Tooltip content="Queue Depth">
+                <span className="hidden sm:inline">
+                  Queue: <span className="text-fg">{health.queue_depth ?? 0}</span>
+                </span>
+              </Tooltip>
               {(health.dropped_logs ?? 0) > 0 && (
-                <span
-                  title="Logs LogShed could not queue because its ingestion queue was full, since it started (resets on restart). Drop rules are counted separately."
-                  className="text-[11px] sm:text-xs whitespace-nowrap"
-                  data-testid="queue-lost"
-                >
-                  Lost: <span className="text-warning-400 font-bold">{health.dropped_logs}</span>
-                </span>
+                <Tooltip content="Logs LogShed could not queue because its ingestion queue was full, since it started (resets on restart). Drop rules are counted separately.">
+                  <span
+                    className="text-[11px] sm:text-xs whitespace-nowrap rounded-xs focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                    data-testid="queue-lost"
+                    tabIndex={0}
+                  >
+                    Lost: <span className="text-warning-400 font-bold">{health.dropped_logs}</span>
+                  </span>
+                </Tooltip>
               )}
               {typeof health.udp_receive_errors === 'number' && health.udp_receive_errors > 0 && (
-                <span
-                  title="Syslog UDP messages the operating system discarded because LogShed's receive buffer was full, since LogShed started (resets on restart). Not included in Lost. TCP syslog avoids this."
-                  className="text-[11px] sm:text-xs whitespace-nowrap"
-                  data-testid="udp-lost"
-                >
-                  UDP lost: <span className="text-warning-400 font-bold">{health.udp_receive_errors}</span>
-                </span>
+                <Tooltip content="Syslog UDP messages the operating system discarded because LogShed's receive buffer was full, since LogShed started (resets on restart). Not included in Lost. TCP syslog avoids this.">
+                  <span
+                    className="text-[11px] sm:text-xs whitespace-nowrap rounded-xs focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                    data-testid="udp-lost"
+                    tabIndex={0}
+                  >
+                    UDP lost: <span className="text-warning-400 font-bold">{health.udp_receive_errors}</span>
+                  </span>
+                </Tooltip>
               )}
             </div>
           )}
@@ -319,27 +333,30 @@ export const Navbar: React.FC<NavbarProps> = ({
             // on one line beside the wordmark and the Rate figure; the full text stays in its name and
             // tooltip. An invisible layer 10 px above and below makes the tap target 44 px tall on a phone
             // without making the badge or the header taller.
-            <a
-              href={`https://github.com/logshed/logshed/releases/tag/v${versionInfo.latest_version}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="relative flex items-center gap-x-1 px-2 py-0.5 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2.5 max-sm:after:content-[''] text-xs font-medium whitespace-nowrap text-warning-400 bg-warning-950/40 hover:bg-warning-900/50 border border-warning-800/60 rounded-sm transition cursor-pointer"
-              title={`App update available: v${versionInfo.latest_version}`}
-              aria-label={`App update available: v${versionInfo.latest_version}`}
-            >
-              <ArrowUpCircle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
-              <span className="sm:hidden max-[359px]:hidden font-mono">v{versionInfo.latest_version}</span>
-              <span className="hidden sm:inline">App update available</span>
-            </a>
+            <Tooltip content={`App update available: v${versionInfo.latest_version}`}>
+              <a
+                href={`https://github.com/logshed/logshed/releases/tag/v${versionInfo.latest_version}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative flex items-center gap-x-1 px-2 py-0.5 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2.5 max-sm:after:content-[''] text-xs font-medium whitespace-nowrap text-warning-400 bg-warning-950/40 hover:bg-warning-900/50 border border-warning-800/60 rounded-sm transition cursor-pointer"
+                aria-label={`App update available: v${versionInfo.latest_version}`}
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
+                <span className="sm:hidden max-[359px]:hidden font-mono">v{versionInfo.latest_version}</span>
+                <span className="hidden sm:inline">App update available</span>
+              </a>
+            </Tooltip>
           )}
-          <button
-            onClick={logout}
-            title="Log out of every browser"
-            className="flex items-center gap-x-1 px-2.5 py-1 text-xs font-medium text-fg-muted hover:text-danger-300 hover:bg-danger-950/30 rounded-sm border border-transparent hover:border-danger-900 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Logout</span>
-          </button>
+          <Tooltip content="Log out of every browser">
+            <button
+              onClick={logout}
+              aria-label="Logout"
+              className="flex items-center gap-x-1 px-2.5 py-1 text-xs font-medium text-fg-muted hover:text-danger-300 hover:bg-danger-950/30 rounded-sm border border-transparent hover:border-danger-900 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          </Tooltip>
         </div>
       </header>
 

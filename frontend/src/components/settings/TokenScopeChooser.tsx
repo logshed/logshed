@@ -10,6 +10,7 @@ import {
   scopeGrants,
   toggleScope,
 } from './tokenScopes.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 export interface TokenScopeChooserProps {
   /** Radio group name and id prefix, unique per modal. */
@@ -86,16 +87,17 @@ export const TokenScopeChooser: React.FC<TokenScopeChooserProps> = ({
         <span id={`${idPrefix}-scope-heading`} className="text-xs font-medium text-fg-soft">
           Scopes
         </span>
-        <a
-          href="https://github.com/logshed/logshed/blob/main/docs/API_SCOPES.md"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
-          title="Open the API Token Scopes Guide"
-        >
-          <span>Scope Guide &amp; Permissions</span>
-          <ExternalLink className="w-2.5 h-2.5" />
-        </a>
+        <Tooltip content="Open the API Token Scopes Guide">
+          <a
+            href="https://github.com/logshed/logshed/blob/main/docs/API_SCOPES.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
+          >
+            <span>Scope Guide &amp; Permissions</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        </Tooltip>
       </div>
       <div role="radiogroup" aria-labelledby={`${idPrefix}-scope-heading`} className="space-y-2">
         {choices.map((choice) => (

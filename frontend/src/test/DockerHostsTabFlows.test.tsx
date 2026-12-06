@@ -6,6 +6,7 @@ import { DeletedDockerHostNotice } from '../components/settings/DeletedDockerHos
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import type { DockerEndpoint } from '../types.ts';
 import { makeDockerEndpoint, makeDockerEndpointTestResult } from './apiFixtures.ts';
+import { findByTooltip, getByTooltip, queryByTooltip } from './tooltipQueries.ts';
 
 let isMobile = false;
 vi.mock('../utils/hooks.ts', async (importOriginal) => {
@@ -74,10 +75,10 @@ describe('DockerHostsTab on a phone', () => {
     expect(within(cardOf('NAS')).getByText('TLS')).toBeInTheDocument();
     expect(within(cardOf('NAS')).getByText('tcp://192.168.1.20:2376')).toBeInTheDocument();
     expect(within(cardOf('NAS')).getByText('nas')).toBeInTheDocument();
-    expect(within(cardOf('NAS')).getByTitle('certificate verify failed')).toHaveTextContent('Error');
+    expect(getByTooltip(cardOf('NAS'), 'certificate verify failed')).toHaveTextContent('Error');
     expect(within(cardOf('Pi')).getByText('Reconnecting')).toBeInTheDocument();
     expect(within(cardOf('Old Box')).getByText('Disabled')).toBeInTheDocument();
-    expect(within(cardOf('Primary Docker')).queryByTitle('Delete Host')).toBeNull();
+    expect(queryByTooltip(cardOf('Primary Docker'), 'Delete Host')).toBeNull();
   });
 
   it('enables, disables, edits and deletes from the card', async () => {
@@ -90,12 +91,12 @@ describe('DockerHostsTab on a phone', () => {
     fireEvent.click(within(cardOf('Pi')).getByRole('button', { name: /Disable/ }));
     await waitFor(() => expect(api.update).toHaveBeenCalledWith(3, { enabled: false }));
 
-    fireEvent.click(within(cardOf('Pi')).getByTitle('Edit Host'));
+    fireEvent.click(getByTooltip(cardOf('Pi'), 'Edit Host'));
     expect(screen.getByRole('heading', { name: 'Edit Docker Host' })).toBeInTheDocument();
     expect((screen.getByLabelText(/Host Name/i) as HTMLInputElement).value).toBe('Pi');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.click(within(cardOf('Pi')).getByTitle('Delete Host'));
+    fireEvent.click(getByTooltip(cardOf('Pi'), 'Delete Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Host' }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith(3));
   });
@@ -135,7 +136,7 @@ describe('DockerHostsTab desktop rows', () => {
     expect(await within(piRow).findByText('8 ms')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Test connection to NAS' }));
     const nasRow = screen.getByText('NAS').closest('tr') as HTMLElement;
-    expect(await within(nasRow).findByTitle('refused')).toHaveTextContent('Failed');
+    expect(await findByTooltip(nasRow, 'refused')).toHaveTextContent('Failed');
   });
 });
 
@@ -160,7 +161,7 @@ describe('DockerHostsTab errors', () => {
     api.remove.mockRejectedValue(new Error('Host is in use'));
     render(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
-    fireEvent.click((screen.getByText('Pi').closest('tr') as HTMLElement).querySelector('button[title="Delete Host"]')!);
+    fireEvent.click(getByTooltip(screen.getByText('Pi').closest('tr') as HTMLElement, 'Delete Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Host' }));
     expect(await screen.findByText('Host is in use')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Host' })).toBeNull();
@@ -178,7 +179,7 @@ describe('DockerHostsTab errors', () => {
     expect(within(dialog as HTMLElement).getByRole('button', { name: /Test Connection/ })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Host Name/i), { target: { value: 'Unraid' } });
-    fireEvent.change(screen.getByLabelText(/Docker Endpoint URL/i), { target: { value: 'tcp://unraid.lan:2375' } });
+    fireEvent.change(screen.getByLabelText(/^Docker Endpoint URL/i), { target: { value: 'tcp://unraid.lan:2375' } });
     fireEvent.click(within(dialog as HTMLElement).getByRole('button', { name: /Test Connection/ }));
     expect(await screen.findByText('Name or service not known')).toBeInTheDocument();
 
@@ -204,18 +205,18 @@ describe('DockerHostsTab saving a stored client key', () => {
     render(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 
-    fireEvent.click((screen.getByText('NAS').closest('tr') as HTMLElement).querySelector('button[title="Edit Host"]')!);
+    fireEvent.click(getByTooltip(screen.getByText('NAS').closest('tr') as HTMLElement, 'Edit Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove stored key' }));
     expect(screen.getByRole('button', { name: 'Key marked for removal (Undo)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Update Host' }));
     await waitFor(() => expect(api.update).toHaveBeenCalledWith(2, expect.objectContaining({ client_key: '' })));
 
-    fireEvent.click((screen.getByText('NAS').closest('tr') as HTMLElement).querySelector('button[title="Edit Host"]')!);
+    fireEvent.click(getByTooltip(screen.getByText('NAS').closest('tr') as HTMLElement, 'Edit Host'));
     fireEvent.change(screen.getByLabelText('Client Private Key'), { target: { value: '  NEW KEY PEM  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Host' }));
     await waitFor(() => expect(api.update).toHaveBeenLastCalledWith(2, expect.objectContaining({ client_key: 'NEW KEY PEM' })));
 
-    fireEvent.click((screen.getByText('NAS').closest('tr') as HTMLElement).querySelector('button[title="Edit Host"]')!);
+    fireEvent.click(getByTooltip(screen.getByText('NAS').closest('tr') as HTMLElement, 'Edit Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Update Host' }));
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(3));
     expect(api.update.mock.calls[2][1]).not.toHaveProperty('client_key');

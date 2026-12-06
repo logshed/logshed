@@ -25,6 +25,8 @@ import { buttonClass } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
 import { isFailedAiSummary } from '../IncidentStatusBadge.tsx';
 import { SilenceEventBadge, silenceCountLabel } from '../SilenceEventBadge.tsx';
+import { Tooltip } from '../../common/Tooltip.tsx';
+import { HelpTip } from '../../common/HelpTip.tsx';
 
 function groupedBucketLabel(item: AlertHistoryItem): string | null {
   if (item.trigger_host && item.trigger_app) return `${item.trigger_host} / ${item.trigger_app}`;
@@ -64,14 +66,12 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
   return (
     <Card padding="flush">
       <div className="px-5 py-4 border-b border-line flex items-center justify-between">
-        <div>
+        <div className="flex items-center gap-2">
           <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
             <History className="w-4 h-4 text-accent-500" />
             <span>History</span>
           </h3>
-          <p className="text-xs text-fg-muted mt-0.5">
-            Previous alerts, maintenance windows and on-demand analyses
-          </p>
+          <HelpTip topic="History">Past alerts, maintenance windows and AI analyses run on demand.</HelpTip>
         </div>
         {historyItems.length > 0 && (
           <button
@@ -90,7 +90,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
           <CheckCircle2 className="w-8 h-8 text-success-400 mx-auto" />
           <p className="text-xs text-fg-soft font-medium">No history recorded yet.</p>
           <p className="text-xs text-fg-muted">
-            When alert rules trigger or AI analyses run, records will appear here.
+            Alerts and AI analyses appear here.
           </p>
         </div>
       ) : isMobile ? (
@@ -149,12 +149,13 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                           AI Alert
                         </span>
                         {isAiFailed && (
-                          <span
-                            className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
-                            title="AI analysis failed"
-                            role="img"
-                            aria-label="AI analysis failed"
-                          />
+                          <Tooltip content="AI analysis failed">
+                            <span
+                              className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
+                              role="img"
+                              aria-label="AI analysis failed"
+                            />
+                          </Tooltip>
                         )}
                       </span>
                     ) : (
@@ -173,9 +174,8 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                 </div>
 
                 {/* Line 2: Clean Summary */}
-                <div
+                <div title={summaryText}
                   className="text-fg-soft text-xs line-clamp-2 leading-relaxed font-sans"
-                  title={summaryText}
                 >
                   {summaryText || '-'}
                 </div>
@@ -204,15 +204,16 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                     >
                       View
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteHistoryItem(item)}
-                      className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm transition cursor-pointer"
-                      title="Delete history record"
-                      aria-label={`Delete record ${item.id}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <Tooltip content="Delete history record">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteHistoryItem(item)}
+                        className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm transition cursor-pointer"
+                        aria-label={`Delete record ${item.id}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
               </div>
@@ -284,12 +285,13 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                         AI Alert
                       </span>
                       {isAiFailed && (
-                        <span
-                          className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
-                          title="AI analysis failed"
-                          role="img"
-                          aria-label="AI analysis failed"
-                        />
+                        <Tooltip content="AI analysis failed">
+                          <span
+                            className="inline-block w-2 h-2 rounded-full bg-danger-500 shrink-0"
+                            role="img"
+                            aria-label="AI analysis failed"
+                          />
+                        </Tooltip>
                       )}
                     </span>
                   ) : (
@@ -299,33 +301,34 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="truncate pr-2 font-sans font-medium text-fg" title={displayTarget}>
+                <div title={displayTarget} className="truncate pr-2 font-sans font-medium text-fg">
                   {displayTarget}
                 </div>
-                <div
+                <div title={summaryText}
                   className="text-fg-soft truncate pr-2 group-hover:text-fg-max font-sans text-xs"
-                  title={summaryText}
                 >
                   {summaryText || '-'}
                 </div>
                 <div className="flex items-center justify-end gap-1.5 font-sans" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectHistoryItem(item)}
-                    className={buttonClass('soft', 'sm')}
-                    title="View details"
-                  >
-                    View
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteHistoryItem(item)}
-                    className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm border border-transparent hover:border-danger-900/50 transition cursor-pointer"
-                    title="Delete history record"
-                    aria-label={`Delete record ${item.id}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <Tooltip content="View details">
+                    <button
+                      type="button"
+                      onClick={() => onSelectHistoryItem(item)}
+                      className={buttonClass('soft', 'sm')}
+                    >
+                      View
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Delete history record">
+                    <button
+                      type="button"
+                      onClick={() => onDeleteHistoryItem(item)}
+                      className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm border border-transparent hover:border-danger-900/50 transition cursor-pointer"
+                      aria-label={`Delete record ${item.id}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             );
@@ -340,29 +343,31 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             Showing {startItem} to {endItem} of {historyTotal} records
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={offset <= 0}
-              onClick={() => onPageChange(Math.max(0, offset - limit))}
-              className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              title="Previous page"
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+            <Tooltip content="Previous page">
+              <button
+                type="button"
+                disabled={offset <= 0}
+                onClick={() => onPageChange(Math.max(0, offset - limit))}
+                className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </Tooltip>
             <span>
               Page {currentPage} of {totalPages}
             </span>
-            <button
-              type="button"
-              disabled={offset + limit >= historyTotal}
-              onClick={() => onPageChange(offset + limit)}
-              className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              title="Next page"
-              aria-label="Next page"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            <Tooltip content="Next page">
+              <button
+                type="button"
+                disabled={offset + limit >= historyTotal}
+                onClick={() => onPageChange(offset + limit)}
+                className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Next page"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </Tooltip>
           </div>
         </div>
       )}

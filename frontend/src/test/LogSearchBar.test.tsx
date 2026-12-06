@@ -6,6 +6,7 @@ import { LogFilterParams } from '../types.ts';
 import * as savedViewsApi from '../api/savedViews.ts';
 import { chooseOption, panelSelect, shownValue, toolbarSelect } from './selectDropdownHelpers.ts';
 import { spacedName } from './accessibleNames.ts';
+import { getByTooltip, queryByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 /**
  * Renders, then lets the saved views request the search bar starts on mount settle inside act, so
@@ -47,7 +48,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
       />
     );
 
-    expect(screen.queryByTitle('Reset all active filters')).toBeNull();
+    expect(queryByTooltip(document.body, 'Reset all active filters')).toBeNull();
   });
 
   it('shows the prominent Reset button with active count when query is present', async () => {
@@ -63,7 +64,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
       />
     );
 
-    const resetBtn = screen.getByTitle('Reset all active filters');
+    const resetBtn = getByTooltip(document.body, 'Reset all active filters');
     expect(resetBtn).toBeInTheDocument();
     expect(resetBtn).toHaveTextContent('Reset');
     expect(resetBtn).toHaveTextContent('1'); // Badge count = 1
@@ -87,7 +88,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
       />
     );
 
-    const resetBtn = screen.getByTitle('Reset all active filters');
+    const resetBtn = getByTooltip(document.body, 'Reset all active filters');
     expect(resetBtn).toBeInTheDocument();
     // query(1) + severity_max(1) + sources(2) + apps(3) = 7
     expect(resetBtn).toHaveTextContent('7');
@@ -107,7 +108,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
       />
     );
 
-    const resetBtn = screen.getByTitle('Reset all active filters');
+    const resetBtn = getByTooltip(document.body, 'Reset all active filters');
     fireEvent.click(resetBtn);
 
     expect(handleReset).toHaveBeenCalledTimes(1);
@@ -212,7 +213,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
     );
 
     expect(screen.getByText('42 logs')).toBeInTheDocument();
-    expect(screen.getByTestId('search-bar-total-count')).toHaveAttribute('title', '42 logs matched');
+    expect(tooltipOf(screen.getByTestId('search-bar-total-count'))).toBe('42 logs matched');
   });
 
   it('says one log, not one logs, in the count and its hover text', async () => {
@@ -228,7 +229,7 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
     );
 
     expect(screen.getByTestId('search-bar-total-count')).toHaveTextContent('1 log');
-    expect(screen.getByTestId('search-bar-total-count')).toHaveAttribute('title', '1 log matched');
+    expect(tooltipOf(screen.getByTestId('search-bar-total-count'))).toBe('1 log matched');
   });
 });
 
@@ -391,7 +392,7 @@ describe('LogSearchBar severity wording', () => {
     );
     const trigger = toolbarSelect('Severity');
     expect(shownValue(trigger)).toBe('Warn or worse');
-    expect(trigger.title).toBe('Warning (4) and more severe');
+    expect(tooltipOf(trigger)).toBe('Warning (4) and more severe');
     fireEvent.click(trigger);
     expect(screen.getByRole('option', { name: 'Debug (7): every level' })).toBeInTheDocument();
   });
@@ -400,7 +401,7 @@ describe('LogSearchBar severity wording', () => {
     await renderSettled(
       <LogSearchBar filters={{}} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />
     );
-    fireEvent.click(screen.getByTitle('Open filters drawer'));
+    fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
     fireEvent.click(panelSelect('Severity'));
     expect(screen.getByRole('option', { name: 'Warning (4) and more severe' })).toBeInTheDocument();
     expect(screen.queryByText(/Maximum Severity/)).toBeNull();
@@ -417,7 +418,7 @@ describe('LogSearchBar search button, drawer and syntax help', () => {
   it('uses a secondary Search now icon button instead of the blue Filter button', async () => {
     const onSearch = await renderBar();
     const button = screen.getByRole('button', { name: 'Search now' });
-    expect(button).toHaveAttribute('title', 'Search now (Enter)');
+    expect(tooltipOf(button)).toBe('Search now (Enter)');
     expect(button.className).not.toContain('bg-accent-700');
     expect(screen.queryByText('Filter')).toBeNull();
     fireEvent.click(button);
@@ -426,7 +427,7 @@ describe('LogSearchBar search button, drawer and syntax help', () => {
 
   it('mobile drawer closes and searches with Done', async () => {
     const onSearch = await renderBar();
-    fireEvent.click(screen.getByTitle('Open filters drawer'));
+    fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
     expect(screen.queryByText('Apply Filters')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onSearch).toHaveBeenCalledTimes(1);
@@ -542,8 +543,8 @@ describe('LogSearchBar phone layout', () => {
     await renderBar({ query: 'disk', severity_max: 3 });
     const input = screen.getByLabelText('Search logs');
     const inputLine = commonParent(input, screen.getByRole('button', { name: 'Search now' }));
-    expect(inputLine).not.toContainElement(screen.getByTitle('Open filters drawer'));
-    expect(inputLine).not.toContainElement(screen.getByTitle('Reset all active filters'));
+    expect(inputLine).not.toContainElement(getByTooltip(document.body, 'Open filters drawer'));
+    expect(inputLine).not.toContainElement(getByTooltip(document.body, 'Reset all active filters'));
     expect(inputLine).not.toContainElement(screen.getByTestId('search-bar-total-count'));
     // Stacked on phones, one row from the md breakpoint
     expect(inputLine.parentElement!.className).toContain('flex-col');
@@ -552,7 +553,7 @@ describe('LogSearchBar phone layout', () => {
 
   it('shows the Reset label on phones too', async () => {
     await renderBar({ query: 'disk' });
-    const reset = screen.getByTitle('Reset all active filters');
+    const reset = getByTooltip(document.body, 'Reset all active filters');
     expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
   });
 
@@ -586,12 +587,12 @@ describe('LogSearchBar phone toolbar slot', () => {
     await renderBar(<button type="button">Scroll</button>);
     const line = screen.getByTestId('search-bar-mobile-line');
     expect(line).toContainElement(screen.getByRole('button', { name: 'Scroll' }));
-    expect(line).toContainElement(screen.getByTitle('Open filters drawer'));
+    expect(line).toContainElement(getByTooltip(document.body, 'Open filters drawer'));
     // An icon only: the word is still read, not shown
-    expect(within(screen.getByTitle('Open filters drawer')).getByText('Filters').className).toBe('sr-only');
+    expect(within(getByTooltip(document.body, 'Open filters drawer')).getByText('Filters').className).toBe('sr-only');
     // The count and Reset are not on the line, so the toolbar there keeps its room
     const row = screen.getByTestId('search-bar-filter-row');
-    const reset = screen.getByTitle('Reset all active filters');
+    const reset = getByTooltip(document.body, 'Reset all active filters');
     expect(line).not.toContainElement(reset);
     expect(row).toContainElement(reset);
     expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
@@ -645,7 +646,7 @@ describe('LogSearchBar phone toolbar slot', () => {
   it('shows no filter row while nothing is filtering', async () => {
     await renderBar(<button type="button">Scroll</button>, {});
     expect(screen.queryByTestId('search-bar-filter-row')).toBeNull();
-    expect(screen.queryByTitle('Reset all active filters')).toBeNull();
+    expect(queryByTooltip(document.body, 'Reset all active filters')).toBeNull();
   });
 
   it('gives each active filter a pill that removes only that filter', async () => {
@@ -686,8 +687,8 @@ describe('LogSearchBar phone toolbar slot', () => {
 
   it('keeps the labelled buttons when no toolbar is passed', async () => {
     await renderBar();
-    expect(within(screen.getByTitle('Open filters drawer')).getByText('Filters').className).not.toContain('sr-only');
-    const reset = screen.getByTitle('Reset all active filters');
+    expect(within(getByTooltip(document.body, 'Open filters drawer')).getByText('Filters').className).not.toContain('sr-only');
+    const reset = getByTooltip(document.body, 'Reset all active filters');
     expect(within(reset).getByText('Reset').className).not.toContain('sr-only');
   });
 });
@@ -711,7 +712,7 @@ describe('LogSearchBar shows which filters are active', () => {
     return { onFilterChange, onReset };
   };
   const activeOf = (label: string) => screen.getByLabelText(label).closest('[data-active]')?.getAttribute('data-active');
-  const openPanel = () => fireEvent.click(screen.getByTitle('Open filters drawer'));
+  const openPanel = () => fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
 
   it('shows nothing as active when no filter is set, and offers no clear buttons', async () => {
     await renderBar({});
@@ -731,7 +732,7 @@ describe('LogSearchBar shows which filters are active', () => {
     expect(activeOf('Severity:')).toBe('true');
     expect(activeOf('Time:')).toBe('true');
     // The highlighted controls and the Reset count agree
-    expect(screen.getByTitle('Reset all active filters')).toHaveTextContent('3');
+    expect(getByTooltip(document.body, 'Reset all active filters')).toHaveTextContent('3');
     openPanel();
     expect(activeOf('Severity')).toBe('true');
     expect(activeOf('Time Range')).toBe('true');
@@ -746,7 +747,7 @@ describe('LogSearchBar shows which filters are active', () => {
     await renderBar({});
     chooseOption(toolbarSelect('Time'), 'Custom...');
     expect(activeOf('Time:')).toBe('true');
-    expect(screen.getByTitle('Reset all active filters')).toHaveTextContent('1');
+    expect(getByTooltip(document.body, 'Reset all active filters')).toHaveTextContent('1');
   });
 
   it('clears only the severity filter', async () => {
@@ -778,7 +779,7 @@ describe('LogSearchBar shows which filters are active', () => {
 
   it('Reset clears every filter at once', async () => {
     const { onReset } = await renderBar({ query: 'x', severity_max: 3, from: '1h' });
-    fireEvent.click(screen.getByTitle('Reset all active filters'));
+    fireEvent.click(getByTooltip(document.body, 'Reset all active filters'));
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 });
@@ -874,14 +875,14 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
 
   it('shows the From and To fields when Custom Range... is chosen in the phone panel', async () => {
     await renderSettled(<Stateful />);
-    fireEvent.click(screen.getByTitle('Open filters drawer'));
+    fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
     chooseOption(panelSelect('Time Range'), 'Custom Range...');
     expect(within(screen.getByRole('dialog', { name: 'Filter Logs' })).getByLabelText('From:')).toBeInTheDocument();
   });
 
   it('chooses a severity in the phone panel with the keyboard, and Esc closes only the list', async () => {
     await renderSettled(<Stateful />);
-    fireEvent.click(screen.getByTitle('Open filters drawer'));
+    fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
     const trigger = panelSelect('Severity');
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });

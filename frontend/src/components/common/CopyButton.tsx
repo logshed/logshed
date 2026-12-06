@@ -2,6 +2,7 @@ import React from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useClipboard } from '../../utils/hooks.ts';
 import { buttonClass } from './Button.tsx';
+import { Tooltip } from './Tooltip.tsx';
 
 // ghost: the small grey button beside a block of text; link: accent text, beside a command to copy;
 // button: a secondary Button, beside a read-only field; compact: in a code block's header bar;
@@ -55,20 +56,21 @@ export const CopyButton: React.FC<CopyButtonProps> = ({
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className={className ? `${LOOKS[variant]} ${className}` : LOOKS[variant]}
-      title={title ?? (variant === 'icon' ? label : undefined)}
-    >
-      {copied ? <Check className={`${iconClassName} text-success-400`} /> : <Copy className={iconClassName} />}
-      {variant === 'icon' ? (
-        <span className="sr-only">{copied ? 'Copied' : label}</span>
-      ) : copied ? (
-        <span className={copiedLabelClassName}>Copied</span>
-      ) : (
-        <span>{label}</span>
-      )}
-    </button>
+    <Tooltip content={title ?? (variant === 'icon' ? label : undefined)}>
+      <button
+        type="button"
+        onClick={handleClick}
+        className={className ? `${LOOKS[variant]} ${className}` : LOOKS[variant]}
+      >
+        {copied ? <Check className={`${iconClassName} text-success-400`} /> : <Copy className={iconClassName} />}
+        {variant === 'icon' ? (
+          <span className="sr-only">{copied ? 'Copied' : label}</span>
+        ) : copied ? (
+          <span className={copiedLabelClassName}>Copied</span>
+        ) : (
+          <span>{label}</span>
+        )}
+      </button>
+    </Tooltip>
   );
 };

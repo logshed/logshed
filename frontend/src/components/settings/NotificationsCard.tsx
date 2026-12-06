@@ -30,6 +30,8 @@ import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
 import { TableHead } from '../common/Table.tsx';
 import { useMediaQuery } from '../../utils/hooks.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 
 /**
  * Notification targets, and the daily digest fields of the settings form: the digest values are
@@ -240,18 +242,19 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
   };
 
   const statusToggle = (channel: NotificationChannel) => (
-    <button
-      type="button"
-      onClick={() => handleToggleStatus(channel)}
-      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
-        channel.is_enabled
-          ? 'bg-success-950 text-success-400 border border-success-800'
-          : 'bg-raised text-fg-muted border border-line'
-      }`}
-      title={channel.is_enabled ? 'Click to disable' : 'Click to enable'}
-    >
-      {channel.is_enabled ? 'Active' : 'Disabled'}
-    </button>
+    <Tooltip content={channel.is_enabled ? 'Click to disable' : 'Click to enable'}>
+      <button
+        type="button"
+        onClick={() => handleToggleStatus(channel)}
+        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
+          channel.is_enabled
+            ? 'bg-success-950 text-success-400 border border-success-800'
+            : 'bg-raised text-fg-muted border border-line'
+        }`}
+      >
+        {channel.is_enabled ? 'Active' : 'Disabled'}
+      </button>
+    </Tooltip>
   );
 
   const rowActions = (channel: NotificationChannel) => (
@@ -297,7 +300,8 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
             </Badge>
           </>
         }
-        description="Dispatch real-time alerts across 100+ services (Discord, Gotify, Telegram, Ntfy, Pushover, Home Assistant, Slack, Email) using standard webhook URLs. Sensitive tokens are encrypted at rest."
+        helpTopic="Notification Targets"
+        help="Where alerts are sent: over 100 services (Discord, Gotify, Telegram, Ntfy, Pushover, Home Assistant, Slack, email) through Apprise URLs. Tokens in the URLs are encrypted in the database."
         actions={
           <Button
             size="sm"
@@ -316,7 +320,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
       <div className="overflow-x-auto rounded-lg border border-line-subtle">
           {channels.length === 0 ? (
             <div className="text-center py-6 text-fg-muted text-xs italic bg-canvas/40">
-              No notification targets configured. Add a target to receive alerts on Discord, Gotify, Telegram, or other services.
+              No notification targets yet.
             </div>
           ) : isMobile ? (
             <div className="divide-y divide-line-subtle text-xs" role="list" aria-label="Notification targets">
@@ -354,12 +358,12 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
                   >
                     <td className="py-2 px-4 whitespace-nowrap">{statusToggle(channel)}</td>
                     <td className="py-2 px-4 font-mono text-fg whitespace-nowrap">
-                      <span className="block max-w-48 truncate" title={channel.name}>
+                      <span title={channel.name} className="block max-w-48 truncate">
                         {channel.name}
                       </span>
                     </td>
                     {/* Takes the width the other columns leave (max-w-0 w-full), so the table fits its card */}
-                    <td className="py-2 px-4 font-mono text-fg-muted max-w-0 w-full truncate" title={channel.url}>
+                    <td title={channel.url} className="py-2 px-4 font-mono text-fg-muted max-w-0 w-full truncate">
                       {channel.url}
                     </td>
                     <td className="py-2 px-4 text-right">{rowActions(channel)}</td>
@@ -397,30 +401,38 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label htmlFor="notification-url" className={LABEL_TEXT_CLASS}>
-                Notification URL (Apprise Format)
-              </label>
+              <span className="flex items-center gap-2.5">
+                <label htmlFor="notification-url" className={LABEL_TEXT_CLASS}>
+                  Notification URL (Apprise Format)
+                </label>
+                <HelpTip topic="Notification URL">
+                  {'Discord (discord://...), Gotify (gotify://...), Telegram (tgram://...), Ntfy (ntfy://...), ' +
+                    'Pushover (pover://...), Slack (slack://...) and plain webhooks (https://...), among others.'}
+                </HelpTip>
+              </span>
               <div className="flex items-center gap-2.5">
-                <a
-                  href="https://appriseit.com/services/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
-                  title="View supported Apprise notification services and syntax"
-                >
-                  <span>Services &amp; Syntax</span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-                <a
-                  href="https://appriseit.com/url-builder/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
-                  title="Construct notification URLs using the official Apprise URL Builder"
-                >
-                  <span>URL Builder</span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
+                <Tooltip content="View supported Apprise notification services and syntax">
+                  <a
+                    href="https://appriseit.com/services/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
+                  >
+                    <span>Services &amp; Syntax</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                </Tooltip>
+                <Tooltip content="Construct notification URLs using the official Apprise URL Builder">
+                  <a
+                    href="https://appriseit.com/url-builder/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
+                  >
+                    <span>URL Builder</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                </Tooltip>
               </div>
             </div>
             <TextField
@@ -435,9 +447,6 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
               placeholder="discord://webhook_id/webhook_token or gotify://hostname/token"
               mono
             />
-            <p className="text-[11px] text-fg-muted mt-1">
-              Supports Discord (<code>discord://...</code>), Gotify (<code>gotify://...</code>), Telegram (<code>tgram://...</code>), Ntfy (<code>ntfy://...</code>), Pushover (<code>pover://...</code>), Slack (<code>slack://...</code>), and generic webhooks (<code>https://...</code>).
-            </p>
           </div>
 
           <div className="pt-1">

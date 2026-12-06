@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { HelpTip, helpTopic } from './HelpTip.tsx';
 
 /** A field's label: plain text above the control. LABEL_TEXT_CLASS is the same without the space under it,
     for a label that shares a row with links or a button. */
@@ -24,6 +25,33 @@ export const REQUIRED_MARK = <span className="text-danger-400">*</span>;
 /** SelectDropdown's `fieldClassName` in a form, so a dropdown matches the text boxes beside it. */
 export const SELECT_FIELD_CLASS = 'bg-canvas border-line rounded-sm px-3 py-2 text-fg';
 
+export interface FieldLabelProps {
+  htmlFor?: string;
+  id?: string;
+  /** How the setting works, behind a `?` after the label. */
+  help?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+/**
+ * A label without the space under it (for a `space-y-*` stack), with an optional `?` after it. For
+ * controls that are not wrapped in a Field.
+ */
+export const FieldLabel: React.FC<FieldLabelProps> = ({ htmlFor, id, help, children }) => {
+  const label = (
+    <label id={id} htmlFor={htmlFor} className={LABEL_TEXT_CLASS}>
+      {children}
+    </label>
+  );
+  if (!help) return label;
+  return (
+    <div className="flex items-center gap-2.5">
+      {label}
+      <HelpTip topic={helpTopic(children, 'this setting')}>{help}</HelpTip>
+    </div>
+  );
+};
+
 /** What a Field gives its control, so the label, hint and error are announced with it. */
 export interface FieldControlProps {
   id: string;
@@ -35,8 +63,10 @@ export interface FieldControlProps {
 
 export interface FieldProps {
   label: React.ReactNode;
-  /** Help under the control. */
+  /** A short note under the control (a few words; anything longer goes in `help`). */
   hint?: React.ReactNode;
+  /** How the setting works, behind a `?` beside the label. */
+  help?: React.ReactNode;
   /** An error under the control, in place of the hint; marks the control invalid. */
   error?: React.ReactNode;
   /** The control's id; one is made when it is not given. */
@@ -47,7 +77,7 @@ export interface FieldProps {
 }
 
 /** A label, a control and its hint or error, with the ids wired for screen readers. */
-export const Field: React.FC<FieldProps> = ({ label, hint, error, id, className, children }) => {
+export const Field: React.FC<FieldProps> = ({ label, hint, help, error, id, className, children }) => {
   const madeId = useId();
   const controlId = id ?? madeId;
   const labelId = `${controlId}-label`;
@@ -55,9 +85,18 @@ export const Field: React.FC<FieldProps> = ({ label, hint, error, id, className,
   const note = error ?? hint;
   return (
     <div className={className}>
-      <label id={labelId} htmlFor={controlId} className={LABEL_CLASS}>
-        {label}
-      </label>
+      {help ? (
+        <div className="flex items-center gap-2.5 mb-1">
+          <label id={labelId} htmlFor={controlId} className={LABEL_TEXT_CLASS}>
+            {label}
+          </label>
+          <HelpTip topic={helpTopic(label, 'this setting')}>{help}</HelpTip>
+        </div>
+      ) : (
+        <label id={labelId} htmlFor={controlId} className={LABEL_CLASS}>
+          {label}
+        </label>
+      )}
       {children({
         id: controlId,
         labelId,
@@ -77,6 +116,7 @@ interface LabelledProps {
   /** A visible label above the box; without it, name the box with aria-label. */
   label?: React.ReactNode;
   hint?: React.ReactNode;
+  help?: React.ReactNode;
   error?: React.ReactNode;
   /** Monospace text, for addresses, patterns and URLs. */
   mono?: boolean;
@@ -87,13 +127,13 @@ interface LabelledProps {
 export type TextFieldProps = LabelledProps & Omit<React.ComponentPropsWithRef<'input'>, 'className'>;
 
 /** A one-line text box, with an optional label, hint and error. */
-export const TextField: React.FC<TextFieldProps> = ({ label, hint, error, mono, className, id, ...rest }) => {
+export const TextField: React.FC<TextFieldProps> = ({ label, hint, help, error, mono, className, id, ...rest }) => {
   const look = controlClass({ invalid: Boolean(error), mono });
   if (label === undefined) {
     return <input id={id} className={className ? `${look} ${className}` : look} {...rest} />;
   }
   return (
-    <Field label={label} hint={hint} error={error} id={id} className={className}>
+    <Field label={label} hint={hint} help={help} error={error} id={id} className={className}>
       {({ labelId: _labelId, ...control }) => <input className={look} {...control} {...rest} />}
     </Field>
   );
@@ -102,13 +142,13 @@ export const TextField: React.FC<TextFieldProps> = ({ label, hint, error, mono, 
 export type TextAreaProps = LabelledProps & Omit<React.ComponentPropsWithRef<'textarea'>, 'className'>;
 
 /** A text box of several lines, with an optional label, hint and error. */
-export const TextArea: React.FC<TextAreaProps> = ({ label, hint, error, mono, className, id, ...rest }) => {
+export const TextArea: React.FC<TextAreaProps> = ({ label, hint, help, error, mono, className, id, ...rest }) => {
   const look = `${controlClass({ invalid: Boolean(error), mono })} resize-y`;
   if (label === undefined) {
     return <textarea id={id} className={className ? `${look} ${className}` : look} {...rest} />;
   }
   return (
-    <Field label={label} hint={hint} error={error} id={id} className={className}>
+    <Field label={label} hint={hint} help={help} error={error} id={id} className={className}>
       {({ labelId: _labelId, ...control }) => <textarea className={look} {...control} {...rest} />}
     </Field>
   );
@@ -121,19 +161,28 @@ export const CHECKBOX_CLASS =
 export interface CheckboxProps extends Omit<React.ComponentPropsWithRef<'input'>, 'type' | 'className'> {
   /** Text beside the box; the whole line then toggles it. Without it, name the box with aria-label. */
   label?: React.ReactNode;
+  /** How the option works, behind a `?` after the label (outside it, so pressing it does not tick the box). */
+  help?: React.ReactNode;
   /** Layout classes of the label line (with a label) or of the box (without). */
   className?: string;
 }
 
-export const Checkbox: React.FC<CheckboxProps> = ({ label, className, ...rest }) => {
+export const Checkbox: React.FC<CheckboxProps> = ({ label, help, className, ...rest }) => {
   if (label === undefined) {
     return <input type="checkbox" className={className ? `${CHECKBOX_CLASS} ${className}` : CHECKBOX_CLASS} {...rest} />;
   }
   const line = 'inline-flex items-center gap-2 text-xs text-fg-soft cursor-pointer select-none';
-  return (
-    <label className={className ? `${line} ${className}` : line}>
+  const box = (
+    <label className={help || !className ? line : `${line} ${className}`}>
       <input type="checkbox" className={CHECKBOX_CLASS} {...rest} />
       <span>{label}</span>
     </label>
+  );
+  if (!help) return box;
+  return (
+    <span className={className ? `inline-flex items-center gap-2.5 ${className}` : 'inline-flex items-center gap-2.5'}>
+      {box}
+      <HelpTip topic={helpTopic(label, 'this option')}>{help}</HelpTip>
+    </span>
   );
 };

@@ -157,7 +157,6 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
       <CardHeader
         icon={<Sliders />}
         title="Advanced System Settings"
-        description="Configure internal collector limits, network proxy subnets, and AI execution boundaries."
       />
 
       <form onSubmit={handleSave} className="space-y-6">
@@ -178,11 +177,9 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               onChange={(e) => form.set('ai_timeout', parseFloat(e.target.value) || 5)}
               required
               mono
+              help="Applies to every AI provider."
             />
           </div>
-          <p className="text-[11px] text-fg-muted">
-            The timeout applies to every AI provider.
-          </p>
         </div>
 
         {/* Section 2: Notifications & Webhooks */}
@@ -194,7 +191,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
           <div className="space-y-3">
             <TextField
               label="Public Instance URL"
-              hint="Used in alert notifications for a link that opens the incident."
+              help="Used in alert notifications for a link that opens the incident."
               id="app-url"
               type="text"
               placeholder="https://logs.example.com"
@@ -208,10 +205,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
                 label="Allow Local / LAN Webhook Targets"
                 checked={allowPrivate}
                 onChange={(e) => form.set('allow_private_notification_targets', e.target.checked)}
+                help="Allows notification targets on private IPv4 and IPv6 ranges and local names, such as a Gotify or Home Assistant on your network."
               />
-              <p className="text-[11px] text-fg-muted mt-1 pl-6">
-                Permits webhooks targeting private IPv4/IPv6 ranges (e.g. local Gotify or Home Assistant).
-              </p>
             </div>
           </div>
         </div>
@@ -225,7 +220,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
           <div className="space-y-3">
             <TextField
               label="Trusted Reverse Proxies"
-              hint="Comma-separated IP addresses or CIDR ranges. Enables X-Forwarded-For parsing. Add 127.0.0.1 for a proxy or tunnel that shares LogShed's network."
+              help="Comma-separated IP addresses or CIDR ranges allowed to set X-Forwarded-For. Add 127.0.0.1 for a proxy or tunnel that shares LogShed's network. Changes apply at once."
               id="trusted-proxies"
               type="text"
               placeholder="10.0.0.0/8, 192.168.1.1"
@@ -240,10 +235,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
                   label="Trust Docker Bridge Networks"
                   checked={trustDockerProxies}
                   onChange={(e) => form.set('trust_docker_proxies', e.target.checked)}
+                  help="Trusts every address in the Docker subnet 172.16.0.0/12 to set X-Forwarded-For. Prefer listing your reverse proxy above. Applies at once."
                 />
-                <p className="text-[11px] text-fg-muted mt-1 pl-6">
-                  Trusts private Docker subnet 172.16.0.0/12 as reverse proxy gateways.
-                </p>
               </div>
 
               <div>
@@ -251,10 +244,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
                   label="Force Secure Session Cookies"
                   checked={cookieSecure}
                   onChange={(e) => form.set('cookie_secure', e.target.checked)}
+                  help="Marks the session cookie Secure, so browsers send it over HTTPS only. Turn on behind an HTTPS reverse proxy. Applies at once."
                 />
-                <p className="text-[11px] text-fg-muted mt-1 pl-6">
-                  Applies immediately to inbound client IP extraction and session cookie generation.
-                </p>
               </div>
             </div>
           </div>
@@ -288,11 +279,9 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               onChange={(e) => form.set('syslog_tcp_inactivity_timeout', parseFloat(e.target.value) || 0.0)}
               required
               mono
+              help="0 keeps connections open with no time limit. Both settings apply at once, without a restart."
             />
           </div>
-          <p className="text-[11px] text-fg-muted">
-            Takes effect immediately for new connections and active listeners. Setting timeout to 0 keeps connections open indefinitely.
-          </p>
         </div>
 
         <StickySaveBar

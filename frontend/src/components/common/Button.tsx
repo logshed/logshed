@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Tooltip } from './Tooltip.tsx';
 
 /**
  * The app's buttons. Each variant has one look everywhere; `className` is for layout only (width,
@@ -52,6 +53,8 @@ export interface ButtonProps extends React.ComponentPropsWithRef<'button'> {
   icon?: React.ReactNode;
   /** Lets a long label wrap onto more lines instead of staying on one. */
   wrap?: boolean;
+  /** Shown in LogShed's tooltip (not the browser's), and read as the button's description. */
+  title?: string;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -60,18 +63,21 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   wrap = false,
   type = 'button',
+  title,
   className,
   children,
   ...rest
 }) => (
-  <button
-    type={type}
-    className={className ? `${buttonClass(variant, size, wrap)} ${className}` : buttonClass(variant, size, wrap)}
-    {...rest}
-  >
-    {icon}
-    {children}
-  </button>
+  <Tooltip content={title}>
+    <button
+      type={type}
+      className={className ? `${buttonClass(variant, size, wrap)} ${className}` : buttonClass(variant, size, wrap)}
+      {...rest}
+    >
+      {icon}
+      {children}
+    </button>
+  </Tooltip>
 );
 
 export type IconButtonVariant = 'ghost' | 'secondary' | 'danger';
@@ -93,6 +99,8 @@ const ICON_SIZES: Record<ButtonSize, string> = {
 export interface IconButtonProps extends Omit<React.ComponentPropsWithRef<'button'>, 'aria-label'> {
   /** The button's name for screen readers, and its tooltip unless `title` is given. */
   label: string;
+  /** A tooltip that says more than `label` (LogShed's tooltip, not the browser's). */
+  title?: string;
   variant?: IconButtonVariant;
   size?: ButtonSize;
   children: React.ReactNode;
@@ -111,15 +119,16 @@ export const IconButton: React.FC<IconButtonProps> = ({
 }) => {
   const look = `inline-flex items-center justify-center shrink-0 rounded-sm border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${ICON_VARIANTS[variant]} ${ICON_SIZES[size]}`;
   return (
-    <button
-      type={type}
-      aria-label={label}
-      title={title ?? label}
-      className={className ? `${look} ${className}` : look}
-      {...rest}
-    >
-      {children}
-    </button>
+    <Tooltip content={title ?? label}>
+      <button
+        type={type}
+        aria-label={label}
+        className={className ? `${look} ${className}` : look}
+        {...rest}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 };
 

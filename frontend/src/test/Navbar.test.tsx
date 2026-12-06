@@ -11,6 +11,7 @@ import * as systemApi from '../api/system.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { useNearLimit } from '../utils/nearLimit.ts';
 import { makeMaintenanceSchedule, makeMaintenanceWindowResponse, makeVersionInfo } from './apiFixtures.ts';
+import { getByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('../context/AuthContext.tsx', () => ({
   useAuth: () => ({
@@ -49,7 +50,7 @@ describe('Navbar Component', () => {
       expect(systemApi.fetchHealth).toHaveBeenCalled();
     });
 
-    const brandLogo = screen.getByTitle('Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console View');
     // The logshed.dev wordmark: one word in white sans, not LOG plus a monospace SHED
     expect(brandLogo).toHaveTextContent(/^LogShed$/);
     expect(within(brandLogo).getByText('LogShed')).toHaveClass('font-bold', 'text-fg-strong', 'relative', 'top-px');
@@ -110,7 +111,7 @@ describe('Navbar Component', () => {
       expect(systemApi.fetchHealth).toHaveBeenCalled();
     });
 
-    const brandLogo = screen.getByTitle('Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console View');
     expect(brandLogo).toHaveAttribute('role', 'button');
     expect(brandLogo).toHaveAttribute('tabIndex', '0');
 
@@ -127,7 +128,7 @@ describe('Navbar Component', () => {
   it('outlines the brand logo only for keyboard focus, not after a click', () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ status: 'ok' });
     render(<Navbar activeTab="settings" onTabChange={vi.fn()} />);
-    const brandLogo = screen.getByTitle('Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console View');
     expect(brandLogo.className).toContain('focus-visible:ring-1');
     expect(brandLogo.className).not.toMatch(/(^|\s)focus:ring/);
   });
@@ -230,7 +231,7 @@ describe('Navbar Component', () => {
 
     // Named in full for screen readers and the tooltip, whatever the width
     const updateLink = await screen.findByRole('link', { name: 'App update available: v1.4.0' });
-    expect(updateLink).toHaveAttribute('title', 'App update available: v1.4.0');
+    expect(tooltipOf(updateLink)).toBe('App update available: v1.4.0');
     expect(updateLink.className).toContain('whitespace-nowrap');
     // Below sm only the icon and the version show (the icon alone below 360 px), with a tap target
     // stretched 10 px above and below the badge
@@ -238,7 +239,7 @@ describe('Navbar Component', () => {
     expect(within(updateLink).getByText('App update available')).toHaveClass('hidden', 'sm:inline');
     expect(updateLink.className).toContain('max-sm:after:-inset-y-2.5');
     // The Rate figure never wraps to a second line
-    expect(screen.getByText('0.0 logs/s').closest('[title]')!.className).toContain('whitespace-nowrap');
+    expect(screen.getByText('0.0 logs/s').closest('[tabindex]')!.className).toContain('whitespace-nowrap');
   });
 
   it('does not display App update available notice when check_enabled is false', async () => {
@@ -582,7 +583,7 @@ describe('Navbar UDP lost figure', () => {
     await renderWithHealth(1234);
     const udp = screen.getByTestId('udp-lost');
     expect(udp).toHaveTextContent('UDP lost: 1234');
-    expect(udp.getAttribute('title')).toContain('Not included in Lost');
+    expect(tooltipOf(udp)).toContain('Not included in Lost');
     expect(screen.getByTestId('queue-lost')).toHaveTextContent('Lost: 7');
   });
 
@@ -631,7 +632,7 @@ describe('Navbar event loop lag', () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(healthWithLag(40));
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
     const rate = (await screen.findByText('1.0 logs/s')).parentElement as HTMLElement;
-    expect(rate.getAttribute('title')).toBe(
+    expect(tooltipOf(rate)).toBe(
       'Ingestion Rate\nEvent loop lag (last 60 s): 12 ms now, 40 ms 95th percentile, 900 ms max\n' +
         'Loop lag is how late LogShed gets to its work. Healthy: a few ms at the 95th percentile ' +
         '(short spikes in the max are normal). At 50 ms or more for 30 s, LogShed is near its processing limit: ' +
@@ -643,7 +644,7 @@ describe('Navbar event loop lag', () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ ...healthWithLag(0), loop_lag_p95_ms: null });
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
     const rate = (await screen.findByText('1.0 logs/s')).parentElement as HTMLElement;
-    expect(rate.getAttribute('title')).toBe('Ingestion Rate');
+    expect(tooltipOf(rate)).toBe('Ingestion Rate');
   });
 
   it('shows the amber dot only after the 95th percentile stays above the threshold for 30 s, and clears it when it drops', async () => {
@@ -663,7 +664,7 @@ describe('Navbar event loop lag', () => {
 
       await advancePolls(1);
       const dot = await screen.findByTestId('health-near-limit');
-      expect(dot.getAttribute('title')).toContain('near its processing limit');
+      expect(tooltipOf(dot)).toContain('near its processing limit');
       expect(screen.queryByTestId('health-degraded')).toBeNull();
       // The Console reads the same state for its note
       expect(screen.getByTestId('near-limit-probe')).toHaveTextContent('loop');
@@ -740,8 +741,8 @@ describe('Navbar full queue warning', () => {
 
       await advancePolls(1);
       const dot = await screen.findByTestId('health-near-limit');
-      expect(dot.getAttribute('title')).toBe(getNearLimitTooltip('queue'));
-      expect(dot.getAttribute('title')).toContain('ingestion queue has held at least 5,000 logs');
+      expect(tooltipOf(dot)).toBe(getNearLimitTooltip('queue'));
+      expect(tooltipOf(dot)).toContain('ingestion queue has held at least 5,000 logs');
 
       fetchSpy.mockResolvedValue(health(QUEUE_WARNING_DEPTH - 1, 0));
       await advancePolls(1);
@@ -782,9 +783,9 @@ describe('Navbar full queue warning', () => {
       await screen.findByText('1.0 logs/s');
       await advancePolls(3);
       const dot = await screen.findByTestId('health-near-limit');
-      expect(dot.getAttribute('title')).toBe(getNearLimitTooltip('both'));
-      expect(dot.getAttribute('title')).toContain('event loop has been running');
-      expect(dot.getAttribute('title')).toContain('ingestion queue has held');
+      expect(tooltipOf(dot)).toBe(getNearLimitTooltip('both'));
+      expect(tooltipOf(dot)).toContain('event loop has been running');
+      expect(tooltipOf(dot)).toContain('ingestion queue has held');
     } finally {
       vi.useRealTimers();
     }
@@ -814,8 +815,8 @@ describe('Navbar Lost counter', () => {
     await renderWith(7, undefined);
     const lost = await screen.findByTestId('queue-lost');
     expect(lost).toHaveTextContent('Lost: 7');
-    expect(lost.getAttribute('title')).toContain('ingestion queue was full');
-    expect(lost.getAttribute('title')).toContain('Drop rules are counted separately');
+    expect(tooltipOf(lost)).toContain('ingestion queue was full');
+    expect(tooltipOf(lost)).toContain('Drop rules are counted separately');
     expect(screen.queryByText(/Dropped/)).toBeNull();
   });
 
@@ -828,7 +829,7 @@ describe('Navbar Lost counter', () => {
     await renderWith(3, 9);
     const lost = await screen.findByTestId('queue-lost');
     const udp = screen.getByTestId('udp-lost');
-    expect(lost.className).not.toContain('hidden');
-    expect(udp.className).not.toContain('hidden');
+    expect(lost.className.split(' ')).not.toContain('hidden');
+    expect(udp.className.split(' ')).not.toContain('hidden');
   });
 });

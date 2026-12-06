@@ -9,6 +9,7 @@ import * as notifApi from '../api/notifications.ts';
 import * as tokensApi from '../api/tokens.ts';
 import type { ApiToken, MaintenanceSchedule, NotificationChannel } from '../types.ts';
 import { makeMaintenanceSchedule, makeNotificationChannel } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 // Form dialogs ask before Escape, X or Cancel throws away what was typed, as the alert rule dialog does
 
@@ -277,11 +278,11 @@ describe('API token dialogs', () => {
 
   it('Edit closes at once when untouched, and asks after a rename', async () => {
     await renderTab();
-    fireEvent.click(screen.getByTitle('Edit Token'));
+    fireEvent.click(getByTooltip(document.body, 'Edit Token'));
     escape();
     expect(screen.queryByTestId('edit-token-modal')).toBeNull();
 
-    fireEvent.click(screen.getByTitle('Edit Token'));
+    fireEvent.click(getByTooltip(document.body, 'Edit Token'));
     const modal = within(screen.getByTestId('edit-token-modal'));
     fireEvent.change(modal.getByLabelText(/Name/), { target: { value: 'Grafana Cloud' } });
     escape();
@@ -294,7 +295,7 @@ describe('API token dialogs', () => {
     await renderTab();
     let finish: (value: ApiToken) => void = () => {};
     vi.spyOn(tokensApi, 'updateApiToken').mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    fireEvent.click(screen.getByTitle('Edit Token'));
+    fireEvent.click(getByTooltip(document.body, 'Edit Token'));
     const modal = within(screen.getByTestId('edit-token-modal'));
     fireEvent.change(modal.getByLabelText(/Name/), { target: { value: 'Grafana Cloud' } });
     fireEvent.click(modal.getByRole('button', { name: 'Save' }));
@@ -303,7 +304,7 @@ describe('API token dialogs', () => {
     finish({ ...token, name: 'Grafana Cloud' });
     await waitFor(() => expect(screen.queryByTestId('edit-token-modal')).toBeNull());
 
-    fireEvent.click(screen.getByTitle('Edit Token'));
+    fireEvent.click(getByTooltip(document.body, 'Edit Token'));
     expect(screen.getByTestId('edit-token-modal')).toBeInTheDocument();
     expect(unsavedPrompt()).toBeNull();
   });
@@ -311,7 +312,7 @@ describe('API token dialogs', () => {
   it('Edit closes at once on an unchanged custom-scope token', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([{ ...token, scopes: ['logs:read', 'alerts:read', 'maintenance:write'] }]);
     await renderTab();
-    fireEvent.click(screen.getByTitle('Edit Token'));
+    fireEvent.click(getByTooltip(document.body, 'Edit Token'));
     escape();
     expect(unsavedPrompt()).toBeNull();
     expect(screen.queryByTestId('edit-token-modal')).toBeNull();

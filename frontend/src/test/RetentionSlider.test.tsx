@@ -5,6 +5,7 @@ import { describeNextCleanup } from '../components/storage/PrunePreviewModal.tsx
 import * as systemApi from '../api/system.ts';
 import { ApiError } from '../api/client.ts';
 import { makePrunePreview } from './apiFixtures.ts';
+import { getByTooltip, helpText, tooltipOf } from './tooltipQueries.ts';
 
 describe('RetentionSlider Component', () => {
   beforeEach(() => {
@@ -23,7 +24,7 @@ describe('RetentionSlider Component', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '14 days');
     // A scale marker is named by its visible text, and its title describes it
     const marker = screen.getByRole('button', { name: '14d' });
-    expect(marker).toHaveAttribute('title', 'Set retention to 14 days');
+    expect(tooltipOf(marker)).toBe('Set retention to 14 days');
     expect(slider.min).toBe('1');
     expect(slider.max).toBe('30');
     expect(slider.value).toBe('14');
@@ -58,7 +59,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
 
     [3, 7, 14, 30].forEach((val) => {
-      const tickContainer = screen.getByTitle(`Set retention to ${val} days`);
+      const tickContainer = getByTooltip(document.body, `Set retention to ${val} days`);
       expect(tickContainer.getAttribute('style')).toContain(sliderMarkLeft(val, 1, 30));
     });
   });
@@ -75,7 +76,7 @@ describe('RetentionSlider Component', () => {
     expect(slider.value).toBe('7');
 
     // Click tick for 30 days
-    const tick30 = screen.getByTitle('Set retention to 30 days');
+    const tick30 = getByTooltip(document.body, 'Set retention to 30 days');
     fireEvent.click(tick30);
 
     expect(screen.getAllByText('30 Days').length).toBe(2);
@@ -314,20 +315,16 @@ describe('RetentionSlider Component', () => {
   });
 
 
-  it('renders explanatory caption and Info icon with tooltip about the cleanup schedule and day files', () => {
+  it('explains the cleanup schedule and day files behind the card\'s help, not in visible text', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
 
-    // Explanatory footnote caption
-    expect(
-      screen.getByText(
-        'Old logs and history are automatically cleaned up daily. Lowering retention lets you delete expired data immediately or wait for the next cleanup.'
-      )
-    ).toBeInTheDocument();
-
-    // Info icon tooltip: 1.4.0 keeps logs in day files by received time, not in reused pages of one file
-    const tooltip = screen.getByTitle(/one file per UTC day, by the time LogShed received them/i);
-    expect(tooltip.getAttribute('title')).toContain('a few minutes after each midnight UTC');
-    expect(tooltip.getAttribute('title')).not.toMatch(/reuses free database pages/i);
+    // 1.4.0 keeps logs in day files by received time, not in reused pages of one file
+    const help = helpText('Log Retention Policy');
+    expect(help).toContain('a few minutes after each midnight UTC');
+    expect(help).toMatch(/one file per UTC day, by the time LogShed received them/i);
+    expect(help).toContain('delete it now or at the next cleanup');
+    expect(help).not.toMatch(/reuses free database pages/i);
+    expect(screen.queryByText(/cleaned up daily/)).toBeNull();
   });
 
   it('handles boundary condition maxRetentionDays=1 without NaN styles and formats singular 1 Day', () => {
@@ -346,7 +343,7 @@ describe('RetentionSlider Component', () => {
     expect(presetBtn).toBeInTheDocument();
 
     // Tick does not have NaN in left style
-    const tick = screen.getByTitle('Set retention to 1 day');
+    const tick = getByTooltip(document.body, 'Set retention to 1 day');
     expect(tick).toBeInTheDocument();
     expect(tick.getAttribute('style')).toContain(sliderMarkLeft(1, 1, 1));
     expect(tick.getAttribute('style')).not.toContain('NaN');
@@ -366,7 +363,7 @@ describe('RetentionSlider Component', () => {
   it('supports Enter and Space keyboard navigation on step markers', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={vi.fn()} />);
 
-    const tick30 = screen.getByTitle('Set retention to 30 days');
+    const tick30 = getByTooltip(document.body, 'Set retention to 30 days');
     expect(tick30).toHaveAttribute('role', 'button');
     expect(tick30).toHaveAttribute('tabIndex', '0');
 
@@ -375,7 +372,7 @@ describe('RetentionSlider Component', () => {
     expect(screen.getAllByText('30 Days').length).toBe(2);
 
     // Press Space on 7d tick
-    const tick7 = screen.getByTitle('Set retention to 7 days');
+    const tick7 = getByTooltip(document.body, 'Set retention to 7 days');
     fireEvent.keyDown(tick7, { key: ' ' });
     expect(screen.getAllByText('7 Days').length).toBe(2);
   });
@@ -399,7 +396,7 @@ describe('RetentionSlider Component', () => {
     // Since maxRetentionDays > 30, shows concise non-technical note
     expect(
       screen.getByText(
-        'Extended retention (>30 days) requires additional disk storage and may increase search times over large log volumes.'
+        'Over 30 days needs more disk and can slow searches.'
       )
     ).toBeInTheDocument();
 
@@ -416,7 +413,7 @@ describe('RetentionSlider Component', () => {
     expect(saveBtn).toBeDisabled();
 
     // Clicking tick marker does not change days
-    const tick14 = screen.getByTitle('Set retention to 14 days');
+    const tick14 = getByTooltip(document.body, 'Set retention to 14 days');
     fireEvent.click(tick14);
     expect(slider.value).toBe('60');
   });
@@ -432,7 +429,7 @@ describe('RetentionSlider Component', () => {
     );
 
     expect(
-      screen.queryByText(/Extended retention/i)
+      screen.queryByText(/Over 30 days/i)
     ).toBeNull();
   });
 

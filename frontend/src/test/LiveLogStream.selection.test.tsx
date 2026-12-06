@@ -14,6 +14,7 @@ import * as alertsApi from '../api/alerts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
 import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { getAllByTooltip, queryAllByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -603,7 +604,7 @@ describe('Console selection, AI and drawer controls', () => {
       renderStream();
       await waitForRows();
       await act(async () => {});
-      expect(screen.queryAllByTitle('Explain with AI')).toHaveLength(0);
+      expect(queryAllByTooltip(document.body, 'Explain with AI')).toHaveLength(0);
       const header = screen.getByTestId('log-table-header');
       expect(within(header).queryByText('ACTIONS')).toBeNull();
       expect(header.className).toContain(LOG_GRID_COLS_WITHOUT_AI);
@@ -621,7 +622,7 @@ describe('Console selection, AI and drawer controls', () => {
       const onDiagnoseAi = vi.fn();
       renderStream({ onDiagnoseAi });
       await waitForRows();
-      await waitFor(() => expect(screen.getAllByTitle('Explain with AI').length).toBe(sampleLogs.length));
+      await waitFor(() => expect(getAllByTooltip(document.body, 'Explain with AI').length).toBe(sampleLogs.length));
       const header = screen.getByTestId('log-table-header');
       expect(within(header).getByText('ACTIONS')).toBeInTheDocument();
       expect(header.className).toContain(LOG_GRID_COLS_WITH_AI);
@@ -636,7 +637,7 @@ describe('Console selection, AI and drawer controls', () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockImplementation(() => new Promise(() => {}));
       renderStream();
       await waitForRows();
-      expect(screen.queryAllByTitle('Explain with AI')).toHaveLength(0);
+      expect(queryAllByTooltip(document.body, 'Explain with AI')).toHaveLength(0);
     });
 
     it('treats AI as off when settings fail to load', async () => {
@@ -644,7 +645,7 @@ describe('Console selection, AI and drawer controls', () => {
       renderStream();
       await waitForRows();
       await act(async () => {});
-      expect(screen.queryAllByTitle('Explain with AI')).toHaveLength(0);
+      expect(queryAllByTooltip(document.body, 'Explain with AI')).toHaveLength(0);
     });
 
     it('hides the mobile card AI button when AI is off and shows it when AI is on', async () => {
@@ -653,13 +654,13 @@ describe('Console selection, AI and drawer controls', () => {
       const { unmount } = renderStream();
       await waitForRows();
       await act(async () => {});
-      expect(screen.queryAllByTitle('Explain with AI')).toHaveLength(0);
+      expect(queryAllByTooltip(document.body, 'Explain with AI')).toHaveLength(0);
       unmount();
 
       mockSettings({ ai_enabled: true });
       renderStream();
       await waitForRows();
-      await waitFor(() => expect(screen.getAllByTitle('Explain with AI').length).toBe(sampleLogs.length));
+      await waitFor(() => expect(getAllByTooltip(document.body, 'Explain with AI').length).toBe(sampleLogs.length));
     });
 
     it('passes the AI setting to the drawer: muted "Explain with AI" and no context AI action when off', async () => {
@@ -670,7 +671,7 @@ describe('Console selection, AI and drawer controls', () => {
       await act(async () => {});
       fireEvent.click(screen.getByText('Nginx upstream connection timeout'));
       const btn = await screen.findByRole('button', { name: /Explain with AI/i });
-      expect(btn).toHaveAttribute('title', 'AI features are turned off in Settings');
+      expect(tooltipOf(btn)).toBe('AI features are turned off in Settings');
       // Still opens the AI modal, which explains how to turn AI on
       fireEvent.click(btn);
       expect(onDiagnoseAi).toHaveBeenCalledWith([expect.objectContaining({ id: 101 })]);
@@ -680,7 +681,7 @@ describe('Console selection, AI and drawer controls', () => {
       mockSettings({ ai_enabled: true });
       renderStream();
       await waitForRows();
-      await waitFor(() => expect(screen.getAllByTitle('Explain with AI').length).toBeGreaterThan(0));
+      await waitFor(() => expect(getAllByTooltip(document.body, 'Explain with AI').length).toBeGreaterThan(0));
       fireEvent.click(screen.getByText('Nginx upstream connection timeout'));
       await screen.findByText(/Log Record #101/i);
       // Row buttons are icon-only; the drawer's button is the one that shows the label

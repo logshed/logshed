@@ -5,6 +5,7 @@ import { LOG_FILES_SHOWN, LogFilesCard } from '../components/storage/LogFilesCar
 import { dbSplitLabel } from '../components/storage/StorageCard.tsx';
 import { LogFileItem, StorageMetricsResponse } from '../types.ts';
 import { makeStorageMetricsResponse, makeSystemSettings } from './apiFixtures.ts';
+import { helpText } from './tooltipQueries.ts';
 
 function dayFile(day: string, state = 'sealed', logs = 1000): LogFileItem {
   return {
@@ -50,7 +51,7 @@ describe('LogFilesCard', () => {
     expect(within(rows[0]).getByText('1,000')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 MB')).toBeInTheDocument();
     await waitFor(() => expect(within(rows[0]).getByText('2026-11-28 00:00')).toBeInTheDocument());
-    expect(screen.getByText(/deleted a whole day at a time/)).toHaveTextContent('retention of 14 days');
+    expect(helpText('Log Files')).toMatch(/deleted a whole day at a time, once the whole day is older than the retention of 14 days/);
   });
 
   it('shows the expiry in the server zone, not UTC, in summer', async () => {

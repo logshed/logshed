@@ -12,6 +12,7 @@ import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
 import { makeAiModelInfo, makeAiModelsResponse, makeSettingsUpdateResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
+import { helpText } from './tooltipQueries.ts';
 
 const mockLogout = vi.fn();
 vi.mock('../context/AuthContext.tsx', () => ({
@@ -70,10 +71,9 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
-    expect(screen.getByText('## Summary')).toBeInTheDocument();
-    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
-    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
+    expect(helpText('AI System Instructions')).toMatch(
+      /The three diagnosis cards come from the ## Summary, ## Root Cause and ## Actionable Remediation headings/
+    );
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
     expect((sysTextarea as HTMLTextAreaElement).value).toContain('expert systems engineer');
@@ -101,10 +101,9 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
-    expect(screen.getByText('## Summary')).toBeInTheDocument();
-    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
-    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
+    expect(helpText('AI System Instructions')).toMatch(
+      /The three diagnosis cards come from the ## Summary, ## Root Cause and ## Actionable Remediation headings/
+    );
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
 
@@ -156,10 +155,9 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
-    expect(screen.getByText('## Summary')).toBeInTheDocument();
-    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
-    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
+    expect(helpText('AI System Instructions')).toMatch(
+      /The three diagnosis cards come from the ## Summary, ## Root Cause and ## Actionable Remediation headings/
+    );
 
     // Custom prompt loaded -> Reset to Default button should be visible immediately
     const resetBtn = screen.getByRole('button', { name: /Reset to Default/i });
@@ -178,10 +176,9 @@ describe('SettingsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/The three diagnosis cards come from/i)).toBeInTheDocument();
-    expect(screen.getByText('## Summary')).toBeInTheDocument();
-    expect(screen.getByText('## Root Cause')).toBeInTheDocument();
-    expect(screen.getByText('## Actionable Remediation')).toBeInTheDocument();
+    expect(helpText('AI System Instructions')).toMatch(
+      /The three diagnosis cards come from the ## Summary, ## Root Cause and ## Actionable Remediation headings/
+    );
 
     const sysTextarea = screen.getByPlaceholderText('Enter system instructions...');
     const crlfPrompt = DEFAULT_SYSTEM_PROMPT.replace(/\n/g, '\r\n');
@@ -332,7 +329,7 @@ describe('SettingsPanel Component', () => {
 
     chooseOption(screen.getByLabelText('AI Provider'), 'OpenRouter');
     await waitFor(() => expect(aiApi.getAiModels).toHaveBeenCalledWith('openrouter', false));
-    expect(screen.queryByLabelText(/Custom Base URL/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Custom Base URL/i)).toBeNull();
     await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toBe('google/gemini-3.7-flash'));
 
     fireEvent.click(screen.getByLabelText('AI Model'));
@@ -386,12 +383,8 @@ describe('SettingsPanel Component', () => {
     // Badge
     expect(screen.getByText('Keys encrypted at rest')).toBeInTheDocument();
 
-    // Explanatory caption
-    expect(
-      screen.getByText(
-        'Fernet encryption secures API keys against exposure in database exports, disk clones, and backups.'
-      )
-    ).toBeInTheDocument();
+    // How the keys are kept, behind the card's help
+    expect(helpText('On-Demand AI Provider Configuration')).toMatch(/encrypted \(Fernet\) in the database/);
   });
 
   it('renders internal log severity dropdown, marks form dirty on change, and saves internal_log_level', async () => {
@@ -884,11 +877,8 @@ describe('SettingsPanel Component', () => {
       const aiCheckbox = screen.getByRole('checkbox', { name: /Enable AI Features/i });
       expect(aiCheckbox).not.toBeChecked();
 
-      // Advisory notice is rendered
-      expect(screen.getByText(/AI Features Disabled/i)).toBeInTheDocument();
-      expect(
-        screen.getByText(/Existing alert rules configured with AI enrichment will continue to trigger/i)
-      ).toBeInTheDocument();
+      // What turning AI off does is behind the checkbox's help
+      expect(helpText('Enable AI Features')).toMatch(/alert rules set to use AI still fire and notify, without the diagnosis/);
 
       // AI configuration fields should NOT be rendered
       expect(screen.queryByText(/^AI Provider$/)).toBeNull();
@@ -1330,7 +1320,7 @@ describe('SettingsPanel Component', () => {
       render(<SettingsPanel />);
 
       const preset = await screen.findByRole('button', { name: /^Base URL preset / });
-      const baseUrl = screen.getByLabelText(/Custom Base URL/i) as HTMLInputElement;
+      const baseUrl = screen.getByLabelText(/^Custom Base URL/i) as HTMLInputElement;
       expect(shownValue(preset)).toBe('Custom');
 
       chooseOption(preset, 'Mistral');
@@ -1350,7 +1340,7 @@ describe('SettingsPanel Component', () => {
       render(<SettingsPanel />);
 
       const preset = await screen.findByRole('button', { name: /^Base URL preset / });
-      const baseUrl = screen.getByLabelText(/Custom Base URL/i) as HTMLInputElement;
+      const baseUrl = screen.getByLabelText(/^Custom Base URL/i) as HTMLInputElement;
       expect(screen.queryByText(/OpenRouter is now a provider of its own/)).not.toBeInTheDocument();
 
       fireEvent.change(baseUrl, { target: { value: 'https://openrouter.ai/api/v1' } });

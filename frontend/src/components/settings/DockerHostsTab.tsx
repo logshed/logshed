@@ -32,6 +32,7 @@ import { Badge } from '../common/Badge.tsx';
 import { Button, IconButton } from '../common/Button.tsx';
 import { Card, CardHeader, SECTION_TITLE_CLASS } from '../common/Card.tsx';
 import { TableHead } from '../common/Table.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 export interface DockerHostsTabProps {
   initialAddHost?: { name?: string; url?: string; source_alias?: string } | null;
@@ -194,7 +195,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
           <CardHeader
             icon={<Box />}
             title="Docker Host Endpoints"
-            description="Collect container logs across local Unix sockets, remote socket proxies, and mutual TLS daemons into a unified pipeline."
+            help="Collects container logs from the local Docker socket, socket proxies and remote Docker daemons (with TLS)."
             actions={
               <>
                 <Button
@@ -359,7 +360,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                     <tr key={`host-${host.id}`} className="hover:bg-raised/40 transition">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-                          <span className="font-semibold text-fg-strong whitespace-nowrap truncate max-w-40" title={host.name}>
+                          <span title={host.name} className="font-semibold text-fg-strong whitespace-nowrap truncate max-w-40">
                             {host.name}
                           </span>
                           {host.id === 1 && <Badge tone="accent">Primary</Badge>}
@@ -371,15 +372,14 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                           )}
                         </div>
                         {/* The alias sits under the name, as on a phone, so the URL has room */}
-                        <span
+                        <span title={`Host alias: ${host.source_alias}`}
                           className="inline-block mt-1 max-w-40 truncate font-mono text-[11px] text-fg-soft bg-canvas px-2 py-0.5 rounded-sm border border-line-subtle"
-                          title={`Host alias: ${host.source_alias}`}
                         >
                           {host.source_alias}
                         </span>
                       </td>
                       {/* Takes the width the other columns leave (max-w-0 w-full), so the table fits its card */}
-                      <td className="py-3 px-4 font-mono text-[11px] text-fg-soft max-w-0 w-full truncate" title={host.url}>
+                      <td title={host.url} className="py-3 px-4 font-mono text-[11px] text-fg-soft max-w-0 w-full truncate">
                         {host.url}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -398,16 +398,17 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {testResult && (
-                            <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded border font-mono ${
-                                testResult.success
-                                  ? 'bg-success-950/50 text-success-400 border-success-800'
-                                  : 'bg-danger-950/50 text-danger-400 border-danger-800'
-                              }`}
-                              title={testResult.error || testResult.version || ''}
-                            >
-                              {testResult.success ? `${Math.round(testResult.latency_ms ?? 0)} ms` : 'Failed'}
-                            </span>
+                            <Tooltip content={testResult.error || testResult.version || ''}>
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded border font-mono ${
+                                  testResult.success
+                                    ? 'bg-success-950/50 text-success-400 border-success-800'
+                                    : 'bg-danger-950/50 text-danger-400 border-danger-800'
+                                }`}
+                              >
+                                {testResult.success ? `${Math.round(testResult.latency_ms ?? 0)} ms` : 'Failed'}
+                              </span>
+                            </Tooltip>
                           )}
 
                           <Button

@@ -5,6 +5,7 @@ import { LogEntry } from '../types.ts';
 import * as logsApi from '../api/logs.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { makeDockerEndpoint, makeLogContextResponse } from './apiFixtures.ts';
+import { getByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 // Matches the element whose whole text is `text`, even when it is split over child elements
 const fullText = (text: string) => (_: string, el: Element | null) =>
@@ -134,13 +135,13 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     render(<LogDetailModal log={sampleLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy message payload'));
+      fireEvent.click(getByTooltip(document.body, 'Copy message payload'));
     });
     expect(copySpy).toHaveBeenLastCalledWith('connection failed: 500 internal server error');
-    expect(screen.getByTitle('Copy message payload')).toHaveTextContent('Copied');
+    expect(getByTooltip(document.body, 'Copy message payload')).toHaveTextContent('Copied');
 
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy raw log record'));
+      fireEvent.click(getByTooltip(document.body, 'Copy raw log record'));
     });
     expect(copySpy).toHaveBeenLastCalledWith(sampleLog.raw);
   });
@@ -277,7 +278,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       name: /Inspect Target \+ Context \(4 logs\)/i,
     });
     expect(inspectContextBtn).toBeInTheDocument();
-    expect(inspectContextBtn).toHaveAttribute('title', 'Add Context to AI Analysis');
+    expect(tooltipOf(inspectContextBtn)).toBe('Add Context to AI Analysis');
 
     // Clicking it transfers all 4 logs (sorted chronologically); the AI dialog opens over the drawer, which stays
     fireEvent.click(inspectContextBtn);
@@ -500,7 +501,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     expect(screen.getByRole('region', { name: 'Message text' }).textContent).toBe('Backup of VM 105 failed: job errors');
     expect(screen.getByRole('region', { name: 'Raw Syslog Packet' }).textContent).toBe(backupLog.raw);
     await act(async () => {
-      fireEvent.click(screen.getByTitle('Copy message payload'));
+      fireEvent.click(getByTooltip(document.body, 'Copy message payload'));
     });
     expect(copySpy).toHaveBeenLastCalledWith('Backup of VM 105 failed: job errors');
   });
@@ -958,7 +959,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
     const onExplain = vi.fn();
     render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={onExplain} aiEnabled={false} />);
     const btn = screen.getByRole('button', { name: /Explain with AI/i });
-    expect(btn).toHaveAttribute('title', 'AI features are turned off in Settings');
+    expect(tooltipOf(btn)).toBe('AI features are turned off in Settings');
     expect(btn.className).not.toContain('bg-accent-700');
     fireEvent.click(btn);
     expect(onExplain).toHaveBeenCalledWith(log);
@@ -988,8 +989,8 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
 
   it('labels the steps Newer and Older with their keyboard hints', () => {
     renderNav();
-    expect(screen.getByRole('button', { name: 'Newer log' })).toHaveAttribute('title', 'Newer log (Up or K)');
-    expect(screen.getByRole('button', { name: 'Older log' })).toHaveAttribute('title', 'Older log (Down or J)');
+    expect(tooltipOf(screen.getByRole('button', { name: 'Newer log' }))).toBe('Newer log (Up or K)');
+    expect(tooltipOf(screen.getByRole('button', { name: 'Older log' }))).toBe('Older log (Down or J)');
     expect(screen.queryByRole('button', { name: /Previous log/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Next log/i })).toBeNull();
   });
@@ -1077,7 +1078,7 @@ describe('LogDetailModal AI setting, Newer / Older steps and context app names',
     await screen.findByText('token received');
     const apps = screen.getAllByTestId('context-app-name');
     expect(apps.map((a) => a.textContent)).toEqual(['pveproxy', 'corosync-cluster-engine-daemon']);
-    expect(apps[1]).toHaveAttribute('title', 'corosync-cluster-engine-daemon');
+    expect(tooltipOf(apps[1])).toBe('corosync-cluster-engine-daemon');
     expect(apps[1].className).toContain('truncate');
   });
 

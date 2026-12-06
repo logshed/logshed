@@ -17,6 +17,7 @@ import { SavedViewsMenu, SaveViewModal } from './SavedViewsMenu.tsx';
 import { SavedViewsState, useSavedViews, findActiveView } from './useSavedViews.ts';
 import { Button, buttonClass } from '../common/Button.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
+import { Tooltip } from '../common/Tooltip.tsx';
 
 // Time presets are stored as relative values (the backend resolves them at query time), so a saved
 // view or shared link keeps meaning "the last hour" instead of freezing the moment it was made.
@@ -348,18 +349,19 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             {/* Search syntax help, left of the clear button. The wrapper is not positioned, so the
                 popover is placed against the input (full input width on phones), not the icon. */}
             <div ref={helpRef} onBlur={handleHelpBlur}>
-              <button
-                ref={helpButtonRef}
-                type="button"
-                onClick={() => setIsHelpOpen((prev) => !prev)}
-                className={`absolute inset-y-0 ${filters.query ? 'right-7' : 'right-0 rounded-r-sm'} w-7 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
-                title="Search syntax"
-                aria-label="Search syntax help"
-                aria-expanded={isHelpOpen}
-                aria-controls="search-syntax-help"
-              >
-                <CircleHelp className="w-3.5 h-3.5" />
-              </button>
+              <Tooltip content="Search syntax">
+                <button
+                  ref={helpButtonRef}
+                  type="button"
+                  onClick={() => setIsHelpOpen((prev) => !prev)}
+                  className={`absolute inset-y-0 ${filters.query ? 'right-7' : 'right-0 rounded-r-sm'} w-7 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
+                  aria-label="Search syntax help"
+                  aria-expanded={isHelpOpen}
+                  aria-controls="search-syntax-help"
+                >
+                  <CircleHelp className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
               {isHelpOpen && (
                 <div
                   id="search-syntax-help"
@@ -392,28 +394,30 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               )}
             </div>
             {filters.query && (
-              <button
-                type="button"
-                onClick={() => onFilterChange({ ...filters, query: '' })}
-                className="absolute inset-y-0 right-0 w-7 flex items-center justify-center rounded-r-sm transition-colors cursor-pointer text-fg-subtle hover:text-fg-soft focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500"
-                title="Clear search query"
-                aria-label="Clear search query"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <Tooltip content="Clear search query">
+                <button
+                  type="button"
+                  onClick={() => onFilterChange({ ...filters, query: '' })}
+                  className="absolute inset-y-0 right-0 w-7 flex items-center justify-center rounded-r-sm transition-colors cursor-pointer text-fg-subtle hover:text-fg-soft focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500"
+                  aria-label="Clear search query"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
             )}
           </div>
 
           {/* Search now (filters already apply as they change; Enter does the same) */}
-          <button
-            type="button"
-            onClick={() => onSearch()}
-            title="Search now (Enter)"
-            aria-label="Search now"
-            className="flex items-center px-2.5 py-1.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
-          >
-            <Search className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip content="Search now (Enter)">
+            <button
+              type="button"
+              onClick={() => onSearch()}
+              aria-label="Search now"
+              className="flex items-center px-2.5 py-1.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Second line on phones: the filters drawer, then the match count and Reset, or with a toolbar
@@ -428,54 +432,57 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           }
         >
           {/* Mobile Filters Drawer Trigger Button */}
-          <button
-            onClick={() => setIsMobileDrawerOpen(true)}
-            className={`md:hidden flex items-center gap-1.5 px-2.5 ${mobileToolbar ? 'py-1 bg-raised' : 'py-1.5 bg-surface'} rounded-sm border border-line text-fg-soft hover:text-fg-max shrink-0 cursor-pointer`}
-            title="Open filters drawer"
-            aria-haspopup="dialog"
-          >
-            {/* Named by its text, count included ("Filters 3 active"), so the name matches what is shown */}
-            <SlidersHorizontal className="w-3.5 h-3.5 text-accent-400" aria-hidden="true" />
-            <span className={mobileToolbar ? 'sr-only' : ''}>Filters</span>
-            {/* No badge on the phone toolbar: it would widen the button and shift the chips beside it,
-                and the filter row's pills show each filter; the count is still read */}
-            {mobileToolbar && activeFilterCount > 0 && <span className="sr-only">{` ${activeFilterCount} active`}</span>}
-            {!mobileToolbar && activeFilterCount > 0 && (
-              <span className="bg-accent-700 text-on-fill text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold leading-none">
-                {' '}
-                {activeFilterCount}
-                <span className="sr-only"> active</span>
-              </span>
-            )}
-          </button>
+          <Tooltip content="Open filters drawer">
+            <button
+              onClick={() => setIsMobileDrawerOpen(true)}
+              className={`md:hidden flex items-center gap-1.5 px-2.5 ${mobileToolbar ? 'py-1 bg-raised' : 'py-1.5 bg-surface'} rounded-sm border border-line text-fg-soft hover:text-fg-max shrink-0 cursor-pointer`}
+              aria-haspopup="dialog"
+            >
+              {/* Named by its text, count included ("Filters 3 active"), so the name matches what is shown */}
+              <SlidersHorizontal className="w-3.5 h-3.5 text-accent-400" aria-hidden="true" />
+              <span className={mobileToolbar ? 'sr-only' : ''}>Filters</span>
+              {/* No badge on the phone toolbar: it would widen the button and shift the chips beside it,
+                  and the filter row's pills show each filter; the count is still read */}
+              {mobileToolbar && activeFilterCount > 0 && <span className="sr-only">{` ${activeFilterCount} active`}</span>}
+              {!mobileToolbar && activeFilterCount > 0 && (
+                <span className="bg-accent-700 text-on-fill text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold leading-none">
+                  {' '}
+                  {activeFilterCount}
+                  <span className="sr-only"> active</span>
+                </span>
+              )}
+            </button>
+          </Tooltip>
 
           {/* Capped or Matched Count Indicator (on the phone toolbar, in the filter row below instead) */}
           {!mobileToolbar && hasActiveFilters && totalCount !== undefined && totalCount !== null && (
-            <span
-              className="text-fg-muted font-mono text-[11px] shrink-0"
-              data-testid="search-bar-total-count"
-              title={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}
-            >
-              {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
-            </span>
+            <Tooltip content={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}>
+              <span
+                className="text-fg-muted font-mono text-[11px] shrink-0"
+                data-testid="search-bar-total-count"
+              >
+                {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
+              </span>
+            </Tooltip>
           )}
 
           {/* Conditional Prominent Reset Button with Active Filter Count Indicator */}
           {!mobileToolbar && hasActiveFilters && (
-            <button
-              onClick={handleResetFilters}
-              title="Reset all active filters"
-              className={`bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2.5 py-1.5 ml-auto md:ml-0 rounded-sm flex items-center gap-1.5 transition shadow-xs font-medium cursor-pointer duration-150 shrink-0`}
-            >
-              {/* Named by its text ("Reset 3 active filters") */}
-              <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
-              <span>Reset</span>
-              <span className="bg-warning-500/30 text-warning-200 border border-warning-500/50 text-[10px] font-mono px-1.5 py-0.5 rounded-full font-bold leading-none">
-                {' '}
-                {activeFilterCount}
-                <span className="sr-only"> active filters</span>
-              </span>
-            </button>
+            <Tooltip content="Reset all active filters">
+              <button
+                onClick={handleResetFilters}
+                className={`bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2.5 py-1.5 ml-auto md:ml-0 rounded-sm flex items-center gap-1.5 transition shadow-xs font-medium cursor-pointer duration-150 shrink-0`}
+              >
+                {/* Named by its text ("Reset 3 active filters") */}
+                <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
+                <span>Reset</span>
+                <span className="bg-warning-500/30 text-warning-200 border border-warning-500/50 text-[10px] font-mono px-1.5 py-0.5 rounded-full font-bold leading-none">
+                  {' '}
+                  {activeFilterCount}
+                  <span className="sr-only"> active filters</span>
+                </span>
+              </button>
+            </Tooltip>
           )}
           {mobileToolbar && <div className="md:hidden flex-1 min-w-0 flex items-center gap-2">{mobileToolbar}</div>}
         </div>
@@ -488,42 +495,44 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             className={`md:hidden -mx-2.5 -mt-2 ${active.query && queryFallbackReason ? '' : '-mb-2.5'} px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2`}
           >
             {totalCount !== undefined && totalCount !== null && (
-              <span
-                className="text-fg-muted font-mono text-[11px] shrink-0"
-                data-testid="search-bar-total-count"
-                title={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}
-              >
-                {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
-              </span>
+              <Tooltip content={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}>
+                <span
+                  className="text-fg-muted font-mono text-[11px] shrink-0"
+                  data-testid="search-bar-total-count"
+                >
+                  {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
+                </span>
+              </Tooltip>
             )}
             <div className="relative flex-1 min-w-0 overflow-hidden">
               <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-6 scrollbar-none [&::-webkit-scrollbar]:hidden">
                 {filterPills.map((pill) => (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    data-testid="active-filter-pill"
-                    onClick={pill.remove}
-                    aria-label={`Remove filter ${pill.label}`}
-                    title={`Remove filter ${pill.label}`}
-                    className={`inline-flex items-center gap-1 pl-2 pr-1 h-6.5 rounded text-[11px] border bg-accent-950 text-accent-300 border-accent-700 shrink-0 cursor-pointer ${pill.mono ? 'font-mono' : ''}`}
-                  >
-                    <span className="max-w-32 truncate text-trim">{pill.label}</span>
-                    <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
-                  </button>
+                  <Tooltip key={pill.key} content={`Remove filter ${pill.label}`}>
+                    <button
+                      type="button"
+                      data-testid="active-filter-pill"
+                      onClick={pill.remove}
+                      aria-label={`Remove filter ${pill.label}`}
+                      className={`inline-flex items-center gap-1 pl-2 pr-1 h-6.5 rounded text-[11px] border bg-accent-950 text-accent-300 border-accent-700 shrink-0 cursor-pointer ${pill.mono ? 'font-mono' : ''}`}
+                    >
+                      <span className="max-w-32 truncate text-trim">{pill.label}</span>
+                      <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
               <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-linear-to-r from-transparent to-surface" />
             </div>
-            <button
-              onClick={handleResetFilters}
-              title="Reset all active filters"
-              className="bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2 h-6.5 rounded-sm flex items-center gap-1.5 transition font-medium cursor-pointer shrink-0 text-xs"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
-              <span>Reset</span>
-              <span className="sr-only">{` ${activeFilterCount} active filters`}</span>
-            </button>
+            <Tooltip content="Reset all active filters">
+              <button
+                onClick={handleResetFilters}
+                className="bg-warning-950/70 hover:bg-warning-900/90 text-warning-300 border border-warning-600/70 px-2 h-6.5 rounded-sm flex items-center gap-1.5 transition font-medium cursor-pointer shrink-0 text-xs"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
+                <span>Reset</span>
+                <span className="sr-only">{` ${activeFilterCount} active filters`}</span>
+              </button>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -627,7 +636,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 className="block w-full min-w-0 bg-transparent border-0 p-0 text-[11px] text-fg font-mono focus:outline-hidden"
               />
             </div>
-            <span className="text-fg-muted text-[11px] font-mono shrink min-w-0 truncate" title="From and To are times in this zone">
+            <span title="From and To are times in this zone" className="text-fg-muted text-[11px] font-mono shrink min-w-0 truncate">
               {timeInputZoneLabel(timeZone)}
             </span>
           </div>
