@@ -484,7 +484,8 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
               />
               <YAxis hide domain={[0, 'dataMax']} />
               <Tooltip
-                cursor={{ fill: 'var(--color-raised)' }}
+                // No stroke: Recharts' default #ccc border drew a white box round the hovered column
+                cursor={{ fill: 'var(--color-raised)', stroke: 'none' }}
                 wrapperStyle={{ zIndex: 30 }}
                 // Shown in place: animated, it slid in from the chart's left edge each time it appeared
                 isAnimationActive={false}

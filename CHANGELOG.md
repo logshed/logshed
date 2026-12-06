@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The Console's live logs follow the search as a reload does.** A search for an address showed new live logs from a host with a name, which vanished on reload because search finds a host by its name; it no longer does. A query that search reads as plain words (`error OR` while it is typed, `NOT error`, an unbalanced quote) filtered live logs as if the operator were not there; it now needs every word, as search does, and a search of only punctuation such as `-` no longer shows every live log.
 - **API docs**: `/docs` no longer lists a "Serve Spa" `GET /{full_path}` operation; it is the route that serves the web interface, not part of the API.
 - **Nostr notification URLs can now be saved.** Saving a `nostr://` notification target failed because its secret key was looked up as a host name (and echoed in the error message). Nostr validation now checks only its relay hosts, and unresolvable non-network hosts are no longer echoed in error text.
+- **Hovering a bar in the Console's volume chart no longer draws a white box round its column.** The column is shaded as before, without the border Recharts added by default.
 
 ### Security
 - **Updated dependencies**, including Apprise 2.3 with its fix for GHSA-rmjg-h4cf-m74j.

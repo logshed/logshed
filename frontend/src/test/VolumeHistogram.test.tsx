@@ -108,6 +108,19 @@ describe('VolumeHistogram', () => {
     );
   });
 
+  it('highlights the hovered column with no outline round it', async () => {
+    const { container } = render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    const surface = container.querySelector('.recharts-wrapper')!;
+    fireEvent.mouseMove(surface, { clientX: 200, clientY: 40 });
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    const cursor = container.querySelector('.recharts-tooltip-cursor');
+    expect(cursor).not.toBeNull();
+    expect(cursor!.getAttribute('fill')).toBe('var(--color-raised)');
+    // Recharts draws its default #ccc border unless told otherwise: on the dark theme it read as a white box
+    expect(cursor!.getAttribute('stroke')).toBe('none');
+  });
+
   it('shows the time on the server clock', async () => {
     render(<VolumeHistogram filters={{}} timeZone="Asia/Tokyo" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
