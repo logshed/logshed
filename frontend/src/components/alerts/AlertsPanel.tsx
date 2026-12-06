@@ -107,6 +107,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   const [availableHosts, setAvailableHosts] = useState<string[]>([]);
   const [selfReportedHosts, setSelfReportedHosts] = useState<Record<string, string[]>>({});
   const [aiEnabled, setAiEnabled] = useState<boolean>(true);
+  const [retentionDays, setRetentionDays] = useState<number | undefined>(undefined);
   const [isAiConfigured, setIsAiConfigured] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
@@ -226,6 +227,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           setAppUrl(settingsData.app_url);
         }
         setAiEnabled(Boolean(settingsData.ai_enabled));
+        setRetentionDays(settingsData.retention_days);
         setIsAiConfigured(
           Boolean(
             settingsData.ai_enabled &&
@@ -519,6 +521,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           limit={historyLimit}
           offset={historyOffset}
           onPageChange={history.changePage}
+          retentionDays={retentionDays}
         />
       )}
 

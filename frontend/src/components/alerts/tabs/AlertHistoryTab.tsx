@@ -43,6 +43,8 @@ export interface AlertHistoryTabProps {
   limit?: number;
   offset?: number;
   onPageChange?: (newOffset: number) => void;
+  /** The log retention in days, which History follows; undefined until the settings have loaded. */
+  retentionDays?: number;
 }
 
 export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
@@ -55,6 +57,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
   limit = 50,
   offset = 0,
   onPageChange,
+  retentionDays,
 }) => {
   const serverTimezone = useServerTimezone();
 
@@ -71,7 +74,10 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             <History className="w-4 h-4 text-accent-500" />
             <span>History</span>
           </h3>
-          <HelpTip topic="History">Past alerts, maintenance windows and AI analyses run on demand.</HelpTip>
+          <HelpTip topic="History">
+            Past alerts, maintenance windows and AI analyses run on demand. Kept for the log retention period
+            {retentionDays !== undefined ? ` (${retentionDays} ${retentionDays === 1 ? 'day' : 'days'})` : ''}.
+          </HelpTip>
         </div>
         {historyItems.length > 0 && (
           <button

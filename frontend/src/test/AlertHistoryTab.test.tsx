@@ -36,6 +36,28 @@ function rowOf(text: string): HTMLElement {
   return screen.getByText(text).closest('[class*="cursor-pointer"]') as HTMLElement;
 }
 
+describe('AlertHistoryTab help', () => {
+  it('says History is kept for the log retention, with the days once the settings have loaded', () => {
+    renderTab({ retentionDays: 14 });
+    expect(screen.getByRole('button', { name: 'About History' })).toHaveAccessibleDescription(
+      'Past alerts, maintenance windows and AI analyses run on demand. Kept for the log retention period (14 days).',
+    );
+  });
+
+  it('says one day, not one days', () => {
+    renderTab({ retentionDays: 1 });
+    expect(screen.getByRole('button', { name: 'About History' }).getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'About History' })).toHaveAccessibleDescription(/period \(1 day\)\.$/);
+  });
+
+  it('leaves the days out until the settings have loaded', () => {
+    renderTab();
+    expect(screen.getByRole('button', { name: 'About History' })).toHaveAccessibleDescription(
+      'Past alerts, maintenance windows and AI analyses run on demand. Kept for the log retention period.',
+    );
+  });
+});
+
 describe.each([
   ['desktop table', false],
   ['phone cards', true],

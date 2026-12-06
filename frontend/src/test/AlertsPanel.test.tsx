@@ -1137,6 +1137,13 @@ describe('AlertsPanel Component', () => {
     });
   });
 
+  it('tells the History tip the log retention from the settings', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue({ server_timezone: 'UTC', retention_days: 7 } as SettingsResponseData);
+    render(<AlertsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /^History/i }));
+    await waitFor(() => expect(helpText('History')).toContain('Kept for the log retention period (7 days).'));
+  });
+
   it('reads the specific end time on the server clock and names the zone', async () => {
     // The runner is in UTC; the server is four hours behind it in September
     vi.spyOn(settingsApi, 'getCachedServerTimezone').mockReturnValue('America/New_York');
