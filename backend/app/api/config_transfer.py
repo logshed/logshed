@@ -303,8 +303,12 @@ async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dic
         d = item.data
         fields: dict[str, Any] = {"name": d["name"].strip()}
         fields.update({k: d[k] for k in names if k in d})
+        # A file from before 1.5.0 has no group_by or notify_recovery: replacing keeps their defaults,
+        # as the plan compared
         if item.action == "replace" and "group_by" not in d:
             fields["group_by"] = None
+        if item.action == "replace" and "notify_recovery" not in d:
+            fields["notify_recovery"] = True
         # A file from before 1.5.0 has no notify: its rules notify
         fields["notify"] = bool(d.get("notify", True))
         target = _blank(d.get("target")) if fields["notify"] else None

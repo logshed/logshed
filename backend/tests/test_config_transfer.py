@@ -630,6 +630,22 @@ class TestGroupedThresholdConfigTransfer:
         assert _rows(db_b, "SELECT group_by FROM alert_rules")[0][0] is None
 
 
+    @pytest.mark.asyncio
+    async def test_a_pre_150_file_turns_the_recovery_notice_back_on_as_its_preview_says(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        await client.post("/api/alerts/rules", json={
+            "name": "Quiet NAS", "rule_type": "silence", "window_seconds": 600, "notify_recovery": False,
+        }, headers=auth_headers)
+        doc = await _export(client, auth_headers)
+        del doc["sections"]["alert_rules"][0]["notify_recovery"]
+
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=auth_headers)
+        assert res.json()["sections"][0]["replaced"] == 1
+        rows = await client.get("/api/alerts/rules", headers=auth_headers)
+        assert [r["notify_recovery"] for r in rows.json()] == [True]
+
+
 class TestHistoryOnlyRuleConfigTransfer:
     @pytest.mark.asyncio
     async def test_notify_round_trips_and_a_pre_150_file_makes_the_rule_notify(
