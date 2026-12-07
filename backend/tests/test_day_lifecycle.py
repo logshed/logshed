@@ -363,6 +363,20 @@ class TestLegacyTableEnd:
         with open_db(path, sqlite3.Row) as conn:
             assert log_store.search(conn, LogFilter(query="arrived"), fetch=5, count_limit=5)[0] == 1
 
+    def test_only_the_missing_legacy_table_counts_as_dropped(self):
+        from app.services import day_store
+
+        conn = sqlite3.connect(":memory:")
+        try:
+            errors = []
+            for sql in ("SELECT 1 FROM logs", "SELECT 1 FROM main.logs", "SELECT 1 FROM fts_index_state"):
+                with pytest.raises(sqlite3.OperationalError) as caught:
+                    conn.execute(sql)
+                errors.append(caught.value)
+        finally:
+            conn.close()
+        assert [day_store.is_missing_table(e) for e in errors] == [True, True, False]
+
     @pytest.mark.asyncio
     async def test_no_compaction_without_room_and_the_drop_still_happens(self, tmp_path):
         path = tmp_path / "logs.db"

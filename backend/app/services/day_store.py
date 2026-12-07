@@ -280,8 +280,11 @@ def _time_or_none(value: Any) -> Optional[int]:
 
 
 def is_missing_table(exc: sqlite3.OperationalError) -> bool:
-    """True when SQLite reports that a table was dropped concurrently (e.g. the emptied legacy logs table)."""
-    return "no such table" in str(exc).lower()
+    """
+    True when SQLite reports the legacy logs table missing (dropped concurrently once retention
+    emptied it). Any other missing table is a real error, so it is not matched.
+    """
+    return str(exc).lower().strip() in ("no such table: logs", "no such table: main.logs")
 
 
 def _legacy_part(conn: sqlite3.Connection) -> Optional[Part]:
