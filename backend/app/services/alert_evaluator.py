@@ -81,6 +81,8 @@ class _FiredEvent(NamedTuple):
     # A grouped threshold rule's bucket and the end of its cooldown (epoch seconds), to store
     bucket_key: Optional[str] = None
     bucket_until: Optional[float] = None
+    # Recorded in History with no notification and no AI (a grouped rule past its firings per batch)
+    history_only: bool = False
 
 
 class _GroupedThresholdWindows:
@@ -356,6 +358,9 @@ class AlertEvaluator:
 
     # Cap active host/app buckets per grouped threshold rule to bound memory under spoofed or noisy hosts
     MAX_GROUP_WINDOWS = 256
+    # Firings per grouped threshold rule per batch that notify (and get AI); the rest of the batch's
+    # firings are recorded in History only, so many hosts at once do not send a flood
+    MAX_GROUP_NOTIFY_PER_BATCH = 10
 
     def __init__(self, db_path: Optional[Union[str, Path]] = None):
         if db_path:
@@ -587,6 +592,7 @@ class AlertEvaluator:
                     event.trigger_app,
                     bucket_key=event.bucket_key,
                     bucket_until=event.bucket_until,
+                    history_only=event.history_only,
                 )
             )
             self._pending_tasks.add(task)
@@ -658,12 +664,20 @@ class AlertEvaluator:
                     continue
 
                 if isinstance(window, _GroupedThresholdWindows):
-                    for triggering_logs, trigger_host, trigger_app, key, until in self._count_grouped_threshold_matches(
+                    grouped_fired = self._count_grouped_threshold_matches(
                         rule, window, rule_entries, window_cutoff, now_utc, now_epoch
-                    ):
+                    )
+                    cap = self.MAX_GROUP_NOTIFY_PER_BATCH
+                    for n, (triggering_logs, trigger_host, trigger_app, key, until) in enumerate(grouped_fired):
                         self._mark_fired(rule, now_utc, now_iso)
                         fired_events.append(
-                            _FiredEvent(rule, triggering_logs, None, trigger_host, trigger_app, key, until)
+                            _FiredEvent(rule, triggering_logs, None, trigger_host, trigger_app, key, until, n >= cap)
+                        )
+                    if len(grouped_fired) > cap:
+                        logger.warning(
+                            f"Alert rule '{rule.name}' fired for {len(grouped_fired)} hosts or apps in one batch: "
+                            f"the first {cap} are handled as usual, the other {len(grouped_fired) - cap} are recorded "
+                            "in History only, without notification or AI"
                         )
                     continue
 
@@ -937,17 +951,19 @@ class AlertEvaluator:
         *,
         bucket_key: Optional[str] = None,
         bucket_until: Optional[float] = None,
+        history_only: bool = False,
     ) -> None:
         """
         Process alert firing: store the rule's trigger state (and a grouped rule's bucket cooldown), read the facts of the triggering
         logs, ask the AI for a diagnosis if the rule wants one, record the alert in history and,
-        for a rule that notifies, outside maintenance, send the notification.
+        for a rule that notifies, outside maintenance, send the notification. A history_only
+        firing gets no AI and no notification.
         """
         await asyncio.to_thread(self._update_rule_trigger_state, rule, bucket_key, bucket_until)
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
         facts = collect_alert_facts(rule, triggering_logs, rate, trigger_host=trigger_host, trigger_app=trigger_app)
-        if rule.ai_enrichment and triggering_logs:
+        if rule.ai_enrichment and triggering_logs and not history_only:
             ai = await self._enrich_with_ai(rule, triggering_logs, facts)
         else:
             ai = AiEnrichment(incident_summary=plain_incident_summary(rule, facts))
@@ -955,7 +971,7 @@ class AlertEvaluator:
         # The notification links to this record, or to the history list when it was not saved
         history_id = await self._record_alert_history(rule, facts, ai, now_iso)
 
-        if not rule.notify:
+        if not rule.notify or history_only:
             return
 
         if await asyncio.to_thread(self._is_maintenance_active):

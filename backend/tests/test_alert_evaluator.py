@@ -3427,6 +3427,63 @@ class TestGroupedThresholdRules:
         assert fired[0][3] is None and fired[0][4] is None
 
     @pytest.mark.asyncio
+    async def test_firings_past_the_cap_in_one_batch_go_to_history_only(self, tmp_path: Path, monkeypatch, caplog):
+        from app.services.ai_engine import AiAnalysisResult
+        from app.services.notifier import NotifierService
+        import app.services.ai_engine as ai_engine
+
+        db_file = tmp_path / "grouped_flood.db"
+        run_migrations(db_file)
+        conn = get_connection(db_file)
+        conn.execute(
+            "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES "
+            "('ai_enabled', 'true', datetime('now')), ('ai_provider', 'gemini', datetime('now')), "
+            "('ai_model', 'gemini-2.5-flash', datetime('now')), ('ai_api_key', 'k', datetime('now'))"
+        )
+        conn.commit()
+        conn.close()
+        rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=1, cooldown=600)
+        conn = get_connection(db_file)
+        conn.execute("UPDATE alert_rules SET ai_enrichment = 1 WHERE id = ?", (rule_id,))
+        conn.commit()
+        conn.close()
+
+        ai_calls: list[int] = []
+        sent: list[str] = []
+
+        async def mock_ai(**kwargs):
+            ai_calls.append(1)
+            return AiAnalysisResult(
+                summary="s", root_cause="r", remediation="f", raw_response="raw", prompt_sent="p",
+                tokens_in=1, tokens_out=1, tokens_thoughts=0, tokens_used=2, model_used="gemini-2.5-flash",
+            )
+
+        async def mock_send(self, title, body, channel_id=None):
+            sent.append(title)
+            return True
+
+        monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_ai)
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(db_file)
+        evaluator.MAX_GROUP_NOTIFY_PER_BATCH = 2
+        hosts = ["h1", "h2", "h3", "h4", "h5"]
+        with caplog.at_level("WARNING", logger="app.services.alert_evaluator"):
+            await evaluator.evaluate_batch([self._entry(h) for h in hosts])
+            await evaluator.stop()
+
+        assert sorted(sent) == ["LogShed: SSH Failures (h1)", "LogShed: SSH Failures (h2)"]
+        assert len(ai_calls) == 2
+        assert "fired for 5 hosts or apps in one batch" in caplog.text
+        conn = get_connection(db_file)
+        history = sorted(r[0] for r in conn.execute("SELECT trigger_host FROM alert_history"))
+        cooldowns = conn.execute("SELECT count(*) FROM alert_group_cooldown").fetchone()[0]
+        conn.close()
+        # Every host is in History and in its cooldown
+        assert history == hosts
+        assert cooldowns == 5
+
+    @pytest.mark.asyncio
     async def test_grouped_threshold_with_ai_enrichment(self, tmp_path: Path, monkeypatch):
         from app.services.ai_engine import AiAnalysisResult
         from app.services.notifier import NotifierService
