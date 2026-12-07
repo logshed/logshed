@@ -270,6 +270,45 @@ class TestRunScheduledBackup:
         assert "Not enough free space" in (sched.last_error or "")
 
     @pytest.mark.asyncio
+    async def test_a_failed_prune_still_records_the_backup(self, backup_schedule_env: Path, monkeypatch):
+        with open_db(backup_schedule_env) as conn:
+            backup_scheduler.save_backup_schedule(
+                conn,
+                BackupScheduleUpdateRequest(enabled=True, include_logs=False, keep_count=4),
+            )
+
+        def broken_prune(folder, keep_count):
+            raise OSError("Permission denied")
+
+        monkeypatch.setattr(db_backup, "prune_scheduled_backups", broken_prune)
+        res = await backup_scheduler.run_scheduled_backup(backup_schedule_env)
+        assert res["status"] == "ok" and res["pruned"] == 0
+        with open_db(backup_schedule_env) as conn:
+            sched = backup_scheduler.read_backup_schedule(conn)
+            due = backup_scheduler.is_backup_due(backup_scheduler._read_schedule_rows(conn))
+        assert sched.last_status == "ok" and sched.last_run is not None
+        # Recorded, so not due again at once
+        assert not due
+
+    @pytest.mark.asyncio
+    async def test_an_unexpected_error_is_recorded_as_failed(self, backup_schedule_env: Path, monkeypatch):
+        with open_db(backup_schedule_env) as conn:
+            backup_scheduler.save_backup_schedule(
+                conn,
+                BackupScheduleUpdateRequest(enabled=True, include_logs=False, keep_count=4),
+            )
+
+        def broken_backup(*args, **kwargs):
+            raise ValueError("unexpected")
+
+        monkeypatch.setattr(db_backup, "create_backup", broken_backup)
+        res = await backup_scheduler.run_scheduled_backup(backup_schedule_env)
+        assert res == {"status": "failed", "error": "unexpected"}
+        with open_db(backup_schedule_env) as conn:
+            sched = backup_scheduler.read_backup_schedule(conn)
+        assert sched.last_status == "failed" and sched.last_run is not None
+
+    @pytest.mark.asyncio
     async def test_deferred_when_operation_guard_is_busy(self, backup_schedule_env: Path):
         with open_db(backup_schedule_env) as conn:
             backup_scheduler.save_backup_schedule(
@@ -521,3 +560,32 @@ async def test_worker_runs_when_due_and_stops_cleanly(backup_schedule_env: Path)
     archives = db_backup.list_backups(db_backup.backups_dir(backup_schedule_env))
     assert len(archives) == 1
     assert archives[0].kind == "scheduled"
+
+
+@pytest.mark.asyncio
+async def test_worker_waits_after_a_run_it_could_not_record(backup_schedule_env: Path, monkeypatch):
+    import asyncio
+    from tests.wait_helpers import stays_true, wait_until
+
+    worker = backup_scheduler.BackupScheduleWorker(backup_schedule_env)
+    worker.CHECK_INTERVAL = 0.02
+    worker.ERROR_BACKOFF = 0.01
+    runs: list[int] = []
+
+    async def unrecorded_run(db_path, cancel=None):
+        runs.append(1)
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(backup_scheduler, "run_scheduled_backup", unrecorded_run)
+    with mock.patch.object(backup_scheduler, "is_backup_due", return_value=True):
+        task = asyncio.create_task(worker.run())
+        try:
+            await wait_until(lambda: len(runs) == 1, timeout=5.0)
+            # Still due, but no second backup within the hold
+            await stays_true(lambda: len(runs) == 1, seconds=0.3)
+            # A schedule change wakes the worker and ends the hold
+            worker.wake()
+            await wait_until(lambda: len(runs) >= 2, timeout=5.0)
+        finally:
+            await worker.stop()
+            await asyncio.wait_for(task, timeout=5.0)

@@ -14,6 +14,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 
@@ -247,8 +248,10 @@ async def run_scheduled_backup(
     cancel: Optional[threading.Event] = None,
 ) -> dict[str, Any]:
     """
-    Run one scheduled backup under the shared operation guard, then prune older scheduled archives
-    beyond keep_count. Records the outcome in system_settings. Returns a status dict.
+    Run one scheduled backup under the shared operation guard, record the outcome in
+    system_settings, then prune older scheduled archives beyond keep_count (a failed prune is
+    logged and tried again after the next backup). Any failure of the backup itself is recorded,
+    so the schedule waits for its next time instead of running again at once. Returns a status dict.
     """
     effective_db = Path(db_path)
 
@@ -281,9 +284,12 @@ async def run_scheduled_backup(
         except db_backup.BackupCancelled:
             logger.info("Scheduled database backup stopped because LogShed is shutting down.")
             return {"status": "cancelled"}
-        except (db_backup.BackupError, OSError, sqlite3.Error) as exc:
-            logger.warning(f"Scheduled database backup failed: {exc}")
-            err_text = str(exc)
+        except Exception as exc:
+            if isinstance(exc, (db_backup.BackupError, OSError, sqlite3.Error)):
+                logger.warning(f"Scheduled database backup failed: {exc}")
+            else:
+                logger.exception("Scheduled database backup failed unexpectedly")
+            err_text = str(exc) or type(exc).__name__
 
             def _record_fail(conn: sqlite3.Connection) -> None:
                 put_settings(
@@ -300,12 +306,6 @@ async def run_scheduled_backup(
             await run_db_query(_record_fail, custom_db_path=effective_db)
             return {"status": "failed", "error": err_text}
 
-        pruned = await asyncio.to_thread(
-            db_backup.prune_scheduled_backups,
-            db_backup.backups_dir(effective_db),
-            keep_count,
-        )
-
         def _record_ok(conn: sqlite3.Connection) -> None:
             put_settings(
                 conn,
@@ -320,6 +320,16 @@ async def run_scheduled_backup(
             conn.commit()
 
         await run_db_query(_record_ok, custom_db_path=effective_db)
+
+        try:
+            pruned = await asyncio.to_thread(
+                db_backup.prune_scheduled_backups,
+                db_backup.backups_dir(effective_db),
+                keep_count,
+            )
+        except Exception as exc:
+            logger.warning(f"Could not delete older scheduled backups (tried again after the next one): {exc}")
+            pruned = 0
         return {
             "status": "ok",
             "filename": result.path.name,
@@ -343,6 +353,9 @@ class BackupScheduleWorker:
     CHECK_INTERVAL = 30.0
     ERROR_BACKOFF = 5.0
     ERROR_BACKOFF_MAX = 3600.0
+    # After a run that raised (its outcome, or the schedule read before it, failed, so the backup
+    # may still look due), how long before the next try unless a schedule change wakes the worker, so a database that cannot be written does not mean a backup every few seconds
+    FAILED_RUN_HOLD = 3600.0
 
     def __init__(self, db_path: Union[str, Path]):
         self._db_path = Path(db_path)
@@ -351,12 +364,16 @@ class BackupScheduleWorker:
         self._wake_event = asyncio.Event()
         self._cancel = threading.Event()
         self._active_task: Optional[asyncio.Task] = None
+        self._hold_until = 0.0
 
     def wake(self) -> None:
-        """Wake the worker to re-check the schedule (e.g. after settings change)."""
+        """Wake the worker to re-check the schedule (e.g. after settings change), ending any hold."""
+        self._hold_until = 0.0
         self._wake_event.set()
 
     def _should_run(self) -> bool:
+        if time.monotonic() < self._hold_until:
+            return False
         try:
             conn = sqlite3.connect(f"file:{self._db_path}?mode=ro", uri=True, timeout=5.0)
         except Exception:
@@ -395,6 +412,7 @@ class BackupScheduleWorker:
                 break
             except Exception as exc:
                 logger.error(f"BackupScheduleWorker error, backing off for {backoff}s: {exc}")
+                self._hold_until = time.monotonic() + self.FAILED_RUN_HOLD
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                     break

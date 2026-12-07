@@ -272,6 +272,21 @@ describe('DatabaseBackupsCard', () => {
     expect(screen.getByText(/Last scheduled backup:/)).toBeInTheDocument();
   });
 
+  it('does not promise a next run for a failure when the schedule is off', async () => {
+    vi.spyOn(backupsApi, 'fetchBackupSchedule').mockResolvedValue(
+      makeBackupSchedule({
+        enabled: false,
+        last_run: '2026-12-03T03:00:00+00:00',
+        last_status: 'failed',
+        last_error: 'Not enough free space',
+      })
+    );
+    renderCard();
+
+    expect(await screen.findByText(/Last scheduled backup failed.*Not enough free space\./)).toBeInTheDocument();
+    expect(screen.queryByText(/The next one runs/)).not.toBeInTheDocument();
+  });
+
   it('shows last scheduled backup failure and allows disabling even with invalid draft time', async () => {
     vi.spyOn(backupsApi, 'fetchBackupSchedule').mockResolvedValue(
       makeBackupSchedule({
@@ -284,7 +299,9 @@ describe('DatabaseBackupsCard', () => {
     const saveSpy = vi.spyOn(backupsApi, 'updateBackupSchedule').mockResolvedValue(makeBackupSchedule({ enabled: false }));
     renderCard();
 
-    expect(await screen.findByText(/Last scheduled backup failed.*Not enough free space/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Last scheduled backup failed.*Not enough free space.*\. The next one runs at the next scheduled time\./),
+    ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '99:99' } });
     expect(screen.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
 

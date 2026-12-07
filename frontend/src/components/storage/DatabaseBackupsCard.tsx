@@ -459,7 +459,8 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
             <AlertCircle className="w-3.5 h-3.5 text-warning-400 shrink-0 mt-0.5" />
             <span>
               Last scheduled backup failed ({formatLocalTimestamp(savedSchedule.last_run, true, serverTimezone)}):{' '}
-              {savedSchedule.last_error || 'Unknown error.'}
+              {(savedSchedule.last_error || 'Unknown error').replace(/([^.!?])$/, '$1.')}
+              {savedSchedule.enabled && ' The next one runs at the next scheduled time.'}
             </span>
           </div>
         )}
