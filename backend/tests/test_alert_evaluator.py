@@ -3331,6 +3331,24 @@ class TestGroupedThresholdRules:
         assert len(window.buckets) == 0
         assert rule_id not in evaluator._group_suppress
 
+    def test_matches_held_over_all_buckets_are_bounded(self, tmp_path: Path):
+        db_file = tmp_path / "grouped_records.db"
+        run_migrations(db_file)
+        rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=1000)
+
+        evaluator = AlertEvaluator(db_file)
+        evaluator.MAX_GROUP_RECORDS = 10
+        evaluator._match_batch([self._entry("old") for _ in range(4)])
+        evaluator._match_batch([self._entry("mid") for _ in range(4)])
+        evaluator._match_batch([self._entry("new") for _ in range(4)])
+        window = evaluator._windows[rule_id]
+        # The least recently seen host leaves first
+        assert {k: len(b) for k, b in window.buckets.items()} == {"host:mid": 4, "host:new": 4}
+
+        # One bucket alone is never evicted, so a busy host can still reach its threshold
+        evaluator._match_batch([self._entry("new") for _ in range(20)])
+        assert {k: len(b) for k, b in window.buckets.items()} == {"host:new": 24}
+
     def test_clear_rule_cooldown_resets_per_host_suppression(self, tmp_path: Path):
         db_file = tmp_path / "grouped_reset.db"
         run_migrations(db_file)

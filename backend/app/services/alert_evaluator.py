@@ -361,6 +361,9 @@ class AlertEvaluator:
     # Firings per grouped threshold rule per batch that notify (and get AI); the rest of the batch's
     # firings are recorded in History only, so many hosts at once do not send a flood
     MAX_GROUP_NOTIFY_PER_BATCH = 10
+    # Matches held per grouped threshold rule over all its buckets: the most one ungrouped rule can
+    # hold (twice the largest threshold), so a high threshold times many hosts cannot fill the memory
+    MAX_GROUP_RECORDS = 200_000
 
     def __init__(self, db_path: Optional[Union[str, Path]] = None):
         if db_path:
@@ -700,7 +703,8 @@ class AlertEvaluator:
         """
         Add a grouped threshold rule's matches in the batch to their host/app buckets. Each bucket
         has its own sliding window and cooldown; when the active bucket count reaches
-        MAX_GROUP_WINDOWS, the least-recently-seen bucket is evicted.
+        MAX_GROUP_WINDOWS, or the buckets hold more than MAX_GROUP_RECORDS matches in all, the
+        least-recently-seen buckets are evicted.
         """
         needed = rule.threshold_count
         max_window_size = rule.threshold_count * 2
@@ -753,6 +757,12 @@ class AlertEvaluator:
             except Exception as e:
                 logger.debug(f"Error evaluating rule {rule.id}: {e}")
                 continue
+
+        # Bound the matches held over all buckets (a high threshold times many hosts)
+        total = sum(len(b) for b in window.buckets.values())
+        while total > self.MAX_GROUP_RECORDS and len(window.buckets) > 1:
+            _key, evicted = window.buckets.popitem(last=False)
+            total -= len(evicted)
         return fired
 
     def _count_threshold_matches(
