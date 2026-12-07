@@ -738,6 +738,11 @@ async def update_alert_rule(
         != (row[1], row[2], row[3], row[4], row[17], row[8], bool(row[19]), bool(row[11]), bool(row[21]))
     )
 
+    # A grouped rule's per-bucket cooldowns end with a reset, a new cooldown or a new grouping
+    clear_bucket_cooldowns = bool(
+        rule_in.reset_cooldown or ("cooldown_seconds" in fields and new_cool != row[9]) or new_group_by != existing_group_by
+    )
+
     # Recompute or expire suppress_until when cooldown_seconds is modified or reset requested
     if rule_in.reset_cooldown:
         suppress_until = None
@@ -803,6 +808,8 @@ async def update_alert_rule(
             return None
         if silence_changed:
             _delete_silence_state(conn, rule_id)
+        if clear_bucket_cooldowns:
+            conn.execute("DELETE FROM alert_group_cooldown WHERE rule_id = ?", (rule_id,))
         cur.execute(f"SELECT {_ALERT_RULE_COLUMNS} FROM alert_rules WHERE id = ?", (rule_id,))
         updated_row = cur.fetchone()
         conn.commit()
@@ -817,7 +824,7 @@ async def update_alert_rule(
     if silence_changed:
         _restart_silence_watch(rule_id)
     evaluator = get_alert_evaluator()
-    if rule_in.reset_cooldown or ("cooldown_seconds" in fields and new_cool != row[9]):
+    if clear_bucket_cooldowns:
         evaluator.clear_rule_cooldown(rule_id)
     await asyncio.to_thread(evaluator.reload_rules)
 

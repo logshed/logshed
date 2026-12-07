@@ -1822,8 +1822,12 @@ def test_v5_adds_the_quiet_source_rule_columns_and_state_table(tmp_path: Path, m
         conn.execute(
             "INSERT INTO alert_silence_state (rule_id, source_key, fingerprint, state, since_us) VALUES (1, '', 'f', 'armed', 1)"
         )
+        conn.execute(
+            "INSERT INTO alert_group_cooldown (rule_id, bucket_key, until_us) VALUES (1, 'host:nas', 1)"
+        )
         conn.execute("DELETE FROM alert_rules")
         assert conn.execute("SELECT count(*) FROM alert_silence_state").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM alert_group_cooldown").fetchone()[0] == 0
 
 
 def test_v5_rewrites_host_alias_addresses_into_the_form_peers_arrive_in(tmp_path: Path, monkeypatch):

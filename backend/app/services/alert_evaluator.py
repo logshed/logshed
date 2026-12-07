@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import sqlite3
 import threading
-from typing import Any, Callable, Optional, Union
+from typing import Any, Callable, NamedTuple, Optional, Union
 
 import regex
 
@@ -68,6 +68,19 @@ def _bucket_key(group_by: str, entry: dict[str, Any]) -> tuple[str, Optional[str
     if group_by == "app":
         return f"app:{app_key}", None, raw_app or None
     return f"host_app:{host_key}\x00{app_key}", raw_host or None, raw_app or None
+
+
+class _FiredEvent(NamedTuple):
+    """A rule that fired in a batch, with what its dispatch needs."""
+
+    rule: "CompiledAlertRule"
+    logs: list[dict[str, Any]]
+    rate: Optional[RateSnapshot] = None
+    trigger_host: Optional[str] = None
+    trigger_app: Optional[str] = None
+    # A grouped threshold rule's bucket and the end of its cooldown (epoch seconds), to store
+    bucket_key: Optional[str] = None
+    bucket_until: Optional[float] = None
 
 
 class _GroupedThresholdWindows:
@@ -395,14 +408,27 @@ class AlertEvaluator:
             )
             return cur.fetchall()
 
+        def _load_cooldowns(c: sqlite3.Connection) -> list[tuple[int, str, int]]:
+            now_us = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1_000_000)
+            try:
+                return c.execute(
+                    "SELECT rule_id, bucket_key, until_us FROM alert_group_cooldown WHERE until_us > ?", (now_us,)
+                ).fetchall()
+            except sqlite3.Error as exc:
+                logger.warning(f"Could not read the stored per-host alert rule cooldowns: {exc}")
+                return []
+
         if conn is not None:
             rows = _load(conn)
+            cooldown_rows = _load_cooldowns(conn)
         elif effective_db:
             from app.api.deps import get_thread_connection
             c = get_thread_connection(effective_db)
             rows = _load(c)
+            cooldown_rows = _load_cooldowns(c)
         else:
             rows = []
+            cooldown_rows = []
 
         compiled: list[CompiledAlertRule] = []
         active_ids: set[int] = set()
@@ -451,6 +477,18 @@ class AlertEvaluator:
 
             for rule in compiled:
                 self._window_for(rule)
+
+            # Stored bucket cooldowns (a restart, or a firing this process has not seen), for the
+            # rule's current grouping only; the later of the stored and in-memory end wins
+            grouped = {rule.id: rule.group_by for rule in compiled if rule.group_by}
+            for rule_id, key, until_us in cooldown_rows:
+                group_by = grouped.get(rule_id)
+                if group_by is None or not key.startswith(f"{group_by}:"):
+                    continue
+                suppress_map = self._group_suppress.setdefault(rule_id, {})
+                until = until_us / 1_000_000
+                if until > suppress_map.get(key, 0.0):
+                    suppress_map[key] = until
 
     def clear_rule_cooldown(self, rule_id: int) -> None:
         """Clear any in-memory per-bucket cooldowns for a grouped threshold rule."""
@@ -538,15 +576,25 @@ class AlertEvaluator:
             store_task.add_done_callback(self._pending_tasks.discard)
 
         # Process fired alert events outside lock
-        for rule, logs, rate, trigger_host, trigger_app in fired_events:
+        for event in fired_events:
             # Dispatch alert notification asynchronously in background with lifecycle tracking
-            task = asyncio.create_task(self._dispatch_alert(rule, logs, rate, trigger_host, trigger_app))
+            task = asyncio.create_task(
+                self._dispatch_alert(
+                    event.rule,
+                    event.logs,
+                    event.rate,
+                    event.trigger_host,
+                    event.trigger_app,
+                    bucket_key=event.bucket_key,
+                    bucket_until=event.bucket_until,
+                )
+            )
             self._pending_tasks.add(task)
             task.add_done_callback(self._pending_tasks.discard)
 
     def _match_batch(
         self, batch: list[dict[str, Any]]
-    ) -> list[tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot], Optional[str], Optional[str]]]:
+    ) -> list[_FiredEvent]:
         """
         Blocking part of evaluate_batch: update the rule windows with the batch and return the
         rules that fired, in rule order, each with its triggering logs (for a rate rule, the
@@ -593,9 +641,7 @@ class AlertEvaluator:
         now_iso = now_utc.isoformat()
         _store_clamped_epochs(batch, now_epoch)
 
-        fired_events: list[
-            tuple[CompiledAlertRule, list[dict[str, Any]], Optional[RateSnapshot], Optional[str], Optional[str]]
-        ] = []
+        fired_events: list[_FiredEvent] = []
 
         with self._lock:
             for rule in rules:
@@ -608,21 +654,23 @@ class AlertEvaluator:
                     snapshot = self._count_rate_matches(rule, window, rule_entries, window_cutoff, now_epoch)
                     if snapshot is not None:
                         self._mark_fired(rule, now_utc, now_iso)
-                        fired_events.append((rule, snapshot.samples, snapshot, None, None))
+                        fired_events.append(_FiredEvent(rule, snapshot.samples, snapshot))
                     continue
 
                 if isinstance(window, _GroupedThresholdWindows):
-                    for triggering_logs, trigger_host, trigger_app in self._count_grouped_threshold_matches(
+                    for triggering_logs, trigger_host, trigger_app, key, until in self._count_grouped_threshold_matches(
                         rule, window, rule_entries, window_cutoff, now_utc, now_epoch
                     ):
                         self._mark_fired(rule, now_utc, now_iso)
-                        fired_events.append((rule, triggering_logs, None, trigger_host, trigger_app))
+                        fired_events.append(
+                            _FiredEvent(rule, triggering_logs, None, trigger_host, trigger_app, key, until)
+                        )
                     continue
 
                 triggering_logs = self._count_threshold_matches(rule, window, rule_entries, window_cutoff, now_epoch)
                 if triggering_logs is not None:
                     self._mark_fired(rule, now_utc, now_iso)
-                    fired_events.append((rule, triggering_logs, None, None, None))
+                    fired_events.append(_FiredEvent(rule, triggering_logs))
 
         return fired_events
 
@@ -634,7 +682,7 @@ class AlertEvaluator:
         window_cutoff: float,
         now_utc: datetime.datetime,
         now_epoch: float,
-    ) -> list[tuple[list[dict[str, Any]], Optional[str], Optional[str]]]:
+    ) -> list[tuple[list[dict[str, Any]], Optional[str], Optional[str], str, Optional[float]]]:
         """
         Add a grouped threshold rule's matches in the batch to their host/app buckets. Each bucket
         has its own sliding window and cooldown; when the active bucket count reaches
@@ -642,7 +690,7 @@ class AlertEvaluator:
         """
         needed = rule.threshold_count
         max_window_size = rule.threshold_count * 2
-        fired: list[tuple[list[dict[str, Any]], Optional[str], Optional[str]]] = []
+        fired: list[tuple[list[dict[str, Any]], Optional[str], Optional[str], str, Optional[float]]] = []
         fired_keys: set[str] = set()
         for entry in rule_entries:
             try:
@@ -675,9 +723,11 @@ class AlertEvaluator:
                         triggering_logs = [item[1] for item in list(bucket)]
                         bucket.clear()
                         window.buckets.pop(key, None)
+                        until: Optional[float] = None
                         if rule.cooldown_seconds > 0:
                             suppress_map = self._group_suppress.setdefault(rule.id, {})
-                            suppress_map[key] = (now_utc + datetime.timedelta(seconds=rule.cooldown_seconds)).timestamp()
+                            until = (now_utc + datetime.timedelta(seconds=rule.cooldown_seconds)).timestamp()
+                            suppress_map[key] = until
                             max_suppress = self.MAX_GROUP_WINDOWS * 2
                             if len(suppress_map) > max_suppress:
                                 for k in [k for k, until in suppress_map.items() if until <= now_epoch]:
@@ -685,7 +735,7 @@ class AlertEvaluator:
                                 while len(suppress_map) > max_suppress:
                                     suppress_map.pop(next(iter(suppress_map)))
                         fired_keys.add(key)
-                        fired.append((triggering_logs, trigger_host, trigger_app))
+                        fired.append((triggering_logs, trigger_host, trigger_app, key, until))
             except Exception as e:
                 logger.debug(f"Error evaluating rule {rule.id}: {e}")
                 continue
@@ -817,9 +867,13 @@ class AlertEvaluator:
         except Exception as exc:
             logger.warning(f"Failed to reload alert rules after automatic disables: {exc}")
 
-    def _update_rule_trigger_state(self, rule: CompiledAlertRule) -> None:
+    def _update_rule_trigger_state(
+        self, rule: CompiledAlertRule, bucket_key: Optional[str] = None, bucket_until: Optional[float] = None
+    ) -> None:
         """
         Store last_triggered_at and suppress_until, and add this firing to the stored trigger_count.
+        For a grouped rule, also store the cooldown of the bucket that fired (and delete the rule's
+        expired ones), so a restart keeps it.
         Adding instead of writing the count held in memory keeps a reset (Reset counters) from being
         undone by a firing whose rule was loaded before it.
         """
@@ -840,6 +894,15 @@ class AlertEvaluator:
                     """,
                     (rule.last_triggered_at, rule.suppress_until, rule.id),
                 )
+                if bucket_key is not None and bucket_until is not None:
+                    now_us = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1_000_000)
+                    conn.execute(
+                        "DELETE FROM alert_group_cooldown WHERE rule_id = ? AND until_us <= ?", (rule.id, now_us)
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO alert_group_cooldown (rule_id, bucket_key, until_us) VALUES (?, ?, ?)",
+                        (rule.id, bucket_key, int(bucket_until * 1_000_000)),
+                    )
         except Exception as exc:
             logger.warning(f"Failed to persist trigger state for rule {rule.id}: {exc}")
 
@@ -871,13 +934,16 @@ class AlertEvaluator:
         rate: Optional[RateSnapshot] = None,
         trigger_host: Optional[str] = None,
         trigger_app: Optional[str] = None,
+        *,
+        bucket_key: Optional[str] = None,
+        bucket_until: Optional[float] = None,
     ) -> None:
         """
-        Process alert firing: store the rule's trigger state, read the facts of the triggering
+        Process alert firing: store the rule's trigger state (and a grouped rule's bucket cooldown), read the facts of the triggering
         logs, ask the AI for a diagnosis if the rule wants one, record the alert in history and,
         for a rule that notifies, outside maintenance, send the notification.
         """
-        await asyncio.to_thread(self._update_rule_trigger_state, rule)
+        await asyncio.to_thread(self._update_rule_trigger_state, rule, bucket_key, bucket_until)
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
         facts = collect_alert_facts(rule, triggering_logs, rate, trigger_host=trigger_host, trigger_app=trigger_app)

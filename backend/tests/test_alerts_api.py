@@ -1132,6 +1132,30 @@ class TestQuietSourceRulesApi:
         assert self._rows("SELECT count(*) FROM alert_silence_state") == [(0,)]
 
     @pytest.mark.asyncio
+    async def test_a_reset_new_cooldown_or_new_grouping_deletes_stored_bucket_cooldowns(
+        self, client: AsyncClient, auth_headers: dict
+    ):
+        rule = (await client.post("/api/alerts/rules", json={
+            "name": "Per host", "match_pattern": "fail", "group_by": "host", "cooldown_seconds": 600,
+        }, headers=auth_headers)).json()
+        insert = "INSERT INTO alert_group_cooldown (rule_id, bucket_key, until_us) VALUES (?, 'host:nas', 99999999999999999)"
+        count = "SELECT count(*) FROM alert_group_cooldown"
+        self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"name": "Renamed"}, headers=auth_headers)
+        assert self._rows(count) == [(1,)]
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"reset_cooldown": True}, headers=auth_headers)
+        assert self._rows(count) == [(0,)]
+        self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"cooldown_seconds": 900}, headers=auth_headers)
+        assert self._rows(count) == [(0,)]
+        self._rows(insert, rule["id"])
+        await client.put(f"/api/alerts/rules/{rule['id']}", json={"group_by": "app"}, headers=auth_headers)
+        assert self._rows(count) == [(0,)]
+        self._rows(insert, rule["id"])
+        await client.delete(f"/api/alerts/rules/{rule['id']}", headers=auth_headers)
+        assert self._rows(count) == [(0,)]
+
+    @pytest.mark.asyncio
     async def test_export_and_import_keep_a_silence_rule(self, client: AsyncClient, auth_headers: dict):
         await client.post("/api/alerts/rules", json={
             "name": "Quiet", "rule_type": "silence", "window_seconds": 3600, "notify_recovery": False,

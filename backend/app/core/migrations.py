@@ -868,6 +868,15 @@ CREATE TABLE IF NOT EXISTS alert_silence_state (
 ) WITHOUT ROWID;
 """
 
+ALERT_GROUP_COOLDOWN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS alert_group_cooldown (
+    rule_id INTEGER NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+    bucket_key TEXT NOT NULL,
+    until_us INTEGER NOT NULL,
+    PRIMARY KEY (rule_id, bucket_key)
+) WITHOUT ROWID;
+"""
+
 
 def _normalize_host_alias_ips(conn: sqlite3.Connection) -> None:
     """
@@ -906,8 +915,8 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
       alert_history.event ('silence' or 'recovery' for their rows, NULL for others) and the
       alert_silence_state table;
     - grouped threshold alert rules: alert_rules.group_by ('host', 'app' or 'host_app'; NULL counts
-      all matching logs together), and alert_history.trigger_host / trigger_app naming the bucket
-      that fired;
+      all matching logs together), alert_history.trigger_host / trigger_app naming the bucket
+      that fired, and the alert_group_cooldown table (each bucket's cooldown, kept across restarts);
     - host alias addresses are rewritten into the form syslog peers arrive in (IPv6 compressed and
       lower case), so an alias typed in another form matches;
     - alert_rules.notify: a rule with notify off only records to History (existing rules notify).
@@ -923,6 +932,7 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
     _add_column(conn, "alert_history", "trigger_host", "TEXT")
     _add_column(conn, "alert_history", "trigger_app", "TEXT")
     _run_script(conn, ALERT_SILENCE_STATE_SCHEMA)
+    _run_script(conn, ALERT_GROUP_COOLDOWN_SCHEMA)
     _normalize_host_alias_ips(conn)
 
 

@@ -324,8 +324,8 @@ class TestAlertRuleHostFilter:
 
         fired = evaluator._match_batch(batch)
 
-        assert sorted(rule.name for rule, _logs, _rate, _host, _app in fired) == ["by address", "by name"]
-        for _rule, logs, _rate, _host, _app in fired:
+        assert sorted(rule.name for rule, *_ in fired) == ["by address", "by name"]
+        for _rule, logs, *_ in fired:
             assert [e["source_alias"] for e in logs] == ["nas", "nas"]
 
 
@@ -3345,6 +3345,53 @@ class TestGroupedThresholdRules:
         fired2 = evaluator._match_batch([self._entry("nas")])
         assert len(fired2) == 1
 
+    @pytest.mark.asyncio
+    async def test_bucket_cooldowns_survive_a_restart(self, tmp_path: Path, monkeypatch):
+        from app.services.notifier import NotifierService
+
+        db_file = tmp_path / "grouped_restart.db"
+        run_migrations(db_file)
+        rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=1, cooldown=3600)
+
+        async def mock_send(self, title, body, channel_id=None):
+            return True
+
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+
+        evaluator = AlertEvaluator(db_file)
+        await evaluator.evaluate_batch([self._entry("nas")])
+        await evaluator.stop()
+
+        conn = get_connection(db_file)
+        rows = conn.execute("SELECT rule_id, bucket_key, until_us FROM alert_group_cooldown").fetchall()
+        # An expired row of the same rule is deleted when it next fires
+        conn.execute(
+            "INSERT INTO alert_group_cooldown (rule_id, bucket_key, until_us) VALUES (?, 'host:old', 1)", (rule_id,)
+        )
+        # A row from another grouping is not read
+        conn.execute(
+            "INSERT INTO alert_group_cooldown (rule_id, bucket_key, until_us) VALUES (?, 'app:sshd', ?)",
+            (rule_id, rows[0][2]),
+        )
+        conn.commit()
+        conn.close()
+        assert [(r[0], r[1]) for r in rows] == [(rule_id, "host:nas")]
+        assert rows[0][2] / 1_000_000 > datetime.now(timezone.utc).timestamp() + 3500
+
+        # A new process (a restart) still holds back nas, but not router
+        restarted = AlertEvaluator(db_file)
+        assert set(restarted._group_suppress[rule_id]) == {"host:nas"}
+        assert restarted._match_batch([self._entry("nas")]) == []
+        fired = restarted._match_batch([self._entry("router")])
+        assert [e.trigger_host for e in fired] == ["router"]
+        await restarted._dispatch_alert(*fired[0][:5], bucket_key=fired[0].bucket_key, bucket_until=fired[0].bucket_until)
+        await restarted.stop()
+
+        conn = get_connection(db_file)
+        keys = {r[0] for r in conn.execute("SELECT bucket_key FROM alert_group_cooldown")}
+        conn.close()
+        assert keys == {"host:nas", "app:sshd", "host:router"}
+
     def test_zero_cooldown_fires_at_most_once_per_bucket_per_batch(self, tmp_path: Path):
         db_file = tmp_path / "grouped_zero_cool.db"
         run_migrations(db_file)
@@ -3357,7 +3404,7 @@ class TestGroupedThresholdRules:
             self._entry("router"),
             self._entry("router"),
         ])
-        assert [(h, a) for _r, _logs, _rate, h, a in fired] == [("nas", None), ("router", None)]
+        assert [(e.trigger_host, e.trigger_app) for e in fired] == [("nas", None), ("router", None)]
 
     def test_missing_host_groups_without_storing_literal_unknown(self, tmp_path: Path):
         db_file = tmp_path / "grouped_empty_host.db"
