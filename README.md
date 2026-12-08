@@ -29,7 +29,7 @@
 
 - [Overview](#overview)
 - [What LogShed Solves](#what-logshed-solves)
-- [New in 1.4.0](#new-in-140)
+- [New in 1.5.0](#new-in-150)
 - [Quick Start](#quick-start)
   - [Docker Compose (Recommended)](#docker-compose-recommended)
   - [Docker Run](#docker-run)
@@ -71,16 +71,19 @@ LogShed gives you a central place for your homelab logs in a **single container*
 
 ---
 
-## New in 1.4.0
+## New in 1.5.0
 
-- **Logs in one file per day**: Logs take a little over half the disk space they did, retention deletes a whole day's file so the space comes back at once, and searches and counts over many days are much faster.
-- **Safer upgrades**: Every upgrade that changes the database backs it up first and shows its progress in the web interface. If it cannot finish, LogShed waits in recovery mode instead of exiting. Make, download and delete backups on the Storage page, and put one back with the `restore` command. (The backup made before the 1.4.0 upgrade leaves out the stored logs: to go back to 1.3.x with your logs, copy `/data` yourself first.)
-- **A Console for busy networks**: A log volume chart you can click to zoom in, logs downloaded as CSV or NDJSON, JSON logs shown as a tree, resizable columns, and a live view that keeps up during a log flood.
-- **Sharper alert rules and maintenance**: Limit an alert rule to some hosts, choose regex or plain text, check a rule against the last 24 hours before saving it, and start targeted maintenance from the web interface.
-- **Sources at a glance**: When each host alias and Docker host last sent a log, the five busiest hosts and apps on the Storage page, and devices that name themselves marked as self-reported.
-- **Settings and AI**: Export and import the whole configuration (secrets under a password you choose), Settings saves only what you changed, and OpenRouter joins the AI providers, with a searchable model list.
-- **Security**: Signing out ends every session, cookies and stored secrets use separate keys, a proxy on loopback is trusted only when listed, and LogShed refuses to run as root.
-- **Home Assistant**: Integration 1.1.0 adds the longest silent source, the last backup and the server's status.
+- **Alerts when a source goes quiet**: A Quiet Source rule tells you when a host alias, Docker host, address or app sends no logs for a window you choose, from 5 minutes to 7 days.
+- **Sharper alert rules**: Count matches together, per host, per app, or per host and app, each with its own window and cooldown; send a rule's firings to History only, with no notification; and retry a failed AI analysis from History with another provider or model.
+- **Syslog over IPv6**: The listener takes UDP and TCP over IPv6 as well as IPv4, on the same port.
+- **Scheduled backups**: Back up the database daily or weekly and keep the last 1 to 30 (stored logs only if you tick **Include stored logs**). The upgrade to 1.5.0 backs up your settings, rules and history first.
+- **One model per AI provider**: Fallback models and the thinking level are gone, so each analysis uses the model you chose for its provider.
+- **Maintenance and Storage, simplified**: Maintenance no longer drops error logs (it silences alerts), and the Purge Now and Compact Database buttons are gone because retention and compaction run by themselves.
+- **Console and keyboard**: A Skip to log list link, `/` to focus the search, a note when a query is searched as plain words, and the alias of the local Docker host shows when a container last logged.
+- **Security**: Outbound addresses are checked when you save them, notifications do not follow redirects, and regular expressions are no longer refused for complexity (they time out instead).
+- **Home Assistant**: Integration 1.2.0 adds a Quiet Sources sensor (it needs LogShed 1.5.0).
+
+Moving up from 1.3.x? The 1.4.0 changes (logs in one file per day, the log volume chart, downloads, Sources at a glance, export and import of the configuration) are in the [changelog](CHANGELOG.md#140---2026-11-30).
 
 See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade notes](CHANGELOG.md#upgrade-notes).
 
