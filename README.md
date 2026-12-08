@@ -76,9 +76,9 @@ LogShed gives you a central place for your homelab logs in a **single container*
 - **Logs in one file per day**: Logs take a little over half the disk space they did, retention deletes a whole day's file so the space comes back at once, and searches and counts over many days are much faster.
 - **Safer upgrades**: Every upgrade that changes the database backs it up first and shows its progress in the web interface. If it cannot finish, LogShed waits in recovery mode instead of exiting. Make, download and delete backups on the Storage page, and put one back with the `restore` command. (The backup made before the 1.4.0 upgrade leaves out the stored logs: to go back to 1.3.x with your logs, copy `/data` yourself first.)
 - **A Console for busy networks**: A log volume chart you can click to zoom in, logs downloaded as CSV or NDJSON, JSON logs shown as a tree, resizable columns, and a live view that keeps up during a log flood.
-- **Sharper alert rules and maintenance**: Limit an alert rule to some hosts, choose regex or plain text, check a rule against the last 24 hours before saving it, and start targeted or error-dropping maintenance from the web interface.
+- **Sharper alert rules and maintenance**: Limit an alert rule to some hosts, choose regex or plain text, check a rule against the last 24 hours before saving it, and start targeted maintenance from the web interface.
 - **Sources at a glance**: When each host alias and Docker host last sent a log, the five busiest hosts and apps on the Storage page, and devices that name themselves marked as self-reported.
-- **Settings and AI**: Export and import the whole configuration (secrets under a password you choose), Settings saves only what you changed, and OpenRouter joins the AI providers, with a searchable model list showing each model's price.
+- **Settings and AI**: Export and import the whole configuration (secrets under a password you choose), Settings saves only what you changed, and OpenRouter joins the AI providers, with a searchable model list.
 - **Security**: Signing out ends every session, cookies and stored secrets use separate keys, a proxy on loopback is trusted only when listed, and LogShed refuses to run as root.
 - **Home Assistant**: Integration 1.1.0 adds the longest silent source, the last backup and the server's status.
 
@@ -89,7 +89,7 @@ See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade note
 ## Quick Start
 
 > [!IMPORTANT]
-> **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](CHANGELOG.md#upgrade-notes) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
+> **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](CHANGELOG.md#upgrade-notes-1) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
 
 ### Docker Compose (Recommended)
 
@@ -203,8 +203,8 @@ Create a token using the **Home Assistant** preset in **Settings > API & MCP Acc
 | <a href="assets/logshed-ha-dashboard.png"><img src="assets/logshed-ha-dashboard.png" height="467" alt="Home Assistant dashboard with LogShed sensors"/></a> | <a href="assets/logshed-mobile.png"><img src="assets/logshed-mobile.png" height="467" alt="Mobile console"/></a> |
 | *Error counts, alert state and a maintenance switch with the [LogShed Home Assistant integration](https://github.com/logshed/homeassistant-logshed)* | *Touch-friendly console for checking on things from a phone* |
 | **Storage & Retention** | **Drop Rules** |
-| <a href="assets/logshed-storage.png"><img src="assets/logshed-storage.png" width="450" alt="Storage page with the daily log files and their expiry dates, and two database backups"/></a> | <a href="assets/logshed-drop-rules.png"><img src="assets/logshed-drop-rules.png" width="450" alt="Drop rules with the number of logs each one has dropped"/></a> |
-| *One file per day of logs, deleted whole when it expires, and database backups before upgrades or on demand* | *Drop noisy lines before they are stored, with a count for each rule* |
+| <a href="assets/logshed-storage.png"><img src="assets/logshed-storage.png" width="450" alt="Storage page with the busiest sources, the retention policy, and two database backups"/></a> | <a href="assets/logshed-drop-rules.png"><img src="assets/logshed-drop-rules.png" width="450" alt="Drop rules with the number of logs each one has dropped"/></a> |
+| *The busiest sources, how long logs are kept, and database backups before upgrades, on demand or on a schedule* | *Drop noisy lines before they are stored, with a count for each rule* |
 
 ---
 
