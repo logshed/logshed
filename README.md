@@ -51,7 +51,7 @@
 
 Most logging stacks (Grafana Loki, Graylog, or ELK) are built for large production clusters. Running them means deploying and maintaining separate collectors, indexers, databases, and dashboards - a lot of overhead just to read logs from a router, a NAS, a couple of virtual machines, and your Docker containers.
 
-LogShed gives you a central place for your homelab logs in a **single container** using about 240 MB of RAM. Start it with Docker Compose, set an admin password, and your local container logs start streaming right away. Point your router or NAS at port `1514` for syslog, and everything lands in one searchable web console backed by local SQLite storage.
+LogShed gives you a central place for your homelab logs in a **single container** using about 300 MB of RAM. Start it with Docker Compose, set an admin password, and your local container logs start streaming right away. Point your router or NAS at port `1514` for syslog, and everything lands in one searchable web console backed by local SQLite storage.
 
 > [!NOTE]
 > LogShed is built for home networks and personal servers, not multi-tenant businesses or high-volume enterprise infrastructure.
@@ -249,7 +249,7 @@ Measured on LogShed 1.4.0 development builds, running on one core (two threads) 
 | **Retention** | A day of 1.7 million logs deleted in 0.35 s, with its disk space back at once |
 | **Upgrade to 1.4.0** | A 50-million-log database upgraded in about 8 s |
 | **Disk** | About 52 MB per 100,000 real homelab logs, full-text search index included |
-| **Memory** | About 240 MB |
+| **Memory** | About 300 MB, as Unraid shows it for LogShed 1.5.0 on a homelab's real logs (file cache included) |
 
 The load tests sent from another machine on the same network. The 50-million-log figures use generated logs; the disk figure comes from a copy of a real homelab's logs. Searches over 50 million logs are the median of three warm runs. 10,000 logs per second is close to the most one core stores, so it is the rate that was tested, not a limit with room to spare.
 
