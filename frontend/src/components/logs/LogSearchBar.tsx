@@ -515,7 +515,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                       aria-label={`Remove filter ${pill.label}`}
                       className={`inline-flex items-center gap-1 pl-2 pr-1 h-6.5 rounded text-[11px] border bg-accent-950 text-accent-300 border-accent-700 shrink-0 cursor-pointer ${pill.mono ? 'font-mono' : ''}`}
                     >
-                      <span className="max-w-32 truncate text-trim">{pill.label}</span>
+                      <span className="max-w-32 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{pill.label}</span>
                       <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
                     </button>
                   </Tooltip>
