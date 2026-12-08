@@ -63,6 +63,19 @@ describe('Console volume histogram', () => {
     expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
   });
 
+  it('leaves the match count out of the search bar while the chart shows, and brings it back when hidden', async () => {
+    window.history.replaceState(null, '', '/?q=error');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    expect(await screen.findByTestId('search-bar-total-count')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the log volume chart' }));
+    await screen.findByTestId('volume-histogram');
+    expect(screen.queryByTestId('search-bar-total-count')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the log volume chart' }));
+    expect(await screen.findByTestId('search-bar-total-count')).toBeInTheDocument();
+  });
+
   it('zooms the Console to a clicked bar, and Back returns to the range before', async () => {
     // Fake timers, so the chart's first load runs without waiting out its debounce
     vi.useFakeTimers({ shouldAdvanceTime: true });

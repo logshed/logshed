@@ -957,7 +957,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           availableApps={facets.availableAppsForSelectedHosts}
           onApplySavedView={handleApplySavedView}
           savedViews={savedViews}
-          totalCount={buffer.totalCount ?? undefined}
+          // The chart above the list gives the counts, so the bar leaves its own out (it costs room on phones)
+          totalCount={histogramShown ? undefined : (buffer.totalCount ?? undefined)}
           totalCapped={buffer.totalCapped}
           queryFallbackReason={buffer.queryFallbackReason}
           facetsTruncated={facets.facetsTruncated}
