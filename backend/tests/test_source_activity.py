@@ -233,6 +233,19 @@ class TestSourcesPage:
         assert by_ip["10.1.1.1"]["last_seen"] is None
 
     @pytest.mark.asyncio
+    async def test_the_alias_of_the_local_docker_host_shows_when_a_container_last_logged(self, client, headers, db_file: Path):
+        with open_db(db_file) as conn:
+            conn.execute(
+                "INSERT INTO host_aliases (ip, alias, created_at) VALUES ('docker', 'Docker on Unraid', '2026-11-01T00:00:00+00:00')"
+            )
+        get_source_activity().note([{"source_ip": "docker", "source_kind": KIND_DOCKER}], now_us=T0)
+
+        resp = await client.get("/api/aliases", headers=headers)
+
+        assert resp.status_code == 200
+        assert {a["ip"]: a["last_seen"] for a in resp.json()}["docker"] == us_to_iso(T0)
+
+    @pytest.mark.asyncio
     async def test_an_alias_for_logshed_itself_shows_when_it_last_logged(self, client, headers, db_file: Path):
         with open_db(db_file) as conn:
             conn.execute(

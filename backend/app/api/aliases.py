@@ -72,8 +72,11 @@ def raise_if_alias_used_by_syslog(conn, alias: str) -> None:
 @router.get("", response_model=list[HostAliasResponse])
 async def list_aliases(user: dict = Depends(get_current_user)) -> list[HostAliasResponse]:
     """List all registered IP-to-hostname alias mappings."""
-    # Docker containers' logs are the Docker host's (its own row), not the syslog alias's
-    seen = get_source_activity().by_address(exclude_kinds={KIND_DOCKER})
+    # Docker containers' logs are the Docker host's (its own row), not the syslog alias's, except for
+    # the alias of the local Docker host ('docker'), whose logs are all Docker ones
+    activity = get_source_activity()
+    seen = activity.by_address(exclude_kinds={KIND_DOCKER})
+    docker_seen = activity.last_seen("docker", KIND_DOCKER)
 
     def _get_all(conn):
         cursor = conn.cursor()
@@ -85,7 +88,7 @@ async def list_aliases(user: dict = Depends(get_current_user)) -> list[HostAlias
                 alias=r["alias"],
                 notes=r["notes"],
                 created_at=str(r["created_at"]),
-                last_seen=us_to_iso(seen.get(r["ip"])),
+                last_seen=us_to_iso(docker_seen if r["ip"] == "docker" else seen.get(r["ip"])),
             )
             for r in rows
         ]
