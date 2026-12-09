@@ -89,8 +89,8 @@ def execute_delete_logs(
 ) -> dict[str, Any]:
     """
     Execute deletion of matching logs in iterative chunks to avoid write-lock starvation.
-    A filtered delete first drains pending FTS indexing so the logs_ad trigger consistently
-    purges all deleted tokens from logs_fts; deleting everything empties logs_fts instead.
+    A filtered delete first drains pending FTS indexing, since a search-term delete matches only
+    indexed rows.
     """
     db_path_obj = Path(db_path)
 
@@ -100,7 +100,7 @@ def execute_delete_logs(
     try:
         cursor = conn.cursor()
 
-        # Pre-drain unindexed logs so logs_ad trigger cleans all target rows from logs_fts
+        # Pre-drain unindexed logs so a search-term delete sees every matching row
         if index_pending and not log_filter.is_empty:
             from app.services.fts_indexer import index_pending_logs
             try:

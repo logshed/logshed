@@ -800,3 +800,25 @@ async def test_delete_by_exact_severities_across_sealed_day_file(client: AsyncCl
     assert del_res.json()["deleted_count"] == 1
     remaining = (await client.get("/api/logs")).json()["logs"]
     assert sorted(r["severity"] for r in remaining) == [3, 7]
+
+
+def test_delete_all_removes_every_old_open_day_file(monkeypatch):
+    """Deleting a day file drops every open connection, so the others are counted before it."""
+    db_path = get_db_path()
+    _seed_test_logs(db_path)  # five logs on several days of September, none sealed
+    assert len({r["timestamp"][:10] for r in stored_logs(db_path)}) >= 2
+    result = log_deletion.execute_delete_logs(db_path, LogDeleteRequest(delete_all=True))
+    assert result["deleted_count"] == 5
+    assert count_logs(db_path) == 0
+
+
+def test_a_filtered_delete_across_the_indexed_boundary_keeps_the_index_exact(db_path=None):
+    db_path = get_db_path()
+    _seed_test_logs(db_path)
+    index_pending_logs(db_path, batch_size=2)  # a pass of two rows leaves the rest unindexed
+    _insert_log(db_path, "zebra unindexed tail")
+    result = log_deletion.execute_delete_logs(db_path, LogDeleteRequest(apps=["nginx"]), index_pending=False)
+    assert result["deleted_count"] == 2
+    index_pending_logs(db_path)
+    assert fts_matches(db_path, "nginx") == 0
+    assert fts_matches(db_path, "zebra") == 1

@@ -413,6 +413,19 @@ def test_the_indexer_seals_finished_days_when_idle_at_most_once_a_minute(db):
 
 
 class TestReviewFixes:
+    def test_compaction_headroom_counts_the_live_data_not_the_file(self, tmp_path):
+        day_store.forget_id_blocks()
+        path = tmp_path / "logs.db"
+        _upgraded_with_legacy(path, [("2026-03-01T10:00:00+00:00", f"old {i} " + "x" * 200) for i in range(3000)])
+        with open_db(path) as conn:
+            assert log_store.drop_legacy(conn)  # the table goes; the file keeps its size
+        footprint = retention.get_db_footprint_bytes(path)
+        live = retention.get_db_live_bytes(path)
+        assert live < footprint / 4
+        free = 2 * live + 10 * 1024**2  # room for the live data twice, not for the file twice
+        with mock.patch.object(retention, "_free_bytes", return_value=free):
+            assert retention.check_vacuum_headroom(path, safe_margin_bytes=0)[0] == live
+
     def test_the_snapshot_keeps_its_figures_while_logs_db_cannot_be_written(self, three_days):
         storage_metrics.clear_storage_snapshot_cache()
         with mock.patch.object(day_store, "refresh_open_figures", side_effect=sqlite3.OperationalError("database is locked")):

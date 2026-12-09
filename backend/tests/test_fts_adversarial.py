@@ -2,9 +2,7 @@
 Adversarial stress harness for Milestone 2:
 - FTS catch-up latency verification under load (must be <= 1000ms)
 - Crash resilience and worker recovery across restarts with partial batches
-- Unindexed deletion safety (confirm NO database disk image is malformed)
-- Mixed boundary deletions and updates across indexed and unindexed boundaries
-- FTS indexer wake-up on search and retention coordination under stress
+- FTS indexer wake-up on search and special tokens, and ingest, indexing and pruning together under load
 """
 
 import asyncio

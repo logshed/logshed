@@ -2077,3 +2077,4 @@ class TestHealthLoopLag:
         for key in ("loop_lag_ms", "loop_lag_p95_ms", "loop_lag_max_ms"):
             assert key in data
             assert data[key] is None
+

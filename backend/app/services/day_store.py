@@ -726,7 +726,7 @@ def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]], or_
 def index_pending(day_conn: sqlite3.Connection, batch_size: int) -> int:
     """
     Index one batch of a day file's rows not yet in its logs_fts, in one transaction that
-    starts with BEGIN IMMEDIATE (as the legacy indexer does). Returns how many it indexed.
+    starts with BEGIN IMMEDIATE. Returns how many it indexed.
     """
     if day_conn.in_transaction:
         day_conn.commit()
