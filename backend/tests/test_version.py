@@ -316,3 +316,30 @@ class TestVersionCheckHardening:
         assert "1.1.0" not in response.text
         assert APP_VERSION not in response.text
         mock_check.assert_not_called()
+
+
+class TestFailedCheckLogLine:
+    async def test_empty_connect_error_names_its_type(self, caplog):
+        import httpx
+
+        with patch("app.services.version_service.fetch_ghcr_tags", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.side_effect = httpx.ConnectError("")
+            await check_for_updates()
+        assert "ConnectError" in caplog.text
+
+    async def test_log_line_names_the_step_that_failed(self, caplog):
+        import httpx
+
+        calls = []
+
+        async def fake_get(self, url, **kwargs):
+            calls.append(url)
+            request = httpx.Request("GET", url)
+            if len(calls) == 1:
+                return httpx.Response(200, json={"token": "t"}, request=request)
+            raise httpx.ReadTimeout("", request=request)
+
+        with patch.object(httpx.AsyncClient, "get", fake_get):
+            await check_for_updates()
+        assert "tag list request" in caplog.text
+        assert "ReadTimeout" in caplog.text

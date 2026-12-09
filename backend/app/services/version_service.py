@@ -83,8 +83,12 @@ async def fetch_ghcr_tags(image_repo: str = DEFAULT_IMAGE_REPO) -> List[str]:
     async with httpx.AsyncClient(timeout=5.0) as client:
         # Step 1: Obtain anonymous pull token
         token_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{image_repo}:pull"
-        token_res = await client.get(token_url)
-        token_res.raise_for_status()
+        try:
+            token_res = await client.get(token_url)
+            token_res.raise_for_status()
+        except Exception as exc:
+            exc.ghcr_step = "token request"  # type: ignore[attr-defined]
+            raise
         token_data = token_res.json()
         token = token_data.get("token")
         if not token:
@@ -94,8 +98,12 @@ async def fetch_ghcr_tags(image_repo: str = DEFAULT_IMAGE_REPO) -> List[str]:
         # Step 2: List repository tags
         tags_url = f"https://ghcr.io/v2/{image_repo}/tags/list"
         headers = {"Authorization": f"Bearer {token}"}
-        tags_res = await client.get(tags_url, headers=headers)
-        tags_res.raise_for_status()
+        try:
+            tags_res = await client.get(tags_url, headers=headers)
+            tags_res.raise_for_status()
+        except Exception as exc:
+            exc.ghcr_step = "tag list request"  # type: ignore[attr-defined]
+            raise
         tags_data = tags_res.json()
         return tags_data.get("tags", [])
 
@@ -178,7 +186,8 @@ async def check_for_updates(
         return result
 
     except Exception as exc:
-        logger.warning(f"Failed to check GHCR for updates: {exc}")
+        step = getattr(exc, "ghcr_step", "update check")
+        logger.warning(f"Failed to check GHCR for updates ({step}): {type(exc).__name__}: {exc}")
         # The attempt time is kept in _last_live_query_at, so the next live query waits for the interval
         if _cached_version_info:
             # Return stale cache if available

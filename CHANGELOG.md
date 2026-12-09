@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.0.0] - Unreleased
 
+### Fixed
+- **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave the line ending at a colon.
+
 ## [1.5.0] - 2026-12-09
 
 ### Upgrade Notes
