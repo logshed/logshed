@@ -157,6 +157,8 @@ async def test_create_backup_now_makes_an_archive_while_logs_are_written(env, cl
     thread = threading.Thread(target=writer)
     thread.start()
     try:
+        while not written:  # the day file exists before the backup starts, so the archive holds it
+            await asyncio.sleep(0.01)
         response = await client.post("/api/system/backups")
         assert response.status_code == 202
         assert response.json()["state"] == "running" and response.json()["stage"] == "copying"
