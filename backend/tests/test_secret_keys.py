@@ -336,3 +336,16 @@ class TestReencryptionAtUpgrade:
         with open_db(db) as conn:
             assert get_user_version(conn) == 3
 
+
+
+def test_standard_base64_key_still_makes_a_fernet_key():
+    # `openssl rand -base64 32` writes "+" and "/"; cryptography 50 accepted it, 51 reads keys strictly.
+    import base64
+    from cryptography.fernet import Fernet
+    from app.core.security import _derive_fernet_key
+
+    raw = bytes(range(250, 218, -1))  # base64 of these bytes contains "/" and "+"
+    key = base64.b64encode(raw).decode()
+    assert "/" in key or "+" in key
+    derived = _derive_fernet_key(key)
+    assert Fernet(derived).decrypt(Fernet(base64.urlsafe_b64encode(raw)).encrypt(b"x")) == b"x"

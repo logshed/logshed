@@ -93,7 +93,8 @@ def _derive_fernet_key(raw_key: str | bytes) -> bytes:
     try:
         decoded = base64.urlsafe_b64decode(raw_bytes)
         if len(decoded) == 32:
-            return raw_bytes
+            # Re-encode: cryptography 51 reads keys strictly, and 50 accepted "+", "/" and stray characters.
+            return base64.urlsafe_b64encode(decoded)
     except Exception:
         pass
 
