@@ -13,8 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_current_user, run_db_query
 from app.api.ingest import forget_ingest_token, refresh_ingest_token
-from app.api.mcp import on_token_revoked as close_mcp_sessions_for_token
-from app.api.mcp import on_token_updated as refresh_mcp_sessions_for_token
+from app.api.mcp import on_token_revoked as close_mcp_streams_for_token
+from app.api.mcp import on_token_updated as refresh_mcp_streams_for_token
 from app.core.api_tokens import (
     api_token_rate_limiter,
     forget_last_used,
@@ -173,7 +173,7 @@ async def update_token(
     # Cached copies of the token record pick up the change on the next request. The rate limit
     # windows and last-used throttle are left alone: this is the same token, not a new one.
     refresh_ingest_token(token_id)
-    refresh_mcp_sessions_for_token(token_id, after.scopes if rescoped else None)
+    refresh_mcp_streams_for_token(token_id, after.scopes if rescoped else None)
     return after
 
 
@@ -200,6 +200,6 @@ async def revoke_token(
     api_token_rate_limiter.forget(f"token_{token_id}")
     forget_last_used(token_id)
     forget_ingest_token(token_id)
-    # Legacy MCP SSE sessions opened with this token are closed instead of living on by session id.
-    close_mcp_sessions_for_token(token_id)
+    # Open MCP event streams of this token end now rather than at their next request.
+    close_mcp_streams_for_token(token_id)
     return MessageResponse(status="ok")

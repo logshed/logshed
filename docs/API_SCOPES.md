@@ -121,6 +121,6 @@ Maintenance windows started from Home Assistant show `API - <token name>` as the
 
 ## Changing a Token Later
 
-Use **Edit** in the token list to rename a token or change its scopes. The token string stays the same, so the apps holding it need no update, and the change applies to their next request. When an edit adds access, the dialog lists what the token gains before you save. An AI assistant connected over legacy SSE is disconnected if its token loses `logs:read`.
+Use **Edit** in the token list to rename a token or change its scopes. The token string stays the same, so the apps holding it need no update, and the change applies to their next request. When an edit adds access, the dialog lists what the token gains before you save. An AI assistant's open MCP event stream is closed if its token loses `logs:read`.
 
 To stop a token working entirely, use **Revoke**.

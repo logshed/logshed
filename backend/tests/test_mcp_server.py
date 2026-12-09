@@ -56,9 +56,6 @@ def reset_test_env(tmp_path: Path, monkeypatch):
     reset_operation_state()
     metrics_mod._cached_error_stats = None
     metrics_mod._cached_error_stats_time = 0.0
-    # Token ids restart at 1 in every test database, so per-token MCP state must not leak between tests
-    mcp_api_mod._sse_sessions.clear()
-    mcp_api_mod._sse_token_cache.clear()
 
     db_file = tmp_path / "logs.db"
     key_file = tmp_path / ".secret_key"
@@ -80,8 +77,6 @@ def reset_test_env(tmp_path: Path, monkeypatch):
     api_token_rate_limiter.reset()
     _last_used_timestamps.clear()
     invalidate_settings_cache()
-    mcp_api_mod._sse_sessions.clear()
-    mcp_api_mod._sse_token_cache.clear()
 
 
 @pytest_asyncio.fixture
@@ -197,108 +192,6 @@ def bearer(raw_token: str) -> dict:
     return {"Authorization": f"Bearer {raw_token}"}
 
 
-class LegacySseClient:
-    """
-    Drives GET /api/v1/mcp/sse directly over ASGI so the event stream stays open while the
-    test posts JSON-RPC messages to /api/v1/mcp/messages through the regular httpx client.
-    """
-
-    def __init__(self, raw_token: Optional[str] = None, query: str = ""):
-        self.headers = [(b"host", b"testserver")]
-        if raw_token:
-            self.headers.append((b"authorization", f"Bearer {raw_token}".encode()))
-        self.query = query
-        self.status: Optional[int] = None
-        self.endpoint: Optional[str] = None
-        self.ended = asyncio.Event()
-        self._events: asyncio.Queue = asyncio.Queue()
-        self._disconnect = asyncio.Event()
-        self._started = asyncio.Event()
-        self._buffer = b""
-        self._task: Optional[asyncio.Task] = None
-
-    async def _receive(self):
-        await self._disconnect.wait()
-        return {"type": "http.disconnect"}
-
-    async def _send(self, message):
-        if message["type"] == "http.response.start":
-            self.status = message["status"]
-            self._started.set()
-        elif message["type"] == "http.response.body":
-            self._buffer += message.get("body", b"")
-            while b"\r\n\r\n" in self._buffer:
-                raw, self._buffer = self._buffer.split(b"\r\n\r\n", 1)
-                event: dict[str, str] = {}
-                for line in raw.decode().splitlines():
-                    if line.startswith("event:"):
-                        event["event"] = line[6:].strip()
-                    elif line.startswith("data:"):
-                        event["data"] = line[5:].strip()
-                if event:
-                    self._events.put_nowait(event)
-            if not message.get("more_body", False):
-                self.ended.set()
-
-    async def connect(self) -> "LegacySseClient":
-        scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": "GET",
-            "scheme": "http",
-            "path": "/api/v1/mcp/sse",
-            "raw_path": b"/api/v1/mcp/sse",
-            "query_string": self.query.encode(),
-            "headers": self.headers,
-            "client": ("127.0.0.1", 12345),
-            "server": ("testserver", 80),
-        }
-        self._task = asyncio.create_task(create_app()(scope, self._receive, self._send))
-        await asyncio.wait_for(self._started.wait(), timeout=5.0)
-        if self.status == 200:
-            first = await self.next_event()
-            assert first["event"] == "endpoint"
-            self.endpoint = first["data"]
-        return self
-
-    async def next_event(self, timeout: float = 5.0) -> dict:
-        return await asyncio.wait_for(self._events.get(), timeout=timeout)
-
-    async def next_message(self) -> dict:
-        while True:
-            event = await self.next_event()
-            if event.get("event") == "message":
-                return json.loads(event["data"])
-
-    async def close(self) -> None:
-        self._disconnect.set()
-        if self._task is not None:
-            try:
-                await asyncio.wait_for(self._task, timeout=5.0)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                self._task.cancel()
-
-
-async def sse_initialize(client: AsyncClient, sse: LegacySseClient, headers: Optional[dict] = None) -> None:
-    res = await client.post(sse.endpoint, json=INIT_PAYLOAD, headers=headers or {})
-    assert res.status_code == 202, res.text
-    reply = await sse.next_message()
-    assert reply["id"] == 1 and "serverInfo" in reply["result"]
-    res = await client.post(sse.endpoint, json=INITIALIZED_NOTIFICATION, headers=headers or {})
-    assert res.status_code == 202, res.text
-
-
-async def sse_call_tool(
-    client: AsyncClient, sse: LegacySseClient, request_id: int, name: str, arguments: Optional[dict] = None
-) -> dict:
-    res = await client.post(sse.endpoint, json=tool_call_payload(request_id, name, arguments))
-    assert res.status_code == 202, res.text
-    reply = await sse.next_message()
-    assert reply["id"] == request_id
-    return reply["result"]
-
-
 def _streamable_headers(raw_token: str, session_id: Optional[str] = None) -> dict:
     headers = {
         **bearer(raw_token),
@@ -348,169 +241,38 @@ def tool_error_text(result: dict) -> str:
     return " ".join(block.get("text", "") for block in result["content"])
 
 
-class TestLegacySseSessionAuth:
-    """Legacy SSE sessions are bound to the token that opened them and re-verified on every post."""
+class TestTokenEditOverStreamableHttp:
+    """Every request re-reads the token, so an edit applies to a live session's next request."""
 
     @pytest.mark.asyncio
-    async def test_session_only_post_rejected_after_revocation_and_stream_closes(
-        self, client: AsyncClient, auth_headers: dict
-    ):
+    async def test_session_refused_once_the_token_loses_logs_read(self, client: AsyncClient, auth_headers: dict):
         await enable_mcp(client, auth_headers)
         token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            result = await sse_call_tool(client, sse, 2, "list_services")
-            assert result["isError"] is False
-
-            assert (await client.delete(f"/api/tokens/{token['id']}", headers=auth_headers)).status_code == 200
-
-            res = await client.post(sse.endpoint, json=tool_call_payload(3, "list_services"))
-            assert res.status_code in (401, 403)
-            await asyncio.wait_for(sse.ended.wait(), timeout=5.0)
-
-            # Presenting the revoked token itself is rejected too
-            res = await client.post(sse.endpoint, json=tool_call_payload(4, "list_services"), headers=bearer(token["raw"]))
-            assert res.status_code == 401
-        finally:
-            await sse.close()
-
-    @pytest.mark.asyncio
-    async def test_session_only_post_rejected_after_token_expiry(
-        self, client: AsyncClient, auth_headers: dict, tmp_path: Path
-    ):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
-            with open_db(tmp_path / "logs.db") as conn:
-                conn.execute("UPDATE api_tokens SET expires_at = ? WHERE id = ?", (past, token["id"]))
-                conn.commit()
-            mcp_api_mod._sse_token_cache.clear()
-
-            res = await client.post(sse.endpoint, json=tool_call_payload(2, "list_services"))
-            assert res.status_code == 401
-            assert "expired" in res.json()["detail"]
-            await asyncio.wait_for(sse.ended.wait(), timeout=5.0)
-        finally:
-            await sse.close()
-
-    @pytest.mark.asyncio
-    async def test_expiry_is_checked_even_while_the_token_record_is_cached(
-        self, client: AsyncClient, auth_headers: dict
-    ):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            # Simulate a cached record whose expiry time has since passed
-            cached_at, info = mcp_api_mod._sse_token_cache[token["id"]]
-            past = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
-            mcp_api_mod._sse_token_cache[token["id"]] = (cached_at, {**info, "expires_at": past})
-
-            res = await client.post(sse.endpoint, json=tool_call_payload(2, "list_services"))
-            assert res.status_code == 401
-        finally:
-            await sse.close()
-
-    @pytest.mark.asyncio
-    async def test_session_only_posts_count_toward_rate_limit(
-        self, client: AsyncClient, auth_headers: dict, monkeypatch
-    ):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        monkeypatch.setattr(api_token_rate_limiter, "max_requests", 3)
-        sse = await LegacySseClient(token["raw"]).connect()  # request 1
-        try:
-            await sse_initialize(client, sse)  # requests 2 and 3
-            res = await client.post(sse.endpoint, json=tool_call_payload(2, "list_services"))
-            assert res.status_code == 429
-            assert int(res.headers["Retry-After"]) >= 1
-            assert res.headers["X-RateLimit-Remaining"] == "0"
-            # A rate limited session stays open
-            assert not sse.ended.is_set()
-        finally:
-            await sse.close()
-
-    @pytest.mark.asyncio
-    async def test_post_with_a_different_token_is_rejected(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        owner = await create_token(client, auth_headers, FULL_MCP_SCOPES, name="Owner")
-        other = await create_token(client, auth_headers, FULL_MCP_SCOPES, name="Other")
-        sse = await LegacySseClient(owner["raw"]).connect()
-        try:
-            res = await client.post(sse.endpoint, json=INIT_PAYLOAD, headers=bearer(other["raw"]))
-            assert res.status_code == 403
-            # The owner's own token is accepted
-            await sse_initialize(client, sse, headers=bearer(owner["raw"]))
-        finally:
-            await sse.close()
-
-    @pytest.mark.asyncio
-    async def test_unknown_session_rejected(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        unknown = "/api/v1/mcp/messages?session_id=deadbeefdeadbeefdeadbeefdeadbeef"
-        assert (await client.post(unknown, json=INIT_PAYLOAD)).status_code == 401
-        assert (await client.post(unknown, json=INIT_PAYLOAD, headers=bearer(token["raw"]))).status_code == 404
-
-    @pytest.mark.asyncio
-    async def test_session_binding_removed_on_disconnect(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        assert len(mcp_api_mod._sse_sessions) == 1
-        await sse.close()
-        assert mcp_api_mod._sse_sessions == {}
-        res = await client.post(sse.endpoint, json=INIT_PAYLOAD)
-        assert res.status_code == 401
-
-
-class TestTokenEditOverLegacySse:
-    """Editing a token's name or scopes reaches its live legacy SSE sessions without waiting for the recheck."""
-
-    @pytest.mark.asyncio
-    async def test_session_closes_when_the_token_loses_logs_read(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            res = await client.patch(
-                f"/api/tokens/{token['id']}", json={"scopes": ["alerts:read", "system:read"]}, headers=auth_headers
-            )
-            assert res.status_code == 200
-            await asyncio.wait_for(sse.ended.wait(), timeout=5.0)
-            assert mcp_api_mod._sse_sessions == {}
-            assert token["id"] not in mcp_api_mod._sse_token_cache
-        finally:
-            await sse.close()
+        sid = await http_initialize(client, token["raw"])
+        res = await client.patch(
+            f"/api/tokens/{token['id']}", json={"scopes": ["alerts:read", "system:read"]}, headers=auth_headers
+        )
+        assert res.status_code == 200
+        res = await client.post(
+            "/mcp", headers=_streamable_headers(token["raw"], sid), json=tool_call_payload(2, "list_services")
+        )
+        assert res.status_code == 403
+        assert "logs:read" in res.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_tool_works_once_the_token_gains_its_scope(self, client: AsyncClient, auth_headers: dict):
         await enable_mcp(client, auth_headers)
         token = await create_token(client, auth_headers, ["logs:read"])
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            assert "maintenance:write" in tool_error_text(
-                await sse_call_tool(client, sse, 2, "enable_maintenance", {"duration_minutes": 5})
-            )
-            # The session's token record is cached for SSE_TOKEN_RECHECK_SECONDS; the edit drops it
-            assert token["id"] in mcp_api_mod._sse_token_cache
-
-            res = await client.patch(
-                f"/api/tokens/{token['id']}", json={"scopes": ["logs:read", "maintenance:write"]}, headers=auth_headers
-            )
-            assert res.status_code == 200
-            assert not sse.ended.is_set()
-            result = await sse_call_tool(client, sse, 3, "enable_maintenance", {"duration_minutes": 5})
-            assert result["isError"] is False
-        finally:
-            await sse.close()
+        sid = await http_initialize(client, token["raw"])
+        assert "maintenance:write" in tool_error_text(
+            await http_call_tool(client, token["raw"], sid, 2, "enable_maintenance", {"duration_minutes": 5})
+        )
+        res = await client.patch(
+            f"/api/tokens/{token['id']}", json={"scopes": ["logs:read", "maintenance:write"]}, headers=auth_headers
+        )
+        assert res.status_code == 200
+        result = await http_call_tool(client, token["raw"], sid, 3, "enable_maintenance", {"duration_minutes": 5})
+        assert result["isError"] is False
 
     @pytest.mark.asyncio
     async def test_rename_keeps_the_session_and_labels_later_maintenance(
@@ -518,22 +280,12 @@ class TestTokenEditOverLegacySse:
     ):
         await enable_mcp(client, auth_headers)
         token = await create_token(client, auth_headers, FULL_MCP_SCOPES, name="Claude Read-Only")
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            assert (await sse_call_tool(client, sse, 2, "list_services"))["isError"] is False
-
-            res = await client.patch(
-                f"/api/tokens/{token['id']}", json={"name": "Claude Maintenance"}, headers=auth_headers
-            )
-            assert res.status_code == 200
-            assert not sse.ended.is_set()
-            assert len(mcp_api_mod._sse_sessions) == 1
-
-            result = await sse_call_tool(client, sse, 3, "enable_maintenance", {"duration_minutes": 5})
-            assert result["isError"] is False
-        finally:
-            await sse.close()
+        sid = await http_initialize(client, token["raw"])
+        assert (await http_call_tool(client, token["raw"], sid, 2, "list_services"))["isError"] is False
+        res = await client.patch(f"/api/tokens/{token['id']}", json={"name": "Claude Maintenance"}, headers=auth_headers)
+        assert res.status_code == 200
+        result = await http_call_tool(client, token["raw"], sid, 3, "enable_maintenance", {"duration_minutes": 5})
+        assert result["isError"] is False
         row = _maintenance_row(tmp_path / "logs.db", result["structuredContent"]["session_id"])
         assert row["trigger_label"] == "MCP - Claude Maintenance"
 
@@ -569,22 +321,6 @@ class TestPerToolScopes:
         # Nothing was started by the refused enable_maintenance call
         with open_db(tmp_path / "logs.db") as conn:
             assert conn.execute("SELECT COUNT(*) FROM maintenance_sessions").fetchone()[0] == 0
-
-    @pytest.mark.asyncio
-    async def test_logs_read_token_over_legacy_sse(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, ["logs:read"])
-        sse = await LegacySseClient(token["raw"]).connect()
-        assert sse.status == 200
-        try:
-            await sse_initialize(client, sse)
-            assert (await sse_call_tool(client, sse, 2, "query_logs"))["isError"] is False
-            assert "maintenance:write" in tool_error_text(
-                await sse_call_tool(client, sse, 3, "enable_maintenance", {"duration_minutes": 5})
-            )
-            assert "alerts:read" in tool_error_text(await sse_call_tool(client, sse, 4, "get_recent_alerts"))
-        finally:
-            await sse.close()
 
     @pytest.mark.asyncio
     async def test_resources_follow_the_tool_scopes(self, client: AsyncClient, auth_headers: dict):
@@ -1018,7 +754,7 @@ class TestMCPServer:
 
 
 class TestMCPApiAndTransport:
-    """Tests for HTTP SSE endpoint, authentication, scopes, and enable_mcp toggle."""
+    """Tests for the transports' authentication, scopes, and enable_mcp toggle."""
 
     @pytest.mark.asyncio
     async def test_mcp_disabled_by_default_returns_403(self, client: AsyncClient):
@@ -1125,61 +861,13 @@ class TestMCPApiAndTransport:
     ):
         monkeypatch.setenv("MCP_ALLOW_QUERY_TOKEN", "true")
         await client.post("/api/settings", json={"enable_mcp": True}, headers=auth_headers)
-        token_res = await client.post(
-            "/api/tokens",
-            json={"name": "Cursor Agent", "scopes": ["*"]},
-            headers=auth_headers,
-        )
-        raw_token = token_res.json()["raw_token"]
-
-        app = create_app()
-        scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": "GET",
-            "scheme": "http",
-            "path": "/api/v1/mcp/sse",
-            "raw_path": b"/api/v1/mcp/sse",
-            "query_string": f"token={raw_token}".encode(),
-            "headers": [(b"host", b"testserver")],
-            "client": ("127.0.0.1", 12345),
-            "server": ("testserver", 80),
-        }
-        status_code = None
-        headers = []
-        body_chunks = []
-        app_task = None
-
-        async def fake_receive():
-            # A connected client: nothing arrives until the test cancels the request
-            await asyncio.Event().wait()
-            return {"type": "http.disconnect"}
-
-        async def fake_send(message):
-            nonlocal status_code, headers
-            if message["type"] == "http.response.start":
-                status_code = message["status"]
-                headers.extend(message.get("headers", []))
-            elif message["type"] == "http.response.body":
-                body_chunks.append(message.get("body", b""))
-                if b"event: endpoint" in b"".join(body_chunks):
-                    if app_task and not app_task.done():
-                        app_task.cancel()
-
-        app_task = asyncio.create_task(app(scope, fake_receive, fake_send))
-        try:
-            await asyncio.wait_for(app_task, timeout=5.0)
-        except (asyncio.CancelledError, asyncio.TimeoutError):
-            pass
-
-        assert status_code == 200
-        combined = b"".join(body_chunks)
-        assert b"event: endpoint" in combined
-        assert b"/api/v1/mcp/messages" in combined
+        token = await create_token(client, auth_headers, ["*"], name="Cursor Agent")
+        # The token is accepted, so the request reaches the removed transport's answer
+        res = await client.get(f"/api/v1/mcp/sse?token={token['raw']}")
+        assert res.status_code == 410
 
     @pytest.mark.asyncio
-    async def test_mcp_messages_unauthorized_without_session_or_token(
+    async def test_mcp_messages_unauthorized_without_token(
         self, client: AsyncClient, auth_headers: dict
     ):
         await client.post("/api/settings", json={"enable_mcp": True}, headers=auth_headers)
@@ -1399,20 +1087,13 @@ class TestQueryStringToken:
             assert "Authorization" in res.json()["detail"]
             assert "query string" in res.json()["detail"]
 
-        # Legacy SSE connect (driven over ASGI so an accepted stream cannot hang the test)
-        query_sse = await LegacySseClient(query=f"token={token['raw']}").connect()
-        await query_sse.close()
-        assert query_sse.status == 401
-
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            res = await client.post(f"{sse.endpoint}&token={token['raw']}", json=INIT_PAYLOAD)
+        # The removed legacy transport's paths refuse it the same way
+        for res in (
+            await client.get(f"/api/v1/mcp/sse?token={token['raw']}"),
+            await client.post(f"/api/v1/mcp/messages?token={token['raw']}", json=INIT_PAYLOAD),
+        ):
             assert res.status_code == 401
             assert "query string" in res.json()["detail"]
-            # The header form keeps working
-            await sse_initialize(client, sse, headers=bearer(token["raw"]))
-        finally:
-            await sse.close()
 
     @pytest.mark.asyncio
     async def test_query_token_accepted_with_flag_and_logs_a_warning(
@@ -1509,21 +1190,6 @@ class TestMCPMaintenanceAttribution:
         assert result["isError"] is False
         row = _maintenance_row(tmp_path / "logs.db", result["structuredContent"]["session_id"])
         assert row == {"token_id": token["id"], "trigger_label": "MCP - Deploy Bot", "initiated_by": "mcp"}
-
-    @pytest.mark.asyncio
-    async def test_legacy_sse_session_records_token(self, client: AsyncClient, auth_headers: dict, tmp_path: Path):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES, name="SSE Agent")
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            await sse_initialize(client, sse)
-            result = await sse_call_tool(client, sse, 2, "enable_maintenance", {"duration_minutes": 5})
-            assert result["isError"] is False
-        finally:
-            await sse.close()
-        row = _maintenance_row(tmp_path / "logs.db", result["structuredContent"]["session_id"])
-        assert row["token_id"] == token["id"]
-        assert row["trigger_label"] == "MCP - SSE Agent"
 
     @pytest.mark.asyncio
     async def test_stdio_session_gets_the_local_trigger_label(self, tmp_path: Path):
@@ -1634,7 +1300,7 @@ class StreamableGetStream:
 
 
 class TestStreamableGetStreamRevocation:
-    """An open standalone GET stream ends when its token is revoked or loses logs:read, like legacy SSE."""
+    """An open standalone GET stream ends when its token is revoked or loses logs:read."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["/mcp", "/api/v1/mcp", "/api/v1/mcp/sse"])
@@ -1719,24 +1385,6 @@ class TestMcpBodyLimit:
         res = await client.post("/mcp", content=self._chunks(body), headers=_streamable_headers(token["raw"]))
         assert res.status_code == 200, res.text
         assert "serverInfo" in _sse_body_json(res.text)["result"]
-
-    @pytest.mark.asyncio
-    async def test_oversized_legacy_sse_message_is_refused(self, client: AsyncClient, auth_headers: dict):
-        await enable_mcp(client, auth_headers)
-        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
-        sse = await LegacySseClient(token["raw"]).connect()
-        try:
-            body = json.dumps(INIT_PAYLOAD).encode() + b" " * self.TOO_LARGE
-            headers = {"Content-Type": "application/json"}
-            res = await client.post(sse.endpoint, content=body, headers=headers)
-            assert res.status_code == 413
-            res = await client.post(sse.endpoint, content=self._chunks(body), headers=headers)
-            assert res.status_code == 413
-            # The session still works
-            await sse_initialize(client, sse)
-        finally:
-            await sse.close()
-
 
 class TestMCPStdio:
     """The stdio transport uses --db-path and reports what a separate process cannot see."""
@@ -2181,8 +1829,8 @@ class TestToolsCallServices:
         assert not used & route_modules
 
 
-class TestLegacySseDeprecation:
-    """Legacy SSE routes are hidden from OpenAPI and log one deprecation warning when used."""
+class TestLegacySseRemoved:
+    """The legacy SSE transport's paths stay hidden and answer 410 naming /api/v1/mcp, after the usual checks."""
 
     @pytest.mark.asyncio
     async def test_legacy_sse_routes_hidden_from_openapi_schema(self, client: AsyncClient, auth_headers: dict):
@@ -2195,7 +1843,47 @@ class TestLegacySseDeprecation:
         assert "/api/v1/mcp/messages" not in paths
 
     @pytest.mark.asyncio
-    async def test_legacy_sse_logs_one_time_deprecation_warning(
+    @pytest.mark.parametrize(
+        "method, path",
+        [
+            ("GET", "/api/v1/mcp/sse"),
+            ("POST", "/api/v1/mcp/messages"),
+            ("POST", "/api/v1/mcp/messages/"),
+            ("POST", "/api/v1/mcp/messages?session_id=deadbeefdeadbeefdeadbeefdeadbeef"),
+        ],
+    )
+    async def test_legacy_request_gets_410_naming_streamable_http(
+        self, client: AsyncClient, auth_headers: dict, method: str, path: str
+    ):
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, ["logs:read"])
+        res = await asyncio.wait_for(
+            client.request(method, path, headers=bearer(token["raw"]), json=INIT_PAYLOAD), timeout=5.0
+        )
+        assert res.status_code == 410
+        detail = res.json()["detail"]
+        assert "/api/v1/mcp " in detail and "Streamable HTTP" in detail and "2.0.0" in detail
+
+    @pytest.mark.asyncio
+    async def test_unknown_token_gets_401_before_the_410(self, client: AsyncClient, auth_headers: dict):
+        await enable_mcp(client, auth_headers)
+        unknown = bearer("ls_live_unknown")
+        assert (await client.get("/api/v1/mcp/sse", headers=unknown)).status_code == 401
+        assert (await client.post("/api/v1/mcp/messages", headers=unknown, json={})).status_code == 401
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method, path", [("GET", "/api/v1/mcp/sse"), ("POST", "/api/v1/mcp/messages")])
+    async def test_token_without_logs_read_gets_403_before_the_410(
+        self, client: AsyncClient, auth_headers: dict, method: str, path: str
+    ):
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, ["alerts:read"])
+        res = await client.request(method, path, headers=bearer(token["raw"]), json={})
+        assert res.status_code == 403
+        assert "logs:read" in res.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_legacy_requests_log_one_warning(
         self, client: AsyncClient, auth_headers: dict, monkeypatch, caplog
     ):
         monkeypatch.setattr(mcp_api_mod, "_legacy_sse_warned", False)
@@ -2203,21 +1891,16 @@ class TestLegacySseDeprecation:
         token = await create_token(client, auth_headers, ["logs:read"])
 
         with caplog.at_level("WARNING", logger="app.api.mcp"):
-            first = await LegacySseClient(token["raw"]).connect()
-            try:
-                assert first.status == 200
-            finally:
-                await first.close()
-            second = await LegacySseClient(token["raw"]).connect()
-            try:
-                assert second.status == 200
-            finally:
-                await second.close()
+            assert (await client.get("/api/v1/mcp/sse", headers=bearer(token["raw"]))).status_code == 410
+            assert (await client.get("/api/v1/mcp/sse", headers=bearer(token["raw"]))).status_code == 410
+            res = await client.post("/api/v1/mcp/messages", headers=bearer(token["raw"]), json=INIT_PAYLOAD)
+            assert res.status_code == 410
 
-        warnings = [r.getMessage() for r in caplog.records if "Legacy MCP SSE transport" in r.getMessage()]
+        warnings = [r.getMessage() for r in caplog.records if "legacy SSE transport" in r.getMessage()]
         assert len(warnings) == 1
-        assert "/api/v1/mcp" in warnings[0]
+        assert "/api/v1/mcp " in warnings[0]
         assert "2.0.0" in warnings[0]
+        assert token["raw"] not in caplog.text
 
     @pytest.mark.asyncio
     async def test_streamable_http_does_not_log_legacy_sse_warning(
@@ -2226,13 +1909,12 @@ class TestLegacySseDeprecation:
         monkeypatch.setattr(mcp_api_mod, "_legacy_sse_warned", False)
         await enable_mcp(client, auth_headers)
         token = await create_token(client, auth_headers, ["logs:read"])
-        accept = {
-            **bearer(token["raw"]),
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
         with caplog.at_level("WARNING", logger="app.api.mcp"):
-            res = await client.post("/api/v1/mcp", json=INIT_PAYLOAD, headers=accept)
-            assert res.status_code == 200
-        warnings = [r.getMessage() for r in caplog.records if "Legacy MCP SSE transport" in r.getMessage()]
+            sid = await http_initialize(client, token["raw"], path="/api/v1/mcp")
+            stream = await StreamableGetStream(token["raw"], sid, "/api/v1/mcp/sse").open()
+            try:
+                assert stream.status == 200
+            finally:
+                await stream.close()
+        warnings = [r.getMessage() for r in caplog.records if "legacy SSE transport" in r.getMessage()]
         assert warnings == []

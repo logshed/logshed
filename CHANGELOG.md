@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.0.0] - Unreleased
 
+### Upgrade Notes
+
+- **The legacy MCP SSE transport is gone** (deprecated in 1.5.0). A client still set up for `/api/v1/mcp/sse` with the SSE transport gets `410 Gone` and cannot connect, and LogShed logs one warning naming the fix: point the client at Streamable HTTP, `/api/v1/mcp` (`mcp-proxy --transport=streamablehttp` for Claude Desktop). Clients already on Streamable HTTP, including those that use the `/api/v1/mcp/sse` address, are not affected.
+
+### Removed
+- **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
+
 ### Changed
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
 

@@ -9,9 +9,9 @@ Access control: connecting needs only `logs:read` (checked by the transport rout
 app.api.mcp); every tool and resource then checks its own scope against the caller.
 The HTTP transports attach the verified caller to the ASGI scope of the request that
 carries each JSON-RPC message (MCP_ACCESS_SCOPE_KEY). The MCP library hands that request
-to the handler as request_context.request for both Streamable HTTP and legacy SSE, so tools
-see the token of the message being handled even though the server loop itself runs in
-another task (the session manager's task group, or the SSE GET request). The stdio server
+to the handler as request_context.request, so tools see the token of the message being
+handled even though the server loop itself runs in another task (the session manager's
+task group). The stdio server
 runs as a local process and has full access.
 """
 
