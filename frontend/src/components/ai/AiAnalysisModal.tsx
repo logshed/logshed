@@ -740,7 +740,7 @@ const DiagnosisCards: React.FC<{ result: AiDiagnosisResponse | null; streamText:
             <h3 className={`text-[11px] font-semibold ${card.titleClass} uppercase tracking-wider mb-1`}>
               {card.title}
             </h3>
-            <MarkdownRenderer content={content} />
+            <MarkdownRenderer content={content} linksAsText={!result} />
           </div>
         );
       })}

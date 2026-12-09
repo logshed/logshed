@@ -358,7 +358,7 @@ class TestAlertEvaluatorEngine:
 
         sent_notifications = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent_notifications.append({"title": title, "body": body, "channel_id": channel_id})
             return True
 
@@ -419,7 +419,7 @@ class TestAlertEvaluatorEngine:
 
         sent_notifications = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent_notifications.append(title)
             return True
 
@@ -463,7 +463,7 @@ class TestAlertEvaluatorEngine:
 
         sent_count = 0
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             nonlocal sent_count
             sent_count += 1
             return True
@@ -528,8 +528,8 @@ class TestAlertEvaluatorEngine:
 
         sent_payloads = []
 
-        async def mock_send(self, title, body, channel_id=None):
-            sent_payloads.append({"title": title, "body": body})
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
+            sent_payloads.append({"title": title, "body": body, "ai_text": ai_text})
             return True
 
         from app.services.notifier import NotifierService
@@ -555,6 +555,8 @@ class TestAlertEvaluatorEngine:
         assert "**Log:** Failed password for invalid user admin from 192.168.1.105 port 55122 ssh2" in body
         assert "**AI Analysis:** Automated SSH brute-force attack detected." in body
         assert "**Link:**" not in body
+        # The body holds AI text, so link previews are turned off where the service allows it
+        assert sent_payloads[0]["ai_text"] is True
 
         # Verify AI prompt contained Host / App metadata
         ai_prompt = captured_ai_kwargs.get("prompt_override", "")
@@ -744,7 +746,7 @@ class TestQueueConsumerAlertIntegration:
 
         sent_alerts = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent_alerts.append({"title": title, "body": body})
             return True
 
@@ -808,7 +810,7 @@ class TestQueueConsumerAlertIntegration:
         conn.close()
 
         sent = []
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append(title)
             return True
 
@@ -844,7 +846,7 @@ class TestQueueConsumerAlertIntegration:
         conn.close()
 
         sent = []
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append(title)
             return True
 
@@ -1011,7 +1013,7 @@ class TestQueueConsumerAlertIntegration:
 
         sent_payloads = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent_payloads.append({"title": title, "body": body})
             return True
 
@@ -1134,7 +1136,7 @@ class TestQueueConsumerAlertIntegration:
 
         sent_payloads = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent_payloads.append({"title": title, "body": body})
             return True
 
@@ -1367,7 +1369,7 @@ class TestQueueConsumerAlertIntegration:
         conn.close()
 
         sent = []
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append(title)
             return True
 
@@ -1467,7 +1469,7 @@ class TestQueueConsumerAlertIntegration:
 
         evaluator._update_rule_trigger_state = _slow_update
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         from app.services.notifier import NotifierService
@@ -2129,7 +2131,7 @@ class TestAlertEnrichmentAiSettings:
         import app.services.ai_engine as ai_engine
         monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_execute_ai_analysis)
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         from app.services.notifier import NotifierService
@@ -2183,7 +2185,7 @@ class TestAlertEnrichmentAiSettings:
         import app.services.ai_engine as ai_engine
         monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_execute_ai_analysis)
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         from app.services.notifier import NotifierService
@@ -2232,7 +2234,7 @@ class TestAlertEnrichmentAiSettings:
         import app.services.ai_engine as ai_engine
         monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_execute_ai_analysis)
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         from app.services.notifier import NotifierService
@@ -2546,7 +2548,7 @@ class TestAlertRuleTimeoutAutoDisable:
 
         sent = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append(title)
             return True
 
@@ -2745,7 +2747,7 @@ class TestAlertAiContextRedactionOffLoop:
         import app.services.ai_engine as ai_engine
         from app.services.notifier import NotifierService
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         monkeypatch.setattr(ai_engine, "execute_ai_analysis", mock_execute_ai_analysis)
@@ -3135,7 +3137,7 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
                 model_used="gemini-2.5-flash",
             )
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             bodies.append(body)
             return True
 
@@ -3220,7 +3222,7 @@ class TestGroupedThresholdRules:
 
         sent: list[tuple[str, str]] = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append((title, body))
             return True
 
@@ -3275,7 +3277,7 @@ class TestGroupedThresholdRules:
 
         sent: list[tuple[str, str]] = []
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append((title, body))
             return True
 
@@ -3372,7 +3374,7 @@ class TestGroupedThresholdRules:
         run_migrations(db_file)
         rule_id = self._insert_grouped_rule(db_file, group_by="host", threshold=1, cooldown=3600)
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         monkeypatch.setattr(NotifierService, "send_notification", mock_send)
@@ -3433,7 +3435,7 @@ class TestGroupedThresholdRules:
         run_migrations(db_file)
         self._insert_grouped_rule(db_file, group_by="host", threshold=2, cooldown=60)
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             return True
 
         monkeypatch.setattr(NotifierService, "send_notification", mock_send)
@@ -3499,7 +3501,7 @@ class TestGroupedThresholdRules:
                 tokens_in=1, tokens_out=1, tokens_thoughts=0, tokens_used=2, model_used="gemini-2.5-flash",
             )
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append(title)
             return True
 
@@ -3564,7 +3566,7 @@ class TestGroupedThresholdRules:
                 tokens_thoughts=0, tokens_used=15, model_used="gemini-2.5-flash",
             )
 
-        async def mock_send(self, title, body, channel_id=None):
+        async def mock_send(self, title, body, channel_id=None, ai_text=False):
             sent.append((title, body))
             return True
 

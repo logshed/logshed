@@ -12,6 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any, Optional
 
 from app.core.redactor import redact
+from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
 from app.services.alert_presets import extract_ip_from_message
 from app.services.rate_window import RateSnapshot, culprit_values
 
@@ -266,6 +267,7 @@ def build_alert_prompt(
         f"{threshold_line}\n"
         f"- Offending IP: {facts.ip or 'None detected'}\n"
         f"{timeline_line}\n"
+        f"{UNTRUSTED_LOGS_NOTICE}\n\n"
         f"{culprit_section}"
         f"### Redacted Log Stream (Chronological)\n"
         f"```\n{redacted_text}\n```\n\n"

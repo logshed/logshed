@@ -111,6 +111,26 @@ describe('AiFollowUpThread', () => {
     expect((screen.getByLabelText('Follow-up question') as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('shows links in a streaming reply as text', async () => {
+    vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
+    let emit: (evt: AiFollowUpStreamEvent) => void = () => {};
+    vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation((_id, _req, onEvent) => {
+      emit = onEvent!;
+      return new Promise(() => {});
+    });
+
+    render(<AiFollowUpThread auditId={7} />);
+    const input = await screen.findByLabelText('Follow-up question');
+    fireEvent.change(input, { target: { value: 'q' } });
+    fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
+
+    act(() => {
+      emit({ stage: 'delta', content: 'See [this](https://attacker.example/?d=1).' });
+    });
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText(/this \(https:\/\/attacker\.example\/\?d=1\)/)).toBeInTheDocument();
+  });
+
   it('shows which model is being asked while a reply streams', async () => {
     vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
     let emit: (evt: AiFollowUpStreamEvent) => void = () => {};

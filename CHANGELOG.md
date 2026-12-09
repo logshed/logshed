@@ -28,6 +28,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave it with no reason at all.
 
 ### Security
+- **A planted log line can no longer make an AI answer carry your logs away through a link.** The prompt tells the model that log text is untrusted data, and LogShed checks each AI answer, follow-up replies included, before it is saved, shown or sent: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed, and images are removed. Alert notifications with an AI answer turn link previews off on Discord and Telegram.
 - **Stored secrets and session cookies use AES-256-GCM** in place of Fernet (AES-128-CBC with HMAC-SHA256), so everything LogShed encrypts itself now uses 256-bit keys, the current advice against future quantum computers. The upgrade re-encrypts the stored AI keys, notification URLs and Docker client keys; a value it cannot read is left as it is and named in a warning, never dropped. See Upgrade Notes.
 
 ## [1.5.0] - 2026-12-09

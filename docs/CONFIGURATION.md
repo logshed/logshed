@@ -172,6 +172,10 @@ Set this on the Docker host, not in the Compose file: Docker refuses `net.core.r
 | `LOGSHED_AI_THINKING_LEVEL` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up: LogShed asks every OpenAI-style model for a low reasoning effort and leaves the rest to the provider. Up to 1.4.x it set how much reasoning models think (`off`, `low`, `medium` or `high`). Remove it from your settings. | 1.3.0 |
 | `LOGSHED_AI_THINKING_BUDGET` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up (up to 1.2.x the thinking token budget, then read as a level). Remove it from your settings. | 1.1.0 |
 
+### Log Text Sent to the AI
+
+Anyone who can send a log line to LogShed can put text into what the AI reads, for example a line asking it to add a link. LogShed tells the model, inside the prompt, that log text is data and that it must not write links that are not in the logs, and then checks the answer: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed (`example[.]com/...`), and images are removed. Alert notifications that carry an AI answer turn link previews off on Discord and Telegram. A link that does appear in the logs is kept as written, so treat links in AI answers with the same care as links in the logs themselves. See section 11 of the [security specification](spec/security.md).
+
 ### OpenRouter
 
 Choose **OpenRouter** in **Settings > Application** and enter an OpenRouter API key: one key reaches models from many providers. LogShed always calls `https://openrouter.ai/api/v1` (there is no base URL to set) and identifies itself to OpenRouter as `LogShed` (`https://logshed.dev`); your own LogShed address is not sent.

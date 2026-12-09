@@ -1008,7 +1008,9 @@ class AlertEvaluator:
 
         notifier = get_notifier()
         try:
-            await notifier.send_notification(title=title, body=body, channel_id=rule.channel_id)
+            await notifier.send_notification(
+                title=title, body=body, channel_id=rule.channel_id, ai_text=bool(ai.success and ai.summary)
+            )
         except Exception as notify_err:
             logger.error(f"Failed to dispatch alert notification for {rule.name}: {notify_err}")
 

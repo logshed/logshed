@@ -33,8 +33,10 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 /**
  * Parses inline Markdown tokens: `code`, **bold**, __bold__, *italic*, _italic_, [link](url)
  * Escapes raw HTML through React element mapping to ensure XSS safety.
+ * linksAsText: a [link](url) is shown as its text and address, not a link (an AI answer still
+ * streaming, before the server has checked its links).
  */
-export function renderInline(text: string): React.ReactNode[] {
+export function renderInline(text: string, linksAsText = false): React.ReactNode[] {
   if (!text) return [];
 
   const nodes: React.ReactNode[] = [];
@@ -94,7 +96,7 @@ export function renderInline(text: string): React.ReactNode[] {
       const boldContent = matchedToken.slice(2, -2);
       nodes.push(
         <strong key={tokenKey} className="font-semibold text-fg-strong">
-          {renderInline(boldContent)}
+          {renderInline(boldContent, linksAsText)}
         </strong>
       );
     } else if (
@@ -104,26 +106,34 @@ export function renderInline(text: string): React.ReactNode[] {
       const italicContent = matchedToken.slice(1, -1);
       nodes.push(
         <em key={tokenKey} className="italic text-fg-soft">
-          {renderInline(italicContent)}
+          {renderInline(italicContent, linksAsText)}
         </em>
       );
     } else if (matchedToken.startsWith('[') && matchedToken.includes('](') && matchedToken.endsWith(')')) {
       const linkText = matchedToken.substring(1, matchedToken.indexOf(']('));
       const linkUrl = matchedToken.substring(matchedToken.indexOf('](') + 2, matchedToken.length - 1);
       const trimmedUrl = linkUrl.trim();
-      const isSafeProtocol = /^(https?:\/\/|mailto:|#)/i.test(trimmedUrl);
-      const safeHref = isSafeProtocol ? trimmedUrl : '#';
-      nodes.push(
-        <a
-          key={tokenKey}
-          href={safeHref}
-          target={safeHref === '#' ? undefined : '_blank'}
-          rel="noopener noreferrer"
-          className="text-accent-400 underline underline-offset-2 hover:text-accent-300"
-        >
-          {renderInline(linkText)}
-        </a>
-      );
+      if (linksAsText) {
+        nodes.push(
+          <React.Fragment key={tokenKey}>
+            {renderInline(linkText, linksAsText)} ({trimmedUrl})
+          </React.Fragment>
+        );
+      } else {
+        const isSafeProtocol = /^(https?:\/\/|mailto:|#)/i.test(trimmedUrl);
+        const safeHref = isSafeProtocol ? trimmedUrl : '#';
+        nodes.push(
+          <a
+            key={tokenKey}
+            href={safeHref}
+            target={safeHref === '#' ? undefined : '_blank'}
+            rel="noopener noreferrer"
+            className="text-accent-400 underline underline-offset-2 hover:text-accent-300"
+          >
+            {renderInline(linkText)}
+          </a>
+        );
+      }
     } else {
       nodes.push(matchedToken);
     }
@@ -404,9 +414,11 @@ export function parseMarkdownBlocks(content: string, depth = 0): BlockNode[] {
 interface MarkdownRendererProps {
   content: string;
   className?: string;
+  /** Show links as text: for an AI answer still streaming, whose links the server checks when it ends */
+  linksAsText?: boolean;
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = '' }) => {
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = '', linksAsText = false }) => {
   if (!content) return null;
 
   const blocks = parseMarkdownBlocks(content);
@@ -425,7 +437,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
             : 'text-[11px] font-semibold text-fg mt-2 mb-1 uppercase tracking-wider';
         return (
           <div key={`heading-${index}`} className={headingClass}>
-            {renderInline(block.text)}
+            {renderInline(block.text, linksAsText)}
           </div>
         );
       }
@@ -466,7 +478,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
             {block.lines.map((pLine, lineIdx) => (
               <React.Fragment key={lineIdx}>
                 {lineIdx > 0 && ' '}
-                {renderInline(pLine)}
+                {renderInline(pLine, linksAsText)}
               </React.Fragment>
             ))}
           </p>

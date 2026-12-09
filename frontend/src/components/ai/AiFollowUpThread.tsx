@@ -300,7 +300,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
               </div>
               <div className="bg-canvas p-3 rounded-lg border border-line space-y-2" aria-live="polite">
                 {streamText ? (
-                  <MarkdownRenderer content={streamText} />
+                  <MarkdownRenderer content={streamText} linksAsText />
                 ) : (
                   <div className="flex items-center gap-2 text-fg-muted font-mono text-[11px]">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-500" />

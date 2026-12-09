@@ -964,6 +964,19 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       expect(screen.getByText('Follow-up Discussion')).toBeInTheDocument();
     });
 
+    it('shows links as text while the answer streams, and as links once the checked answer arrives', async () => {
+      const held = await startRun();
+      await send(held, '## Summary\nSee [the docs](https://attacker.example/?d=1) now.');
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      expect(screen.getByText(/the docs \(https:\/\/attacker\.example\/\?d=1\)/)).toBeInTheDocument();
+
+      await act(async () => held.resolve(makeAiDiagnosisResponse({
+        summary: 'See [the docs](https://docs.example.com/dns) now.',
+        audit_id: 13,
+      })));
+      expect(await screen.findByRole('link', { name: 'the docs' })).toHaveAttribute('href', 'https://docs.example.com/dns');
+    });
+
     it('shows an answer without the headings in Summary', async () => {
       const held = await startRun();
       await send(held, 'The DNS server ', 'refused the query.');

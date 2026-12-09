@@ -392,12 +392,19 @@ def _clean_pushover_message(msg: str) -> str:
     return cleaned.strip()
 
 
-def _configure_apprise_servers(ap_obj: apprise.Apprise) -> None:
+# Discord's message flag SUPPRESS_EMBEDS: no link previews under the message
+_DISCORD_SUPPRESS_EMBEDS = 1 << 2
+
+
+def _configure_apprise_servers(ap_obj: apprise.Apprise, ai_text: bool = False) -> None:
     """
     Ensure rich formatting (HTML/Markdown) is enabled on notification services
     that support it (such as Pushover, Discord, Gotify, Ntfy) when not explicitly set in the URL.
     For Pushover, enables HTML formatting so bold labels and paragraphs render natively
     rather than showing unrendered raw markdown asterisks, and strips redundant newline gaps.
+    With ai_text (the body holds an AI answer), link previews are turned off where Apprise has a
+    switch for them, so a link the answer carries is not fetched without a click: Discord (unless
+    the URL picks format=markdown, which sends embeds the flag would hide) and Telegram.
     """
     for server in ap_obj:
         cls_name = server.__class__.__name__
@@ -420,6 +427,14 @@ def _configure_apprise_servers(ap_obj: apprise.Apprise) -> None:
         elif cls_name in ("NotifyDiscord", "NotifyNtfy", "NotifyGotify"):
             if server.notify_format == apprise.NotifyFormat.TEXT:
                 server.notify_format = apprise.NotifyFormat.MARKDOWN
+            if (
+                ai_text
+                and cls_name == "NotifyDiscord"
+                and getattr(server, "_format_override", None) != apprise.NotifyFormat.MARKDOWN
+            ):
+                server.flags = (server.flags or 0) | _DISCORD_SUPPRESS_EMBEDS
+        elif cls_name == "NotifyTelegram" and ai_text:
+            server.preview = False
 
 
 def _new_dispatch_apprise() -> apprise.Apprise:
@@ -454,6 +469,7 @@ def _sync_send_notification(
     title: str,
     body: str,
     body_format: str = apprise.NotifyFormat.MARKDOWN,
+    ai_text: bool = False,
 ) -> bool:
     """
     Synchronous Apprise dispatch function executed in a worker thread via asyncio.to_thread.
@@ -483,7 +499,7 @@ def _sync_send_notification(
         ap_obj = _new_dispatch_apprise()
         for u in safe_urls:
             ap_obj.add(u)
-        _configure_apprise_servers(ap_obj)
+        _configure_apprise_servers(ap_obj, ai_text=ai_text)
 
         success = ap_obj.notify(
             title=title,
@@ -565,9 +581,11 @@ class NotifierService:
         body: str,
         channel_id: Optional[int] = None,
         body_format: str = apprise.NotifyFormat.MARKDOWN,
+        ai_text: bool = False,
     ) -> bool:
         """
-        Dispatch a notification to enabled channels (or a specific channel ID).
+        Dispatch a notification to enabled channels (or a specific channel ID). ai_text: the body
+        holds an AI answer, so link previews are turned off where the service allows it.
         """
         from pathlib import Path
         from app.api.deps import run_db_query
@@ -617,6 +635,7 @@ class NotifierService:
             title,
             body,
             body_format,
+            ai_text,
         )
 
     def shutdown(self, wait: bool = True) -> None:

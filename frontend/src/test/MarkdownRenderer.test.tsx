@@ -129,6 +129,13 @@ describe('MarkdownRenderer Component', () => {
     expect(container.querySelector('code')?.textContent).toBe('clean_code');
   });
 
+  it('shows links as their text and address with linksAsText', () => {
+    render(<MarkdownRenderer content={'Open [**the fix**](https://attacker.example/?d=1) - then `retry`.'} linksAsText />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('the fix').tagName).toBe('STRONG');
+    expect(screen.getByText(/\(https:\/\/attacker\.example\/\?d=1\)/)).toBeInTheDocument();
+  });
+
   it('sanitizes unsafe protocols in links to # to prevent XSS', () => {
     const markdown = 'Click [attack](javascript:alert(1)) or [safe link](https://example.com) or [anchor](#top).';
     render(<MarkdownRenderer content={markdown} />);
