@@ -16,6 +16,11 @@ function levelName(n: number): string {
   return SEVERITIES.find((s) => s.value === n)?.name ?? getSeverityInfo(n).label;
 }
 
+/** "Info (6)" for a severity code. */
+export function severityName(n: number): string {
+  return `${levelName(n)} (${n})`;
+}
+
 const MOST_SEVERE = 0;
 const LEAST_SEVERE = 7;
 

@@ -3,6 +3,7 @@ import { Sparkles, Plus, Edit2, Layers, Terminal, FilterX, Trash2, AlertTriangle
 import { LogEntry, DockerEndpoint } from '../../types.ts';
 import { fetchLogContext, deleteSingleLog } from '../../api/logs.ts';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
+import { severityName } from '../../utils/severityLabels.ts';
 import { SlideOver } from '../common/SlideOver.tsx';
 import { HostName } from './HostName.tsx';
 import { ReportedHostNote } from './ReportedHostNote.tsx';
@@ -318,6 +319,13 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-canvas rounded-lg border border-line">
           <div className="flex flex-wrap items-center gap-2">
             <SeverityBadge severity={log.severity} />
+            {log.sent_severity != null && log.sent_severity !== log.severity && (
+              <Tooltip content="A severity rule changed the severity this line was sent with">
+                <span data-testid="sent-severity" className="text-[11px] text-fg-muted">
+                  Sent as {severityName(log.sent_severity)}
+                </span>
+              </Tooltip>
+            )}
             <span className="font-mono text-fg-soft font-medium">{log.app_name}</span>
             <span className="text-fg-subtle">•</span>
             <span className="font-mono text-fg-muted">

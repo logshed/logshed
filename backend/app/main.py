@@ -44,6 +44,7 @@ from app.api import (
     recovery,
     saved_views,
     settings,
+    severity_rules,
     system,
     tokens,
 )
@@ -276,15 +277,17 @@ async def _supervise_worker(coro_fn, name: str, *args, **kwargs) -> None:
 
 async def _drop_filter_flush_worker() -> None:
     """
-    Background worker that periodically flushes in-memory drop counts
+    Background worker that periodically flushes the in-memory drop and severity rule counts
     to SQLite every 30 seconds to minimize write contention.
     """
     from app.services.drop_filter import get_drop_filter
+    from app.services.severity_rules import get_severity_filter
 
     while True:
         try:
             await asyncio.sleep(30)
             await asyncio.to_thread(get_drop_filter().flush_counts)
+            await asyncio.to_thread(get_severity_filter().flush_counts)
         except asyncio.CancelledError:
             break
         except Exception as e:
@@ -435,6 +438,8 @@ async def _start_services(db_path) -> None:
     # Initialize in-memory drop filter cache
     from app.services.drop_filter import init_drop_filter
     init_drop_filter(db_path)
+    from app.services.severity_rules import init_severity_filter
+    init_severity_filter(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_drop_filter_flush_worker, "DropFilterWorker")))
     _background_tasks.append(asyncio.create_task(_supervise_worker(_maintenance_sweep_worker, "MaintenanceSweepWorker", db_path)))
 
@@ -650,6 +655,12 @@ async def _stop_services(db_path) -> None:
         get_drop_filter().flush_counts()
     except Exception as e:
         logger.warning(f"Error flushing drop filter counts during shutdown: {e}")
+
+    try:
+        from app.services.severity_rules import get_severity_filter
+        get_severity_filter().flush_counts()
+    except Exception as e:
+        logger.warning(f"Error flushing severity rule counts during shutdown: {e}")
 
     try:
         from app.services.source_activity import get_source_activity
@@ -1320,6 +1331,7 @@ def create_app() -> FastAPI:
     api_router.include_router(settings.router)
     api_router.include_router(aliases.router)
     api_router.include_router(drop_rules.router)
+    api_router.include_router(severity_rules.router)
     api_router.include_router(saved_views.router)
     api_router.include_router(notifications.router)
     api_router.include_router(alerts.router)

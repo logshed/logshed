@@ -20,6 +20,7 @@ import pytest
 from app.core.migrations import get_connection, run_migrations
 from app.services.alert_evaluator import AlertEvaluator
 from app.services.drop_filter import DropFilter
+from app.services.severity_rules import SeverityFilter
 
 pytestmark = pytest.mark.benchmark
 
@@ -93,6 +94,16 @@ ALERT_RULES = [
 ]
 
 
+# Severity rules (app, message pattern, is_regex, sent severity, new severity), as a user with a few chatty senders has
+SEVERITY_RULES = [
+    ("nginx,envoy", "HTTP/1.1 200", False, None, 7),
+    ("sshd", "Accepted publickey", False, None, 5),
+    ("dockerd", '"level":"warn"', False, 6, 4),
+    ("systemd", "healthy", False, None, 7),
+    ("postgres", r"db_pool_\w+", True, None, 3),
+]
+
+
 def _seed_rules(db_file: Path) -> None:
     run_migrations(db_file)
     conn = get_connection(db_file)
@@ -102,6 +113,12 @@ def _seed_rules(db_file: Path) -> None:
             "INSERT INTO drop_rules (name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, "
             "dropped_count, display_order, created_at) VALUES (?, NULL, ?, ?, ?, 1, 0, ?, ?)",
             (f"Drop {order}", app, pattern, int(is_regex), order, now_iso),
+        )
+    for order, (app, pattern, is_regex, sent, new) in enumerate(SEVERITY_RULES, start=1):
+        conn.execute(
+            "INSERT INTO severity_rules (name, app_pattern, message_pattern, is_regex, sent_severity, new_severity, "
+            "display_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"Severity {order}", app, pattern, int(is_regex), sent, new, order, now_iso),
         )
     for order, (apps, pattern) in enumerate(ALERT_RULES, start=1):
         conn.execute(
@@ -136,6 +153,11 @@ def test_rule_matching_throughput(tmp_path: Path):
     db_file = tmp_path / "logs.db"
     _seed_rules(db_file)
     entries = _make_entries()
+
+    severity_filter = SeverityFilter(db_file)
+    start = time.perf_counter()
+    changed = sum(1 for e in entries if severity_filter.apply(e) is not None)
+    severity_seconds = time.perf_counter() - start
 
     drop_filter = DropFilter(db_file)
     start = time.perf_counter()
@@ -185,7 +207,10 @@ def test_rule_matching_throughput(tmp_path: Path):
     full_seconds, longest_pause = asyncio.run(_evaluate_full_batches())
 
     print(
-        f"\nRule matching benchmark ({len(DROP_RULES)} drop rules, {len(ALERT_RULES)} alert rules):\n"
+        f"\nRule matching benchmark ({len(SEVERITY_RULES)} severity rules, {len(DROP_RULES)} drop rules, "
+        f"{len(ALERT_RULES)} alert rules):\n"
+        f"  severity    : {len(entries):,} entries in {severity_seconds * 1000:.0f} ms "
+        f"({len(entries) / severity_seconds:,.0f} entries/s), {changed:,} changed\n"
         f"  drop filter : {len(entries):,} entries in {drop_seconds * 1000:.0f} ms "
         f"({len(entries) / drop_seconds:,.0f} entries/s), {len(entries) - len(kept):,} dropped\n"
         f"  alert rules : {len(kept):,} entries in {alert_seconds * 1000:.0f} ms "

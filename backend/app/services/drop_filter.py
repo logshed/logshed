@@ -172,7 +172,17 @@ def _drop_rule_exact_keys(rule: CompiledDropRule) -> Optional[tuple[str, tuple[s
 class DropFilter:
     """
     In-memory rule cache and evaluation engine for dropping noise during ingestion.
+
+    The severity rules (services/severity_rules.py) reuse it: the class attributes and
+    `_compile_row` name the table, its counter column and how a row becomes a rule.
     """
+    TABLE = "drop_rules"
+    COUNT_COLUMN = "dropped_count"
+    LABEL = "drop rule"
+    SELECT_COLUMNS = (
+        "id, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order"
+    )
+
     def __init__(self, db_path: Optional[Union[str, Path]] = None):
         self.db_path = Path(db_path) if db_path else None
         self._rules: list[CompiledDropRule] = []
@@ -183,7 +193,7 @@ class DropFilter:
         # Automatic disabling of rules whose pattern keeps timing out.
         # Lock order: self._lock, then the queue's own lock.
         self._timeout_tracker = RuleTimeoutTracker()
-        self._auto_disables = AutoDisableQueue("drop_rules", "drop rule", logger, "with the next count flush")
+        self._auto_disables = AutoDisableQueue(self.TABLE, self.LABEL, logger, "with the next count flush")
         self._auto_disable_tasks: set[asyncio.Task] = set()
         if self.db_path:
             self.reload_rules()
@@ -200,31 +210,55 @@ class DropFilter:
         Evaluate if a log entry matches any active drop rule.
         Returns the matched rule ID if dropped, or None if kept.
         """
+        rule = self._first_match(source_alias, source_ip, app_name, message, severity)
+        if rule is None:
+            return None
+        self._count(rule.id)
+        return rule.id
+
+    def _count(self, rule_id: int) -> None:
+        with self._lock:
+            self._pending_counts[rule_id] = self._pending_counts.get(rule_id, 0) + 1
+
+    def _candidates(
+        self, alias_key: Optional[str], ip_key: Optional[str], app_key: Optional[str]
+    ) -> list[CompiledDropRule]:
+        """
+        The enabled rules, in display order, that can match an entry with these keys (wildcard_text_key
+        form): the rules for this app or source, and those without an exact app or source.
+        """
         with self._lock:
             rules = self._rules
             if not rules:
-                return None
+                return []
             index = self._index
             if index is None or index.source is not rules:
                 index = self._index = RuleIndex(rules, _drop_rule_exact_keys)
+        lookups = (("app", app_key or ""), ("source", alias_key or ""), ("source", ip_key or ""))
+        return index.candidates(lookups)
 
-        # Only the rules for this app or source, and those without an exact app or source, can match
+    def _first_match(
+        self,
+        source_alias: Optional[str],
+        source_ip: Optional[str],
+        app_name: Optional[str],
+        message: str,
+        severity: Optional[int],
+    ) -> Optional[CompiledDropRule]:
+        """The first enabled rule in display order that matches the entry, without counting it."""
         alias_key = wildcard_text_key(source_alias)
         ip_key = wildcard_text_key(source_ip)
         app_key = wildcard_text_key(app_name)
-        lookups = (("app", app_key or ""), ("source", alias_key or ""), ("source", ip_key or ""))
-        candidates = index.candidates(lookups)
+        candidates = self._candidates(alias_key, ip_key, app_key)
         if not candidates:
             return None
         message_lower = message.lower() if isinstance(message, str) else None
         for rule in candidates:
             try:
                 if rule._matches_keys(alias_key, ip_key, app_key, message, message_lower, severity):
-                    with self._lock:
-                        self._pending_counts[rule.id] = self._pending_counts.get(rule.id, 0) + 1
-                    return rule.id
+                    return rule
             except Exception as e:
-                logger.debug(f"Error evaluating drop rule {rule.id}: {e}")
+                logger.debug(f"Error evaluating {self.LABEL} {rule.id}: {e}")
                 continue
 
         return None
@@ -270,7 +304,7 @@ class DropFilter:
         def _do_update(c: sqlite3.Connection):
             for rule_id, count in to_flush.items():
                 c.execute(
-                    "UPDATE drop_rules SET dropped_count = dropped_count + ? WHERE id = ?",
+                    f"UPDATE {self.TABLE} SET {self.COUNT_COLUMN} = {self.COUNT_COLUMN} + ? WHERE id = ?",
                     (count, rule_id),
                 )
             c.commit()
@@ -300,7 +334,8 @@ class DropFilter:
             self._rules = [r for r in self._rules if r.id != rule.id]
             self._auto_disables.add(rule.id)
         logger.error(
-            "Drop rule %s (pattern '%s') disabled automatically: %s. Simplify the pattern, then enable the rule again.",
+            "%s %s (pattern '%s') disabled automatically: %s. Simplify the pattern, then enable the rule again.",
+            self.LABEL.capitalize(),
             rule.id,
             rule.message_pattern,
             describe_rule_timeout_limit(),
@@ -336,11 +371,11 @@ class DropFilter:
         try:
             self.reload_rules(conn=conn)
         except Exception as exc:
-            logger.warning(f"Failed to reload drop rules after automatic disables: {exc}")
+            logger.warning(f"Failed to reload {self.LABEL}s after automatic disables: {exc}")
 
     def reload_rules(self, conn: Optional[sqlite3.Connection] = None) -> None:
         """
-        Reload active drop rules from SQLite and compile regex patterns.
+        Reload the enabled rules from SQLite and compile their regex patterns.
         """
         effective_db = self.db_path or get_db_path()
         if not effective_db and conn is None:
@@ -349,8 +384,8 @@ class DropFilter:
         def _load(c: sqlite3.Connection):
             cur = c.cursor()
             cur.execute(
-                "SELECT id, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order "
-                "FROM drop_rules WHERE is_enabled = 1 ORDER BY display_order ASC, id ASC"
+                f"SELECT {self.SELECT_COLUMNS} "
+                f"FROM {self.TABLE} WHERE is_enabled = 1 ORDER BY display_order ASC, id ASC"
             )
             return cur.fetchall()
 
@@ -367,41 +402,35 @@ class DropFilter:
 
         compiled: list[CompiledDropRule] = []
         for r in rows:
-            rule_id = r[0]
-            src_pat = r[1]
-            app_pat = r[2]
-            msg_pat = r[3]
-            is_regex = bool(r[4])
-            is_enabled = bool(r[5])
-            sev_thresh = r[6]
-            disp_ord = r[7]
-
+            rule_id, msg_pat, is_regex = r[0], r[3], bool(r[4])
             compiled_re = None
             if is_regex:
                 try:
                     compiled_re = compile_user_pattern(msg_pat, re.IGNORECASE)
                 except Exception as e:
-                    logger.warning(f"Drop rule {rule_id} has invalid regex '{msg_pat}': {e}")
+                    logger.warning(f"{self.LABEL.capitalize()} {rule_id} has invalid regex '{msg_pat}': {e}")
                     continue
 
-            compiled.append(
-                CompiledDropRule(
-                    id=rule_id,
-                    source_pattern=src_pat,
-                    app_pattern=app_pat,
-                    message_pattern=msg_pat,
-                    is_regex=is_regex,
-                    is_enabled=is_enabled,
-                    severity_threshold=sev_thresh,
-                    compiled_regex=compiled_re,
-                    display_order=disp_ord,
-                )
-            )
+            compiled.append(self._compile_row(r, compiled_re))
             if compiled_re is not None:
                 compiled[-1].on_pattern_timeout = self._make_timeout_callback(compiled[-1])
 
         with self._lock:
             self._rules = self._auto_disables.without_pending(compiled)
+
+    def _compile_row(self, r: tuple, compiled_re: Optional[regex.Pattern]) -> CompiledDropRule:
+        """A row of SELECT_COLUMNS as a rule (its regex compiled already)."""
+        return CompiledDropRule(
+            id=r[0],
+            source_pattern=r[1],
+            app_pattern=r[2],
+            message_pattern=r[3],
+            is_regex=bool(r[4]),
+            is_enabled=bool(r[5]),
+            severity_threshold=r[6],
+            compiled_regex=compiled_re,
+            display_order=r[7],
+        )
 
     def _make_timeout_callback(self, rule: CompiledDropRule) -> Callable[[], None]:
         """Return the callback a rule calls each time its pattern times out."""

@@ -138,6 +138,12 @@ async def _seed(client: AsyncClient, h: dict) -> str:
     assert res.status_code == 201, res.text
     res = await client.post("/api/drop-rules", json={"app_pattern": "noisy", "message_pattern": "tick"}, headers=h)
     assert res.status_code == 201, res.text
+    res = await client.post(
+        "/api/severity-rules",
+        json={"name": "Router errors", "app_pattern": "collectd", "sent_severity": 3, "new_severity": 6},
+        headers=h,
+    )
+    assert res.status_code == 201, res.text
     res = await client.post("/api/saved-views", json={"name": "Router errors", "query_params": {"source": "router", "severity": "3"}}, headers=h)
     assert res.status_code == 201, res.text
     res = await client.post("/api/alerts/maintenance/schedules", json={"schedules": [{
@@ -228,6 +234,7 @@ class TestMoveToAnotherServer:
         assert counts["notification_targets"] == (1, 0, 0)
         assert counts["docker_hosts"] == (1, 0, 0)  # nas added; the local host is the same on both
         assert counts["drop_rules"] == (2, 0, 0)
+        assert counts["severity_rules"] == (1, 0, 0)
         assert counts["api_tokens"] == (1, 0, 0)
         # The preview changes nothing
         assert _rows(db_b, "SELECT COUNT(*) FROM alert_rules")[0][0] == 0
@@ -245,6 +252,10 @@ class TestMoveToAnotherServer:
         assert decrypt_value(nas["client_key"]) == PEM_KEY and nas["enabled"] == 1 and nas["source_alias"] == "nas-docker"
         assert [tuple(r) for r in _rows(db_b, "SELECT ip, alias, notes FROM host_aliases")] == [("192.168.1.1", "router", "the gateway")]
         assert sorted(r["message_pattern"] for r in _rows(db_b, "SELECT * FROM drop_rules")) == ["GET /health", "tick"]
+        severity = _rows(db_b, "SELECT * FROM severity_rules")[0]
+        assert (severity["name"], severity["app_pattern"], severity["sent_severity"], severity["new_severity"]) == (
+            "Router errors", "collectd", 3, 6
+        )
         assert json.loads(_rows(db_b, "SELECT query_params FROM saved_views")[0][0]) == {"source": "router", "severity": "3"}
         token = _rows(db_b, "SELECT * FROM api_tokens")[0]
         assert token["token_hash"] == hash_token(raw_token)
@@ -391,6 +402,7 @@ class TestMerge:
         results = res.json()["sections"]
         assert all(not s["failed"] and s["added"] == 0 and s["replaced"] == 0 for s in results), results
         assert next(s for s in results if s["name"] == "drop_rules")["unchanged"] == 2
+        assert next(s for s in results if s["name"] == "severity_rules")["unchanged"] == 1
         again = await _export(client, auth_headers)
         plain = await _export(client, auth_headers)
         assert again["sections"] == plain["sections"]

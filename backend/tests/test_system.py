@@ -1634,7 +1634,7 @@ class TestDatabaseVacuum:
     @pytest.mark.asyncio
     async def test_vacuum_shrinks_file_while_another_connection_is_open(self, tmp_path: Path):
         """
-        One vacuum shrinks logs.db after a big table is dropped, even while another connection
+        One vacuum shrinks logs.db after a big table (far larger than the empty schema) is dropped, even while another connection
         stays open. In WAL mode the vacuumed pages sit in the WAL until a checkpoint, and an
         almost empty result is too small to trigger one automatically.
         """
@@ -1642,7 +1642,7 @@ class TestDatabaseVacuum:
         run_migrations(db_file)
         with open_db(db_file) as conn:
             conn.execute("CREATE TABLE padding (x TEXT)")
-            conn.executemany("INSERT INTO padding VALUES (?)", [("x" * 500,)] * 5000)
+            conn.executemany("INSERT INTO padding VALUES (?)", [("x" * 500,)] * 10000)
             conn.commit()
             conn.execute("DROP TABLE padding")
             conn.commit()

@@ -923,6 +923,7 @@ export interface LogEntry {
   source_kind?: string | null;
   reported_host?: string | null;
   host_self_reported?: boolean;
+  sent_severity?: number | null;
 }
 
 /** The logs to download from the Console: its search filters, or the ticked rows alone. */
@@ -1408,6 +1409,92 @@ export interface SeverityCounts24h {
   critical: number;
   error: number;
   warning: number;
+}
+
+/** Payload for creating a severity rule. */
+export interface SeverityRuleCreate {
+  /** Friendly severity rule name */
+  name?: string | null;
+  /** Comma-separated host IP or alias patterns (each supports wildcards); any one must match */
+  source_pattern?: string | null;
+  /** Comma-separated container or application patterns (each supports wildcards); any one must match */
+  app_pattern?: string | null;
+  /** Substring, wildcard, or regular expression match pattern */
+  message_pattern?: string | null;
+  /** Whether message_pattern is a regular expression */
+  is_regex?: boolean;
+  /** Match only lines sent with this severity (null matches any) */
+  sent_severity?: number | null;
+  /** The severity a matching line is stored with */
+  new_severity: number;
+  /** Whether the rule is active */
+  is_enabled?: boolean;
+}
+
+/** Bundle containing exported severity rules. */
+export interface SeverityRuleExportBundle {
+  version: string;
+  exported_at: string;
+  severity_rules: SeverityRuleExportItem[];
+}
+
+/** Exportable severity rule definition. */
+export interface SeverityRuleExportItem {
+  name: string | null;
+  source_pattern: string | null;
+  app_pattern: string | null;
+  message_pattern: string;
+  is_regex: boolean;
+  sent_severity: number | null;
+  new_severity: number;
+  is_enabled: boolean;
+  display_order: number;
+}
+
+/** Export container for a single severity rule. */
+export interface SeverityRuleExportSingle {
+  version: string;
+  exported_at: string;
+  severity_rule: SeverityRuleExportItem;
+}
+
+/** A severity rule's criteria, to count the stored logs of the last 24 hours it would have matched. */
+export interface SeverityRulePreviewRequest {
+  source_pattern?: string | null;
+  app_pattern?: string | null;
+  message_pattern?: string | null;
+  is_regex?: boolean;
+  sent_severity?: number | null;
+}
+
+/** Severity rule response representation. */
+export interface SeverityRuleResponse {
+  id: number;
+  name: string;
+  source_pattern: string | null;
+  app_pattern: string | null;
+  message_pattern: string;
+  is_regex: boolean;
+  sent_severity: number | null;
+  new_severity: number;
+  is_enabled: boolean;
+  /** Lines whose severity the rule changed */
+  changed_count: number;
+  display_order: number;
+  created_at: string;
+}
+
+/** Payload for updating a severity rule; a field present as null or empty clears it, an absent one is kept. */
+export interface SeverityRuleUpdate {
+  name?: string | null;
+  source_pattern?: string | null;
+  app_pattern?: string | null;
+  message_pattern?: string | null;
+  is_regex?: boolean | null;
+  sent_severity?: number | null;
+  new_severity?: number | null;
+  is_enabled?: boolean | null;
+  reset_counter?: boolean | null;
 }
 
 /** A quiet-source rule's hosts, apps and window, to list the sources it would watch. */

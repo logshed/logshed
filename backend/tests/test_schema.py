@@ -1726,3 +1726,24 @@ def test_v6_adds_the_alert_history_bucket_columns(tmp_path: Path, monkeypatch):
         assert conn.execute(
             "SELECT trigger_host, trigger_bucket, trigger_source_ip FROM alert_history"
         ).fetchall() == [("nas", None, None)]
+
+
+def test_v6_adds_the_severity_rules_table(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v5.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 5])
+    m.run_migrations(p)
+    with open_db(p) as conn:
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'severity_rules'").fetchone() is None
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(severity_rules)")}
+        assert cols == {
+            "id", "name", "source_pattern", "app_pattern", "message_pattern", "is_regex", "sent_severity",
+            "new_severity", "is_enabled", "display_order", "changed_count", "created_at",
+        }
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_severity_rules_order'"
+        ).fetchone()

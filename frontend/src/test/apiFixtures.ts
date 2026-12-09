@@ -5,7 +5,7 @@
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
   AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
-  DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
+  DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
   LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
@@ -30,6 +30,12 @@ export const makeAlertHistoryItem = (fields: Partial<AlertHistoryItem> = {}): Al
 
 export const makeDropRule = (fields: Partial<DropRule> = {}): DropRule => ({
   id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '',
+  ...fields,
+});
+
+export const makeSeverityRule = (fields: Partial<SeverityRule> = {}): SeverityRule => ({
+  id: 1, name: 'Rule', source_pattern: null, app_pattern: null, message_pattern: '*', is_regex: false, sent_severity: null, new_severity: 6,
+  is_enabled: true, changed_count: 0, display_order: 0, created_at: '',
   ...fields,
 });
 

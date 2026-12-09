@@ -68,6 +68,8 @@ class LogEntry(BaseModel):
     # name shown in source_alias (it is not when a configured host already uses that name)
     reported_host: Optional[str] = None
     host_self_reported: bool = False
+    # The severity the sender gave, when a severity rule changed it (not stored: read back from raw)
+    sent_severity: Optional[int] = None
 
 
 class LogListResponse(BaseModel):
@@ -983,6 +985,88 @@ class DropRuleImportResponse(BaseModel):
     imported: int
     skipped: int
     errors: list[str] = Field(default_factory=list)
+
+
+class SeverityRuleCreate(BaseModel):
+    """Payload for creating a severity rule."""
+    name: Optional[str] = Field(None, max_length=100, description="Friendly severity rule name")
+    source_pattern: Optional[str] = Field(
+        None, max_length=255, description="Comma-separated host IP or alias patterns (each supports wildcards); any one must match"
+    )
+    app_pattern: Optional[str] = Field(
+        None, max_length=255, description="Comma-separated container or application patterns (each supports wildcards); any one must match"
+    )
+    message_pattern: Optional[str] = Field("*", max_length=1000, description="Substring, wildcard, or regular expression match pattern")
+    is_regex: bool = Field(False, description="Whether message_pattern is a regular expression")
+    sent_severity: Optional[int] = Field(None, ge=0, le=7, description="Match only lines sent with this severity (null matches any)")
+    new_severity: int = Field(..., ge=0, le=7, description="The severity a matching line is stored with")
+    is_enabled: bool = Field(True, description="Whether the rule is active")
+
+
+class SeverityRuleUpdate(BaseModel):
+    """Payload for updating a severity rule; a field present as null or empty clears it, an absent one is kept."""
+    name: Optional[str] = Field(None, max_length=100)
+    source_pattern: Optional[str] = Field(None, max_length=255)
+    app_pattern: Optional[str] = Field(None, max_length=255)
+    message_pattern: Optional[str] = Field(None, max_length=1000)
+    is_regex: Optional[bool] = None
+    sent_severity: Optional[int] = Field(None, ge=0, le=7)
+    new_severity: Optional[int] = Field(None, ge=0, le=7)
+    is_enabled: Optional[bool] = None
+    reset_counter: Optional[bool] = None
+
+
+class SeverityRuleResponse(BaseModel):
+    """Severity rule response representation."""
+    id: int
+    name: str
+    source_pattern: Optional[str] = None
+    app_pattern: Optional[str] = None
+    message_pattern: str
+    is_regex: bool = False
+    sent_severity: Optional[int] = None
+    new_severity: int
+    is_enabled: bool = True
+    changed_count: int = Field(0, description="Lines whose severity the rule changed")
+    display_order: int = 0
+    created_at: str
+
+
+class SeverityRulePreviewRequest(BaseModel):
+    """A severity rule's criteria, to count the stored logs of the last 24 hours it would have matched."""
+    source_pattern: Optional[str] = Field(None, max_length=255)
+    app_pattern: Optional[str] = Field(None, max_length=255)
+    message_pattern: Optional[str] = Field("*", max_length=1000)
+    is_regex: bool = Field(False)
+    sent_severity: Optional[int] = Field(None, ge=0, le=7)
+
+
+class SeverityRuleExportItem(BaseModel):
+    """Exportable severity rule definition."""
+    model_config = ConfigDict(extra="ignore")
+    name: Optional[str] = None
+    source_pattern: Optional[str] = None
+    app_pattern: Optional[str] = None
+    message_pattern: str = "*"
+    is_regex: bool = False
+    sent_severity: Optional[int] = None
+    new_severity: int = Field(..., ge=0, le=7)
+    is_enabled: bool = True
+    display_order: int = 0
+
+
+class SeverityRuleExportBundle(BaseModel):
+    """Bundle containing exported severity rules."""
+    version: str = "1"
+    exported_at: str
+    severity_rules: list[SeverityRuleExportItem]
+
+
+class SeverityRuleExportSingle(BaseModel):
+    """Export container for a single severity rule."""
+    version: str = "1"
+    exported_at: str
+    severity_rule: SeverityRuleExportItem
 
 
 

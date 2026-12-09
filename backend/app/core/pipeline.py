@@ -379,10 +379,13 @@ def get_dropped_by_filter_count() -> int:
 
 def should_discard(entry: dict) -> bool:
     """
-    Apply the drop rules, then the maintenance drop_errors sessions, to a complete log entry.
+    Apply the severity rules, then the drop rules, to a complete log entry. A severity rule changes
+    entry["severity"] in place first, so drop thresholds, alerts and storage all see the new value.
     Returns True (and counts the drop) when the entry must not be stored.
     """
     from app.services.drop_filter import get_drop_filter
+    from app.services.severity_rules import get_severity_filter
+    get_severity_filter().apply(entry)
     if get_drop_filter().should_drop(
         entry.get("source_alias"),
         entry.get("source_ip"),

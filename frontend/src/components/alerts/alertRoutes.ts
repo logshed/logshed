@@ -1,5 +1,5 @@
 /** The Rules & History sub-tabs and their paths. */
-export type AlertViewTab = 'rules' | 'drop-rules' | 'history' | 'maintenance';
+export type AlertViewTab = 'rules' | 'drop-rules' | 'severity-rules' | 'history' | 'maintenance';
 
 export const pathToAlertSubTab = (pathname: string): AlertViewTab => {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
@@ -8,6 +8,9 @@ export const pathToAlertSubTab = (pathname: string): AlertViewTab => {
   }
   if (clean === '/rules/drop-rules' || clean === '/rules/drop') {
     return 'drop-rules';
+  }
+  if (clean === '/rules/severity-rules') {
+    return 'severity-rules';
   }
   if (clean === '/rules/maintenance') {
     return 'maintenance';
@@ -21,6 +24,8 @@ export const alertSubTabToPath = (subTab: AlertViewTab): string => {
       return '/rules/history';
     case 'drop-rules':
       return '/rules/drop-rules';
+    case 'severity-rules':
+      return '/rules/severity-rules';
     case 'maintenance':
       return '/rules/maintenance';
     case 'rules':

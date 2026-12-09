@@ -946,11 +946,33 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       host renamed since by its address. Rows from before v6 keep both NULL.
     - Stored secrets (AI keys, notification URLs, Docker client keys) re-encrypted from Fernet
       (AES-128-CBC) to AES-256-GCM under the new stored-secrets key.
+    - severity_rules: rules that change the severity a line was sent with (by host, app, message
+      text and, optionally, the severity sent), run before the drop rules in display order.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
     _add_column(conn, "alert_history", "trigger_source_ip", "TEXT")
     _reencrypt_stored_secrets(conn)
+    _run_script(conn, SEVERITY_RULES_SCHEMA)
+
+
+SEVERITY_RULES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS severity_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    source_pattern TEXT,
+    app_pattern TEXT,
+    message_pattern TEXT NOT NULL DEFAULT '*',
+    is_regex BOOLEAN NOT NULL DEFAULT 0,
+    sent_severity INTEGER,
+    new_severity INTEGER NOT NULL,
+    is_enabled BOOLEAN NOT NULL DEFAULT 1,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    changed_count INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_severity_rules_order ON severity_rules(is_enabled, display_order ASC, id ASC);
+"""
 
 
 MIGRATIONS = [

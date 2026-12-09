@@ -152,6 +152,15 @@ export type DropRuleTestRequest = G.DropRuleTestRequest;
 
 export type DropRuleTestResponse = G.DropRuleTestResponse;
 
+/** A rule that changes the severity a line was sent with before it is stored. */
+export type SeverityRule = G.SeverityRuleResponse;
+
+export type SeverityRuleCreate = G.SeverityRuleCreate;
+
+export type SeverityRuleUpdate = G.SeverityRuleUpdate;
+
+export type SeverityRulePreviewRequest = G.SeverityRulePreviewRequest;
+
 /** How many stored logs of the last 24 hours a rule would have matched ("Check last 24h"). */
 export type RulePreviewResponse = G.RulePreviewResponse;
 

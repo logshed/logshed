@@ -2,7 +2,7 @@
 The whole configuration as one JSON file: export, reading a file back, and the plan of an import.
 
 A file holds every setting and list a user configures (settings, notification targets, Docker
-hosts, host aliases, alert and drop rules, saved views, maintenance schedules) and never logs or
+hosts, host aliases, alert, drop and severity rules, saved views, maintenance schedules) and never logs or
 history. Stored secrets (AI keys, notification URLs, Docker TLS client keys) and API tokens are
 left out unless the user asks for them with a password: they then travel in one block encrypted
 with a key derived from that password (scrypt, then AES-256-GCM), so the file is no more readable
@@ -45,6 +45,7 @@ SECTIONS: tuple[str, ...] = (
     "host_aliases",
     "alert_rules",
     "drop_rules",
+    "severity_rules",
     "saved_views",
     "maintenance_schedules",
     "api_tokens",
@@ -311,6 +312,20 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
         for row in conn.execute("SELECT * FROM drop_rules ORDER BY display_order, id")
     ]
 
+    severity_rules = [
+        {
+            "name": row["name"],
+            "source_pattern": row["source_pattern"],
+            "app_pattern": row["app_pattern"],
+            "message_pattern": row["message_pattern"],
+            "is_regex": bool(row["is_regex"]),
+            "sent_severity": row["sent_severity"],
+            "new_severity": row["new_severity"],
+            "is_enabled": bool(row["is_enabled"]),
+        }
+        for row in conn.execute("SELECT * FROM severity_rules ORDER BY display_order, id")
+    ]
+
     saved_views = []
     for row in conn.execute("SELECT name, query_params, is_pinned FROM saved_views ORDER BY id"):
         try:
@@ -335,6 +350,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
         "host_aliases": aliases,
         "alert_rules": alert_rules,
         "drop_rules": drop_rules,
+        "severity_rules": severity_rules,
         "saved_views": saved_views,
         "maintenance_schedules": schedules,
     }
@@ -760,7 +776,7 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
 
     # A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults
     file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True, "group_by": None, "notify": True}}
-    for section in ("alert_rules", "saved_views", "maintenance_schedules"):
+    for section in ("alert_rules", "severity_rules", "saved_views", "maintenance_schedules"):
         named = by(section, lambda r: (r.get("name") or "").strip().lower())
         for item in plans[section].items:
             wanted = {**file_defaults.get(section, {}), **item.data}
@@ -794,6 +810,7 @@ def plan_import(conn: sqlite3.Connection, cfg: ConfigFile) -> list[SectionPlan]:
         "host_aliases": _plan_aliases(conn, cfg),
         "alert_rules": _plan_alert_rules(conn, cfg, target_names, file_targets),
         "drop_rules": _plan_drop_rules(conn, cfg),
+        "severity_rules": _plan_by_name(conn, cfg, "severity_rules", "severity_rules"),
         "saved_views": _plan_by_name(conn, cfg, "saved_views", "saved_views"),
         "maintenance_schedules": _plan_schedules(conn, cfg),
         "api_tokens": _plan_tokens(conn, cfg),

@@ -32,6 +32,7 @@ from app.services.log_histogram import HISTOGRAM_TIME_LIMIT_DETAIL, HISTOGRAM_TI
 from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
 from app.services.log_export import check_export_ids, export_logs
 from app.services import log_store
+from app.services.severity_rules import add_sent_severity
 from app.services.log_query import (
     InvalidTimeBound,
     LogFilter,
@@ -88,7 +89,7 @@ async def list_logs(
             conn, log_filter, fetch=limit, offset=offset, count_limit=count_limit,
             on_fts_fallback=runtime_fallback.append,
         )
-        return [row_to_log_entry(r) for r in rows], total, bool(total >= count_limit)
+        return add_sent_severity([row_to_log_entry(r) for r in rows]), total, bool(total >= count_limit)
 
     try:
         logs, total, total_capped = await run_search_query(_query_db, request)
@@ -293,7 +294,7 @@ async def get_log_context(
         if found is None:
             return None, []
         target_row, before_rows, after_rows = found
-        return target_row, [row_to_log_entry(r) for r in (*before_rows, target_row, *after_rows)]
+        return target_row, add_sent_severity([row_to_log_entry(r) for r in (*before_rows, target_row, *after_rows)])
 
     target_row, logs = await run_db_query(_fetch_context)
     if not target_row:

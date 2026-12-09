@@ -2,7 +2,7 @@
 // In-memory collections behind the demo's Rules, Settings and Storage pages, seeded with a believable set-up.
 // Edits last until the page is reloaded.
 import type {
-  AlertHistoryItem, AlertPreset, AlertRule, ApiToken, DockerEndpoint, DropPreset, DropRule, HostAlias,
+  AlertHistoryItem, AlertPreset, AlertRule, ApiToken, DockerEndpoint, DropPreset, DropRule, HostAlias, SeverityRule,
   LogEntry, MaintenanceSchedule, MaintenanceSessionDetail, NotificationChannel, SavedView, StorageMetricsSnapshot,
 } from '../types.ts';
 import { DEMO_HOSTS } from './generator.ts';
@@ -93,6 +93,11 @@ export const dropRules = new Collection<DropRule>([
   { id: 1, name: 'Firewall blocks from the internet', source_pattern: 'opnsense', app_pattern: 'filterlog', message_pattern: 'match,block,in', is_regex: false, is_enabled: true, severity_threshold: 6, dropped_count: 48213, display_order: 0, created_at: ago(38 * DAY) },
   { id: 2, name: 'Home Assistant state changes', source_pattern: null, app_pattern: 'homeassistant', message_pattern: 'Bus:Handling <Event state_changed', is_regex: false, is_enabled: true, severity_threshold: 7, dropped_count: 12907, display_order: 1, created_at: ago(21 * DAY) },
   { id: 3, name: 'Proxmox proxy worker restarts', source_pattern: 'pve-node1,pve-node2', app_pattern: 'pveproxy', message_pattern: '^worker \\d+ (?:finished|started)$', is_regex: true, is_enabled: false, severity_threshold: 6, dropped_count: 0, display_order: 2, created_at: ago(3 * DAY) },
+]);
+
+export const severityRules = new Collection<SeverityRule>([
+  { id: 1, name: 'UPS self test is not an alert', source_pattern: null, app_pattern: 'apcupsd', message_pattern: 'Self Test completed', is_regex: false, sent_severity: null, new_severity: 6, is_enabled: true, changed_count: 14, display_order: 0, created_at: ago(12 * DAY) },
+  { id: 2, name: 'Router plugin messages', source_pattern: 'openwrt', app_pattern: 'collectd', message_pattern: '*', is_regex: false, sent_severity: 3, new_severity: 6, is_enabled: true, changed_count: 392, display_order: 1, created_at: ago(9 * DAY) },
 ]);
 
 export const savedViews = new Collection<SavedView>([

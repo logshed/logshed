@@ -26,6 +26,7 @@ This guide explains how to configure real-time alert rules and ingestion drop ru
   - [Practical Drop Rule Examples](#practical-drop-rule-examples)
   - [Built-in Presets](#built-in-presets)
   - [Preset Bundles & Sharing](#preset-bundles--sharing)
+- [Severity Rules](#severity-rules)
 - [Maintenance Windows](#maintenance-windows)
 
 ---
@@ -290,7 +291,7 @@ LogShed 1.3.0 and earlier read such a list as one name, so after going back to 1
 ### Renaming a Host
 
 When you rename a syslog host alias or a Docker host alias under Settings > Sources, LogShed updates what names the host by its old alias, so it keeps matching the host's new logs. Deleting a syslog host alias works the same way, with the host's IP address as the new name, because its logs show the IP again:
-- drop rules and alert rules that list the old alias exactly (any letter case) among their hosts; only that entry changes,
+- drop rules, severity rules and alert rules that list the old alias exactly (any letter case) among their hosts; only that entry changes,
 - running maintenance windows and maintenance schedules aimed at the host,
 - saved views that filter on the host.
 
@@ -416,6 +417,31 @@ JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the s
 - **JSON Export & Import**: Export all configured drop rules as a clean, human-readable JSON bundle. Import rules across multiple LogShed instances with automatic conflict resolution and deduplication.
 
 <a id="maintenance-windows"></a>
+<a id="severity-rules"></a>
+## Severity Rules
+
+Some senders mark lines with a severity their text does not mean: an OpenWrt router sends many routine messages as errors (`<27>... collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.` arrives as Error), apcupsd sends `UPS Self Test completed: Battery OK` as Alert, and Supervisor writes `[CRIT]` before a warning about its own settings. A severity rule stores such lines with the severity they mean, so they stop raising alerts and colouring the Console red.
+
+Severity rules are under **Rules & History > Severity Rules**.
+
+| Field | Description |
+|---|---|
+| **Rule Name** | Optional. Left empty, the name is the apps (or hosts) and the new severity, for example `apcupsd as Info`. |
+| **Hosts or IPs**, **Apps or Containers** | As for drop rules: lists of names or patterns with `*` and `?`; a line matches when any host and any app match. |
+| **Message Pattern** | Optional text the message must contain (case-insensitive), with `*` and `?` as wildcards, or a regular expression with the regex box ticked (same time limit and automatic disabling as drop rules). Empty matches every line from the hosts and apps. |
+| **Only When Sent As** | Optional. Match only lines that arrive with this severity, for example Error (3) for the router above, so a real Critical from the same app is left alone. |
+| **Store As** | The severity a matching line is stored with. |
+
+A rule must name at least a host, an app, a message pattern or a sent severity, and Only When Sent As cannot equal Store As.
+
+**How they run.** Severity rules run on every received line (syslog, Docker, the HTTP ingest API and LogShed's own lines) before the drop rules. The first enabled rule in the list that matches decides; drag rules, or use their arrows, to change the order. The new severity is what everything after them sees: drop rules' severity range, alert rules, the Console, the live stream, search and the daily digest. A line that is really an alert, such as `UPS battery failed` from apcupsd, is not changed by a rule for `Self Test completed`.
+
+**Sent as.** The log drawer shows `Sent as Alert (1)` beside the severity badge when a rule changed a line's severity. LogShed reads this from the stored raw line (the syslog priority, or the level word in a container line), so it is shown for syslog and Docker lines, while a rule for the line's host and app is still enabled. Lines from the HTTP ingest API, LogShed's own lines and lines merged from several (a traceback) do not show it.
+
+**What does not change.** A rule changes lines that arrive after it is saved; logs already stored keep their severity, and deleting or editing a rule does not change them back. Each rule counts the lines it changed (reset with **Reset counters**, as for drop rules). **Check last 24h** counts stored logs the rule would have matched, compared with the severity they were stored with.
+
+Severity rules are exported and imported like drop rules (**Export All**, **Import**, and one rule at a time), and are part of the configuration file under **Settings > Advanced > Configuration Export & Import**.
+
 ## Maintenance Windows
 
 **Rules & History > Maintenance** holds back alerts while you work on a machine: start a window on demand (for 1, 4, 8 or 24 hours, or until a time you choose) or on a daily, weekly or monthly schedule. Home Assistant, the REST API (`POST /api/v1/maintenance/enable`) and MCP start the same windows.

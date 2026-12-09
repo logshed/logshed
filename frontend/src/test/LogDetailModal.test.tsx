@@ -69,6 +69,15 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the severity a line was sent with when a severity rule changed it', () => {
+    const { rerender } = render(
+      <LogDetailModal log={{ ...sampleLog, severity: 6, sent_severity: 1 }} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />
+    );
+    expect(screen.getByTestId('sent-severity')).toHaveTextContent('Sent as Alert (1)');
+    rerender(<LogDetailModal log={sampleLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
+    expect(screen.queryByTestId('sent-severity')).not.toBeInTheDocument();
+  });
+
   it('renders "Modify Host Alias" when isHostAliased is true', () => {
     const handleAddAlias = vi.fn();
     render(

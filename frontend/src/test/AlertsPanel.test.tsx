@@ -170,10 +170,12 @@ describe('AlertsPanel Component', () => {
     expect(pathToAlertSubTab('/rules/history')).toBe('history');
     expect(pathToAlertSubTab('/rules/drop-rules')).toBe('drop-rules');
     expect(pathToAlertSubTab('/rules/drop')).toBe('drop-rules');
+    expect(pathToAlertSubTab('/rules/severity-rules')).toBe('severity-rules');
 
     expect(alertSubTabToPath('rules')).toBe('/rules/rules');
     expect(alertSubTabToPath('history')).toBe('/rules/history');
     expect(alertSubTabToPath('drop-rules')).toBe('/rules/drop-rules');
+    expect(alertSubTabToPath('severity-rules')).toBe('/rules/severity-rules');
   });
 
   it('renders alert rules and switches between tabs, and opens Presets modal', async () => {
@@ -1738,6 +1740,6 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
     const labels = Array.from(nav.querySelectorAll('button')).map((b) =>
       b.textContent?.replace(/\d+\/\d+|\d+|Active/g, '').trim()
     );
-    expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Maintenance', 'History']);
+    expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Severity Rules', 'Maintenance', 'History']);
   });
 });

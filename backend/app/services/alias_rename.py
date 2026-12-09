@@ -25,6 +25,7 @@ from app.core.utils import load_taken_host_names, normalize_pattern_list, split_
 from app.services import log_store
 from app.services.alert_evaluator import get_alert_evaluator
 from app.services.drop_filter import get_drop_filter
+from app.services.severity_rules import get_severity_filter
 from app.services.maintenance_service import refresh_maintenance_cache
 from app.services.system_settings import put_setting
 
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class AliasRenameResult:
     drop_rules: int = 0
+    severity_rules: int = 0
     alert_rules: int = 0
     maintenance_sessions: int = 0
     maintenance_schedules: int = 0
@@ -150,9 +152,20 @@ def _rename_in_schedules(conn: sqlite3.Connection, old_key: str, new_alias: str)
     return changed
 
 
+def _rename_in_source_patterns(conn: sqlite3.Connection, table: str, old_key: str, new_alias: str) -> int:
+    """Point the source_pattern lists of a rule table that name old_alias exactly at new_alias; returns how many changed."""
+    updates = []
+    for rule_id, pattern_list in conn.execute(f"SELECT id, source_pattern FROM {table} WHERE source_pattern IS NOT NULL"):
+        renamed = _rename_in_pattern_list(pattern_list, old_key, new_alias)
+        if renamed is not None:
+            updates.append((renamed, rule_id))
+    conn.executemany(f"UPDATE {table} SET source_pattern = ? WHERE id = ?", updates)
+    return len(updates)
+
+
 def follow_alias_rename(conn: sqlite3.Connection, old_alias: str, new_alias: str) -> AliasRenameResult:
     """
-    Point drop rules, alert rules, active maintenance sessions, maintenance schedules and saved views that name old_alias exactly at
+    Point drop rules, severity rules, alert rules, active maintenance sessions, maintenance schedules and saved views that name old_alias exactly at
     new_alias, inside the caller's transaction (the caller commits, then calls
     reload_after_alias_rename). The caller checks first that no other host still has old_alias.
     """
@@ -162,15 +175,8 @@ def follow_alias_rename(conn: sqlite3.Connection, old_alias: str, new_alias: str
     if old_key is None or not new_alias or old_alias.strip() == new_alias:
         return result
 
-    rule_updates = []
-    for rule_id, pattern_list in conn.execute(
-        "SELECT id, source_pattern FROM drop_rules WHERE source_pattern IS NOT NULL"
-    ):
-        renamed = _rename_in_pattern_list(pattern_list, old_key, new_alias)
-        if renamed is not None:
-            rule_updates.append((renamed, rule_id))
-    conn.executemany("UPDATE drop_rules SET source_pattern = ? WHERE id = ?", rule_updates)
-    result.drop_rules = len(rule_updates)
+    result.drop_rules = _rename_in_source_patterns(conn, "drop_rules", old_key, new_alias)
+    result.severity_rules = _rename_in_source_patterns(conn, "severity_rules", old_key, new_alias)
 
     alert_updates = []
     for rule_id, pattern_list in conn.execute(
@@ -218,17 +224,20 @@ async def reload_after_alias_rename(result: Optional[AliasRenameResult]) -> None
         return
     if result.drop_rules:
         await asyncio.to_thread(get_drop_filter().reload_rules)
+    if result.severity_rules:
+        await asyncio.to_thread(get_severity_filter().reload_rules)
     if result.alert_rules:
         await asyncio.to_thread(get_alert_evaluator().reload_rules)
     if result.maintenance_sessions or result.maintenance_schedules:
         await run_db_query(refresh_maintenance_cache)
     if (
-        result.drop_rules or result.alert_rules or result.maintenance_sessions
+        result.drop_rules or result.severity_rules or result.alert_rules or result.maintenance_sessions
         or result.maintenance_schedules or result.saved_views
     ):
         logger.info(
-            "Host alias changed: %s, %s, %s, %s and %s now use the new name",
+            "Host alias changed: %s, %s, %s, %s, %s and %s now use the new name",
             _plural(result.drop_rules, "drop rule"),
+            _plural(result.severity_rules, "severity rule"),
             _plural(result.alert_rules, "alert rule"),
             _plural(result.maintenance_sessions, "maintenance session"),
             _plural(result.maintenance_schedules, "maintenance schedule"),

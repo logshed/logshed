@@ -516,6 +516,29 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       (threshold === null || threshold === undefined || l.severity >= threshold) &&
       message(l.message));
   }],
+  ...crud('/api/severity-rules', store.severityRules, (b) => ({
+    name: '', source_pattern: null, app_pattern: null, message_pattern: '*', is_regex: false, sent_severity: null, new_severity: 6, is_enabled: true,
+    ...b, changed_count: 0, created_at: nowIso(), display_order: store.severityRules.items.length,
+  })),
+  ['PUT', /^\/api\/severity-rules\/reorder$/, (_m, _q, b) => store.severityRules.reorder((b?.rule_ids as number[]) || [])],
+  ['POST', /^\/api\/severity-rules\/reset$/, () => {
+    store.severityRules.items.forEach((r) => store.severityRules.update(r.id, { changed_count: 0 }));
+    return { status: 'ok' };
+  }],
+  ['POST', /^\/api\/severity-rules\/(\d+)\/reset$/, (m) => found(store.severityRules.update(Number(m[1]), { changed_count: 0 }))],
+  ['GET', /^\/api\/severity-rules\/export$/, () => ({ rules: store.severityRules.items })],
+  ['GET', /^\/api\/severity-rules\/(\d+)\/export$/, (m) => ({ rules: [found(store.severityRules.get(Number(m[1])))] })],
+  ['POST', /^\/api\/severity-rules\/import$/, (_m, _q, b) => importRules(b, (r) => store.severityRules.add({ ...r, changed_count: 0, created_at: nowIso() }))],
+  ['POST', /^\/api\/severity-rules\/preview$/, (_m, _q, b) => {
+    const message = messageMatcher(String(b?.message_pattern ?? '*'), Boolean(b?.is_regex), true);
+    if (typeof message === 'string') return { ...previewRule(() => false), checked: 0, error: message };
+    const sent = b?.sent_severity as number | null | undefined;
+    return previewRule((l) =>
+      patternListMatches(b?.source_pattern, l.source_alias, l.source_ip) &&
+      patternListMatches(b?.app_pattern, l.app_name) &&
+      (sent === null || sent === undefined || l.severity === sent) &&
+      message(l.message));
+  }],
   ...crud('/api/saved-views', store.savedViews, (b) => ({ name: '', query_params: {}, is_pinned: false, ...b, created_at: nowIso() })),
   ...crud('/api/notifications/channels', store.channels, (b) => ({ name: '', url: '', is_enabled: true, ...b, created_at: nowIso(), updated_at: nowIso() })),
   ['POST', /^\/api\/notifications\/(test|digest\/send)$/, () => { throw notInDemo('Sending notifications'); }],

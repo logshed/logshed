@@ -26,6 +26,7 @@ export const CONFIG_SECTION_LABELS: Record<ConfigSection, string> = {
   host_aliases: 'Host aliases',
   alert_rules: 'Alert rules',
   drop_rules: 'Drop rules',
+  severity_rules: 'Severity rules',
   saved_views: 'Saved views',
   maintenance_schedules: 'Maintenance schedules',
   api_tokens: 'API tokens',

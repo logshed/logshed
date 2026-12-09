@@ -342,6 +342,24 @@ async def _apply_drop_rules(plan: SectionPlan, result: SectionResult, user: dict
     await _apply_items(plan, result, one)
 
 
+async def _apply_severity_rules(plan: SectionPlan, result: SectionResult, user: dict, _bg: BackgroundTasks) -> None:
+    from app.api.severity_rules import create_severity_rule, update_severity_rule
+    from app.models import SeverityRuleCreate, SeverityRuleUpdate
+
+    names = (
+        "name", "source_pattern", "app_pattern", "message_pattern", "is_regex", "sent_severity", "new_severity", "is_enabled"
+    )
+
+    async def one(item: PlanItem) -> None:
+        fields = {k: item.data[k] for k in names if k in item.data}
+        if item.action == "add":
+            await create_severity_rule(SeverityRuleCreate(**fields), user=user)
+        else:
+            await update_severity_rule(item.existing_id, SeverityRuleUpdate(**fields), user=user)
+
+    await _apply_items(plan, result, one)
+
+
 async def _apply_saved_views(plan: SectionPlan, result: SectionResult, user: dict, _bg: BackgroundTasks) -> None:
     from app.api.saved_views import create_saved_view, update_saved_view
     from app.models import SavedViewCreate, SavedViewUpdate
@@ -522,6 +540,7 @@ _APPLIERS = {
     "host_aliases": _apply_aliases,
     "alert_rules": _apply_alert_rules,
     "drop_rules": _apply_drop_rules,
+    "severity_rules": _apply_severity_rules,
     "saved_views": _apply_saved_views,
     "maintenance_schedules": _apply_schedules,
     "api_tokens": _apply_tokens,

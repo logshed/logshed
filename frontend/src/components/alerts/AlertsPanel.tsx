@@ -3,6 +3,7 @@ import {
   ShieldAlert,
   Bell,
   FilterX,
+  ArrowDownUp,
   History,
   Clock,
   AlertTriangle,
@@ -13,6 +14,7 @@ import {
   AlertPreset,
   AlertRule,
   DropRule,
+  SeverityRule,
   NotificationChannel,
   MaintenanceSchedule,
 } from '../../types.ts';
@@ -32,6 +34,7 @@ import {
 } from '../../api/alerts.ts';
 import { fetchNotificationChannels } from '../../api/notifications.ts';
 import { fetchDropRules } from '../../api/dropRules.ts';
+import { fetchSeverityRules } from '../../api/severityRules.ts';
 import { fetchLogFacets } from '../../api/logs.ts';
 import { fetchSettings } from '../../api/settings.ts';
 import { providerNeedsApiKey } from '../../utils/aiProviders.ts';
@@ -51,6 +54,7 @@ import { useSerialReorder } from '../../utils/useSerialReorder.ts';
 import { downloadRuleExport, importRuleFile } from '../../utils/ruleTransfer.ts';
 import { AlertRulesTab } from './tabs/AlertRulesTab.tsx';
 import { DropRulesTab } from './tabs/DropRulesTab.tsx';
+import { SeverityRulesTab } from './tabs/SeverityRulesTab.tsx';
 import { AlertHistoryTab } from './tabs/AlertHistoryTab.tsx';
 import { MaintenanceWindowTab } from './tabs/MaintenanceWindowTab.tsx';
 import { NO_MAINTENANCE, useMaintenance } from './useMaintenance.ts';
@@ -104,6 +108,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [presets, setPresets] = useState<AlertPreset[]>([]);
   const [dropRules, setDropRules] = useState<DropRule[]>([]);
+  const [severityRules, setSeverityRules] = useState<SeverityRule[]>([]);
   const [availableApps, setAvailableApps] = useState<string[]>([]);
   const [availableHosts, setAvailableHosts] = useState<string[]>([]);
   const [selfReportedHosts, setSelfReportedHosts] = useState<Record<string, string[]>>({});
@@ -178,6 +183,11 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     [dropRules]
   );
 
+  const enabledSeverityRulesCount = useMemo(
+    () => severityRules.filter((r) => r.is_enabled).length,
+    [severityRules]
+  );
+
   const handleSubTabChange = (nextSubTab: AlertViewTab) => {
     setActiveSubTab(nextSubTab);
     const targetPath = alertSubTabToPath(nextSubTab);
@@ -201,7 +211,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
 
   const loadAll = useCallback(async () => {
     try {
-      const [rulesData, channelsData, presetsData, historyData, facetsData, dropRulesData, maintData, settingsData] = await Promise.all([
+      const [rulesData, channelsData, presetsData, historyData, facetsData, dropRulesData, maintData, settingsData, severityRulesData] = await Promise.all([
         fetchAlertRules(),
         fetchNotificationChannels(),
         fetchAlertPresets(),
@@ -210,12 +220,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         fetchDropRules().catch(() => []),
         fetchMaintenanceWindow().catch(() => NO_MAINTENANCE),
         fetchSettings().catch(() => null),
+        fetchSeverityRules().catch(() => []),
       ]);
       setRules(rulesData);
       setChannels(channelsData);
       setPresets(presetsData);
       history.showFirstPage(historyData);
       setDropRules(dropRulesData);
+      setSeverityRules(severityRulesData);
       setMaintenance(maintData);
       if (facetsData?.apps) {
         setAvailableApps(facetsData.apps);
@@ -460,6 +472,18 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
             ),
           },
           {
+            id: 'severity-rules',
+            label: 'Severity Rules',
+            icon: <ArrowDownUp />,
+            extra: (
+              <SplitCountBadge
+                active={enabledSeverityRulesCount}
+                total={severityRules.length}
+                title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
+              />
+            ),
+          },
+          {
             id: 'maintenance',
             label: 'Maintenance',
             icon: <Clock />,
@@ -511,6 +535,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
 
       {/* TAB 2: Drop Rules */}
       {activeSubTab === 'drop-rules' && <DropRulesTab onRulesChange={setDropRules} />}
+
+      {activeSubTab === 'severity-rules' && <SeverityRulesTab onRulesChange={setSeverityRules} />}
 
       {/* TAB 3: History */}
       {activeSubTab === 'history' && (

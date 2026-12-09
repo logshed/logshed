@@ -1,5 +1,5 @@
 """
-Storing the automatic disabling of alert and drop rules whose pattern keeps timing out.
+Storing the automatic disabling of alert, drop and severity rules whose pattern keeps timing out.
 
 The rule engines switch a rule off in memory at once, on the ingest path, and queue the
 database write here; the write then runs in a worker thread.
@@ -14,7 +14,7 @@ from typing import Callable, Protocol, TypeVar
 # Failed attempts to store one rule's automatic disable before giving up until the next start
 AUTO_DISABLE_MAX_ATTEMPTS = 5
 
-_RULE_TABLES = frozenset({"alert_rules", "drop_rules"})
+_RULE_TABLES = frozenset({"alert_rules", "drop_rules", "severity_rules"})
 
 
 class _HasId(Protocol):

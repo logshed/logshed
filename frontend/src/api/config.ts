@@ -9,6 +9,7 @@ export type ConfigSection =
   | 'host_aliases'
   | 'alert_rules'
   | 'drop_rules'
+  | 'severity_rules'
   | 'saved_views'
   | 'maintenance_schedules'
   | 'api_tokens'

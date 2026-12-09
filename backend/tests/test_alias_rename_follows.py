@@ -21,6 +21,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_
 from app.main import create_app
 from app.services import drop_filter as drop_filter_mod
 from app.services import maintenance_service
+from app.services import severity_rules as severity_rules_mod
 from app.services.drop_filter import get_drop_filter
 from tests.db_helpers import open_db
 
@@ -42,6 +43,7 @@ def env(tmp_path: Path, monkeypatch):
     get_or_create_master_key(tmp_path / ".secret_key")
     # A drop filter and maintenance cache of this database only
     monkeypatch.setattr(drop_filter_mod, "_drop_filter", None)
+    monkeypatch.setattr(severity_rules_mod, "_severity_filter", None)
     maintenance_service.update_cached_maintenance_sessions([])
     yield db_file
     maintenance_service.update_cached_maintenance_sessions([])
@@ -97,6 +99,22 @@ def _add_drop_rule(db_file: Path, source_pattern: str) -> int:
         )
         conn.commit()
         return cur.lastrowid
+
+
+def _add_severity_rule(db_file: Path, source_pattern: str) -> int:
+    with open_db(db_file) as conn:
+        cur = conn.execute(
+            "INSERT INTO severity_rules (name, source_pattern, message_pattern, new_severity, created_at) "
+            "VALUES ('s', ?, 'noise', 6, ?)",
+            (source_pattern, _now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def _severity_pattern(db_file: Path, rule_id: int) -> str:
+    with open_db(db_file) as conn:
+        return conn.execute("SELECT source_pattern FROM severity_rules WHERE id = ?", (rule_id,)).fetchone()[0]
 
 
 def _pattern(db_file: Path, rule_id: int) -> str:
@@ -301,6 +319,7 @@ async def test_rename_logs_one_line_with_counts(client, headers, env, caplog):
     _add_alias(env, IP, "nas")
     _add_drop_rule(env, "nas")
     _add_drop_rule(env, "NAS")
+    severity_rule = _add_severity_rule(env, "nas, router")
     _add_alert_rule(env, "nas")
     _add_session(env, "running", "nas", active=True)
     _add_view(env, "v", {"sources": ["nas"]})
@@ -310,8 +329,10 @@ async def test_rename_logs_one_line_with_counts(client, headers, env, caplog):
 
     lines = [r.getMessage() for r in caplog.records if r.name == "app.services.alias_rename"]
     assert lines == [
-        "Host alias changed: 2 drop rules, 1 alert rule, 1 maintenance session, 0 maintenance schedules and 1 saved view now use the new name"
+        "Host alias changed: 2 drop rules, 1 severity rule, 1 alert rule, 1 maintenance session, "
+        "0 maintenance schedules and 1 saved view now use the new name"
     ]
+    assert _severity_pattern(env, severity_rule) == "storage, router"
 
 
 async def _delete_alias(client, headers, ip: str) -> None:
