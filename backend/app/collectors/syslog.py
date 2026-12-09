@@ -67,7 +67,45 @@ _RE_APP_PIPE = re.compile(r"^\[([^\]]+)\]\s*\|\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d
 _RE_BRACKETED_LEVEL = re.compile(r"^\[([a-zA-Z]+)\]\s*(.*)", re.DOTALL)
 _RE_LOGFMT = re.compile(r"""^(?:time|ts)=["']?([^"'\s]+)["']?\s+(.*)""", re.DOTALL)
 RE_LOGFMT_LEVEL = re.compile(r"""\b(?:level|lvl|severity)=["']?([a-zA-Z]+)["']?""")
-RE_LOGFMT_MSG = re.compile(r"""\bmsg=(?:"([^"]*)"|'([^']*)'|(\S+))""")
+# One logfmt token: key=value (value double-quoted with backslash escapes, single-quoted or bare),
+# or a word that is not key=value. Tokens follow one another, so quoted values hide their insides.
+# Whitespace is spelled out (not \s) so Python and the frontend's JavaScript split lines alike.
+_LOGFMT_SPACE = " \t\n\r\f\v"
+_RE_LOGFMT_TOKEN = re.compile(
+    r"""[ \t\n\r\f\v]*(?:([A-Za-z_][A-Za-z0-9_.\-]*)=("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^ \t\n\r\f\v]*)"""
+    r"""|("[^"\\]*(?:\\.[^"\\]*)*"|[^ \t\n\r\f\v]+))""",
+    re.DOTALL,
+)
+_RE_LOGFMT_ESCAPE = re.compile(r"""\\(["\\])""")
+# Fields LogShed shows elsewhere (the row's time and severity), left out of the message
+_LOGFMT_SHOWN_ELSEWHERE = frozenset({"time", "ts", "level", "lvl", "severity", "msg"})
+
+
+def logfmt_message(text: str) -> Optional[str]:
+    """
+    The message for a logfmt line: the msg value first, then every other field as written,
+    leaving out time, ts and level (shown in their own columns). None when there is no msg= field
+    or nothing is left. Must match logfmtMessage in frontend/src/utils/formatters.ts (shared
+    cases: backend/tests/fixtures/message_formats.json).
+    """
+    msg: Optional[str] = None
+    rest: list[str] = []
+    # Every character is either whitespace or starts a token, so findall reads the tokens in order
+    for key, value, word in _RE_LOGFMT_TOKEN.findall(text):
+        if not key:
+            rest.append(word)
+        elif key == "msg" and msg is None:
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                msg = _RE_LOGFMT_ESCAPE.sub(r"\1", value[1:-1])
+            elif len(value) >= 2 and value[0] == value[-1] == "'":
+                msg = value[1:-1]
+            else:
+                msg = value
+        elif key not in _LOGFMT_SHOWN_ELSEWHERE:
+            rest.append(f"{key}={value}")
+    if msg is None:
+        return None
+    return " ".join(part for part in (msg.strip(_LOGFMT_SPACE), " ".join(rest)) if part) or None
 _RE_UTC_SUFFIX = re.compile(r"\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
 _RE_ZONE_ABBREVIATION = re.compile(r"\s+[A-Z]{2,5}(?=$|[+-])")
 # Matched at an offset with .match(buffer, pos), so no "^" anchor
@@ -432,11 +470,8 @@ def _parse_logfmt(result: dict[str, Any], content: str, now: datetime.datetime, 
     if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
         result["severity"] = SEVERITY_NAME_MAP[m_level.group(1).lower()]
         explicit_severity = True
-    m_msg = RE_LOGFMT_MSG.search(rem)
-    if m_msg:
-        result["message"] = m_msg.group(1) or m_msg.group(2) or m_msg.group(3) or ""
-    else:
-        result["message"] = rem
+    message = logfmt_message(rem)
+    result["message"] = rem if message is None else message
     return content, explicit_severity
 
 
@@ -462,8 +497,9 @@ def parse_syslog_message(
     Parse a raw syslog message (bytes) into a structured dict.
     """
     raw_str = data.decode("utf-8", errors="replace").strip("\r\n")
-    # Cap the stored text before parsing. The parsed message is always a slice of
-    # raw_str, so it inherits the cap (and the marker when the tail was cut off).
+    # Cap the stored text before parsing. The parsed message is a slice of raw_str, or for a
+    # bare logfmt line its tokens with some left out, so it inherits the cap (and the marker,
+    # which stays last, when the tail was cut off).
     if len(raw_str) > MAX_MESSAGE_BYTES:
         raw_str = raw_str[: MAX_MESSAGE_BYTES - len(TRUNCATION_MARKER)] + TRUNCATION_MARKER
     if now is None:

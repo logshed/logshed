@@ -4,6 +4,12 @@ All notable changes to LogShed will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - Unreleased
+
+### Fixed
+
+- **Logfmt lines keep their details.** A line such as `time=... level=error msg="[resolver] failed to query external DNS server" dns-server="udp:192.168.0.1:53" error="... i/o timeout"`, as Docker's daemon sends over syslog, showed only its `msg` text in the Console, so the error and the server it was about could only be seen in the raw line. The Console now shows the `msg` text first, then the line's other fields as written, leaving out only the time and level, which have their own columns. Container logs in this format, and logfmt lines sent over syslog without a syslog header, are now stored the same way, so searching for a field's value (such as `i/o timeout`) finds them. Drop rules and regex alert rules match on this message too, so on these lines they now also see the fields: a pattern such as `healthcheck` can now match a field like `path=/healthcheck`. A `msg` holding escaped quotes is no longer cut off at the first one, and a new drop rule started from one of these lines begins with text the rule can match. Logs already stored keep the message they were given. ([#8](https://github.com/logshed/logshed/issues/8))
+
 ## [1.5.0] - 2026-12-09
 
 ### Upgrade Notes

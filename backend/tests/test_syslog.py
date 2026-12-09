@@ -467,6 +467,26 @@ class TestSyslogParsing:
         assert result["severity"] == 6
         assert result["message"] == "Successfully refreshed custom fields cache with 0 fields."
 
+    def test_syslog_logfmt_keeps_fields_other_than_msg(self):
+        """A bare logfmt line keeps its other fields after msg, so search finds them (issue 8)."""
+        raw = b'time="2026-10-03T14:56:31Z" level=error msg="query failed" dns-server="udp:192.168.0.1:53" error="i/o timeout"'
+        result = parse_syslog_message(raw, "10.0.0.1")
+        assert result["severity"] == 3
+        assert result["message"] == 'query failed dns-server="udp:192.168.0.1:53" error="i/o timeout"'
+
+    def test_syslog_dockerd_logfmt_body_is_stored_whole(self):
+        """dockerd's logfmt body after an RFC 3164 header is stored whole, with level=error as the severity (issue 8)."""
+        body = (
+            'time="2026-12-09T21:42:45.243658401+01:00" level=error msg="[resolver] failed to query external DNS server" '
+            'dns-server="udp:192.168.0.1:53" error="read udp 192.168.0.227:50051->192.168.0.1:53: i/o timeout"'
+        )
+        raw = b"<30>Dec  9 21:42:45 g2plus dockerd[393298]: " + body.encode()
+        now = datetime.datetime(2026, 12, 9, 20, 43, tzinfo=datetime.timezone.utc)
+        result = parse_syslog_message(raw, "192.168.0.227", now=now)
+        assert result["app_name"] == "dockerd"
+        assert result["severity"] == 3
+        assert result["message"] == body
+
     def test_syslog_maintainerr_app_pipe_parsing(self):
         """Maintainerr application-prefixed pipe format with DD/MM/YYYY timestamp and bracketed level."""
         raw = b"[maintainerr] | 03/10/2026 16:00:33  [INFO] [RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done."

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   stripAnsi,
   cleanLogMessageForDisplay,
+  dropRuleMessage,
   toLocalDatetimeInputString,
   fromLocalDatetimeInputString,
   startOfTodayIso,
@@ -141,6 +142,28 @@ describe('cleanLogMessageForDisplay', () => {
     const input = 'time="2026-10-03T14:56:31Z" level=info msg="Successfully refreshed custom fields cache with 0 fields."';
     const expected = 'Successfully refreshed custom fields cache with 0 fields.';
     expect(cleanLogMessageForDisplay(input)).toBe(expected);
+  });
+
+  it('keeps logfmt fields other than msg, and leaves a line with no msg alone', () => {
+    expect(cleanLogMessageForDisplay('ts=1 lvl=debug msg=started port=8080 error="a b"')).toBe('started port=8080 error="a b"');
+    expect(cleanLogMessageForDisplay("time=x level=info msg='single quoted' id=7")).toBe('single quoted id=7');
+    expect(cleanLogMessageForDisplay('time=x level=info msg="" port=8080')).toBe('port=8080');
+    expect(cleanLogMessageForDisplay('time=x level=info msg="" ')).toBe('time=x level=info msg=""');
+    // A quoted value hides key=value text inside it
+    expect(cleanLogMessageForDisplay('time=x msg="a" error="bad level=3 msg=no"')).toBe('a error="bad level=3 msg=no"');
+  });
+
+  it('starts a drop rule from text the stored message contains, as plain-text rules match by containment', () => {
+    // A syslog body keeps its quotes, so the tidied text is not in it: the msg value is
+    const body = 'time="2026-12-09T21:42:45Z" level=error msg="[resolver] failed" dns-server="udp:192.168.0.1:53"';
+    expect(dropRuleMessage(body)).toBe('[resolver] failed');
+    // The Docker collector stores the tidied text itself
+    expect(dropRuleMessage('[resolver] failed dns-server="udp:192.168.0.1:53"')).toBe('[resolver] failed dns-server="udp:192.168.0.1:53"');
+    // An escaped msg is in neither form, so the whole message is used
+    const escaped = 'time=x msg="token \\"abc\\" expired" user=ben';
+    expect(dropRuleMessage(escaped)).toBe(escaped);
+    expect(dropRuleMessage('[INFO] plain line')).toBe('plain line');
+    expect(dropRuleMessage(null)).toBe('');
   });
 
   it('cleans Maintainerr application-prefixed line stripping app tag, slash date, and INFO bracket', () => {

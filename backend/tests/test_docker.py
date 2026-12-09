@@ -724,6 +724,17 @@ class TestDockerTimestampAndAccurateResume:
         assert msg == "Successfully refreshed custom fields cache with 0 fields."
         assert sev == 6
 
+    def test_parse_docker_message_content_logfmt_edge_cases(self):
+        """Logfmt keeps unknown words, empty msg falls back to the fields, and msg= inside a word is not logfmt."""
+        assert _parse_docker_message_content('level=info msg="" port=8080', 6) == ("port=8080", 6)
+        # Nothing left after msg: the line is kept whole, not stored empty
+        assert _parse_docker_message_content("level=info msg=", 6)[0] == "level=info msg="
+        assert _parse_docker_message_content('msg="unterminated quote x=1', 6) == ('"unterminated quote x=1', 6)
+        assert _parse_docker_message_content("Started server msg=ok", 6) == ("ok Started server", 6)
+        # A query string holding msg= is a plain line, not logfmt
+        line = "GET /api?msg=hello 200"
+        assert _parse_docker_message_content(line, 6)[0] == line
+
     def test_parse_docker_message_content_valkey(self):
         """_parse_docker_message_content extracts Valkey warning line."""
         line = "1:M 02 Oct 2026 11:47:57.745 # Warning: No config file specified, using the default config. In order to specify a config file use valkey-server /path/to/valkey.conf"
