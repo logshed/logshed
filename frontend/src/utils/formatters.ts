@@ -52,7 +52,62 @@ const TS_BODY_PATTERN =
   '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \\t]+\\d{1,2}[ \\t]+\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?' +
   ')';
 
-const LEADING_TIMESTAMP_REGEX = new RegExp(`^(?:\\[${TS_BODY_PATTERN}\\]|${TS_BODY_PATTERN})(?:[ \\t]+|(?=\\[))`);
+// A bracketed time of day alone (Jellyfin's console: [11:13:48]) is also a leading timestamp
+const LEADING_TIMESTAMP_REGEX = new RegExp(
+  `^(?:\\[(?:${TS_BODY_PATTERN}|\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\]|${TS_BODY_PATTERN})(?:[ \\t]+|(?=\\[))`
+);
+
+// The level words the collectors read; in brackets also Serilog's three-letter levels and MariaDB's Note
+const LEVEL_WORD_SET = new Set(LEVEL_WORDS.split('|'));
+const BRACKETED_LEVEL_WORD_SET = new Set([...LEVEL_WORD_SET, 'vrb', 'dbg', 'inf', 'wrn', 'ftl', 'note']);
+
+// The head of a message up to its level word, as the collectors peel it (backend/app/core/log_formats.py):
+// an optional process or thread id ([1], [27], MariaDB's 0), or a component kept in front ([MONITOR],
+// [vaultwarden::api]), then [LEVEL] or a bare level word (upper case, or followed by a colon)
+const LEVEL_TOKEN_PATTERN = '(?:\\[[ \\t]*([A-Za-z]+)[ \\t]*\\]|([A-Za-z]+)(?=[: \\t]))[ \\t]*(:?)[ \\t]*';
+const LEVEL_HEAD_REGEX = new RegExp(`^(?:\\[\\d+\\][ \\t]*|\\d+[ \\t]+)?${LEVEL_TOKEN_PATTERN}`);
+const COMPONENT_LEVEL_HEAD_REGEX = new RegExp(`^(\\[(?!\\d+\\])[^\\][]+\\])[ \\t]*${LEVEL_TOKEN_PATTERN}`);
+// Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42], nginx's pid#tid:
+const AFTER_LEVEL_NOISE_REGEX = /^(?:\([\w.-]+\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)/;
+// Spring Boot (UniFi): INFO 1 --- [app] [main] o.s.b.TomcatWebServer      : Tomcat started
+const SPRING_REGEX = /^\d+[ \t]+---[ \t]+(?:\[[^\]]*\][ \t]*)+([\w.$-]+)[ \t]+:[ \t]+/;
+// NestJS (Immich): [Nest] 42  - 11/09/2026, 12:00:00 PM     LOG [RouterExplorer] Mapped {/api, GET}
+const NEST_REGEX = new RegExp(
+  `^\\[Nest\\][ \\t]+\\d+[ \\t]+-[ \\t]+\\d{1,2}\\/\\d{1,2}\\/\\d{4},?[ \\t]+\\d{1,2}:\\d{2}:\\d{2}(?:[ \\t]*[AP]M)?[ \\t]+(?:${LEVEL_WORDS})[ \\t]+`,
+  'i'
+);
+
+function isLevelToken(match: RegExpMatchArray, offset: number, afterTimestamp: boolean): boolean {
+  const bracketed = match[offset + 1];
+  if (bracketed !== undefined) return BRACKETED_LEVEL_WORD_SET.has(bracketed.toLowerCase());
+  const bare = match[offset + 2];
+  if (!LEVEL_WORD_SET.has(bare.toLowerCase())) return false;
+  // "Error on Supervisor API" is a sentence; "Error:" is a level, and after a timestamp so are INFO and
+  // WARNING. Without one, an upper-case word needs a colon or a column gap ("INFO   Started")
+  if (match[offset + 3] === ':') return true;
+  if (bare !== bare.toUpperCase()) return false;
+  return afterTimestamp || /\s{2,}$/.test(match[0]);
+}
+
+/** The text after a level word and the noise around it, with a component before the level kept; null when there is none. */
+function peelLevel(text: string, afterTimestamp: boolean): string | null {
+  let component = '';
+  let match = text.match(LEVEL_HEAD_REGEX);
+  if (!match || !isLevelToken(match, 0, afterTimestamp)) {
+    match = text.startsWith('[') ? text.match(COMPONENT_LEVEL_HEAD_REGEX) : null;
+    if (!match || !isLevelToken(match, 1, afterTimestamp)) return null;
+    component = match[1];
+  }
+  let body = text.slice(match[0].length);
+  const spring = body.match(SPRING_REGEX);
+  if (spring) {
+    body = `${spring[1]}: ${body.slice(spring[0].length)}`;
+  } else {
+    body = body.replace(AFTER_LEVEL_NOISE_REGEX, '');
+  }
+  if (!body.trim()) return null;
+  return component ? `${component} ${body}` : body;
+}
 
 const SUBSYSTEM_WITH_LEVEL_REGEX = new RegExp(
   `^(\\[[^\\]]+\\])\\s+(?:${LEVEL_WORDS})(?::\\s*|\\s{2,})`,
@@ -171,11 +226,17 @@ export function cleanLogMessageForDisplay(text: string | null | undefined): stri
   // 2. Strip Valkey / Redis prefix (<pid>:<role> <date> <time> <level_char>)
   clean = clean.replace(VALKEY_PREFIX_REGEX, '');
 
-  // 3. Strip [app] | DD/MM/YYYY HH:MM:SS prefix
+  // 3. Strip [app] | DD/MM/YYYY HH:MM:SS prefix, or NestJS's header up to and with its level
   clean = clean.replace(APP_PIPE_DATE_REGEX, '');
+  if (clean.startsWith('[Nest]')) {
+    const nest = clean.replace(NEST_REGEX, '');
+    if (nest.trim()) clean = nest;
+  }
 
   // 4. Strip leading redundant timestamps (ISO, slash, DMY, BSD)
+  const beforeTimestamp = clean;
   clean = clean.replace(LEADING_TIMESTAMP_REGEX, '');
+  const afterTimestamp = clean !== beforeTimestamp;
 
   // 4b. Strip Python / Bazarr logger header ("- root (tid) :  INFO (mod:39) - " or "- logger - INFO - ")
   if (clean.startsWith('-')) {
@@ -183,14 +244,20 @@ export function cleanLogMessageForDisplay(text: string | null | undefined): stri
     clean = clean.replace(PYTHON_DASH_LOG_REGEX, '');
   }
 
-  // 5. If preceded by a bracketed subsystem tag like [MONITOR] before the level, preserve the subsystem:
-  clean = clean.replace(SUBSYSTEM_WITH_LEVEL_REGEX, '$1 ');
+  // 5. A level word with the process id, thread or component around it (stored rows have no timestamp left)
+  const peeled = peelLevel(clean, afterTimestamp);
+  if (peeled !== null) {
+    clean = peeled;
+  } else {
+    // 6. A bracketed subsystem tag like [MONITOR] before a lower-case level: keep the subsystem
+    clean = clean.replace(SUBSYSTEM_WITH_LEVEL_REGEX, '$1 ');
 
-  // 6. Match leading bracketed level: [error], [warn], [info], etc.
-  clean = clean.replace(BRACKET_LEVEL_REGEX, '');
+    // 7. Leading bracketed level: [error], [warn], [info], etc.
+    clean = clean.replace(BRACKET_LEVEL_REGEX, '');
 
-  // 7. Match leading unbracketed level: "WARN: ...", "INFO   ..."
-  clean = clean.replace(WORD_LEVEL_REGEX, '');
+    // 8. Leading unbracketed level: "warn: ...", "info   ..."
+    clean = clean.replace(WORD_LEVEL_REGEX, '');
+  }
 
   const result = clean.trim();
   return result.length > 0 ? result : stripped;

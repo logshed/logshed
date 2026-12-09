@@ -21,6 +21,16 @@ from typing import Any, Callable, Optional
 
 from app.core.config import get_syslog_udp_receive_buffer_bytes
 from app.core.day_files import KIND_SYSLOG, REPORTED_HIDDEN_KEY
+from app.core.log_formats import (
+    RE_APP_PIPE,
+    RE_BRACKETED_LEVEL,
+    RE_LOGFMT,
+    RE_LOGFMT_LEVEL,
+    logfmt_message,
+    RE_VALKEY,
+    VALKEY_SEVERITY,
+    strip_message_header,
+)
 from app.core.migrations import get_connection
 from app.core.pipeline import (
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
@@ -61,51 +71,6 @@ _RE_BRACKETED_ISO_TIMESTAMP = re.compile(r"^\[" + _ISO_TIMESTAMP + r"\]\s*")
 _RE_ISO_TIMESTAMP = re.compile(r"^" + _ISO_TIMESTAMP + r"\s+")
 _RE_HOST_APP_ENVELOPE = re.compile(r"^\[([^\]]+)\]\s+\[([^\]]+)\]\s*(.*)", re.DOTALL)
 _RE_BRACKETED_HOST = re.compile(r"^\[([^\]]+)\]\s*(.*)", re.DOTALL)
-_RE_VALKEY = re.compile(r"^(\d+:[a-zA-Z])\s+(\d{1,2})\s+([A-Z][a-z]{2})\s+(\d{4})\s+(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+([#*.-])\s+(.*)", re.DOTALL)
-VALKEY_SEVERITY = {"#": 4, "*": 5, ".": 7, "-": 7}
-_RE_APP_PIPE = re.compile(r"^\[([^\]]+)\]\s*\|\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+(.*)", re.DOTALL)
-_RE_BRACKETED_LEVEL = re.compile(r"^\[([a-zA-Z]+)\]\s*(.*)", re.DOTALL)
-_RE_LOGFMT = re.compile(r"""^(?:time|ts)=["']?([^"'\s]+)["']?\s+(.*)""", re.DOTALL)
-RE_LOGFMT_LEVEL = re.compile(r"""\b(?:level|lvl|severity)=["']?([a-zA-Z]+)["']?""")
-# One logfmt token: key=value (value double-quoted with backslash escapes, single-quoted or bare),
-# or a word that is not key=value. Tokens follow one another, so quoted values hide their insides.
-# Whitespace is spelled out (not \s) so Python and the frontend's JavaScript split lines alike.
-_LOGFMT_SPACE = " \t\n\r\f\v"
-_RE_LOGFMT_TOKEN = re.compile(
-    r"""[ \t\n\r\f\v]*(?:([A-Za-z_][A-Za-z0-9_.\-]*)=("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^ \t\n\r\f\v]*)"""
-    r"""|("[^"\\]*(?:\\.[^"\\]*)*"|[^ \t\n\r\f\v]+))""",
-    re.DOTALL,
-)
-_RE_LOGFMT_ESCAPE = re.compile(r"""\\(["\\])""")
-# Fields LogShed shows elsewhere (the row's time and severity), left out of the message
-_LOGFMT_SHOWN_ELSEWHERE = frozenset({"time", "ts", "level", "lvl", "severity", "msg"})
-
-
-def logfmt_message(text: str) -> Optional[str]:
-    """
-    The message for a logfmt line: the msg value first, then every other field as written,
-    leaving out time, ts and level (shown in their own columns). None when there is no msg= field
-    or nothing is left. Must match logfmtMessage in frontend/src/utils/formatters.ts (shared
-    cases: backend/tests/fixtures/message_formats.json).
-    """
-    msg: Optional[str] = None
-    rest: list[str] = []
-    # Every character is either whitespace or starts a token, so findall reads the tokens in order
-    for key, value, word in _RE_LOGFMT_TOKEN.findall(text):
-        if not key:
-            rest.append(word)
-        elif key == "msg" and msg is None:
-            if len(value) >= 2 and value[0] == value[-1] == '"':
-                msg = _RE_LOGFMT_ESCAPE.sub(r"\1", value[1:-1])
-            elif len(value) >= 2 and value[0] == value[-1] == "'":
-                msg = value[1:-1]
-            else:
-                msg = value
-        elif key not in _LOGFMT_SHOWN_ELSEWHERE:
-            rest.append(f"{key}={value}")
-    if msg is None:
-        return None
-    return " ".join(part for part in (msg.strip(_LOGFMT_SPACE), " ".join(rest)) if part) or None
 _RE_UTC_SUFFIX = re.compile(r"\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
 _RE_ZONE_ABBREVIATION = re.compile(r"\s+[A-Z]{2,5}(?=$|[+-])")
 # Matched at an offset with .match(buffer, pos), so no "^" anchor
@@ -430,7 +395,7 @@ def _parse_iso(result: dict[str, Any], content: str, now: datetime.datetime, loc
 
 def _parse_valkey(result: dict[str, Any], content: str, now: datetime.datetime, local_tz: datetime.tzinfo) -> _FormatOutcome:
     # Valkey / Redis server format: <pid>:<role> <day> <mon> <year> <time> <level_char> <msg>
-    m_valkey = _RE_VALKEY.match(content)
+    m_valkey = RE_VALKEY.match(content)
     if not m_valkey:
         return None
     result["timestamp"] = _parse_valkey_datetime(
@@ -443,13 +408,13 @@ def _parse_valkey(result: dict[str, Any], content: str, now: datetime.datetime, 
 
 def _parse_app_pipe(result: dict[str, Any], content: str, now: datetime.datetime, local_tz: datetime.tzinfo) -> _FormatOutcome:
     # Application-prefixed pipe format: [maintainerr] | 03/10/2026 16:00:33 [INFO] ...
-    m_app_pipe = _RE_APP_PIPE.match(content)
+    m_app_pipe = RE_APP_PIPE.match(content)
     if not m_app_pipe:
         return None
     result["app_name"] = m_app_pipe.group(1)
     result["timestamp"] = _parse_dmy_or_datetime(m_app_pipe.group(2), m_app_pipe.group(3), now, local_tz)
     rem = m_app_pipe.group(4)
-    m_level = _RE_BRACKETED_LEVEL.match(rem)
+    m_level = RE_BRACKETED_LEVEL.match(rem)
     if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
         result["severity"] = SEVERITY_NAME_MAP[m_level.group(1).lower()]
         result["message"] = m_level.group(2)
@@ -460,7 +425,7 @@ def _parse_app_pipe(result: dict[str, Any], content: str, now: datetime.datetime
 
 def _parse_logfmt(result: dict[str, Any], content: str, now: datetime.datetime, local_tz: datetime.tzinfo) -> _FormatOutcome:
     # Logfmt format: time="2026-10-03T14:56:31Z" level=info msg="..."
-    m_logfmt = _RE_LOGFMT.match(content)
+    m_logfmt = RE_LOGFMT.match(content)
     if not m_logfmt:
         return None
     result["timestamp"] = _parse_iso_or_datetime(m_logfmt.group(1), now, local_tz)
@@ -485,6 +450,10 @@ _FORMAT_PARSERS = (
     _parse_app_pipe,
     _parse_logfmt,
 )
+
+
+# These read an application's format from the start of the text, so the message they give is the payload
+_APP_FORMAT_PARSERS = frozenset((_parse_valkey, _parse_app_pipe, _parse_logfmt))
 
 
 def parse_syslog_message(
@@ -543,14 +512,24 @@ def parse_syslog_message(
             break
     else:
         # Fallback: unparsed message without recognized timestamp
+        format_parser = None
         result["message"] = content
         explicit_severity = False
+
+    # The application's own timestamp and level inside the message, as the Docker collector strips them
+    message = result["message"]
+    header_sev = None
+    if format_parser not in _APP_FORMAT_PARSERS:
+        result["message"], header_sev = strip_message_header(message)
 
     # Content-based severity fallback inspection:
     # If PRI was missing or has a generic default/notice priority (>= 5),
     # inspect message content for explicit severity keywords (e.g. error, warn, panic)
     if (not has_pri and not explicit_severity) or result["severity"] >= 5:
-        content_sev = detect_severity(result["message"] if not content.startswith(('time=', 'ts=')) else content)
+        if header_sev is not None:
+            content_sev = header_sev
+        else:
+            content_sev = detect_severity(message if not content.startswith(('time=', 'ts=')) else content)
         if not has_pri and not explicit_severity:
             result["severity"] = content_sev
         elif content_sev < result["severity"]:

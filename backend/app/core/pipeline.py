@@ -17,7 +17,7 @@ from pathlib import Path
 from collections import deque
 
 from app.core.day_files import KIND_INTERNAL
-from app.core.utils import SEVERITY_NAME_MAP
+from app.core.utils import BRACKETED_LEVELS, SEVERITY_NAME_MAP
 from app.services import log_store
 from app.services.source_activity import get_source_activity
 
@@ -505,6 +505,8 @@ _RE_KV = re.compile(r"""\b(?:level|lvl|severity)\s*=\s*["']?([a-zA-Z]+)["']?""")
 _RE_JSON = re.compile(r"""["'](?:level|severity)["']\s*:\s*["']([a-zA-Z]+)["']""")
 _RE_BRACKET = re.compile(r"""\[\s*([a-zA-Z]+)\s*\]""")
 _RE_COLON = re.compile(r"""(?:^|[\s\]])([a-zA-Z]+):(?:\s|$)""")
+# A level after a spaced colon, as Bazarr writes it: "root (150e17048b30) :  INFO (upgrade:39) - ..."
+_RE_SPACED_COLON = re.compile(r"""\s:\s+([A-Z]+)\b""")
 _RE_AFTER_TS = re.compile(
     r"""^(?:[0-9T:.,Z+-]{8,}|\w{3}\s+\d+\s+[0-9:]{8})(?:\s+[0-9:.,Z+-]+)?(?:\s+(?:UTC|GMT|CET|EET|WET|MSK|[A-Z]{1,2}[SD]T))?\s+\[?([a-zA-Z]+)\]?\b"""
 )
@@ -543,19 +545,21 @@ def detect_severity(raw_line: str) -> int:
 
     # Each pattern needs its literal text in the header, so the others are skipped
     has_key = "level" in header or "lvl" in header or "severity" in header
-    for regex, applies in (
-        (_RE_KV, has_key),
-        (_RE_JSON, has_key),
-        (_RE_BRACKET, "[" in header),
-        (_RE_COLON, ":" in header),
-        (_RE_AFTER_TS, True),
+    has_colon = ":" in header
+    for regex, applies, levels in (
+        (_RE_KV, has_key, SEVERITY_NAME_MAP),
+        (_RE_JSON, has_key, SEVERITY_NAME_MAP),
+        (_RE_BRACKET, "[" in header, BRACKETED_LEVELS),
+        (_RE_COLON, has_colon, SEVERITY_NAME_MAP),
+        (_RE_SPACED_COLON, has_colon and " : " in header, SEVERITY_NAME_MAP),
+        (_RE_AFTER_TS, True, SEVERITY_NAME_MAP),
     ):
         if not applies:
             continue
         for m in regex.finditer(header):
             lvl = m.group(1).lower()
-            if lvl in SEVERITY_NAME_MAP:
-                return SEVERITY_NAME_MAP[lvl]
+            if lvl in levels:
+                return levels[lvl]
 
     return 6
 

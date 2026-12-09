@@ -97,11 +97,11 @@ describe('cleanLogMessageForDisplay', () => {
     expect(cleanLogMessageForDisplay(input)).toBe(input);
   });
 
-  it('trims slash datetime and bracketed level from nginx error log (Example 5)', () => {
+  it('trims slash datetime, bracketed level and pid#tid from nginx error log (Example 5)', () => {
     const input =
       '2026/09/12 07:43:00 [error] 2360609#2360609: *268403 open() "/usr/local/emhttp/plugins/dynamix.docker.manager/images/question.png" failed';
     const expected =
-      '2360609#2360609: *268403 open() "/usr/local/emhttp/plugins/dynamix.docker.manager/images/question.png" failed';
+      '*268403 open() "/usr/local/emhttp/plugins/dynamix.docker.manager/images/question.png" failed';
     expect(cleanLogMessageForDisplay(input)).toBe(expected);
   });
 
@@ -121,9 +121,9 @@ describe('cleanLogMessageForDisplay', () => {
     expect(cleanLogMessageForDisplay(input)).toBe(expected);
   });
 
-  it('trims named timezone timestamp and LOG: from PostgreSQL log while preserving session PID', () => {
+  it('trims named timezone timestamp, session PID and LOG: from PostgreSQL log', () => {
     const input = '2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time';
-    const expected = '[27] checkpoint starting: time';
+    const expected = 'checkpoint starting: time';
     expect(cleanLogMessageForDisplay(input)).toBe(expected);
   });
 
@@ -234,7 +234,7 @@ describe('cleanLogMessageForDisplay', () => {
   });
 
   it('trims bracketed, double-space DMY, BSD and attached-bracket timestamps while keeping timestamp-only and attached tokens', () => {
-    expect(cleanLogMessageForDisplay('[2026-12-02 13:15:54 +0000] [1] [INFO] Starting worker')).toBe('[1] [INFO] Starting worker');
+    expect(cleanLogMessageForDisplay('[2026-12-02 13:15:54 +0000] [1] [INFO] Starting worker')).toBe('Starting worker');
     expect(cleanLogMessageForDisplay('[03/10/2026 16:00:33] Cache warmed')).toBe('Cache warmed');
     expect(cleanLogMessageForDisplay('03/10/2026  16:00:33 Cache warmed')).toBe('Cache warmed');
     expect(cleanLogMessageForDisplay('[Sep 12 06:35:02] Worker ready')).toBe('Worker ready');

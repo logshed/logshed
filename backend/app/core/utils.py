@@ -644,6 +644,18 @@ SEVERITY_NAME_MAP: dict[str, int] = {
     "verbose": 7,
 }
 
+# Level words in brackets also include Serilog's three-letter levels ([INF], [WRN]) and MariaDB's
+# [Note]. These are read only in brackets, where they cannot be an ordinary word of the message.
+BRACKETED_LEVELS: dict[str, int] = {
+    **SEVERITY_NAME_MAP,
+    "vrb": 7,
+    "dbg": 7,
+    "inf": 6,
+    "wrn": 4,
+    "ftl": 2,
+    "note": 5,
+}
+
 SEVERITY_LABELS: dict[int, str] = {
     0: "emergency",
     1: "alert",

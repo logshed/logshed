@@ -46,6 +46,20 @@ export function parseJsonMessage(message: string | null | undefined): JsonMessag
   return { prefix: text.slice(0, start).trim(), value: value as JsonObject };
 }
 
+/**
+ * The text a Console row shows for a JSON log line: its "msg" or "message" field, when that is a
+ * non-empty string; otherwise null and the row shows the line. The drawer still shows the whole object.
+ */
+export function jsonRowMessage(message: string | null | undefined): string | null {
+  const parsed = parseJsonMessage(message);
+  if (!parsed) return null;
+  for (const key of ['msg', 'message']) {
+    const text = parsed.value[key];
+    if (typeof text === 'string' && text.trim()) return text;
+  }
+  return null;
+}
+
 function keepWrittenNumbers(this: unknown, _key: string, value: unknown, context?: { source?: string }): unknown {
   if (typeof value === 'number' && context?.source !== undefined && String(value) !== context.source) {
     return new WrittenNumber(context.source);

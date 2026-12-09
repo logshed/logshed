@@ -29,6 +29,20 @@ const sampleLog: LogEntry = {
   raw: '<11>1 2026-09-03T14:30:15.123Z homelab-host nginx - - - Nginx upstream connection timeout',
 };
 
+describe('prepareLogEntry row message', () => {
+  it('shows a JSON line by its msg and keeps the stored message whole', () => {
+    const message = '{"level":"info","ts":"2026-09-03T14:30:15Z","msg":"handled request","status":200}';
+    const row = prepareLogEntry({ ...sampleLog, message });
+    expect(row.cleanedMessage).toBe('handled request');
+    expect(row.message).toBe(message);
+  });
+
+  it('tidies a line that is not JSON as before', () => {
+    const row = prepareLogEntry({ ...sampleLog, message: '[INFO] [celery.worker.strategy] Task received' });
+    expect(row.cleanedMessage).toBe('[celery.worker.strategy] Task received');
+  });
+});
+
 describe('matchesSearchQuery Helper Function', () => {
   const baseLog: LogEntry = {
     id: 999,

@@ -438,7 +438,9 @@ class TestSyslogParsing:
         assert result["hostname"] == "unraid"
         assert result["app_name"] == "nginx"
         assert result["severity"] == 3  # Promoted from 6 (info) to 3 (error)
-        assert "[error]" in result["message"]
+        # The application's timestamp and level word leave the stored message; raw keeps them
+        assert result["message"] == "*268403 open() failed"
+        assert "[error]" in result["raw"]
 
     def test_syslog_slash_datetime_parsing(self):
         """Syslog message beginning with slash datetime format YYYY/MM/DD HH:MM:SS."""

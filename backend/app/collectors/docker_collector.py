@@ -24,9 +24,10 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.collectors.syslog import RE_LOGFMT_LEVEL, VALKEY_SEVERITY, AliasCache, logfmt_message
+from app.collectors.syslog import AliasCache
 from app.core.config import env_docker_disabled, get_db_path
 from app.core.day_files import KIND_DOCKER
+from app.core.log_formats import parse_message_content
 from app.core.migrations import get_connection
 from app.core.pipeline import (
     MAX_MESSAGE_BYTES,
@@ -34,7 +35,6 @@ from app.core.pipeline import (
     detect_severity,
     clean_log_text,
 )
-from app.core.utils import SEVERITY_NAME_MAP
 from app.services import log_store
 
 logger = logging.getLogger(__name__)
@@ -394,118 +394,8 @@ def _started_at_since(started_at: Any) -> Optional[str]:
     return f"{seconds}.{fraction[:9].ljust(9, '0')}"
 
 
-# Valkey / Redis server line: <pid>:<role> <day> <mon> <year> <time> <level_char> <msg>
-_VALKEY_LINE_RE = re.compile(
-    r"^(\d+:[a-zA-Z])\s+(\d{1,2})\s+([A-Z][a-z]{2})\s+(\d{4})\s+(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+([#*.-])\s+(.*)"
-)
-# Maintainerr pipe format: [app] | DD/MM/YYYY HH:MM:SS [LEVEL] ...
-_APP_PIPE_LINE_RE = re.compile(r"^\[([^\]]+)\]\s*\|\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+(.*)")
-_BRACKET_LEVEL_RE = re.compile(r"^\[([a-zA-Z]+)\]\s*(.*)")
-
-# Leading container timestamps (stripped from message while keeping raw intact):
-# - Bracketed or unbracketed ISO / slash datetime:
-#     [2026-12-02 13:15:54 UTC], 2026-09-12T05:03:48+01:00, [2026-09-12 08:47:00,011],
-#     2026/09/12 07:43:00, 2026-09-12 08:50:39.344 BST, [2026-12-02 13:15:54 +0000]
-# - Day-first slash datetime: 03/10/2026 16:00:33, [03/10/2026 16:00:33]
-# - BSD syslog timestamp: Sep 12 06:35:02, [Sep 12 06:35:02]
-# Real zone abbreviations are listed explicitly so uppercase message words (POST, HOST, TEST)
-# are never consumed as a time zone, and spaced numeric offsets require a valid UTC offset
-# (hours 00-14, minutes 00/30/45) so 4-digit signed codes like -1004 or +8080 stay intact.
-_TS_ZONE = (
-    r"(?:[ \t]+(?:(?:UTC|GMT|WET|CET|EET|MSK)(?:[+-]\d{1,2}(?::?\d{2})?)?|"
-    r"WEST|CEST|EEST|BST|IST|IDT|WST|"
-    r"EST|EDT|CST|CDT|MST|MDT|PST|PDT|AST|ADT|NST|NDT|AKST|AKDT|HST|HDT|"
-    r"JST|KST|HKT|SGT|AEST|AEDT|ACST|ACDT|AWST|NZST|NZDT|SAST|"
-    r"[+-](?:0\d|1[0-4]):?(?:00|30|45))"
-    r"|[+-](?:0\d|1[0-4]):?[0-5]\d|Z)?"
-)
-_TS_BODY = (
-    r"(?:"
-    r"\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?" + _TS_ZONE +
-    r"|\d{2}/\d{2}/\d{4}(?:T|[ \t]+)\d{2}:\d{2}:\d{2}(?:[.,]\d+)?" + _TS_ZONE +
-    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{1,2}[ \t]+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?"
-    r")"
-)
-_BRACKETED_LEADING_TS_RE = re.compile(r"^\[" + _TS_BODY + r"\](?:[ \t]+|(?=\[))")
-_UNBRACKETED_LEADING_TS_RE = re.compile(r"^" + _TS_BODY + r"(?:[ \t]+|(?=\[))")
-_BSD_MONTH_PREFIXES = frozenset(
-    ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-)
-# Python logging formats emitted after a leading timestamp:
-# - Bazarr / thread-id format: "- root (150e17048b30) :  INFO (upgrade:39) - <msg>"
-# - Standard dash-separated Python logging: "- my.logger - INFO - <msg>"
-_PYTHON_THREAD_LOG_RE = re.compile(
-    r"^-[ \t]+[A-Za-z0-9_.-]+[ \t]+\([A-Za-z0-9_.-]+\)[ \t]*:[ \t]*([A-Za-z]+)(?:[ \t]+\([^)]+\))?[ \t]+-[ \t]+"
-)
-_PYTHON_DASH_LOG_RE = re.compile(
-    r"^-[ \t]+[A-Za-z0-9_.-]+[ \t]+-[ \t]+([A-Za-z]+)[ \t]+-[ \t]+"
-)
-
-
-def _parse_docker_message_content(message: str, default_severity: int) -> tuple[str, int]:
-    """
-    Parse container message content to extract message payload and explicit severity
-    from common formats (Valkey/Redis, Maintainerr app pipe, logfmt msg="...", and
-    leading container timestamps) while keeping the raw line intact.
-    """
-    if not message:
-        return message, default_severity
-
-    text = _clean_text(message) if "\x1b" in message else message
-    if not text:
-        return message, default_severity
-
-    c0 = text[0]
-
-    # 1. Valkey / Redis server line (starts with a digit)
-    if c0.isdigit():
-        m_valkey = _VALKEY_LINE_RE.match(text)
-        if m_valkey:
-            return m_valkey.group(7), VALKEY_SEVERITY.get(m_valkey.group(6), default_severity)
-
-    # 2. Maintainerr pipe format
-    if c0 == "[":
-        m_app_pipe = _APP_PIPE_LINE_RE.match(text)
-        if m_app_pipe:
-            rem = m_app_pipe.group(4)
-            m_level = _BRACKET_LEVEL_RE.match(rem)
-            if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
-                return m_level.group(2), SEVERITY_NAME_MAP[m_level.group(1).lower()]
-            return rem, default_severity
-
-    # 3. Logfmt format: msg first, then the other fields, so search finds them too
-    if "msg=" in text:
-        logfmt = logfmt_message(text)
-        if logfmt is not None:
-            m_level = RE_LOGFMT_LEVEL.search(text)
-            sev = default_severity
-            if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
-                sev = SEVERITY_NAME_MAP[m_level.group(1).lower()]
-            return logfmt, sev
-
-    # 4. Leading container timestamp (keeps leading level words so search matches the drawer)
-    if c0 == "[":
-        m_ts = _BRACKETED_LEADING_TS_RE.match(text)
-    elif c0.isdigit() or text[:3] in _BSD_MONTH_PREFIXES:
-        m_ts = _UNBRACKETED_LEADING_TS_RE.match(text)
-    else:
-        m_ts = None
-
-    if m_ts:
-        remainder = text[m_ts.end():]
-        if remainder.strip():
-            # Python logging headers after the timestamp carry logger, optional thread/caller
-            # and explicit severity (e.g. Bazarr "- root (tid) :  INFO (mod:39) - <msg>")
-            if remainder[0] == "-":
-                m_py = _PYTHON_THREAD_LOG_RE.match(remainder) or _PYTHON_DASH_LOG_RE.match(remainder)
-                if m_py:
-                    lvl = m_py.group(1).lower()
-                    body = remainder[m_py.end():]
-                    if lvl in SEVERITY_NAME_MAP and body.strip():
-                        return body, SEVERITY_NAME_MAP[lvl]
-            return remainder, default_severity
-
-    return message, default_severity
+# The message to store from a container line and its severity
+_parse_docker_message_content = parse_message_content
 
 
 def _make_log_entry(

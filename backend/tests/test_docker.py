@@ -776,48 +776,48 @@ class TestDockerTimestampAndAccurateResume:
         assert sev2 == 6
 
     @pytest.mark.parametrize(
-        ("line", "expected"),
+        ("line", "expected", "severity"),
         [
             # Bracketed ISO / UTC / comma-millis / space-offset / slash dates
-            ("[2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan", "Saved zone file for domain: example.lan"),
-            ("[2026-12-02 13:15:54 UTC+01:00] Synced upstream", "Synced upstream"),
-            ("[2026-12-02 13:15:54 +0000] [1] [INFO] Starting gunicorn", "[1] [INFO] Starting gunicorn"),
-            ("[2026-09-12 08:47:00,011] [INFO] [celery.worker.strategy] Task received", "[INFO] [celery.worker.strategy] Task received"),
-            ("[2026-09-12T05:03:48+01:00][info] No space after bracket", "[info] No space after bracket"),
-            ("[03/10/2026 16:00:33] Cache warmed", "Cache warmed"),
-            ("[Sep 12 06:35:02] Worker ready", "Worker ready"),
+            ("[2026-12-02 13:15:54 UTC] Saved zone file for domain: example.lan", "Saved zone file for domain: example.lan", 6),
+            ("[2026-12-02 13:15:54 UTC+01:00] Synced upstream", "Synced upstream", 6),
+            ("[2026-12-02 13:15:54 +0000] [1] [INFO] Starting gunicorn", "Starting gunicorn", 6),
+            ("[2026-09-12 08:47:00,011] [INFO] [celery.worker.strategy] Task received", "[celery.worker.strategy] Task received", 6),
+            ("[2026-09-12T05:03:48+01:00][info] No space after bracket", "No space after bracket", 6),
+            ("[03/10/2026 16:00:33] Cache warmed", "Cache warmed", 6),
+            ("[Sep 12 06:35:02] Worker ready", "Worker ready", 6),
             # Unbracketed ISO / slash / named zone / DMY / BSD timestamps
-            ("2026-09-12 06:35:02  INFO      All scopes processed", "INFO      All scopes processed"),
-            ("2026-09-12T05:03:48+01:00 [MONITOR] WARN: Pending", "[MONITOR] WARN: Pending"),
-            ("2026-09-11T19:40:00.041Z [info][Plex Scan]: Beginning to process", "[info][Plex Scan]: Beginning to process"),
-            ("2026/09/12 07:43:00 [error] 2360609#2360609: open() failed", "[error] 2360609#2360609: open() failed"),
-            ("2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time", "[27] LOG:  checkpoint starting: time"),
-            ("2026-12-02 13:15:54 IDT Starting", "Starting"),
-            ("2026-12-02 13:15:54 CET+0100 Starting", "Starting"),
-            ("2026-12-02 13:15:54 +0000 Starting worker", "Starting worker"),
-            ("2026-12-02T13:15:54Z[INFO] Started", "[INFO] Started"),
-            ("03/10/2026 16:00:33 [WARN] Retry scheduled", "[WARN] Retry scheduled"),
-            ("03/10/2026  16:00:33 Cache warmed", "Cache warmed"),
-            ("Sep 12 06:35:02 Worker started", "Worker started"),
-            ("Sep  2 06:35:02 Worker started", "Worker started"),
+            ("2026-09-12 06:35:02  INFO      All scopes processed", "All scopes processed", 6),
+            ("2026-09-12T05:03:48+01:00 [MONITOR] WARN: Pending", "[MONITOR] Pending", 4),
+            ("2026-09-11T19:40:00.041Z [info][Plex Scan]: Beginning to process", "[Plex Scan]: Beginning to process", 6),
+            ("2026/09/12 07:43:00 [error] 2360609#2360609: open() failed", "open() failed", 3),
+            ("2026-09-12 08:50:39.344 BST [27] LOG:  checkpoint starting: time", "checkpoint starting: time", 6),
+            ("2026-12-02 13:15:54 IDT Starting", "Starting", 6),
+            ("2026-12-02 13:15:54 CET+0100 Starting", "Starting", 6),
+            ("2026-12-02 13:15:54 +0000 Starting worker", "Starting worker", 6),
+            ("2026-12-02T13:15:54Z[INFO] Started", "Started", 6),
+            ("03/10/2026 16:00:33 [WARN] Retry scheduled", "Retry scheduled", 4),
+            ("03/10/2026  16:00:33 Cache warmed", "Cache warmed", 6),
+            ("Sep 12 06:35:02 Worker started", "Worker started", 6),
+            ("Sep  2 06:35:02 Worker started", "Worker started", 6),
             # ANSI-wrapped leading timestamp
-            ("\x1b[90m[2026-12-02 13:15:54 UTC]\x1b[0m Saved zone file", "Saved zone file"),
-            ("\x1b[32m2026-09-11T19:40:00.041Z\x1b[0m [\x1b[32minfo\x1b[39m] Started", "[info] Started"),
+            ("\x1b[90m[2026-12-02 13:15:54 UTC]\x1b[0m Saved zone file", "Saved zone file", 6),
+            ("\x1b[32m2026-09-11T19:40:00.041Z\x1b[0m [\x1b[32minfo\x1b[39m] Started", "Started", 6),
             # Words that look like 4-letter zone shapes (POST, HOST) and 4-digit signed codes stay intact
-            ("2026-12-02 13:15:54 POST /api/v1/login 200", "POST /api/v1/login 200"),
-            ("2026-12-02 13:15:54 HOST unreachable", "HOST unreachable"),
-            ("2026-12-02 13:15:54 UTC_EVENT triggered", "UTC_EVENT triggered"),
-            ("2026-12-02 13:15:54 -12345 error code", "-12345 error code"),
-            ("2026-12-02 13:15:54 -1004 connection reset", "-1004 connection reset"),
-            ("2026-12-02 13:15:54 -9999 error", "-9999 error"),
-            ("2026-12-02 13:15:54 +8080 listening", "+8080 listening"),
+            ("2026-12-02 13:15:54 POST /api/v1/login 200", "POST /api/v1/login 200", 6),
+            ("2026-12-02 13:15:54 HOST unreachable", "HOST unreachable", 6),
+            ("2026-12-02 13:15:54 UTC_EVENT triggered", "UTC_EVENT triggered", 6),
+            ("2026-12-02 13:15:54 -12345 error code", "-12345 error code", 6),
+            ("2026-12-02 13:15:54 -1004 connection reset", "-1004 connection reset", 6),
+            ("2026-12-02 13:15:54 -9999 error", "-9999 error", 6),
+            ("2026-12-02 13:15:54 +8080 listening", "+8080 listening", 6),
         ],
     )
-    def test_parse_docker_message_content_strips_leading_timestamp(self, line, expected):
-        """Leading container timestamps are stripped from the stored message while keeping level words."""
+    def test_parse_docker_message_content_strips_leading_timestamp(self, line, expected, severity):
+        """Leading container timestamps are stripped from the stored message, with a level word after them."""
         msg, sev = _parse_docker_message_content(line, 6)
         assert msg == expected
-        assert sev == 6
+        assert sev == severity
 
     @pytest.mark.parametrize(
         "line",
@@ -865,7 +865,7 @@ class TestDockerTimestampAndAccurateResume:
             "2026-12-02T13:15:55.000000000Z 2026-12-02 13:15:55  ERROR  Sync failed"
         )
         assert err_entry is not None
-        assert err_entry["message"] == "ERROR  Sync failed"
+        assert err_entry["message"] == "Sync failed"
         assert err_entry["raw"] == "2026-12-02 13:15:55  ERROR  Sync failed"
         assert err_entry["severity"] == 3
 

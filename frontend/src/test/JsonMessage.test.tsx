@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LogDetailModal } from '../components/logs/LogDetailModal.tsx';
 import { JsonTree, JSON_TREE_MAX_ENTRIES } from '../components/logs/JsonTree.tsx';
-import { JSON_MESSAGE_MAX_LENGTH, JSON_PREFIX_MAX_LENGTH, JsonValue, jsonValueToCopy, parseJsonMessage } from '../utils/jsonMessage.ts';
+import { JSON_MESSAGE_MAX_LENGTH, JSON_PREFIX_MAX_LENGTH, JsonValue, jsonRowMessage, jsonValueToCopy, parseJsonMessage } from '../utils/jsonMessage.ts';
 import { LogEntry } from '../types.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 
@@ -59,6 +59,22 @@ describe('parseJsonMessage', () => {
     expect(jsonValueToCopy(200)).toBe('200');
     expect(jsonValueToCopy(null)).toBe('null');
     expect(jsonValueToCopy({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}');
+  });
+});
+
+describe('jsonRowMessage', () => {
+  it('gives a JSON line its msg or message field for the Console row', () => {
+    expect(jsonRowMessage('{"level":"info","ts":1733222028.1,"msg":"handled request","status":200}')).toBe('handled request');
+    expect(jsonRowMessage('{"level":"warn","message":"token expires soon"}')).toBe('token expires soon');
+    expect(jsonRowMessage('INFO {"msg":"after a level prefix"}')).toBe('after a level prefix');
+  });
+
+  it('leaves a line without a usable msg as it is', () => {
+    expect(jsonRowMessage('{"level":"info","status":200}')).toBeNull();
+    expect(jsonRowMessage('{"msg":"  "}')).toBeNull();
+    expect(jsonRowMessage('{"msg":{"nested":true}}')).toBeNull();
+    expect(jsonRowMessage('plain text with msg="x"')).toBeNull();
+    expect(jsonRowMessage(null)).toBeNull();
   });
 });
 

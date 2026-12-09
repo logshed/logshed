@@ -1,5 +1,6 @@
 import { DockerEndpoint, LogEntry } from '../types.ts';
 import { cleanLogMessageForDisplay, formatStreamTimestamp } from './formatters.ts';
+import { jsonRowMessage } from './jsonMessage.ts';
 
 /** A log as the Console list shows it: host alias applied, timestamp and message formatted once. */
 export interface ProcessedLogEntry extends LogEntry {
@@ -100,7 +101,7 @@ export function prepareLogEntry(
     formattedTimestamp:
       existing.formattedTimestamp ??
       formatStreamTimestamp(entry.timestamp, entry.received_at, timeZone, todayKey),
-    cleanedMessage: existing.cleanedMessage ?? cleanLogMessageForDisplay(entry.message),
+    cleanedMessage: existing.cleanedMessage ?? jsonRowMessage(entry.message) ?? cleanLogMessageForDisplay(entry.message),
   };
 }
 
