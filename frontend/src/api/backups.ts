@@ -4,6 +4,7 @@ import {
   BackupListResponse,
   BackupSchedule,
   BackupScheduleUpdate,
+  LegacyLogsDetails,
   RecoveryDetails,
 } from '../types.ts';
 
@@ -51,4 +52,14 @@ export async function retryUpgrade(skipBackup: boolean): Promise<void> {
   await apiFetch<{ status: string }>(skipBackup ? '/api/system/recovery/skip-backup' : '/api/system/recovery/retry', {
     method: 'POST',
   });
+}
+
+/** The logs from before 1.4.0 that LogShed waits about, with the space Keep them and Delete them need. */
+export async function fetchLegacyLogs(): Promise<LegacyLogsDetails> {
+  return apiFetch<LegacyLogsDetails>('/api/system/legacy-logs');
+}
+
+/** Keep them (convert into the daily log files) or delete them; LogShed starts when it is done. */
+export async function chooseLegacyLogs(action: 'convert' | 'delete'): Promise<void> {
+  await apiFetch<{ status: string }>(`/api/system/legacy-logs/${action}`, { method: 'POST' });
 }

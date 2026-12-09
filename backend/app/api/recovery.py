@@ -1,5 +1,6 @@
 """
 Recovery mode after a failed upgrade (core/lifecycle.py): what went wrong, and the two ways on.
+Also the screen for logs from before 1.4.0 (legacy_router): keep or delete them.
 
 Retry runs the upgrade again, reusing the backup the failed run made when the database is still
 at its schema. Migrate without a backup is for a disk with no room for one. Both answer at once;
@@ -18,7 +19,8 @@ from app.core import backup as db_backup
 from app.core import lifecycle, migrations
 from app.core.config import get_db_path
 from app.core.utils import get_server_timezone_name
-from app.models import MessageResponse, RecoveryResponse
+from app.models import LegacyLogsResponse, MessageResponse, RecoveryResponse
+from app.services import legacy_logs
 
 router = APIRouter(prefix="/system/recovery", tags=["System & Maintenance"])
 
@@ -83,3 +85,61 @@ async def retry_upgrade(user: dict = Depends(get_current_user)) -> MessageRespon
 async def upgrade_without_backup(user: dict = Depends(get_current_user)) -> MessageResponse:
     """Run the upgrade again without a backup (when the disk has no room for one)."""
     return await _retry(skip_backup=True)
+
+
+# --- Logs from before 1.4.0 (lifecycle.LEGACY_LOGS, services/legacy_logs.py) ---
+
+legacy_router = APIRouter(prefix="/system/legacy-logs", tags=["System & Maintenance"])
+
+
+def _legacy_details(db_path: Path) -> LegacyLogsResponse:
+    snap = lifecycle.snapshot()
+    if snap["status"] != lifecycle.LEGACY_LOGS:
+        return LegacyLogsResponse(status=snap["status"])
+    response = LegacyLogsResponse(
+        status=lifecycle.LEGACY_LOGS,
+        stage=snap.get("stage"),
+        error=lifecycle.legacy_error() or None,
+        server_timezone=get_server_timezone_name(),
+    )
+    # The figures read the table, which a running conversion is copying: only while choosing
+    if snap.get("stage") == legacy_logs.STAGE_CHOOSE:
+        found = legacy_logs.figures(db_path)
+        if found is not None:
+            response.count = found.count
+            response.oldest = found.oldest
+            response.newest = found.newest
+            response.converted = found.converted
+            response.keep_needed_bytes = found.keep_needed_bytes
+            response.delete_needed_bytes = found.delete_needed_bytes
+            response.free_bytes = found.free_bytes
+    return response
+
+
+@legacy_router.get("", response_model=LegacyLogsResponse)
+async def legacy_logs_details(user: dict = Depends(get_current_user)) -> LegacyLogsResponse:
+    """The logs from before 1.4.0 LogShed waits about: how many, their dates, and the space Keep and Delete need."""
+    return await asyncio.to_thread(_legacy_details, get_db_path())
+
+
+@legacy_router.post("/convert", response_model=MessageResponse)
+async def keep_legacy_logs(user: dict = Depends(get_current_user)) -> MessageResponse:
+    """Keep them: copy them into the daily log files, then shrink the database; LogShed starts when it is done."""
+    figures = await asyncio.to_thread(legacy_logs.figures, get_db_path())
+    if figures is not None and figures.free_bytes < figures.keep_needed_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Needs about {db_backup.format_bytes(figures.keep_needed_bytes)} free; "
+            f"{db_backup.format_bytes(figures.free_bytes)} is free.",
+        )
+    if not await lifecycle.request_legacy("keep"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="LogShed is not waiting for this choice.")
+    return MessageResponse(status="converting")
+
+
+@legacy_router.post("/delete", response_model=MessageResponse)
+async def delete_legacy_logs(user: dict = Depends(get_current_user)) -> MessageResponse:
+    """Delete them for good, then shrink the database; LogShed starts when it is done."""
+    if not await lifecycle.request_legacy("delete"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="LogShed is not waiting for this choice.")
+    return MessageResponse(status="deleting")

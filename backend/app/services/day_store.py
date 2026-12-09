@@ -651,6 +651,57 @@ def write_rows(conn: sqlite3.Connection, entries: list[dict]) -> None:
             reopen_if_sealed(db_path, day)
 
 
+def write_with_ids(conn: sqlite3.Connection, entries: list[dict]) -> list[str]:
+    """
+    Store entries that keep the ids they bring ("id"), in the day files of their received_at day,
+    and index them for full-text search in the same transaction: their ids lie below every id
+    the file got from next_ids, so the indexer, which goes up from the file's last indexed id,
+    would never reach them. An id the file already holds is skipped, so a rerun after a stop
+    stores each once. Returns the days written; a sealed one is opened again to be sealed later.
+    """
+    db_path = main_path(conn)
+    if db_path is None:
+        raise RuntimeError("Day files need a database file")
+    by_day: dict[str, list[tuple[dict, int, int]]] = {}
+    for entry in entries:
+        ts, received_us, day = stored_values(entry)
+        by_day.setdefault(day, []).append((entry, ts, received_us))
+    for day in sorted(by_day):
+        if day < _today():
+            # Before the write, so a crash after it never leaves rows in a file the catalogue calls sealed
+            reopen_if_sealed(db_path, day)
+        day_conn = _open_day(conn, db_path, day)
+        try:
+            if day_conn.in_transaction:
+                day_conn.commit()
+            day_conn.execute("BEGIN IMMEDIATE")
+            added = _insert(day_conn, by_day[day], or_ignore=True)
+            for i in range(0, len(added), 500):
+                chunk = added[i:i + 500]
+                placeholders = ",".join("?" * len(chunk))
+                day_conn.execute(
+                    f"""
+                    INSERT INTO logs_fts(rowid, app_name, source_alias, message)
+                    SELECT logs.id, apps.name, hosts.name, logs.message
+                    FROM logs JOIN apps ON apps.id = logs.app_id JOIN hosts ON hosts.id = logs.host_id
+                    WHERE logs.id IN ({placeholders})
+                    """,
+                    chunk,
+                )
+            if added:
+                # A new file holds only these rows, so the indexer starts above them; a file with
+                # rows of its own keeps its place, which is above them already
+                day_conn.execute(
+                    "UPDATE fts_index_state SET last_indexed_id = MAX(last_indexed_id, ?) WHERE id = 1", (max(added),)
+                )
+            day_conn.execute("COMMIT")
+        except BaseException:
+            with contextlib.suppress(Exception):
+                day_conn.execute("ROLLBACK")
+            raise
+    return sorted(by_day)
+
+
 def _today() -> str:
     return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
 
@@ -663,7 +714,10 @@ def _reported_id(entry: dict, hosts: dict[str, int]) -> Optional[int]:
     return -hosts[name] if entry.get(day_files.REPORTED_HIDDEN_KEY) else hosts[name]
 
 
-def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]]) -> None:
+def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]], or_ignore: bool = False) -> list[int]:
+    """Insert the rows; with or_ignore, an id already stored is skipped. Returns the ids inserted when or_ignore."""
+    added: list[int] = []
+    verb = "INSERT OR IGNORE" if or_ignore else "INSERT"
     host_names = {e.get("source_alias") or "" for e, _t, _r in rows}
     # The HOSTNAME a syslog sender reported, where its address has no alias (None otherwise)
     host_names.update(e["reported_host"] for e, _t, _r in rows if e.get("reported_host"))
@@ -692,7 +746,15 @@ def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]]) -> 
                 raw_kind,
             ))
         placeholders = ", ".join([_ROW_PLACEHOLDER] * len(chunk))
-        day_conn.execute(f"INSERT INTO logs ({_INSERT_COLUMNS}) VALUES {placeholders}", params)
+        if or_ignore:
+            added.extend(
+                r[0] for r in day_conn.execute(
+                    f"{verb} INTO logs ({_INSERT_COLUMNS}) VALUES {placeholders} RETURNING id", params
+                ).fetchall()
+            )
+        else:
+            day_conn.execute(f"{verb} INTO logs ({_INSERT_COLUMNS}) VALUES {placeholders}", params)
+    return added
 
 
 # ---------------------------------------------------------------------------

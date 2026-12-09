@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
+from app.core import day_files
 from app.core.day_files import LEGACY_DAY, RAW_SQL, day_start_us, iso_sql, iso_to_us, us_to_iso
 from app.core.utils import (
     DOCKER_ALIASES_SQL,
@@ -735,14 +736,26 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
     dropped them. Only from schema 4, where new logs go to day files; the space comes back with
     a VACUUM of logs.db, which the caller runs.
     """
+    return _drop_legacy(conn, only_if_empty=True)
+
+
+@_changes_logs
+def drop_legacy(conn: sqlite3.Connection) -> bool:
+    """drop_empty_legacy with the rows still in it: the legacy logs were converted or are deleted."""
+    return _drop_legacy(conn, only_if_empty=False)
+
+
+def _drop_legacy(conn: sqlite3.Connection, only_if_empty: bool) -> bool:
     if not _writes_day_files(conn) or not day_store.has_legacy_table(conn):
         return False
     from app.services.system_settings import delete_settings
 
     former = load_former_docker_aliases(conn)
+    if conn.in_transaction:
+        conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
-        if conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]:
+        if only_if_empty and conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]:
             conn.execute("ROLLBACK")
             return False
         # Dropping the table drops its triggers; logs_fts drops its own shadow tables
@@ -763,6 +776,155 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
         if name.lower() not in taken:
             restore_reported_name(conn, name)
     return True
+
+
+# ---------------------------------------------------------------------------
+# The legacy logs at 2.0.0: kept (copied into day files) or deleted
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class LegacySummary:
+    count: int
+    max_id: int
+    # The logs' own times, UTC ISO (None when unreadable)
+    oldest: Optional[str]
+    newest: Optional[str]
+
+
+def legacy_summary(conn: sqlite3.Connection) -> Optional[LegacySummary]:
+    """How many logs the legacy table holds, their highest id and time range; None when it is gone."""
+    if not day_store.has_legacy_table(conn):
+        return None
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+        top = conn.execute("SELECT MAX(id) FROM logs").fetchone()[0]
+        oldest = conn.execute("SELECT MIN(timestamp) FROM logs").fetchone()[0]
+        newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
+    except sqlite3.OperationalError as exc:
+        if day_store.is_missing_table(exc):
+            return None
+        raise
+    return LegacySummary(count, top or 0, _utc_iso_or_none(oldest), _utc_iso_or_none(newest))
+
+
+def _utc_iso_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    try:
+        return us_to_iso(iso_to_us(str(value)))
+    except (ValueError, OverflowError):
+        return None
+
+
+@_changes_logs
+def convert_legacy_chunk(conn: sqlite3.Connection, after_id: int, limit: int) -> tuple[int, int]:
+    """
+    Copy up to limit legacy rows with ids above after_id, lowest first, into the day files of
+    the day each was received, keeping their ids (day_store.write_with_ids). Returns (rows read,
+    highest id read); (0, after_id) when none are left. The legacy table is left as it is: it
+    goes in one drop when every row is copied.
+
+    A legacy row has no source kind: a row from a Docker host's alias (or a former one) is
+    Docker output, one from 127.0.0.1 named "logshed" (as 1.3.x stored its own lines) is
+    LogShed's own, and every other one is shown as syslog (logs sent through the HTTP ingest API
+    included, which the table did not mark, and syslog sent to 127.0.0.1 under host networking).
+    """
+    rows = conn.execute(
+        f"""
+        SELECT id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw,
+               source_alias IN ({DOCKER_ALIASES_SQL}) OR lower(source_ip) = 'docker'
+        FROM logs WHERE id > ? ORDER BY id LIMIT ?
+        """,
+        (after_id, limit),
+    ).fetchall()
+    if not rows:
+        return 0, after_id
+    entries = []
+    for r in rows:
+        if r[10]:
+            kind = day_files.KIND_DOCKER
+        elif r[3] == "127.0.0.1" and str(r[4] or "").lower() == "logshed":
+            kind = day_files.KIND_INTERNAL
+        else:
+            kind = day_files.KIND_SYSLOG
+        entries.append({
+            "id": r[0],
+            "timestamp": _stored_iso(r[1]),
+            "received_at": _stored_iso(r[2]),
+            "source_ip": r[3],
+            "source_alias": r[4],
+            "app_name": r[5],
+            "facility": r[6],
+            "severity": r[7],
+            "message": r[8],
+            "raw": r[9],
+            "source_kind": kind,
+        })
+    day_store.write_with_ids(conn, entries)
+    return len(rows), rows[-1][0]
+
+
+def _stored_iso(value: Any) -> Any:
+    """A legacy time as day_store.stored_values reads it: UTC ISO with its offset, or as stored when unreadable."""
+    try:
+        return us_to_iso(iso_to_us(str(value)))
+    except (ValueError, OverflowError, TypeError):
+        return value
+
+
+@_changes_logs
+def delete_converted_legacy(conn: sqlite3.Connection, top_id: int, between_batches: Callable[[], None]) -> int:
+    """
+    Delete from the day files the copies of legacy rows (ids up to top_id) that a stopped
+    conversion left there, when the legacy logs are deleted after all. A file left empty goes;
+    a sealed file's figures are written again. Returns how many went.
+    """
+    db_path = day_store.main_path(conn)
+    if db_path is None:
+        return 0
+    # Every day file, not only those whose catalogue min_id is low enough: a crash between a
+    # copy's commit and the catalogue update leaves that figure out of date
+    days = [p.day for p in day_store.parts(conn) if not p.legacy]
+    deleted = 0
+    for day in days:
+        # Opened for each day: deleting a file closes every day file connection
+        day_conn = day_store.connection(day_files.day_path(db_path, day))
+        if day_conn is None:
+            continue
+        if not day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs WHERE id <= ?)", (top_id,)).fetchone()[0]:
+            continue
+        deleted += day_store.delete_rows(day_conn, "WHERE logs.id <= :top", {"top": top_id}, 5000, between_batches)
+        if not day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]:
+            day_store.delete_file(conn, day)
+        else:
+            day_store.refresh_figures(conn, day)
+    return deleted
+
+
+def legacy_copies_on_disk(conn: sqlite3.Connection, top_id: int) -> int:
+    """
+    How many legacy rows (ids up to top_id) the day files hold, after writing each file's WAL into
+    the file itself (day files run synchronous=NORMAL, so a commit reaches the disk only at a
+    checkpoint). The conversion checks this before it drops the legacy table.
+    """
+    db_path = day_store.main_path(conn)
+    if db_path is None:
+        return 0
+    held = 0
+    for p in day_store.parts(conn):
+        if p.legacy:
+            continue
+        day_conn = day_store.connection(day_files.day_path(db_path, p.day))
+        if day_conn is None:
+            continue
+        n = day_conn.execute("SELECT COUNT(*) FROM logs WHERE id <= ?", (top_id,)).fetchone()[0]
+        if n:
+            if day_conn.in_transaction:
+                day_conn.commit()
+            day_conn.execute("PRAGMA wal_checkpoint(FULL)")
+            held += n
+    return held
 
 
 # ---------------------------------------------------------------------------

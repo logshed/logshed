@@ -94,6 +94,9 @@ See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade note
 > [!IMPORTANT]
 > **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](CHANGELOG.md#upgrade-notes-1) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
 
+> [!IMPORTANT]
+> **Updating to 2.0.0 with logs from before 1.4.0?** If your database started on 1.3.x and still holds logs received before 1.4.0, LogShed 2.0.0 stops after its upgrade and asks you to keep them (converted into the daily log files) or delete them, and receives no logs until you choose. LogShed's upgrade backups do not hold these logs (a backup made with logs does). See [Logs from before 1.4.0](docs/CONFIGURATION.md#logs-from-before-140).
+
 ### Docker Compose (Recommended)
 
 Save the following as `docker-compose.yml`:

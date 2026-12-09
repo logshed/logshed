@@ -66,7 +66,8 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
     Authenticated callers receive detailed queue and ingest metrics.
     While the database is upgraded or after a failed upgrade, everyone gets HTTP 200 with status
     "upgrading" or "migration_failed" and the stage, so a health check does not restart the
-    container part way through a backup.
+    container part way through a backup; and "legacy_logs" while LogShed waits for the logs from
+    before 1.4.0 to be kept or deleted (stage choose, converting, deleting, shrinking or starting).
     """
     if not lifecycle.is_ready():
         snap = lifecycle.snapshot()
@@ -80,7 +81,7 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
             target_release=APP_VERSION,
             failed_at=snap.get("failed_at"),
         )
-        state = "upgrading" if snap["status"] == lifecycle.UPGRADING else "migration_failed"
+        state = {lifecycle.UPGRADING: "upgrading", lifecycle.LEGACY_LOGS: "legacy_logs"}.get(snap["status"], "migration_failed")
         return HealthResponse(status=state, upgrade=upgrade)
 
     def _ping_db(conn):

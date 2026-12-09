@@ -57,9 +57,27 @@ export type LogFileItem = G.LogFileItem;
 
 export type StorageMetricsResponse = G.StorageOverviewResponse;
 
-/** Where a database upgrade is (status "upgrading") or where it stopped (status "migration_failed"). */
-// backup, migrate or starting while upgrading; backup or migration after a failure; empty before a stage is known
-export type UpgradeStatus = Narrow<G.UpgradeStatus, { stage: 'backup' | 'migrate' | 'starting' | 'migration' | '' }>;
+/**
+ * Where a database upgrade is (status "upgrading"), where it stopped (status "migration_failed"), or
+ * what LogShed is doing with the logs from before 1.4.0 (status "legacy_logs").
+ */
+// backup, migrate or starting while upgrading; backup or migration after a failure; choose, converting,
+// deleting, shrinking or starting at the legacy logs screen; empty before a stage is known
+export type UpgradeStatus = Narrow<
+  G.UpgradeStatus,
+  {
+    stage:
+      | 'backup'
+      | 'migrate'
+      | 'starting'
+      | 'migration'
+      | 'choose'
+      | 'converting'
+      | 'deleting'
+      | 'shrinking'
+      | '';
+  }
+>;
 
 export type HealthResponse = Narrow<G.HealthResponse, { upgrade?: UpgradeStatus | null }>;
 
@@ -232,3 +250,6 @@ export type BackupScheduleUpdate = G.BackupScheduleUpdateRequest;
 
 /** The failed upgrade the recovery screen describes (signed in only). */
 export type RecoveryDetails = G.RecoveryResponse;
+
+/** The logs from before 1.4.0 LogShed waits about (status "legacy_logs"). */
+export type LegacyLogsDetails = G.LegacyLogsResponse;

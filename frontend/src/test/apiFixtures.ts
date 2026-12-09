@@ -6,7 +6,7 @@ import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
   AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
-  MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
+  LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
 import type { UpdateSettingsResponse as SettingsUpdateResponse } from '../api/settings.ts';
@@ -120,6 +120,11 @@ export const makeApiToken = (fields: Partial<ApiToken> = {}): ApiToken => ({
 
 export const makeRecoveryDetails = (fields: Partial<RecoveryDetails> = {}): RecoveryDetails => ({
   status: 'ready', app_version: null, stage: null, from_schema: null, target_schema: null, current_schema: null, from_release: null, target_release: null, current_release: null, failed_at: null, error: null, backup_filename: null, backup_available: false, disk_free_bytes: null, disk_total_bytes: null, database_size_bytes: null, backup_needed_bytes: null, backup_floor_bytes: null, server_timezone: null,
+  ...fields,
+});
+
+export const makeLegacyLogsDetails = (fields: Partial<LegacyLogsDetails> = {}): LegacyLogsDetails => ({
+  status: 'ready', stage: null, count: null, oldest: null, newest: null, converted: 0, keep_needed_bytes: null, delete_needed_bytes: null, free_bytes: null, error: null, server_timezone: null,
   ...fields,
 });
 

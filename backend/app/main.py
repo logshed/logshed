@@ -78,6 +78,7 @@ from app.core.security import get_or_create_master_key
 from app.core.static_files import mount_frontend
 from app.services.backup_scheduler import BackupScheduleWorker
 from app.services.daily_digest import DailyDigestWorker
+from app.services import legacy_logs
 from app.services.fts_indexer import FTSIndexWorker
 from app.services.retention import PruneWorker
 from app.services.storage_metrics import StorageMetricsWorker
@@ -767,6 +768,15 @@ async def _upgrade_then_start(db_path, backup: Optional[bool], reused_backup: Op
             run.backup_path = db_backup.backups_dir(db_path) / reused_backup
         await _enter_recovery(db_path, run, e)
         return
+    try:
+        stop_for_legacy = await asyncio.to_thread(legacy_logs.pending, db_path)
+    except Exception:
+        logger.exception("Checking for logs from before 1.4.0 after the database upgrade failed, so LogShed stops")
+        os.kill(os.getpid(), signal.SIGTERM)
+        return
+    if stop_for_legacy:
+        await _enter_legacy_logs(db_path)
+        return
     lifecycle.set_starting()
     try:
         await _start_services(db_path)
@@ -808,6 +818,70 @@ async def _retry_from_recovery(db_path, skip_backup: bool, marker: dict) -> None
     """Recovery's Retry and Migrate without a backup."""
     from_schema, backup, reused = await asyncio.to_thread(_retry_choice, db_path, marker, skip_backup)
     _begin_upgrade(db_path, from_schema, backup=backup, reused_backup=reused)
+
+
+async def _notify_legacy_logs(count: int) -> None:
+    """Tell every enabled notification channel that LogShed waits at the legacy logs screen (once per start)."""
+    from app.services.notifier import get_notifier
+
+    title = "LogShed is waiting for a decision"
+    body = (
+        f"LogShed {APP_VERSION} found {count:,} logs from before LogShed 1.4.0 in its database. It cannot read them "
+        "where they are, so it waits until you keep or delete them. LogShed is not receiving logs until then: "
+        "open LogShed to choose."
+    )
+    try:
+        await asyncio.wait_for(get_notifier().send_notification(title, body), timeout=RECOVERY_NOTIFY_TIMEOUT)
+    except Exception as e:
+        logger.warning(f"Could not send the notification about logs from before 1.4.0: {e}")
+
+
+async def _enter_legacy_logs(db_path) -> None:
+    """Stop at the screen that keeps or deletes the logs from before 1.4.0, and say so."""
+    figures = await asyncio.to_thread(legacy_logs.figures, db_path)
+    count = figures.count if figures else 0
+    logger.warning(
+        f"The database still holds {count:,} logs from before LogShed 1.4.0, which LogShed {APP_VERSION} cannot "
+        "read where they are. LogShed is not receiving logs until you keep or delete them: open the web UI to choose."
+    )
+    lifecycle.set_legacy_logs()
+    await _notify_legacy_logs(count)
+
+
+async def _legacy_then_start(db_path, action: str) -> None:
+    """Keep (convert) or delete the legacy logs, then start the services; back to the screen on a failure."""
+    try:
+        if action == "keep":
+            await asyncio.to_thread(
+                legacy_logs.convert, db_path, lifecycle.report_legacy_progress, lifecycle.cancel_event()
+            )
+        else:
+            await asyncio.to_thread(legacy_logs.delete, db_path, lifecycle.report_legacy_progress)
+    except legacy_logs.LegacyStopped:
+        logger.warning(
+            "LogShed is stopping part way through converting the logs from before 1.4.0. The logs converted so "
+            "far are kept, and Keep them carries on from there."
+        )
+        return
+    except Exception as e:
+        what = "Converting" if action == "keep" else "Deleting"
+        logger.exception(f"{what} the logs from before 1.4.0 failed; LogShed waits at the start-up screen again")
+        lifecycle.set_legacy_logs(str(e) or type(e).__name__)
+        return
+    lifecycle.report_legacy_progress("starting", 0, 0)
+    try:
+        await _start_services(db_path)
+    except Exception:
+        logger.exception("Starting LogShed after the logs from before 1.4.0 were dealt with failed, so LogShed stops")
+        os.kill(os.getpid(), signal.SIGTERM)
+        return
+    lifecycle.set_ready()
+    logger.info("LogShed is running.")
+
+
+async def _legacy_choice(db_path, action: str) -> None:
+    """The screen's Keep them and Delete them (lifecycle.request_legacy)."""
+    _upgrade_tasks.append(asyncio.create_task(_legacy_then_start(db_path, action)))
 
 
 def _latest_schema() -> int:
@@ -853,18 +927,23 @@ async def lifespan(app: FastAPI):
                 # Nothing has been written; start-up fails and the container exits with this message
                 logger.error(str(e))
                 raise
-            await _start_services(db_path)
-            try:
-                yield
-            finally:
-                await _stop_services(db_path)
-            return
+            if not await asyncio.to_thread(legacy_logs.pending, db_path):
+                await _start_services(db_path)
+                try:
+                    yield
+                finally:
+                    await _stop_services(db_path)
+                return
 
-        # The upgrade path: the web server answers (status page, recovery screen) while this runs.
-        # Sign-in and notification channel URLs need the key before anything else.
+        # The upgrade path, and a database with logs from before 1.4.0: the web server answers
+        # (status page, recovery or legacy logs screen) while this runs. Sign-in and notification
+        # channel URLs need the key before anything else.
         await asyncio.to_thread(get_or_create_master_key)
         lifecycle.set_retry_handler(lambda skip_backup, marker: _retry_from_recovery(db_path, skip_backup, marker))
-        if plan == lifecycle.PLAN_RECOVERY:
+        lifecycle.set_legacy_handler(lambda action: _legacy_choice(db_path, action))
+        if plan == lifecycle.PLAN_FAST:
+            await _enter_legacy_logs(db_path)
+        elif plan == lifecycle.PLAN_RECOVERY:
             logger.error(
                 f"The last database upgrade from {release_label(marker.get('from_schema'))} (schema {marker.get('from_schema')}) "
                 f"to LogShed {APP_VERSION} (schema {marker.get('target_schema')}) failed "
@@ -892,6 +971,7 @@ async def lifespan(app: FastAPI):
                 except BaseException:
                     pass
             lifecycle.set_retry_handler(None)
+            lifecycle.set_legacy_handler(None)
             lifecycle.reset()
             await _stop_services(db_path)
     finally:
@@ -951,6 +1031,14 @@ _RECOVERY_ROUTES = frozenset((
     ("GET", "/api/system/recovery"),
     ("POST", "/api/system/recovery/retry"),
     ("POST", "/api/system/recovery/skip-backup"),
+))
+_LEGACY_LOGS_ROUTES = frozenset((
+    ("GET", "/api/auth/status"),
+    ("POST", "/api/auth/login"),
+    ("POST", "/api/auth/logout"),
+    ("GET", "/api/system/legacy-logs"),
+    ("POST", "/api/system/legacy-logs/convert"),
+    ("POST", "/api/system/legacy-logs/delete"),
 ))
 _RECOVERY_DOWNLOAD_RE = re.compile(r"^/api/system/backups/[^/]+/download$")
 
@@ -1027,7 +1115,19 @@ class LifecycleMiddleware:
             return
         state = lifecycle.status()
         headers = {"Retry-After": "5", "Cache-Control": "no-store"}
-        if state == lifecycle.RECOVERY:
+        if state == lifecycle.LEGACY_LOGS:
+            if (not _is_api_path(path) and method in ("GET", "HEAD")) or (method, path) in _LEGACY_LOGS_ROUTES:
+                await self.app(scope, receive, send)
+                return
+            response = JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "LogShed is waiting for a decision about the logs from before 1.4.0: open the web UI "
+                    "to keep or delete them."
+                },
+                headers=headers,
+            )
+        elif state == lifecycle.RECOVERY:
             api = _is_api_path(path)
             allowed = (not api and method in ("GET", "HEAD")) or (method, path) in _RECOVERY_ROUTES or (
                 method == "GET" and _RECOVERY_DOWNLOAD_RE.match(path)
@@ -1222,6 +1322,7 @@ def create_app() -> FastAPI:
     api_router.include_router(system.router)
     api_router.include_router(backups.router)
     api_router.include_router(recovery.router)
+    api_router.include_router(recovery.legacy_router)
     api_router.include_router(ai.router)
     api_router.include_router(tokens.router)
     api_router.include_router(docker_hosts.router)

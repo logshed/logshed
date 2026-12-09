@@ -14,6 +14,9 @@ failing upgrade again (and making another backup each time): with it, start-up g
 recovery. It is removed when a different version of LogShed starts (a fixed release, or a
 reverted tag), or when the database already reached the schema the marker names.
 
+After the migrations, a database that still holds logs from before 1.4.0 stops in "legacy_logs"
+(services/legacy_logs.py) until the admin keeps or deletes them; the workers start when that is done.
+
 The state lives in this module, never on `app.state`: tests share one cached app.
 """
 
@@ -35,6 +38,7 @@ logger = logging.getLogger(__name__)
 READY = "ready"
 UPGRADING = "upgrading"
 RECOVERY = "recovery"
+LEGACY_LOGS = "legacy_logs"
 
 MARKER_NAME = ".migration_failed"
 # The error text kept in the marker and shown to the admin; a long SQL error is cut here.
@@ -55,6 +59,8 @@ class _State:
     from_schema: int = 0
     target_schema: int = 0
     marker: dict[str, Any] = field(default_factory=dict)
+    # While in LEGACY_LOGS: the failure of the last Keep or Delete, kept for the screen
+    legacy_error: str = ""
 
 
 _lock = threading.Lock()
@@ -96,6 +102,8 @@ def snapshot() -> dict[str, Any]:
                 "target_schema": s.marker.get("target_schema", 0),
                 "failed_at": s.marker.get("failed_at"),
             }
+        if s.status == LEGACY_LOGS:
+            return {"status": LEGACY_LOGS, "stage": s.stage, "done": s.done, "total": s.total}
         return {"status": READY}
 
 
@@ -136,6 +144,25 @@ def set_recovery(marker: dict[str, Any]) -> None:
         )
 
 
+def set_legacy_logs(error: str = "") -> None:
+    """Stop at the legacy logs screen (stage "choose"), with the failure of the last attempt if any."""
+    global _state
+    with _lock:
+        _state = _State(status=LEGACY_LOGS, stage="choose", legacy_error=error[:MAX_ERROR_CHARS])
+
+
+def report_legacy_progress(stage: str, done: int, total: int) -> None:
+    """Progress from the conversion or delete thread."""
+    with _lock:
+        if _state.status == LEGACY_LOGS:
+            _state.stage, _state.done, _state.total = stage, done, total
+
+
+def legacy_error() -> str:
+    with _lock:
+        return _state.legacy_error if _state.status == LEGACY_LOGS else ""
+
+
 def set_ready() -> None:
     global _state
     with _lock:
@@ -169,6 +196,37 @@ async def request_retry(skip_backup: bool) -> bool:
         await _retry_handler(skip_backup, marker)
     except BaseException:
         set_recovery(marker)
+        raise
+    return True
+
+
+# handler(action): "keep" or "delete"
+LegacyHandler = Callable[[str], Awaitable[None]]
+_legacy_handler: Optional[LegacyHandler] = None
+
+
+def set_legacy_handler(handler: Optional[LegacyHandler]) -> None:
+    """The lifespan's Keep and Delete (set while it waits at the legacy logs screen)."""
+    global _legacy_handler
+    _legacy_handler = handler
+
+
+async def request_legacy(action: str) -> bool:
+    """
+    Start keeping or deleting the legacy logs. False when LogShed is not waiting for that choice
+    (another request already made it, for example).
+    """
+    with _lock:
+        if _state.status != LEGACY_LOGS or _state.stage != "choose" or _legacy_handler is None:
+            return False
+        # Claim the choice under the lock, so two clicks cannot start two runs
+        _state.stage = "converting" if action == "keep" else "deleting"
+        _state.done = _state.total = 0
+        _state.legacy_error = ""
+    try:
+        await _legacy_handler(action)
+    except BaseException:
+        set_legacy_logs()
         raise
     return True
 

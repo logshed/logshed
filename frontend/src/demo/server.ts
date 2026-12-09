@@ -627,6 +627,11 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     backup_available: false, disk_free_bytes: null, disk_total_bytes: null, database_size_bytes: null, backup_needed_bytes: null,
     backup_floor_bytes: null, server_timezone: settings.server_timezone,
   }) satisfies G.RecoveryResponse],
+  ['GET', /^\/api\/system\/legacy-logs$/, () => ({
+    status: 'ready', stage: null, count: null, oldest: null, newest: null, converted: 0, keep_needed_bytes: null,
+    delete_needed_bytes: null, free_bytes: null, error: null, server_timezone: settings.server_timezone,
+  }) satisfies G.LegacyLogsResponse],
+  ['POST', /^\/api\/system\/legacy-logs\/[^/]+$/, () => { throw notInDemo('Logs from before 1.4.0'); }],
 ];
 
 /** Whether the demo answers this method and path (used by the drift test). */

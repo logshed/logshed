@@ -10,12 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Read these before updating from 1.5.x. The first start backs up your settings, rules and history without the stored logs (`logshed-backup-upgrade-1.5-to-2.0.0-settings-<time>.tar.gz` in `/data/backups/`) and upgrades the database. See "Going back to an older version" in [Configuration](docs/CONFIGURATION.md).
 
+- **Logs from before 1.4.0 must be kept or deleted.** If `logs.db` still holds logs received before LogShed 1.4.0 (a database upgraded from 1.3.x whose retention has not removed them yet), LogShed stops after the upgrade at a screen that asks you to keep them (converted into the daily log files, the recommended choice) or delete them, and receives no logs until you choose. It sends one notification when it stops there, and `/api/health` answers `200` with `"status": "legacy_logs"`. Keeping them needs free disk space for the copies and for compacting `logs.db` afterwards; the screen shows the figures. Converted logs that were sent through the HTTP ingest API are shown as syslog. LogShed's upgrade backups do not hold these logs (a backup made with logs does): to keep a copy, stop the container and copy `/data` before you choose. See "Logs from before 1.4.0" in [Configuration](docs/CONFIGURATION.md#logs-from-before-140).
 - **The legacy MCP SSE transport is gone** (deprecated in 1.5.0). A client still set up for `/api/v1/mcp/sse` with the SSE transport gets `410 Gone` and cannot connect, and LogShed logs one warning naming the fix: point the client at Streamable HTTP, `/api/v1/mcp` (`mcp-proxy --transport=streamablehttp` for Claude Desktop). Clients already on Streamable HTTP, including those that use the `/api/v1/mcp/sse` address, are not affected.
 
 ### Removed
 - **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
 
 ### Changed
+- **Logs from before 1.4.0 are converted into the daily log files, or deleted, as you choose** at the first start (see Upgrade Notes). The conversion shows its progress, keeps each log's ID, and if it stops (a restart or a full disk), **Keep them** carries on from where it got to; it never carries on by itself. Once converted, these logs are searched and shown like every other log, and the filters and features that covered only logs received since 1.4.0 cover them too.
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
 
 ### Fixed

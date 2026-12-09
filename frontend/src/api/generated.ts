@@ -840,6 +840,21 @@ export interface LastBackup {
   size_bytes: number;
 }
 
+/** What the legacy logs screen shows a signed-in admin: the logs from before 1.4.0 and the space figures. */
+export interface LegacyLogsResponse {
+  status: string;
+  stage: string | null;
+  count: number | null;
+  oldest: string | null;
+  newest: string | null;
+  converted: number;
+  keep_needed_bytes: number | null;
+  delete_needed_bytes: number | null;
+  free_bytes: number | null;
+  error: string | null;
+  server_timezone: string | null;
+}
+
 /** Surrounding context lines for a given log ID. */
 export interface LogContextResponse {
   target_id: number;
@@ -1523,11 +1538,11 @@ export interface TopSourcesResponse {
 
 /** Where a database upgrade is (status upgrading) or where it stopped (status migration_failed). */
 export interface UpgradeStatus {
-  /** backup, migrate or starting while upgrading; backup or migration after a failure. */
+  /** backup, migrate or starting while upgrading; backup or migration after a failure; choose, converting, deleting, shrinking or starting at the screen for logs from before 1.4.0. */
   stage: string;
-  /** Bytes backed up, or steps finished. */
+  /** Bytes backed up, steps finished, or logs converted. */
   done?: number | null;
-  /** Bytes to back up, or steps in all. */
+  /** Bytes to back up, steps in all, or logs to convert. */
   total?: number | null;
   from_schema: number;
   target_schema: number;

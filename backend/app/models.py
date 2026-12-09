@@ -583,9 +583,12 @@ class SelfReportedHostsResponse(BaseModel):
 
 class UpgradeStatus(BaseModel):
     """Where a database upgrade is (status upgrading) or where it stopped (status migration_failed)."""
-    stage: str = Field(description="backup, migrate or starting while upgrading; backup or migration after a failure.")
-    done: Optional[int] = Field(None, description="Bytes backed up, or steps finished.")
-    total: Optional[int] = Field(None, description="Bytes to back up, or steps in all.")
+    stage: str = Field(description=(
+        "backup, migrate or starting while upgrading; backup or migration after a failure; choose, converting, "
+        "deleting, shrinking or starting at the screen for logs from before 1.4.0."
+    ))
+    done: Optional[int] = Field(None, description="Bytes backed up, steps finished, or logs converted.")
+    total: Optional[int] = Field(None, description="Bytes to back up, steps in all, or logs to convert.")
     from_schema: int
     target_schema: int
     # What users read instead of the schema numbers: "1.3.x" (null for a schema this release does not know), "1.4.0"
@@ -597,7 +600,7 @@ class UpgradeStatus(BaseModel):
 class HealthResponse(BaseModel):
     """Container and ingestion health status."""
     status: str
-    # Present while status is "upgrading" or "migration_failed" (both answer HTTP 200)
+    # Present while status is "upgrading", "migration_failed" or "legacy_logs" (all answer HTTP 200)
     upgrade: Optional[UpgradeStatus] = None
     db: Optional[str] = None
     queue_depth: Optional[int] = None
@@ -1852,4 +1855,23 @@ class RecoveryResponse(BaseModel):
     backup_needed_bytes: Optional[int] = None
     backup_floor_bytes: Optional[int] = None
     # The Settings route is closed in recovery, so the screen shows times in this zone
+    server_timezone: Optional[str] = None
+
+
+class LegacyLogsResponse(BaseModel):
+    """What the legacy logs screen shows a signed-in admin: the logs from before 1.4.0 and the space figures."""
+    status: str
+    # choose, converting, shrinking, deleting or starting (null when LogShed is not at the screen)
+    stage: Optional[str] = None
+    count: Optional[int] = None
+    # The logs' own times (UTC ISO), and how many a stopped conversion copied already
+    oldest: Optional[str] = None
+    newest: Optional[str] = None
+    converted: int = 0
+    keep_needed_bytes: Optional[int] = None
+    delete_needed_bytes: Optional[int] = None
+    free_bytes: Optional[int] = None
+    # Why the last Keep them or Delete them stopped (empty when none did)
+    error: Optional[str] = None
+    # The Settings route is closed at the screen, so it shows times in this zone
     server_timezone: Optional[str] = None
