@@ -131,7 +131,7 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
     """
     Save the fields a settings request carries (fields left out keep their stored values), then
     reload the settings cache and apply the saved values to the running workers.
-    Sensitive keys are encrypted at rest with Fernet. A key sent back as MASKED_SECRET keeps the
+    Sensitive keys are encrypted at rest with AES-256-GCM. A key sent back as MASKED_SECRET keeps the
     stored key; an empty key clears it. Raises HTTPException (422) for a value it refuses.
     """
     from app.services.daily_digest import is_daily_digest_enabled

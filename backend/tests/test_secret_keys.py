@@ -1,8 +1,10 @@
 """
 Tests for the keys derived from the master key (one for session cookies, one for stored secrets),
-the slow derivation of passphrase keys, and the upgrade that re-encrypts stored secrets.
+their AES-256-GCM token format, the slow derivation of passphrase keys, and the upgrades that
+re-encrypt stored secrets (schema 4 from the pre-1.4.0 key, schema 6 from the 1.4.0 to 1.5.x key).
 """
 
+import base64
 import hashlib
 import json
 import logging
@@ -12,18 +14,19 @@ from unittest import mock
 
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import app.core.migrations as migrations_mod
 from app.core import security
 from app.core.migrations import MIGRATIONS, get_user_version, run_migrations
 from app.core.security import (
+    GCM_PREFIX,
     create_session_token,
     decrypt_value,
     encrypt_value,
+    get_fernet_secrets_key,
     get_legacy_fernet,
     get_or_create_master_key,
-    get_secrets_fernet,
-    get_session_fernet,
     reset_crypto_cache,
     verify_session_token,
 )
@@ -52,21 +55,36 @@ def _legacy_session_token() -> str:
     return get_legacy_fernet().encrypt(json.dumps(payload).encode()).decode()
 
 
+def _fernet_session_token_1_5(raw_master: bytes) -> str:
+    """A session cookie as LogShed 1.4.0 to 1.5.x made it: Fernet under the "session cookies 1" key."""
+    now = time.time()
+    payload = {"user_id": 1, "iat": now, "exp": now + 3600, "iss": "logshed", "sv": 0}
+    key = security._hkdf(security._master_secret(raw_master), b"LogShed session cookies 1")
+    return Fernet(base64.urlsafe_b64encode(key)).encrypt(json.dumps(payload).encode()).decode()
+
+
+def _gcm_body(token: str) -> bytes:
+    text = token[len(GCM_PREFIX):]
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _gcm_token(body: bytes) -> str:
+    return GCM_PREFIX + base64.urlsafe_b64encode(body).rstrip(b"=").decode()
+
+
 class TestDerivedKeys:
 
     def test_session_and_secrets_keys_differ_from_each_other_and_from_the_master_key(self, key_env):
         master = get_or_create_master_key(key_env)
-        session = get_session_fernet().encrypt(b"x")
-        stored = get_secrets_fernet().encrypt(b"x")
+        keys = security._keys()
+        cookie = create_session_token()
+        stored = encrypt_value("x")
 
-        with pytest.raises(InvalidToken):
-            get_secrets_fernet().decrypt(session)
-        with pytest.raises(InvalidToken):
-            get_session_fernet().decrypt(stored)
-        with pytest.raises(InvalidToken):
-            Fernet(master).decrypt(session)
-        with pytest.raises(InvalidToken):
-            Fernet(master).decrypt(stored)
+        assert security._gcm_decrypt(keys.secrets, cookie) is None
+        assert security._gcm_decrypt(keys.session, stored) is None
+        from_master = security._gcm_encrypt(AESGCM(base64.urlsafe_b64decode(master)), b"x")
+        assert security._gcm_decrypt(keys.secrets, from_master) is None
+        assert security._gcm_decrypt(keys.session, from_master) is None
 
     def test_a_stored_secret_is_not_a_session_cookie(self, key_env):
         get_or_create_master_key(key_env)
@@ -85,6 +103,25 @@ class TestDerivedKeys:
         get_or_create_master_key(key_env)
         assert verify_session_token(_legacy_session_token()) is None
 
+    @pytest.mark.parametrize("master", ["generated", "passphrase"])
+    def test_a_1_5_fernet_session_cookie_is_refused(self, key_env, monkeypatch, master):
+        """2.0.0 reads only the AES-256-GCM cookie, so every browser signs in again once."""
+        if master == "passphrase":
+            monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE)
+            raw = PASSPHRASE.encode()
+        else:
+            get_or_create_master_key(key_env)
+            raw = key_env.read_bytes().strip()
+        get_or_create_master_key(key_env)
+        old = _fernet_session_token_1_5(raw)
+        assert old.startswith("gAAAAA")
+        assert verify_session_token(old) is None
+
+    def test_a_secret_stored_by_1_5_is_still_read(self, key_env):
+        get_or_create_master_key(key_env)
+        old = get_fernet_secrets_key().encrypt(b"sk-ant-api03-EXAMPLE").decode()
+        assert decrypt_value(old) == "sk-ant-api03-EXAMPLE"
+
     def test_the_key_file_is_unchanged_and_the_keys_survive_a_restart(self, key_env):
         get_or_create_master_key(key_env)
         file_before = key_env.read_bytes()
@@ -102,6 +139,77 @@ class TestDerivedKeys:
         get_or_create_master_key(key_env)
         legacy = get_legacy_fernet().encrypt(b"https://hooks.example/abc").decode()
         assert decrypt_value(legacy) == "https://hooks.example/abc"
+
+
+class TestTokenFormat:
+
+    def test_round_trip_and_format(self, key_env):
+        get_or_create_master_key(key_env)
+        text = "tgram://123456:EXAMPLE/987654 \u00e9\u4e2d"
+        token = encrypt_value(text)
+        assert token.startswith(GCM_PREFIX)
+        assert not token.startswith("gAAAAA")
+        assert "=" not in token
+        body = _gcm_body(token)
+        assert body[0] == 2
+        assert len(body) == 1 + 12 + len(text.encode()) + 16
+        assert decrypt_value(token) == text
+
+    def test_the_same_value_encrypts_differently_each_time(self, key_env):
+        get_or_create_master_key(key_env)
+        first, second = encrypt_value("sk-test-value"), encrypt_value("sk-test-value")
+        assert first != second
+        assert _gcm_body(first)[1:13] != _gcm_body(second)[1:13]
+
+    def test_an_empty_value_stays_empty(self, key_env):
+        assert encrypt_value("") == ""
+        assert decrypt_value("") == ""
+
+    @pytest.mark.parametrize("where", ["version", "nonce", "ciphertext", "tag"])
+    def test_a_changed_byte_is_refused(self, key_env, where):
+        get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+        cookie = create_session_token()
+        for token, refused in ((stored, lambda t: pytest.raises(ValueError, decrypt_value, t)),
+                               (cookie, lambda t: verify_session_token(t) is None)):
+            body = bytearray(_gcm_body(token))
+            index = {"version": 0, "nonce": 5, "ciphertext": 14, "tag": len(body) - 1}[where]
+            body[index] ^= 0x01
+            assert refused(_gcm_token(bytes(body)))
+
+    def test_a_truncated_token_is_refused(self, key_env):
+        get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+        cookie = create_session_token()
+        for cut in (1, 4, 22, len(stored) - len(GCM_PREFIX)):
+            with pytest.raises(ValueError):
+                decrypt_value(stored[:-cut])
+        for cut in (1, 4, 22, len(cookie) - len(GCM_PREFIX)):
+            assert verify_session_token(cookie[:-cut]) is None
+        # A body shorter than version, nonce and tag
+        with pytest.raises(ValueError):
+            decrypt_value(_gcm_token(b"\x02" + bytes(27)))
+
+    def test_characters_outside_the_alphabet_are_refused_not_skipped(self, key_env):
+        get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+        cookie = create_session_token()
+        for bad in ("!", "+", "/", " ", "="):
+            middle = len(GCM_PREFIX) + 8
+            with pytest.raises(ValueError):
+                decrypt_value(stored[:middle] + bad + stored[middle:])
+            assert verify_session_token(cookie[:middle] + bad + cookie[middle:]) is None
+
+    def test_another_master_key_reads_nothing(self, key_env, monkeypatch):
+        get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+        cookie = create_session_token()
+        monkeypatch.setenv("LOGSHED_SECRET_KEY", Fernet.generate_key().decode())
+        reset_crypto_cache()
+        get_or_create_master_key(key_env)
+        with pytest.raises(ValueError):
+            decrypt_value(stored)
+        assert verify_session_token(cookie) is None
 
 
 class TestPassphraseKeys:
@@ -256,9 +364,7 @@ class TestReencryptionAtUpgrade:
         assert after["server_name"] == "nas"
         for name, text in plain.items():
             assert after[name] != before[name]
-            assert get_secrets_fernet().decrypt(after[name].encode()).decode() == text
-            with pytest.raises(InvalidToken):
-                get_legacy_fernet().decrypt(after[name].encode())
+            assert after[name].startswith(GCM_PREFIX)
             assert decrypt_value(after[name]) == text
 
     def test_a_secret_no_key_reads_is_left_as_it_is_with_a_warning(self, tmp_path, key_env, caplog):
@@ -319,7 +425,7 @@ class TestReencryptionAtUpgrade:
         _v3_database(db)
         _seed_legacy_secrets(db)
         before = _stored(db)
-        real = security.reencrypt_legacy_secret
+        real = security.reencrypt_stored_secret
         calls = []
 
         def _fail_on_third(value):
@@ -328,7 +434,7 @@ class TestReencryptionAtUpgrade:
                 raise RuntimeError("stopped part way")
             return real(value)
 
-        monkeypatch.setattr(security, "reencrypt_legacy_secret", _fail_on_third)
+        monkeypatch.setattr(security, "reencrypt_stored_secret", _fail_on_third)
         with pytest.raises(RuntimeError, match="stopped part way"):
             run_migrations(db)
 
@@ -336,6 +442,84 @@ class TestReencryptionAtUpgrade:
         with open_db(db) as conn:
             assert get_user_version(conn) == 3
 
+
+# ===================================================================
+# The upgrade to schema 6 re-encrypts the 1.4.0 to 1.5.x secrets with AES-256-GCM
+# ===================================================================
+
+def _v5_database(path: Path) -> None:
+    with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:5]):
+        run_migrations(path)
+
+
+def _seed_1_5_secrets(path: Path) -> dict[str, str]:
+    """_seed_legacy_secrets, then moved to the 1.4.0 to 1.5.x Fernet key as schema 4 left them."""
+    plain = _seed_legacy_secrets(path)
+    fernet = get_fernet_secrets_key()
+    with open_db(path) as conn:
+        for key in ("ai_api_key", "ai_api_key_openai"):
+            conn.execute("UPDATE system_settings SET value = ? WHERE key = ?", (fernet.encrypt(plain[key].encode()).decode(), key))
+        conn.execute("UPDATE notification_channels SET url = ?", (fernet.encrypt(plain["channel"].encode()).decode(),))
+        conn.execute("UPDATE docker_endpoints SET client_key = ?", (fernet.encrypt(plain["client_key"].encode()).decode(),))
+    return plain
+
+
+class TestReencryptionAtV6:
+
+    @pytest.mark.parametrize("master", ["generated", "passphrase"])
+    def test_every_1_5_secret_moves_to_aes_gcm(self, tmp_path, key_env, monkeypatch, master):
+        if master == "passphrase":
+            monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE)
+        get_or_create_master_key(key_env)
+        db = tmp_path / "logs.db"
+        _v5_database(db)
+        plain = _seed_1_5_secrets(db)
+        before = _stored(db)
+        for name in plain:
+            assert before[name].startswith("gAAAAA")
+
+        run_migrations(db)
+
+        after = _stored(db)
+        with open_db(db) as conn:
+            assert get_user_version(conn) == 6
+        assert after["server_name"] == "nas"
+        for name, text in plain.items():
+            assert after[name].startswith(GCM_PREFIX)
+            assert decrypt_value(after[name]) == text
+            with pytest.raises(InvalidToken):
+                get_fernet_secrets_key().decrypt(after[name].encode())
+
+    def test_a_1_5_secret_no_key_reads_is_left_as_it_is_with_a_warning(self, tmp_path, key_env, caplog):
+        get_or_create_master_key(key_env)
+        db = tmp_path / "logs.db"
+        _v5_database(db)
+        _seed_1_5_secrets(db)
+        foreign = Fernet(Fernet.generate_key()).encrypt(b"from another key").decode()
+        with open_db(db) as conn:
+            conn.execute("UPDATE docker_endpoints SET client_key = ?", (foreign,))
+
+        with caplog.at_level(logging.WARNING, logger="app.core.migrations"):
+            run_migrations(db)
+
+        after = _stored(db)
+        assert after["client_key"] == foreign
+        assert decrypt_value(after["channel"]) == "tgram://123456:EXAMPLE/987654"
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any("docker_endpoints.client_key" in w for w in warnings)
+
+    def test_a_1_3_database_ends_on_aes_gcm_in_one_run(self, tmp_path, key_env):
+        get_or_create_master_key(key_env)
+        db = tmp_path / "logs.db"
+        _v3_database(db)
+        plain = _seed_legacy_secrets(db)
+
+        run_migrations(db)
+
+        after = _stored(db)
+        for name, text in plain.items():
+            assert after[name].startswith(GCM_PREFIX)
+            assert decrypt_value(after[name]) == text
 
 
 def test_standard_base64_key_still_makes_a_fernet_key():

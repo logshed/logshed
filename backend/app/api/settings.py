@@ -179,7 +179,7 @@ async def update_settings(
 ) -> SettingsUpdateResponse:
     """
     Update application configuration (only the fields sent change).
-    Sensitive keys are encrypted at rest with Fernet.
+    Sensitive keys are encrypted at rest with AES-256-GCM.
     A key sent back as MASKED_SECRET keeps the stored key; an empty key clears it.
     """
     saved = await save_settings(req)

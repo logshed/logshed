@@ -19,6 +19,7 @@ from app.core.config import invalidate_settings_cache
 from app.core.migrations import run_migrations
 from app.core.rate_limiter import login_rate_limiter
 from app.core.security import (
+    GCM_PREFIX,
     SESSION_COOKIE_NAME,
     create_session_token,
     decrypt_value,
@@ -259,6 +260,8 @@ class TestMoveToAnotherServer:
         assert decrypt_value(stored["ai_api_key_anthropic"]) == AI_KEY
         schedules = json.loads(stored["maintenance_schedules"])
         assert [(s["name"], s["log_handling"], s["target_host"]) for s in schedules] == [("Nightly backup", "silence_alerts", "nas")]
+        # Both servers store their secrets with AES-256-GCM, and the file carries them between the two
+        assert all(v.startswith(GCM_PREFIX) for v in (channel["url"], nas["client_key"], stored["ai_api_key_anthropic"]))
 
         # The moved token signs in on the new server
         res = await client.get("/api/v1/logs?limit=1", headers={"Authorization": f"Bearer {raw_token}"})

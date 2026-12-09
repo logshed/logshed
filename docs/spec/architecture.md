@@ -83,4 +83,4 @@ The runtime operational and advanced settings are:
 
 The local Docker host (endpoint 1, "Primary Docker") keeps its switch, alias and excluded containers in its `docker_endpoints` row only, like every other Docker host, and they change through `PUT /api/docker/hosts/1` (Settings > Sources). `ENABLE_DOCKER`, `DOCKER_SOURCE_ALIAS` and `DOCKER_EXCLUDE_CONTAINERS` fill that row when the database is created; after that only `ENABLE_DOCKER=false` still counts, keeping endpoint 1 off whatever the row says. Other Docker hosts each follow their own `enabled` flag.
 
-Sensitive configuration - AI provider, AI API key (Fernet-encrypted), AI base URL, AI model, custom system prompt, internal log level, version update check toggle, and active retention days - is managed through the primary Application Settings tab.
+Sensitive configuration - AI provider, AI API key (encrypted with AES-256-GCM), AI base URL, AI model, custom system prompt, internal log level, version update check toggle, and active retention days - is managed through the primary Application Settings tab.

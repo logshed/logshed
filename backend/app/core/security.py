@@ -1,6 +1,6 @@
 """
 Security and cryptography utilities for LogShed.
-Includes Argon2id password hashing, the keys derived from the master key, Fernet secret encryption
+Includes Argon2id password hashing, the keys derived from the master key, AES-256-GCM secret encryption
 at rest, and session token generation and verification.
 """
 
@@ -16,8 +16,10 @@ from typing import Any, Optional
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
+from cryptography.exceptions import InvalidTag
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.config import get_secret_key_override, get_secret_key_path
@@ -35,6 +37,10 @@ _password_hasher = PasswordHasher()
 # costs an attacker time and memory. Before 1.4.0 the master key (or one SHA-256 of a passphrase)
 # did both jobs; that legacy key still reads secrets stored before the upgrade (a database waiting in
 # recovery mode, for example), and the upgrade to schema 4 re-encrypts them under the new key.
+# Since 2.0.0 both derived keys are 256-bit AES-GCM keys (labels "... 2"); 1.4.0 to 1.5.x used
+# Fernet (AES-128-CBC with HMAC-SHA256) under the "... 1" labels. The Fernet stored-secrets key and
+# the legacy key still read secrets from before the upgrade to schema 6, which re-encrypts them.
+# Fernet session cookies are not read: everyone signs in again once after the upgrade.
 
 # scrypt cost for passphrase keys: 2^17 x 8 x 128 bytes = 128 MiB for about half a second, once per
 # start (the tests lower it)
@@ -44,16 +50,26 @@ SCRYPT_P = 1
 # A fixed salt keeps a passphrase key reproducible from the environment variable alone. It belongs to
 # LogShed, so a precomputed table would have to be built for LogShed and still pay scrypt per guess.
 _SCRYPT_SALT = b"LogShed passphrase key 1"
-_SESSION_KEY_INFO = b"LogShed session cookies 1"
-_SECRETS_KEY_INFO = b"LogShed stored secrets 1"
+_SESSION_KEY_INFO = b"LogShed session cookies 2"
+_SECRETS_KEY_INFO = b"LogShed stored secrets 2"
+_FERNET_SECRETS_KEY_INFO = b"LogShed stored secrets 1"  # 1.4.0 to 1.5.x
+
+# A token: GCM_PREFIX, then unpadded urlsafe base64 of (version byte, 96-bit nonce, AES-256-GCM
+# ciphertext with its 16-byte tag). The version byte is also the associated data, so it cannot be
+# changed. Fernet tokens always start "gAAAAA", so the prefix tells the two formats apart.
+GCM_PREFIX = "v2."
+_GCM_VERSION = b"\x02"
+_GCM_NONCE_BYTES = 12
+_GCM_MIN_BYTES = len(_GCM_VERSION) + _GCM_NONCE_BYTES + 16
 
 
 @dataclass(frozen=True)
 class _Keys:
-    session: Fernet
-    secrets: Fernet
+    session: AESGCM
+    secrets: AESGCM
+    fernet_secrets: Fernet  # the 1.4.0 to 1.5.x stored-secrets key, which only reads older secrets
     legacy: Fernet  # the pre-1.4.0 key, which only reads secrets stored before the upgrade
-    secrets_reader: MultiFernet  # the stored-secrets key first, then the legacy key
+    old_secrets_reader: MultiFernet  # the 1.4.0 to 1.5.x key first, then the legacy key
 
 
 _cached_keys: Optional[_Keys] = None
@@ -132,9 +148,33 @@ def _master_secret(raw: bytes) -> bytes:
     )
 
 
-def _hkdf_fernet(master: bytes, info: bytes) -> Fernet:
-    derived = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(master)
-    return Fernet(base64.urlsafe_b64encode(derived))
+def _hkdf(master: bytes, info: bytes) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(master)
+
+
+def _gcm_encrypt(key: AESGCM, data: bytes) -> str:
+    nonce = os.urandom(_GCM_NONCE_BYTES)
+    body = _GCM_VERSION + nonce + key.encrypt(nonce, data, _GCM_VERSION)
+    return GCM_PREFIX + base64.urlsafe_b64encode(body).rstrip(b"=").decode("ascii")
+
+
+def _gcm_decrypt(key: AESGCM, token: str) -> Optional[bytes]:
+    """The plain bytes of a token in the GCM format, or None when it is not one this key wrote."""
+    if not token.startswith(GCM_PREFIX):
+        return None
+    text = token[len(GCM_PREFIX):]
+    try:
+        # validate=True: a character outside the alphabet is an error, not skipped
+        body = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+    except ValueError:
+        return None
+    if len(body) < _GCM_MIN_BYTES or body[:1] != _GCM_VERSION:
+        return None
+    nonce = body[1 : 1 + _GCM_NONCE_BYTES]
+    try:
+        return key.decrypt(nonce, body[1 + _GCM_NONCE_BYTES :], _GCM_VERSION)
+    except InvalidTag:
+        return None
 
 
 def _use_master_key(raw_key: str | bytes) -> bytes:
@@ -147,13 +187,14 @@ def _use_master_key(raw_key: str | bytes) -> bytes:
     if _cached_keys is not None and _cached_raw_key == raw:
         return legacy_key
     master = _master_secret(raw)
-    secrets_fernet = _hkdf_fernet(master, _SECRETS_KEY_INFO)
+    fernet_secrets = Fernet(base64.urlsafe_b64encode(_hkdf(master, _FERNET_SECRETS_KEY_INFO)))
     legacy = Fernet(legacy_key)
     _cached_keys = _Keys(
-        session=_hkdf_fernet(master, _SESSION_KEY_INFO),
-        secrets=secrets_fernet,
+        session=AESGCM(_hkdf(master, _SESSION_KEY_INFO)),
+        secrets=AESGCM(_hkdf(master, _SECRETS_KEY_INFO)),
+        fernet_secrets=fernet_secrets,
         legacy=legacy,
-        secrets_reader=MultiFernet([secrets_fernet, legacy]),
+        old_secrets_reader=MultiFernet([fernet_secrets, legacy]),
     )
     _cached_raw_key = raw
     return legacy_key
@@ -224,14 +265,9 @@ def _keys() -> _Keys:
     return _cached_keys  # type: ignore[return-value]
 
 
-def get_session_fernet() -> Fernet:
-    """The key that encrypts session cookies."""
-    return _keys().session
-
-
-def get_secrets_fernet() -> Fernet:
-    """The key that encrypts secrets stored in the database."""
-    return _keys().secrets
+def get_fernet_secrets_key() -> Fernet:
+    """The key 1.4.0 to 1.5.x encrypted stored secrets with; it only reads secrets stored back then."""
+    return _keys().fernet_secrets
 
 
 def get_legacy_fernet() -> Fernet:
@@ -250,39 +286,47 @@ def encrypt_value(plain_text: str) -> str:
     """Encrypt a secret for storage in the database."""
     if not plain_text:
         return ""
-    return get_secrets_fernet().encrypt(plain_text.encode("utf-8")).decode("utf-8")
+    return _gcm_encrypt(_keys().secrets, plain_text.encode("utf-8"))
+
+
+def _read_stored_secret(cipher_text: str) -> tuple[Optional[bytes], bool]:
+    """(plain bytes or None when no key reads it, True when it is in the current format)."""
+    keys = _keys()
+    if cipher_text.startswith(GCM_PREFIX):
+        return _gcm_decrypt(keys.secrets, cipher_text), True
+    try:
+        return keys.old_secrets_reader.decrypt(cipher_text.encode("utf-8")), False
+    except InvalidToken:
+        return None, False
 
 
 def decrypt_value(cipher_text: str) -> str:
-    """Decrypt a stored secret, written by this version or (until it is re-encrypted) before 1.4.0."""
+    """
+    Decrypt a stored secret, written by this version or (until the upgrade to schema 6 re-encrypts
+    it) by 1.4.0 to 1.5.x or before 1.4.0.
+    """
     if not cipher_text:
         return ""
-    try:
-        return _keys().secrets_reader.decrypt(cipher_text.encode("utf-8")).decode("utf-8")
-    except InvalidToken:
+    plain, _ = _read_stored_secret(cipher_text)
+    if plain is None:
         logger.error("Failed to decrypt value: Invalid token/key.")
         raise ValueError("Decryption failed: invalid key or corrupted payload.")
+    return plain.decode("utf-8")
 
 
-def reencrypt_legacy_secret(cipher_text: str) -> Optional[str]:
+def reencrypt_stored_secret(cipher_text: str) -> Optional[str]:
     """
-    The stored secret encrypted under the stored-secrets key: re-encrypted when the legacy key wrote
-    it, unchanged when it already uses the new key. None when neither key reads it.
+    The stored secret in the current format: unchanged when it already is, re-encrypted when an
+    older key wrote it (1.4.0 to 1.5.x, or before 1.4.0). None when no key reads it.
     """
     if not cipher_text:
         return cipher_text
-    token = cipher_text.encode("utf-8")
-    keys = _keys()
-    try:
-        keys.secrets.decrypt(token)
-        return cipher_text
-    except InvalidToken:
-        pass
-    try:
-        plain = keys.legacy.decrypt(token)
-    except InvalidToken:
+    plain, current = _read_stored_secret(cipher_text)
+    if plain is None:
         return None
-    return keys.secrets.encrypt(plain).decode("utf-8")
+    if current:
+        return cipher_text
+    return _gcm_encrypt(_keys().secrets, plain)
 
 
 # Shown in place of a stored secret. A form that sends it back unchanged keeps the stored value.
@@ -319,7 +363,7 @@ def create_session_token(
         "sv": session_epoch,
     }
     json_bytes = json.dumps(payload).encode("utf-8")
-    return get_session_fernet().encrypt(json_bytes).decode("utf-8")
+    return _gcm_encrypt(_keys().session, json_bytes)
 
 
 def verify_session_token(token: str) -> Optional[dict[str, Any]]:
@@ -330,7 +374,11 @@ def verify_session_token(token: str) -> Optional[dict[str, Any]]:
     if not token:
         return None
     try:
-        decrypted_bytes = get_session_fernet().decrypt(token.encode("utf-8"))
+        # A Fernet cookie from before 2.0.0 is not read, so its browser signs in again.
+        decrypted_bytes = _gcm_decrypt(_keys().session, token)
+        if decrypted_bytes is None:
+            logger.debug("Invalid session token.")
+            return None
         payload = json.loads(decrypted_bytes.decode("utf-8"))
 
         # Verify issuer claim
@@ -345,6 +393,6 @@ def verify_session_token(token: str) -> Optional[dict[str, Any]]:
             return None
 
         return payload
-    except (InvalidToken, json.JSONDecodeError, UnicodeDecodeError, KeyError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError) as e:
         logger.debug(f"Invalid session token: {e}")
         return None

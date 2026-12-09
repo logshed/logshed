@@ -425,24 +425,27 @@ class TestAuthentication:
         """Tokens without iss='logshed' or with invalid iss are rejected."""
         import json
         import time
-        from app.core.security import get_session_fernet
+        from app.core import security
 
         now = int(time.time())
-        fernet = get_session_fernet()
+        session_key = security._keys().session
+
+        def seal(payload: dict) -> str:
+            return security._gcm_encrypt(session_key, json.dumps(payload).encode())
 
         # Token with valid iss
         valid_payload = {"user_id": 1, "iat": now, "exp": now + 3600, "iss": "logshed"}
-        valid_token = fernet.encrypt(json.dumps(valid_payload).encode()).decode()
+        valid_token = seal(valid_payload)
         assert verify_session_token(valid_token) is not None
 
         # Token with missing iss
         missing_iss_payload = {"user_id": 1, "iat": now, "exp": now + 3600}
-        missing_iss_token = fernet.encrypt(json.dumps(missing_iss_payload).encode()).decode()
+        missing_iss_token = seal(missing_iss_payload)
         assert verify_session_token(missing_iss_token) is None
 
         # Token with wrong iss
         wrong_iss_payload = {"user_id": 1, "iat": now, "exp": now + 3600, "iss": "other_app"}
-        wrong_iss_token = fernet.encrypt(json.dumps(wrong_iss_payload).encode()).decode()
+        wrong_iss_token = seal(wrong_iss_payload)
         assert verify_session_token(wrong_iss_token) is None
 
 

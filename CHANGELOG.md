@@ -12,6 +12,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 
 - **Logs from before 1.4.0 must be kept or deleted.** If `logs.db` still holds logs received before LogShed 1.4.0 (a database upgraded from 1.3.x whose retention has not removed them yet), LogShed stops after the upgrade at a screen that asks you to keep them (converted into the daily log files, the recommended choice) or delete them, and receives no logs until you choose. It sends one notification when it stops there, and `/api/health` answers `200` with `"status": "legacy_logs"`. Keeping them needs free disk space for the copies and for compacting `logs.db` afterwards; the screen shows the figures. Converted logs that were sent through the HTTP ingest API are shown as syslog. LogShed's upgrade backups do not hold these logs (a backup made with logs does): to keep a copy, stop the container and copy `/data` before you choose. See "Logs from before 1.4.0" in [Configuration](docs/CONFIGURATION.md#logs-from-before-140).
 - **The legacy MCP SSE transport is gone** (deprecated in 1.5.0). A client still set up for `/api/v1/mcp/sse` with the SSE transport gets `410 Gone` and cannot connect, and LogShed logs one warning naming the fix: point the client at Streamable HTTP, `/api/v1/mcp` (`mcp-proxy --transport=streamablehttp` for Claude Desktop). Clients already on Streamable HTTP, including those that use the `/api/v1/mcp/sse` address, are not affected.
+- **Everyone signs in again once.** Session cookies now use AES-256-GCM, and cookies from 1.5.x are not read, so each browser shows the sign-in screen after the update. API tokens, the MCP server and the Home Assistant integration are not affected. Stored AI keys, notification URLs and Docker client keys are re-encrypted during the upgrade and keep working; the upgrade backup holds them as 1.5.x stored them, so going back works as for any upgrade.
 
 ### Removed
 - **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
@@ -25,6 +26,9 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Deleting every log no longer fails when two old days have not been sealed yet.** The delete removed one old day and then stopped with an error, because removing a day closed the connection to the next. It now removes today's and yesterday's logs first and the old days after.
 - **Retrying a per-host or per-app alert's AI analysis reads the logs that fired it.** A retry of a firing from logs with no host (or no app) used to read every host's (or app's) matching logs, and one from a host renamed since found none. Firings recorded before 2.0.0 are retried as before.
 - **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave it with no reason at all.
+
+### Security
+- **Stored secrets and session cookies use AES-256-GCM** in place of Fernet (AES-128-CBC with HMAC-SHA256), so everything LogShed encrypts itself now uses 256-bit keys, the current advice against future quantum computers. The upgrade re-encrypts the stored AI keys, notification URLs and Docker client keys; a value it cannot read is left as it is and named in a warning, never dropped. See Upgrade Notes.
 
 ## [1.5.0] - 2026-12-09
 

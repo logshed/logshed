@@ -611,18 +611,19 @@ _ENCRYPTED_VALUES = (
 
 def _reencrypt_stored_secrets(conn: sqlite3.Connection) -> None:
     """
-    Re-encrypt every stored secret under the stored-secrets key (it was under the single pre-1.4.0
-    key). A value no key can read was already unusable before the upgrade: it is left as it is, and
-    named in a warning, rather than stopping the upgrade.
+    Re-encrypt every stored secret in the current format (AES-256-GCM under the stored-secrets key)
+    when an older key wrote it: the single pre-1.4.0 key (v4) or the 1.4.0 to 1.5.x Fernet key (v6).
+    A value no key can read was already unusable before the upgrade: it is left as it is, and named
+    in a warning, rather than stopping the upgrade.
     """
-    from app.core.security import reencrypt_legacy_secret
+    from app.core.security import reencrypt_stored_secret
 
     moved = 0
     for table, id_col, value_col, condition in _ENCRYPTED_VALUES:
         where = f"{value_col} IS NOT NULL AND {value_col} != ''" + (f" AND {condition}" if condition else "")
         rows = conn.execute(f"SELECT {id_col}, {value_col} FROM {table} WHERE {where};").fetchall()
         for row_id, value in rows:
-            new_value = reencrypt_legacy_secret(value)
+            new_value = reencrypt_stored_secret(value)
             if new_value is None:
                 logger.warning(
                     f"Could not read the stored secret {table}.{value_col} for {id_col} {row_id!r} with the "
@@ -632,7 +633,7 @@ def _reencrypt_stored_secrets(conn: sqlite3.Connection) -> None:
                 conn.execute(f"UPDATE {table} SET {value_col} = ? WHERE {id_col} = ?;", (new_value, row_id))
                 moved += 1
     if moved:
-        logger.info(f"Re-encrypted {moved} stored secrets under the new stored-secrets key.")
+        logger.info(f"Re-encrypted {moved} stored secrets with AES-256-GCM.")
 
 
 LOG_CATALOGUE_SCHEMA = """
@@ -943,10 +944,13 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       and alert_history.trigger_source_ip (the address of the newest log in a host bucket), so a retried
       AI analysis reads the bucket that fired: only logs with no host for the unknown bucket, and a
       host renamed since by its address. Rows from before v6 keep both NULL.
+    - Stored secrets (AI keys, notification URLs, Docker client keys) re-encrypted from Fernet
+      (AES-128-CBC) to AES-256-GCM under the new stored-secrets key.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
     _add_column(conn, "alert_history", "trigger_source_ip", "TEXT")
+    _reencrypt_stored_secrets(conn)
 
 
 MIGRATIONS = [
