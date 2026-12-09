@@ -82,7 +82,7 @@ The LogShed ingestion pipeline ingests high-volume syslog and Docker container l
 
 - **Implementation Reference:** [backend/app/core/pipeline.py](../../backend/app/core/pipeline.py)
 - **Bounded In-Memory Buffer:** `asyncio.Queue(maxsize=10000)`.
-- **Backpressure & Drop Handling:** If the in-memory queue reaches saturation (10,000 items), incoming logs are rejected and the atomic `dropped_logs_total` counter increments, protecting system memory and the event loop from unbounded ingestion spikes. Syslog first waits up to 2 seconds for room (section 1, Full Ingestion Queue).
+- **Backpressure & Drop Handling:** If the in-memory queue reaches saturation (10,000 items), incoming logs are rejected and the atomic `dropped_logs_total` counter increments, protecting system memory and the event loop from unbounded ingestion spikes. Syslog first waits up to 2 seconds for room (section 1, Full Ingestion Queue). Rows the database refuses are counted apart (`store_failed`); `LostLogsReporter` writes one line a minute while these counts or `udp_receive_errors` grow (`architecture.md`, background tasks).
 - **Debounced Batch Flusher:** Flushes batches to SQLite after a **50ms debounce window** or as soon as the batch accumulates 5,000 records. Drains pending items aggressively using non-blocking `queue.get_nowait()` on each cycle to boost throughput, eliminate artificial bottlenecks, and supply low-latency real-time streaming to UI and SSE subscribers.
 - **Chunked Batch Inserts with RETURNING id:**
   - Inside `QueueConsumer._insert_batch`, drained items are divided into chunks of <= 500 records to remain well within SQLite parameter boundaries (9 columns * 500 = 4,500 parameters << 32,766 limit).

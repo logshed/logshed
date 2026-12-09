@@ -384,6 +384,7 @@ Most presets match on the message, not the app name, because app and container n
 | **Critical or Worse** (`critical_severity`) | System | Alerts on any log at Critical (2), Alert (1) or Emergency (0) severity, from any app. Some apps log routine messages as critical: add a drop rule for those, or raise the bar to Alert (1). | Raise the severity to Alert (1), or drop the apps that log routine lines as critical. |
 | **Hardware Errors (MCE, ECC, PCIe)** (`hardware_errors`) | System | Catches machine check exceptions, corrected and uncorrected ECC memory errors (EDAC) and uncorrected PCIe errors (AER). Corrected PCIe errors are not matched. | None usually. |
 | **Log Storm & Rate Spike Detection** (`log_storm_detection`) | System | Alerts when incoming log volume exceeds 100 logs/second over 30s and identifies culprit services. | Raise the rate on a busy install. |
+| **LogShed's Own Failures** (`logshed_failures`) | System | Catches LogShed's own lines that mean a missed backup or lost logs: a failed scheduled backup, received logs lost because LogShed could not keep up or store them (`LogShed lost <n> logs in the last <m> minutes`, written once a minute while it happens), a syslog server that failed to start, and old logs no longer being removed. Watches lines from 127.0.0.1, where LogShed's own lines come from, and needs **Settings > Internal Log Severity Threshold** at Warning (the default), Info or Debug. Alerts at most once an hour. Failed notification sends are left out: a send that fails cannot report itself. | None usually. |
 | **Kernel Out-Of-Memory (OOM) Kill** (`oom_killer`) | System | Detects Linux kernel out-of-memory killer invocations and terminated container tasks. | None usually. |
 | **Program Crashes (Segfaults)** (`segfault`) | System | Catches kernel reports of a program crashing with a segmentation fault or general protection fault. A crash loop alerts at most every 30 minutes. | Add an app filter to watch only some programs. |
 | **Systemd Unit Failed** (`systemd_unit_failed`) | System | Catches systemd units (services, mounts, timers, sockets) entering the failed state. Containers without systemd never log this. | None usually. |
@@ -408,7 +409,7 @@ Most presets match on the message, not the app name, because app and container n
 
 #### Your own presets
 
-JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the same libraries, marked **Custom**. A file with the `id` of a built-in preset replaces it. Give a file a `category` to list it under one of the categories above, or a new one; without it, the preset is listed under **Other**.
+JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the same libraries, marked **Custom**. A file with the `id` of a built-in preset replaces it. Give a file a `category` to list it under one of the categories above, or a new one; without it, the preset is listed under **Other**. An alert preset may set `filter_host` (host names or addresses, separated by commas, `*` allowed) to watch only those hosts, as **LogShed's Own Failures** does with `127.0.0.1`.
 
 ### Preset Bundles & Sharing
 

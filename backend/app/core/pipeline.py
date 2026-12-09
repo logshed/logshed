@@ -245,6 +245,9 @@ _dropped_logs_total: int = 0
 _dropped_logs_lock = threading.Lock()
 _dropped_by_filter_total: int = 0
 _dropped_by_filter_lock = threading.Lock()
+# Received logs the database refused (a row or, at shutdown, a whole batch): not in dropped_logs
+_store_failed_total: int = 0
+_store_failed_lock = threading.Lock()
 _QUEUE_MAXSIZE = 10000
 
 # Clear while the QueueConsumer stores a batch (waiting for the write lock or holding it). Long
@@ -350,6 +353,17 @@ def get_dropped_count() -> int:
     """Returns the total number of logs dropped due to queue overflow."""
     with _dropped_logs_lock:
         return _dropped_logs_total
+
+def increment_store_failed_count(amount: int) -> None:
+    """Thread-safe increment of the count of received logs that could not be stored."""
+    global _store_failed_total
+    with _store_failed_lock:
+        _store_failed_total += amount
+
+def get_store_failed_count() -> int:
+    """Returns the total number of received logs that could not be stored."""
+    with _store_failed_lock:
+        return _store_failed_total
 
 def increment_dropped_by_filter_count(amount: int = 1) -> None:
     """Thread-safe increment of the filtered drop counter."""
@@ -1142,6 +1156,7 @@ class QueueConsumer:
                         backoff = self.SHUTDOWN_RETRY_BACKOFF
                     shutdown_retries += 1
                     if shutdown_retries >= max_shutdown_retries:
+                        increment_store_failed_count(len(batch))
                         logger.error(
                             f"Shutdown drain failed to insert batch of {len(batch)} logs after {max_shutdown_retries} attempts: {e}."
                         )
@@ -1281,6 +1296,7 @@ class QueueConsumer:
         source = first_entry.get("source_alias") or first_entry.get("source_ip") or "unknown host"
         app = first_entry.get("app_name") or "unknown app"
         count = len(skipped)
+        increment_store_failed_count(count)
         logger.error(
             f"{count} log{'s' if count != 1 else ''} could not be stored and {'were' if count != 1 else 'was'} "
             f"dropped ({first_error}); the first came from {source}, app {app}. The rest of the batch was stored. "

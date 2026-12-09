@@ -1,0 +1,15 @@
+{
+  "id": "logshed_failures",
+  "name": "LogShed's Own Failures",
+  "category": "System",
+  "description": "Catches LogShed's own lines that mean a missed backup or lost logs: a failed scheduled backup, received logs lost because LogShed could not keep up or store them (reported once a minute), a syslog server that failed to start, and old logs no longer being removed. Watches lines from 127.0.0.1, where LogShed's own lines come from, and needs Settings > Internal Log Severity Threshold at Warning (the default), Info or Debug.",
+  "rule_type": "pattern",
+  "filter_app": null,
+  "filter_host": "127.0.0.1",
+  "filter_severity": null,
+  "match_pattern": "Scheduled database backup failed|BackupScheduleWorker error|LogShed lost [\\d,]+ logs? in the last|Failed to start Syslog (?:UDP |TCP )?server|PruneWorker error",
+  "threshold_count": 1,
+  "window_seconds": 60,
+  "cooldown_seconds": 3600,
+  "ai_enrichment": false
+}

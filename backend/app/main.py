@@ -443,6 +443,10 @@ async def _start_services(db_path) -> None:
     await asyncio.to_thread(init_source_activity, db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_source_activity_flush_worker, "SourceActivityWorker")))
 
+    # A line in LogShed's own log when received logs were lost (queue full, or refused by the database)
+    from app.services.lost_logs import LostLogsReporter
+    _background_tasks.append(asyncio.create_task(_supervise_worker(LostLogsReporter().run, "LostLogsReporter")))
+
     # Initialize in-memory alert evaluator
     from app.services.alert_evaluator import init_alert_evaluator
     _alert_evaluator = init_alert_evaluator(db_path)

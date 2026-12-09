@@ -14,6 +14,10 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **The legacy MCP SSE transport is gone** (deprecated in 1.5.0). A client still set up for `/api/v1/mcp/sse` with the SSE transport gets `410 Gone` and cannot connect, and LogShed logs one warning naming the fix: point the client at Streamable HTTP, `/api/v1/mcp` (`mcp-proxy --transport=streamablehttp` for Claude Desktop). Clients already on Streamable HTTP, including those that use the `/api/v1/mcp/sse` address, are not affected.
 - **Everyone signs in again once.** Session cookies now use AES-256-GCM, and cookies from 1.5.x are not read, so each browser shows the sign-in screen after the update. API tokens, the MCP server and the Home Assistant integration are not affected. Stored AI keys, notification URLs and Docker client keys are re-encrypted during the upgrade and keep working; the upgrade backup holds them as 1.5.x stored them, so going back works as for any upgrade.
 
+### Added
+- **An alert preset for LogShed's own failures.** **LogShed's Own Failures** (category System) alerts when a scheduled backup fails, received logs were lost, a syslog server failed to start, or old logs stopped being removed. It watches only LogShed's own lines and sends at most one alert an hour.
+- **LogShed writes a line to its own log when it loses logs.** Once a minute, when logs were dropped because LogShed could not keep up (a full queue, or a full UDP receive buffer in the kernel) or were refused by the database, it writes `LogShed lost <n> logs in the last <m> minutes` (host `logshed`, app `ingest`), after waiting for room so the line itself is kept.
+
 ### Removed
 - **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
 

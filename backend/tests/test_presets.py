@@ -430,6 +430,34 @@ class TestPresetEdgeCasesAndConventions:
 # Real lines (formats from each tool's source or documentation) that each shipped alert preset must
 # match ("match") and must not match ("miss"). Every preset with a pattern has an entry.
 ALERT_PRESET_SAMPLES = {
+    "logshed_failures": {
+        "match": [
+            "Scheduled database backup failed: [Errno 30] Read-only file system: '/data/backups'",
+            "Scheduled database backup failed unexpectedly",
+            "BackupScheduleWorker error, backing off for 60s: database is locked",
+            "LogShed lost 1,234 logs in the last 1 minute: it could not keep up (a full queue or UDP receive buffer), or the database refused them.",
+            "LogShed lost 1 log in the last 3 minutes: it could not keep up (a full queue or UDP receive buffer), or the database refused them.",
+            "Failed to start Syslog server on [::]:514: [Errno 98] Address in use",
+            "Failed to start Syslog UDP server on 0.0.0.0:514: [Errno 13] Permission denied",
+            "Failed to start Syslog TCP server on 0.0.0.0:514: [Errno 98] Address in use",
+            "PruneWorker error, backing off for 120s: database disk image is malformed",
+        ],
+        "miss": [
+            "Failed to dispatch alert notification for LogShed's Own Failures: connection refused",
+            "Failed to dispatch daily digest notification: timed out",
+            "Failed to dispatch notification: 500 Internal Server Error",
+            "Failed to check GHCR for updates (token): ConnectError: no route to host",
+            "Error inserting batch of 500 logs: database is locked. Retrying in 0.5s...",
+            "Docker connection error at unix:///var/run/docker.sock (local): refused. Reconnecting in 5s...",
+            "Syslog TCP connection limit reached (200). Rejecting new connection.",
+            # Counted in the lost-logs line instead: these are written while the queue is full
+            "Syslog parse queue full: 1,234 more UDP packets dropped in the last 10 s (20000 messages, 1 bytes queued now).",
+            "Ingest queue stayed full for 2s; syslog messages are lost until it has room again.",
+            "FTSIndexWorker error during indexing pass: database is locked",
+            "WAL checkpoint warning: database is locked",
+            "Could not delete older scheduled backups (tried again after the next one): permission denied",
+        ],
+    },
     "oom_killer": {
         "match": ["Out of memory: Killed process 1234 (node) total-vm:1024kB"],
         "miss": [],
@@ -777,7 +805,8 @@ def _compiled_alert_rule(preset: dict):
 
     return CompiledAlertRule(
         id=1, name=preset["name"], rule_type=preset["rule_type"], channel_id=None,
-        filter_app=preset.get("filter_app"), filter_severity=preset.get("filter_severity"),
+        filter_app=preset.get("filter_app"), filter_host=preset.get("filter_host"),
+        filter_severity=preset.get("filter_severity"),
         match_pattern=preset.get("match_pattern"), threshold_count=preset["threshold_count"],
         window_seconds=preset["window_seconds"], cooldown_seconds=preset["cooldown_seconds"],
         ai_enrichment=False, is_enabled=True,
@@ -837,10 +866,36 @@ class TestShippedPresetsWithUserRegexEngine:
         rule = _compiled_alert_rule(preset)
         samples = ALERT_PRESET_SAMPLES[preset_id]
         app = preset.get("filter_app") or "app"
+        # A preset with a host filter is checked on lines from that host
+        host = preset.get("filter_host") or "host"
         for line in samples["match"]:
-            assert rule.matches({"message": line, "raw": line, "app_name": app, "severity": 6}) is True, line
+            entry = {"message": line, "raw": line, "app_name": app, "severity": 6, "source_alias": host, "source_ip": host}
+            assert rule.matches(entry) is True, line
         for line in samples["miss"] + ["routine heartbeat ok"]:
-            assert rule.matches({"message": line, "raw": line, "app_name": app, "severity": 6}) is False, line
+            entry = {"message": line, "raw": line, "app_name": app, "severity": 6, "source_alias": host, "source_ip": host}
+            assert rule.matches(entry) is False, line
+
+    def test_logshed_failures_preset_watches_only_logshed_itself(self):
+        rule = _compiled_alert_rule(get_alert_preset_by_id("logshed_failures"))
+        line = "Scheduled database backup failed: [Errno 30] Read-only file system"
+        own = {"message": line, "raw": line, "app_name": "backup", "severity": 4}
+        # LogShed's own lines come from 127.0.0.1, under its default name or any alias the user gave it
+        assert rule.matches({**own, "source_alias": "logshed", "source_ip": "127.0.0.1"}) is True
+        assert rule.matches({**own, "source_alias": "My LogShed", "source_ip": "127.0.0.1"}) is True
+        assert rule.matches({**own, "source_alias": "nas", "source_ip": "10.0.0.5"}) is False
+
+    @pytest.mark.asyncio
+    async def test_preset_with_a_host_installs_a_rule_with_that_host(self, client: AsyncClient, auth_headers: dict):
+        resp = await client.post("/api/alerts/presets/logshed_failures/install", headers=auth_headers)
+        assert resp.status_code == 201, resp.text
+        rule = resp.json()
+        assert rule["filter_host"] == "127.0.0.1"
+        assert rule["threshold_count"] == 1
+        assert rule["cooldown_seconds"] == 3600
+        assert rule["ai_enrichment"] is False
+        listed = await client.get("/api/alerts/presets", headers=auth_headers)
+        preset = next(p for p in listed.json() if p["id"] == "logshed_failures")
+        assert preset["filter_host"] == "127.0.0.1"
 
     def test_critical_severity_preset_matches_by_severity_only(self):
         rule = _compiled_alert_rule(get_alert_preset_by_id("critical_severity"))
