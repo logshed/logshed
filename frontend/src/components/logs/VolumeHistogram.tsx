@@ -181,9 +181,10 @@ const CountingNote: React.FC = () => (
   </span>
 );
 
-/** A search, severity, host or app filter narrows the count; the time fields do not (the axis shows them). */
+/** A search, severity, host or app filter, or a time period (a quick range, From and To, a zoom), narrows the count. */
 const hasNarrowingFilter = (f: LogFilterParams) =>
-  !!f.query?.trim() || (f.severity_max !== undefined && f.severity_max !== null) || hostFilterList(f).length > 0 || appFilterList(f).length > 0;
+  !!f.query?.trim() || (f.severity_max !== undefined && f.severity_max !== null) || hostFilterList(f).length > 0 || appFilterList(f).length > 0 ||
+  !!f.from || !!f.to;
 
 /** Only the parts of the filters the counts depend on, as a key that changes when they do. */
 const filterKey = (f: LogFilterParams) =>

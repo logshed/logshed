@@ -132,7 +132,7 @@ describe('VolumeHistogram', () => {
     render(<VolumeHistogram filters={{ from: '1h' }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
     expect(screen.getByText('No logs in this range')).toBeInTheDocument();
-    expect(screen.getByText('Logs')).toBeInTheDocument();
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
   });
 
   it('zooms to the bar whose column is clicked, however short the bar', async () => {
@@ -270,11 +270,25 @@ describe('VolumeHistogram', () => {
     expect(chartBox().getAttribute('aria-label')).toContain('most between 28 Mar 11:00:00 - 11:00:15 (3)');
   });
 
-  it('says Logs whatever the time fields, since the axis shows the range', async () => {
-    const { rerender } = render(<VolumeHistogram filters={{ to: HOUR.range_to }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+  it.each<[string, LogFilterParams]>([
+    ['a From with no To (a quick range)', { from: HOUR.range_from }],
+    ['a To with no From', { to: HOUR.range_to }],
+    ['a custom From and To', { from: HOUR.range_from, to: HOUR.range_to }],
+    ['a search with a range', { query: 'disk', from: HOUR.range_from, to: HOUR.range_to }],
+  ])('says Matching logs with %s', async (_name, narrowing) => {
+    render(<VolumeHistogram filters={narrowing} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
+  });
+
+  it('says Logs with no time period, and again after a zoom into a bar is cleared', async () => {
+    const { rerender } = render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
     expect(screen.getByText('Logs')).toBeInTheDocument();
     rerender(<VolumeHistogram filters={{ from: HOUR.range_from, to: HOUR.range_to }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getByText('Matching logs')).toBeInTheDocument();
+    rerender(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
     expect(screen.getByText('Logs')).toBeInTheDocument();
   });
