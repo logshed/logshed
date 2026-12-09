@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -158,11 +159,18 @@ def _gcm_encrypt(key: AESGCM, data: bytes) -> str:
     return GCM_PREFIX + base64.urlsafe_b64encode(body).rstrip(b"=").decode("ascii")
 
 
+_URLSAFE_B64 = re.compile(r"[A-Za-z0-9_-]*")
+
+
 def _gcm_decrypt(key: AESGCM, token: str) -> Optional[bytes]:
     """The plain bytes of a token in the GCM format, or None when it is not one this key wrote."""
     if not token.startswith(GCM_PREFIX):
         return None
     text = token[len(GCM_PREFIX):]
+    # b64decode with altchars still reads "+" and "/", so a token is checked against the urlsafe
+    # alphabet first: each token has one spelling
+    if _URLSAFE_B64.fullmatch(text) is None:
+        return None
     try:
         # validate=True: a character outside the alphabet is an error, not skipped
         body = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)

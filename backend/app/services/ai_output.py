@@ -28,13 +28,15 @@ _MARKDOWN_IMAGE = r"!\[(?P<image_alt>[^\]\n]*)\]\((?P<image_url>[^)\s]*)(?:\s+\"
 _MARKDOWN_LINK = r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_url>[^)\s]+)(?:\s+\"[^\"\n]*\")?\)"
 # A scheme link (https://, ftp://, any scheme), a mailto: address, a www. host, or a bare
 # host.tld followed by a path or a query. A bare name with no path (logshed.dev), or one that ends a
-# question (config.yaml?), stays.
+# question (config.yaml?), stays. Schemes, host labels and label counts are bounded (32, 63 and 20
+# characters or labels) so a long dotted run with no link in it is scanned in linear time: unbounded,
+# a 20 kB run of `a.a.a...` took about 8 s, holding the event loop.
 _PLAIN_URL = (
     r"(?P<url>"
-    r"\b[A-Za-z][A-Za-z0-9+.-]*://" + _URL_BODY
-    + r"|\bmailto:" + _URL_BODY
+    r"\b[A-Za-z][A-Za-z0-9+.-]{0,31}://" + _URL_BODY
+    + r"|\b(?i:mailto):" + _URL_BODY
     + r"|\bwww\." + _URL_BODY
-    + r"|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:/|\?(?=[^\s<>\"'`]))" + r"[^\s<>\"'`]*"
+    + r"|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,20}[A-Za-z]{2,63}(?::\d+)?(?:/|\?(?=[^\s<>\"'`]))" + r"[^\s<>\"'`]*"
     + r")"
 )
 _LINK_PATTERN = re.compile(f"{_MARKDOWN_IMAGE}|{_MARKDOWN_LINK}|{_PLAIN_URL}")
@@ -58,9 +60,17 @@ def _trim(url: str) -> tuple[str, str]:
 
 
 def _defang(url: str) -> str:
-    """A link as plain text no chat service turns back into a link: no scheme, every dot bracketed."""
-    text = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", url)
-    text = re.sub(r"^mailto:", "", text, flags=re.IGNORECASE)
+    """
+    A link as plain text no chat service turns back into a link: no scheme anywhere in it (a Markdown
+    target such as `<http://3405803781/x>` does not start with one, and a dotless host is not
+    broken by bracketing), no mailto:, and every dot bracketed.
+    """
+    text = url
+    while True:
+        stripped = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://|mailto:", "", text, flags=re.IGNORECASE)
+        if stripped == text:
+            break
+        text = stripped
     return text.replace(".", "[.]")
 
 

@@ -5,6 +5,7 @@ analysis to an outside address. Also the prompt's fence, and link previews in no
 """
 
 import logging
+import time
 from unittest.mock import AsyncMock, patch
 
 import apprise
@@ -72,6 +73,11 @@ class TestCheckAiLinks:
         ("mailto:admin@example.org", "mailto:admin@example.org"),
         ("ftp://files.attacker.example/a", "files[.]attacker[.]example/a"),
         ("<https://attacker.example/a>", "<attacker[.]example/a>"),
+        ("MAILTO:someone@attacker.example", "someone@attacker[.]example"),
+        # A Markdown target that does not start with its scheme, to a host with no dots to bracket
+        ("[t](<http://3405803781/x?d=S>)", "t (<3405803781/x?d=S>)"),
+        ("[t](<http://[2001:db8::1]/a?d=S>)", "t (<[2001:db8::1]/a?d=S>)"),
+        ('[t]("http://attacker.example/x)', 't ("attacker[.]example/x)'),
     ])
     def test_other_link_forms(self, text, expected):
         assert check(text) == expected
@@ -98,6 +104,13 @@ class TestCheckAiLinks:
 
     def test_empty_text(self):
         assert check_ai_links("", PROMPT) == ("", 0)
+
+    @pytest.mark.parametrize("run", ["ab." * 7000, "a." * 10000, "a-" * 10000, "a." * 5000 + "/"])
+    def test_a_long_run_with_no_spaces_is_checked_in_linear_time(self, run):
+        """Unbounded, these took 3 to 9 s each, holding the event loop."""
+        started = time.perf_counter()
+        check_ai_links(run, PROMPT)
+        assert time.perf_counter() - started < 1
 
 
 LOGS_WITH_PLANT = (
@@ -214,6 +227,17 @@ class TestLinkPreviews:
     def test_discord_without_ai_text_is_unchanged(self):
         ap = _apprise("discord://123456/abcdefABCDEF")
         _configure_apprise_servers(ap)
+        assert not ap[0].flags
+
+    def test_discord_webhook_address_suppresses_embeds_for_ai_text(self):
+        ap = _apprise("https://discord.com/api/webhooks/123456/abcdefABCDEF")
+        _configure_apprise_servers(ap, ai_text=True)
+        assert ap[0].flags & 4
+
+    def test_discord_thread_address_keeps_its_embeds(self):
+        """Apprise reads a thread address as format=markdown, which sends embeds the flag would hide."""
+        ap = _apprise("https://discordapp.com/api/webhooks/123456/abcdefABCDEF?thread=42")
+        _configure_apprise_servers(ap, ai_text=True)
         assert not ap[0].flags
 
     def test_discord_with_markdown_embeds_keeps_them(self):

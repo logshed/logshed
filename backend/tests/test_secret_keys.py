@@ -200,6 +200,18 @@ class TestTokenFormat:
                 decrypt_value(stored[:middle] + bad + stored[middle:])
             assert verify_session_token(cookie[:middle] + bad + cookie[middle:]) is None
 
+    def test_the_standard_alphabet_spelling_is_refused(self, key_env):
+        """"+" and "/" decode to the same bytes as "-" and "_", so they would give a second spelling."""
+        get_or_create_master_key(key_env)
+        for _ in range(20):
+            cookie = create_session_token()
+            body = cookie[len(GCM_PREFIX):]
+            if "-" in body or "_" in body:
+                break
+        respelled = GCM_PREFIX + body.replace("-", "+").replace("_", "/")
+        assert verify_session_token(cookie) is not None
+        assert verify_session_token(respelled) is None
+
     def test_another_master_key_reads_nothing(self, key_env, monkeypatch):
         get_or_create_master_key(key_env)
         stored = encrypt_value("sk-test-value")
