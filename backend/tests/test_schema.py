@@ -1797,7 +1797,7 @@ class TestV5MaintenanceDropErrorsMigration:
         monkeypatch.undo()
         run_migrations(p, backup=False)
         with open_db(p) as conn:
-            assert get_user_version(conn) == 5
+            assert get_user_version(conn) == LATEST
 
 
 def test_v5_adds_the_quiet_source_rule_columns_and_state_table(tmp_path: Path, monkeypatch):
@@ -1864,3 +1864,24 @@ def test_v5_rewrites_host_alias_addresses_into_the_form_peers_arrive_in(tmp_path
             "not-an-address": "legacy",
             None: "no-address",
         }
+
+
+def test_v6_adds_the_alert_history_bucket_columns(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v5.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 5])
+    m.run_migrations(p)
+    with open_db(p) as conn:
+        conn.execute(
+            "INSERT INTO alert_history (rule_name, triggered_at, trigger_host) VALUES ('Old', '2026-01-01', 'nas')"
+        )
+        conn.commit()
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        assert get_user_version(conn) == 6
+        # A firing recorded before 2.0.0 keeps its host and has no bucket, so a retry matches by name as before
+        assert conn.execute(
+            "SELECT trigger_host, trigger_bucket, trigger_source_ip FROM alert_history"
+        ).fetchall() == [("nas", None, None)]

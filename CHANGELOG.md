@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrade Notes
 
+Read these before updating from 1.5.x. The first start backs up your settings, rules and history without the stored logs (`logshed-backup-upgrade-1.5-to-2.0.0-settings-<time>.tar.gz` in `/data/backups/`) and upgrades the database. See "Going back to an older version" in [Configuration](docs/CONFIGURATION.md).
+
 - **The legacy MCP SSE transport is gone** (deprecated in 1.5.0). A client still set up for `/api/v1/mcp/sse` with the SSE transport gets `410 Gone` and cannot connect, and LogShed logs one warning naming the fix: point the client at Streamable HTTP, `/api/v1/mcp` (`mcp-proxy --transport=streamablehttp` for Claude Desktop). Clients already on Streamable HTTP, including those that use the `/api/v1/mcp/sse` address, are not affected.
 
 ### Removed
@@ -17,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
 
 ### Fixed
+- **Retrying a per-host or per-app alert's AI analysis reads the logs that fired it.** A retry of a firing from logs with no host (or no app) used to read every host's (or app's) matching logs, and one from a host renamed since found none. Firings recorded before 2.0.0 are retried as before.
 - **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave it with no reason at all.
 
 ## [1.5.0] - 2026-12-09

@@ -3297,12 +3297,13 @@ class TestGroupedThresholdRules:
 
         conn = get_connection(db_file)
         rows = conn.execute(
-            "SELECT rule_name, trigger_host, trigger_app FROM alert_history ORDER BY id ASC"
+            "SELECT rule_name, trigger_host, trigger_app, trigger_bucket, trigger_source_ip FROM alert_history ORDER BY id ASC"
         ).fetchall()
         conn.close()
+        # The bucket and, for a host bucket, the newest log's address are kept for a later retry
         assert rows == [
-            ("By App", None, "nginx"),
-            ("By Both", "web-2", "nginx"),
+            ("By App", None, "nginx", "app:nginx", None),
+            ("By Both", "web-2", "nginx", "host_app:web-2\x00nginx", self._entry("web-2")["source_ip"]),
         ]
 
     def test_bucket_cap_evicts_least_recently_seen_host(self, tmp_path: Path):
@@ -3423,6 +3424,28 @@ class TestGroupedThresholdRules:
             self._entry("router"),
         ])
         assert [(e.trigger_host, e.trigger_app) for e in fired] == [("nas", None), ("router", None)]
+
+    @pytest.mark.asyncio
+    async def test_unknown_host_firing_stores_its_bucket(self, tmp_path: Path, monkeypatch):
+        from app.services.notifier import NotifierService
+
+        db_file = tmp_path / "grouped_unknown_history.db"
+        run_migrations(db_file)
+        self._insert_grouped_rule(db_file, group_by="host", threshold=2, cooldown=60)
+
+        async def mock_send(self, title, body, channel_id=None):
+            return True
+
+        monkeypatch.setattr(NotifierService, "send_notification", mock_send)
+        bare = {**self._entry("x"), "source_alias": "", "source_ip": ""}
+        evaluator = AlertEvaluator(db_file)
+        await evaluator.evaluate_batch([bare, dict(bare)])
+        await evaluator.stop()
+
+        conn = get_connection(db_file)
+        row = conn.execute("SELECT trigger_host, trigger_bucket, trigger_source_ip FROM alert_history").fetchone()
+        conn.close()
+        assert tuple(row) == (None, "host:unknown", None)
 
     def test_missing_host_groups_without_storing_literal_unknown(self, tmp_path: Path):
         db_file = tmp_path / "grouped_empty_host.db"

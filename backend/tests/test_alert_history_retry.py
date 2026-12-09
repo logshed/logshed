@@ -120,14 +120,16 @@ def _insert_history(
     trigger_host: str | None = None,
     trigger_app: str | None = None,
     event: str | None = None,
+    trigger_bucket: str | None = None,
+    trigger_source_ip: str | None = None,
 ) -> int:
     with open_db(db_file) as conn:
         cur = conn.execute(
             """
             INSERT INTO alert_history
             (rule_id, rule_name, trigger_count, sample_log, incident_summary, ai_enrichment,
-             ai_model, ai_audit_id, triggered_at, trigger_host, trigger_app, event)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ai_model, ai_audit_id, triggered_at, trigger_host, trigger_app, event, trigger_bucket, trigger_source_ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rule_id,
@@ -142,6 +144,8 @@ def _insert_history(
                 trigger_host,
                 trigger_app,
                 event,
+                trigger_bucket,
+                trigger_source_ip,
             ),
         )
         conn.commit()
@@ -154,12 +158,20 @@ def _insert_logs(db_file: Path, rows: list[dict]) -> None:
         conn.commit()
 
 
-def _make_log(ts: datetime, message: str, *, app_name: str = "postgres", source_alias: str = "nas", severity: int = 3) -> dict:
+def _make_log(
+    ts: datetime,
+    message: str,
+    *,
+    app_name: str = "postgres",
+    source_alias: str = "nas",
+    severity: int = 3,
+    source_ip: str = "10.0.0.5",
+) -> dict:
     iso = ts.isoformat()
     return {
         "timestamp": iso,
         "received_at": iso,
-        "source_ip": "10.0.0.5",
+        "source_ip": source_ip,
         "source_alias": source_alias,
         "app_name": app_name,
         "facility": 1,
@@ -282,6 +294,143 @@ class TestRetryFailedAiAnalysis:
         assert "connection refused target" in captured["prompt_override"]
         assert "other-host" not in captured["prompt_override"]
         assert "other-app" not in captured["prompt_override"]
+
+    async def _retry_prompt(self, client: AsyncClient, auth_headers: dict, history_id: int) -> tuple[int, str]:
+        captured: dict = {}
+
+        async def fake_execute(**kwargs):
+            captured.update(kwargs)
+            return _mock_ai_result(prompt_sent=kwargs.get("prompt_override", ""))
+
+        with patch("app.services.ai_engine.execute_ai_analysis", new=AsyncMock(side_effect=fake_execute)):
+            res = await client.post(f"/api/alerts/history/{history_id}/retry-ai", headers=auth_headers)
+        assert res.status_code == 200, res.text
+        return res.json()["logs_found"], captured["prompt_override"]
+
+    @pytest.mark.asyncio
+    async def test_retry_of_unknown_host_bucket_reads_only_logs_with_no_host(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env, filter_app=None, group_by="host")
+        history_id = _insert_history(
+            retry_env, rule_id=rule_id, triggered_at=triggered.isoformat(), trigger_bucket="host:unknown"
+        )
+        _insert_logs(
+            retry_env,
+            [
+                _make_log(triggered - timedelta(seconds=15), "connection refused hostless", source_alias="", source_ip=""),
+                _make_log(triggered - timedelta(seconds=10), "connection refused named-host", source_alias="nas"),
+            ],
+        )
+        found, prompt = await self._retry_prompt(client, auth_headers, history_id)
+        assert found == 1
+        assert "hostless" in prompt
+        assert "named-host" not in prompt
+
+    @pytest.mark.asyncio
+    async def test_retry_of_unknown_app_bucket_reads_only_logs_with_no_app(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env, filter_app=None, group_by="host_app")
+        history_id = _insert_history(
+            retry_env,
+            rule_id=rule_id,
+            triggered_at=triggered.isoformat(),
+            trigger_host="nas",
+            trigger_bucket="host_app:nas\x00unknown",
+            trigger_source_ip="10.0.0.5",
+        )
+        _insert_logs(
+            retry_env,
+            [
+                _make_log(triggered - timedelta(seconds=15), "connection refused appless", app_name=""),
+                _make_log(triggered - timedelta(seconds=10), "connection refused with-app", app_name="postgres"),
+            ],
+        )
+        found, prompt = await self._retry_prompt(client, auth_headers, history_id)
+        assert found == 1
+        assert "appless" in prompt
+        assert "with-app" not in prompt
+
+    @pytest.mark.asyncio
+    async def test_retry_after_host_rename_finds_the_bucket_by_its_address(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env, filter_app=None, group_by="host_app")
+        history_id = _insert_history(
+            retry_env,
+            rule_id=rule_id,
+            triggered_at=triggered.isoformat(),
+            trigger_host="db-old",
+            trigger_app="postgres",
+            trigger_bucket="host_app:db-old\x00postgres",
+            trigger_source_ip="10.0.0.5",
+        )
+        # The stored logs carry the host's new name, as after a rename in Settings > Sources
+        _insert_logs(
+            retry_env,
+            [
+                _make_log(triggered - timedelta(seconds=15), "connection refused renamed", source_alias="db-new"),
+                _make_log(triggered - timedelta(seconds=12), "connection refused other-app", source_alias="db-new", app_name="redis"),
+                _make_log(
+                    triggered - timedelta(seconds=10), "connection refused other-host", source_alias="web", source_ip="10.0.0.9"
+                ),
+            ],
+        )
+        found, prompt = await self._retry_prompt(client, auth_headers, history_id)
+        assert found == 1
+        assert "renamed" in prompt
+        assert "other-app" not in prompt
+        assert "other-host" not in prompt
+
+    @pytest.mark.asyncio
+    async def test_retry_keeps_out_other_hosts_that_share_the_address(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        # Devices behind one relay arrive from one address, each named by the host name it reports
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env, filter_app=None, group_by="host")
+        history_id = _insert_history(
+            retry_env,
+            rule_id=rule_id,
+            triggered_at=triggered.isoformat(),
+            trigger_host="web1",
+            trigger_bucket="host:web1",
+            trigger_source_ip="10.0.0.5",
+        )
+        _insert_logs(
+            retry_env,
+            [
+                _make_log(triggered - timedelta(seconds=15), "connection refused from-web1", source_alias="web1"),
+                _make_log(triggered - timedelta(seconds=10), "connection refused from-web2", source_alias="web2"),
+            ],
+        )
+        found, prompt = await self._retry_prompt(client, auth_headers, history_id)
+        assert found == 1
+        assert "from-web1" in prompt
+        assert "from-web2" not in prompt
+
+    @pytest.mark.asyncio
+    async def test_retry_with_an_unreadable_bucket_matches_by_name(
+        self, client: AsyncClient, auth_headers: dict, retry_env: Path
+    ):
+        triggered = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+        rule_id = _insert_rule(retry_env, filter_app=None, group_by="host_app")
+        history_id = _insert_history(
+            retry_env,
+            rule_id=rule_id,
+            triggered_at=triggered.isoformat(),
+            trigger_host="nas",
+            trigger_app="postgres",
+            trigger_bucket="host_app:nas",
+        )
+        _insert_logs(retry_env, [_make_log(triggered - timedelta(seconds=15), "connection refused named")])
+        found, prompt = await self._retry_prompt(client, auth_headers, history_id)
+        assert found == 1
+        assert "named" in prompt
 
     @pytest.mark.asyncio
     async def test_retry_works_even_when_rule_was_disabled_later(self, client: AsyncClient, auth_headers: dict, retry_env: Path):

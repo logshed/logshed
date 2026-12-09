@@ -936,19 +936,33 @@ def migrate_v5(conn: sqlite3.Connection) -> None:
     _normalize_host_alias_ips(conn)
 
 
+def migrate_v6(conn: sqlite3.Connection) -> None:
+    """
+    Execute Migration 6 (LogShed 2.0.0):
+    - alert_history.trigger_bucket (the bucket key of a grouped threshold firing, such as 'host:unknown')
+      and alert_history.trigger_source_ip (the address of the newest log in a host bucket), so a retried
+      AI analysis reads the bucket that fired: only logs with no host for the unknown bucket, and a
+      host renamed since by its address. Rows from before v6 keep both NULL.
+    """
+    logger.info("Running migration v6...")
+    _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
+    _add_column(conn, "alert_history", "trigger_source_ip", "TEXT")
+
+
 MIGRATIONS = [
     (1, migrate_v1),
     (2, migrate_v2),
     (3, migrate_v3),
     (4, migrate_v4),
     (5, migrate_v5),
+    (6, migrate_v6),
 ]
 
 # The newest LogShed release line that runs each schema. Users see these instead of schema numbers
 # (backup names, the upgrade status page, recovery mode, restore), and that line's image runs a
 # database at that schema, so it is the one to go back to. Schema 1 ran on 1.0 and 1.1. A step in
 # a patch release (a v5 in 1.4.x) splits its line: name exact versions then (4: "1.4.0", 5: "1.4.1").
-SCHEMA_RELEASES: dict[int, str] = {1: "1.1", 2: "1.2", 3: "1.3", 4: "1.4", 5: "1.5"}
+SCHEMA_RELEASES: dict[int, str] = {1: "1.1", 2: "1.2", 3: "1.3", 4: "1.4", 5: "1.5", 6: "2.0"}
 
 
 def schema_release(schema: Optional[int]) -> Optional[str]:
@@ -992,11 +1006,12 @@ class MigrationNeeds:
 _V4_EXTRA_SPACE = 16 * 1024**2
 
 # Steps not listed need nothing beyond the default (a full backup, no extra space).
-# v4 changes no log row (new logs go to day files), and v5 only settings, Docker host 1 and alert tables, so their backups leave
-# the logs out.
+# v4 changes no log row (new logs go to day files), and v5 and v6 only settings, Docker host 1 and alert tables, so their
+# backups leave the logs out.
 MIGRATION_NEEDS: dict[int, MigrationNeeds] = {
     4: MigrationNeeds(extra_space=lambda db_size: _V4_EXTRA_SPACE, backup_without_logs=True),
     5: MigrationNeeds(backup_without_logs=True),
+    6: MigrationNeeds(backup_without_logs=True),
 }
 
 

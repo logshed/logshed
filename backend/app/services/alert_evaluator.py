@@ -70,6 +70,16 @@ def _bucket_key(group_by: str, entry: dict[str, Any]) -> tuple[str, Optional[str
     return f"host_app:{host_key}\x00{app_key}", raw_host or None, raw_app or None
 
 
+def _bucket_source_ip(bucket_key: Optional[str], triggering_logs: list[dict[str, Any]]) -> Optional[str]:
+    """
+    The address of the newest log in a host bucket (grouped by host, or by host and app), stored so a
+    retry still finds the bucket's logs after the host is renamed. None for other firings.
+    """
+    if not bucket_key or not bucket_key.startswith(("host:", "host_app:")) or not triggering_logs:
+        return None
+    return str(triggering_logs[-1].get("source_ip") or "").strip() or None
+
+
 class _FiredEvent(NamedTuple):
     """A rule that fired in a batch, with what its dispatch needs."""
 
@@ -979,7 +989,9 @@ class AlertEvaluator:
             ai = AiEnrichment(incident_summary=plain_incident_summary(rule, facts))
 
         # The notification links to this record, or to the history list when it was not saved
-        history_id = await self._record_alert_history(rule, facts, ai, now_iso)
+        history_id = await self._record_alert_history(
+            rule, facts, ai, now_iso, bucket_key=bucket_key, source_ip=_bucket_source_ip(bucket_key, triggering_logs)
+        )
 
         if not rule.notify or history_only:
             return
@@ -1127,7 +1139,14 @@ class AlertEvaluator:
             return None
 
     async def _record_alert_history(
-        self, rule: CompiledAlertRule, facts: AlertFacts, ai: AiEnrichment, now_iso: str
+        self,
+        rule: CompiledAlertRule,
+        facts: AlertFacts,
+        ai: AiEnrichment,
+        now_iso: str,
+        *,
+        bucket_key: Optional[str] = None,
+        source_ip: Optional[str] = None,
     ) -> Optional[int]:
         """Insert the alert_history row; its id, or None when the insert failed."""
 
@@ -1135,8 +1154,8 @@ class AlertEvaluator:
             cur = conn.execute(
                 """
                 INSERT INTO alert_history
-                (rule_id, rule_name, channel_id, trigger_count, sample_log, sample_log_id, incident_summary, ai_enrichment, ai_model, ai_audit_id, triggered_at, trigger_host, trigger_app)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (rule_id, rule_name, channel_id, trigger_count, sample_log, sample_log_id, incident_summary, ai_enrichment, ai_model, ai_audit_id, triggered_at, trigger_host, trigger_app, trigger_bucket, trigger_source_ip)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     rule.id,
@@ -1152,6 +1171,8 @@ class AlertEvaluator:
                     now_iso,
                     facts.trigger_host,
                     facts.trigger_app,
+                    bucket_key,
+                    source_ip,
                 ),
             )
             return cur.lastrowid

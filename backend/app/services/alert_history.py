@@ -7,7 +7,7 @@ import datetime
 import logging
 import sqlite3
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from fastapi import HTTPException, status
 
@@ -216,21 +216,55 @@ def _load_rule_for_retry(conn: sqlite3.Connection, rule_id: int) -> Optional[Any
     )
 
 
-def _matches_trigger_scope(
-    entry: dict[str, Any],
+# What _trigger_scope says of a log: outside the firing's bucket, in it, or only from its address
+OUT_OF_SCOPE, IN_SCOPE, SAME_ADDRESS = 0, 1, 2
+
+
+def _trigger_scope(
     trigger_host: Optional[str],
     trigger_app: Optional[str],
-) -> bool:
-    """For grouped threshold firings, keep only logs belonging to the bucket that triggered."""
-    if trigger_host:
-        entry_host = str(entry.get("source_alias") or entry.get("source_ip") or "").strip().lower()
-        if entry_host != trigger_host.strip().lower():
-            return False
-    if trigger_app:
-        entry_app = str(entry.get("app_name") or "").strip().lower()
-        if entry_app != trigger_app.strip().lower():
-            return False
-    return True
+    trigger_bucket: Optional[str] = None,
+    trigger_source_ip: Optional[str] = None,
+) -> Callable[[dict[str, Any]], int]:
+    """
+    A test for the logs of the bucket a grouped threshold firing came from.
+    With the stored bucket key (from v6), a log is IN_SCOPE when it falls in the same bucket, which
+    keeps the unknown bucket to logs with no host (or no app). In a host bucket, a log from the stored
+    address under another name is SAME_ADDRESS: the caller uses those only when nothing is in the
+    bucket (the host was renamed since), because hosts that report their own names can share one
+    address. Rows from before v6 (or with a bucket key this release cannot read) match on the
+    stored host and app names, where empty means any.
+    """
+    from app.services.alert_evaluator import VALID_GROUP_BY, _bucket_key
+
+    bucket = trigger_bucket or ""
+    group_by = bucket.split(":", 1)[0]
+    if group_by in VALID_GROUP_BY and (group_by != "host_app" or "\x00" in bucket):
+        address = (trigger_source_ip or "").strip() if group_by != "app" else ""
+        app_key = "app:" + bucket.split("\x00", 1)[1] if group_by == "host_app" else None
+
+        def in_bucket(entry: dict[str, Any]) -> int:
+            if _bucket_key(group_by, entry)[0] == bucket:
+                return IN_SCOPE
+            if not address or str(entry.get("source_ip") or "").strip() != address:
+                return OUT_OF_SCOPE
+            if app_key is not None and _bucket_key("app", entry)[0] != app_key:
+                return OUT_OF_SCOPE
+            return SAME_ADDRESS
+
+        return in_bucket
+
+    host = trigger_host.strip().lower() if trigger_host else None
+    app = trigger_app.strip().lower() if trigger_app else None
+
+    def named(entry: dict[str, Any]) -> int:
+        if host and str(entry.get("source_alias") or entry.get("source_ip") or "").strip().lower() != host:
+            return OUT_OF_SCOPE
+        if app and str(entry.get("app_name") or "").strip().lower() != app:
+            return OUT_OF_SCOPE
+        return IN_SCOPE
+
+    return named
 
 
 def rebuild_alert_logs(
@@ -240,6 +274,8 @@ def rebuild_alert_logs(
     *,
     trigger_host: Optional[str] = None,
     trigger_app: Optional[str] = None,
+    trigger_bucket: Optional[str] = None,
+    trigger_source_ip: Optional[str] = None,
     row_cap: int = RETRY_ROW_CAP,
     time_cap: float = RETRY_TIME_CAP_SECONDS,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -264,31 +300,36 @@ def rebuild_alert_logs(
         (triggered_dt + datetime.timedelta(seconds=RETRY_WINDOW_SLACK_SECONDS)).isoformat()
     )
     log_filter = LogFilter(severity_max=rule.filter_severity, from_ts=from_ts, to_ts=to_ts)
+    in_scope = _trigger_scope(trigger_host, trigger_app, trigger_bucket, trigger_source_ip)
 
-    newest_matches: list[dict[str, Any]] = []
-    found_count = 0
+    # Newest first while walking: [IN_SCOPE matches, SAME_ADDRESS matches], each with its count
+    kept: dict[int, list[dict[str, Any]]] = {IN_SCOPE: [], SAME_ADDRESS: []}
+    counts = {IN_SCOPE: 0, SAME_ADDRESS: 0}
     checked = 0
     deadline = time.monotonic() + time_cap
+
+    def result() -> tuple[list[dict[str, Any]], int]:
+        scope = IN_SCOPE if counts[IN_SCOPE] or not counts[SAME_ADDRESS] else SAME_ADDRESS
+        return list(reversed(kept[scope])), counts[scope]
 
     for page in log_store.walk_newest(conn, log_filter, RETRY_PAGE_SIZE):
         for row in page:
             if checked >= row_cap or time.monotonic() >= deadline:
-                newest_matches.reverse()
-                return newest_matches, found_count
+                return result()
             entry = dict(row)
             if is_alert_exempt(entry):
                 continue
             checked += 1
             if not rule.matches(entry):
                 continue
-            if not _matches_trigger_scope(entry, trigger_host, trigger_app):
+            scope = in_scope(entry)
+            if scope == OUT_OF_SCOPE:
                 continue
-            found_count += 1
-            if len(newest_matches) < FULL_ENTRIES_KEPT:
-                newest_matches.append(entry)
+            counts[scope] += 1
+            if len(kept[scope]) < FULL_ENTRIES_KEPT:
+                kept[scope].append(entry)
 
-    newest_matches.reverse()
-    return newest_matches, found_count
+    return result()
 
 
 async def retry_alert_history_ai(
@@ -371,12 +412,17 @@ async def retry_alert_history_ai(
                 return None, [], 0
             if rule.rule_type == "silence":
                 return rule, [], 0
+            bucket_row = conn.execute(
+                "SELECT trigger_bucket, trigger_source_ip FROM alert_history WHERE id = ?", (history_id,)
+            ).fetchone()
             matched, count = rebuild_alert_logs(
                 conn,
                 rule,
                 item.triggered_at,
                 trigger_host=item.trigger_host,
                 trigger_app=item.trigger_app,
+                trigger_bucket=bucket_row[0] if bucket_row else None,
+                trigger_source_ip=bucket_row[1] if bucket_row else None,
             )
             return rule, matched, count
 
