@@ -162,7 +162,7 @@ def live_stream_filter(
 ) -> Optional[Callable[[dict], bool]]:
     """
     The live stream's filter for these query values, or None when they filter nothing. It selects
-    what a history search with the same values selects (log_query.build_where), on the stream's
+    what a history search with the same values selects (log_query.build_day_where), on the stream's
     events rather than stored rows, and runs in the broadcaster's worker thread.
     """
     parsed_sources = set(alias_index.expand(source))

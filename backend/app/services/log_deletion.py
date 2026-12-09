@@ -117,14 +117,6 @@ def execute_delete_logs(
         finally:
             note_logs_deleted()
 
-        # Compact FTS5 index if a significant volume of rows was deleted, in short merge steps
-        if total_deleted >= 5000:
-            from app.services.fts_indexer import merge_fts_index
-            try:
-                merge_fts_index(conn)
-            except sqlite3.Error as e:
-                logger.warning(f"FTS index compaction warning after deletion: {e}")
-
         # Passive WAL checkpoint to commit changes
         try:
             cursor.execute("PRAGMA wal_checkpoint(PASSIVE);")

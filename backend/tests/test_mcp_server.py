@@ -38,7 +38,7 @@ from app.services.fts_indexer import index_pending_logs
 import app.services.system_metrics as metrics_mod
 import app.api.mcp as mcp_api_mod
 import app.cli as cli_mod
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, set_log_message
 from tests.wait_helpers import stays_true
 
 
@@ -108,22 +108,19 @@ def seed_sample_data(db_path: Path) -> dict:
 
     with open_db(db_path) as conn:
         # Seed logs
-        conn.execute(
-            """
+        insert_logs_sql(conn, """
             INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES (1, ?, ?, '192.168.1.50', 'k3s-master', 'traefik', 1, 3, 'Router connection failed to upstream', 'raw1')
             """,
             (past_iso, past_iso),
         )
-        conn.execute(
-            """
+        insert_logs_sql(conn, """
             INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES (2, ?, ?, '192.168.1.50', 'k3s-master', 'traefik', 1, 6, 'HTTP GET /api/v1/health 200 OK', 'raw2')
             """,
             (now_iso, now_iso),
         )
-        conn.execute(
-            """
+        insert_logs_sql(conn, """
             INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES (3, ?, ?, '192.168.1.20', 'truenas', 'zfs', 1, 3, 'Pool degraded due to read checksum errors', 'raw3')
             """,
@@ -427,8 +424,7 @@ class TestMCPListServicesTruncation:
     async def test_more_than_500_apps_is_truncated(self, tmp_path: Path):
         now_iso = datetime.now(timezone.utc).isoformat()
         with open_db(tmp_path / "logs.db") as conn:
-            conn.executemany(
-                """
+            insert_logs_sql_many(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '10.0.0.1', 'node-1', ?, 1, 6, 'hello', 'hello')
                 """,
@@ -1154,8 +1150,7 @@ def _make_db_with_app(db_path: Path, app_name: str, enable_mcp_setting: bool) ->
     run_migrations(db_path)
     now_iso = datetime.now(timezone.utc).isoformat()
     with open_db(db_path) as conn:
-        conn.execute(
-            """
+        insert_logs_sql(conn, """
             INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES (?, ?, '10.0.0.9', 'other-host', ?, 1, 6, 'hello from the other database', 'raw')
             """,
@@ -1542,8 +1537,8 @@ class TestMCPRedaction:
         db_path = tmp_path / "logs.db"
         seed_sample_data(db_path)
         secret = "token leaked password=hunter2secret here"
+        set_log_message(db_path, 2, secret)
         with open_db(db_path) as conn:
-            conn.execute("UPDATE logs SET message = ?, raw = ? WHERE id = 2", (secret, secret))
             conn.execute("UPDATE alert_history SET sample_log = ?, incident_summary = ?", (secret, secret))
             conn.commit()
 

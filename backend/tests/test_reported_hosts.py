@@ -258,17 +258,14 @@ async def test_a_docker_host_rename_and_delete_free_its_name(client, headers, en
         log_store.withdraw_reported_name(conn, "tower")
     assert {r["message"]: r["source_alias"] for r in stored_logs(env)} == {"job done": PRINTER_IP, "other": "tower-old"}
 
-    # Renamed: tower-old is taken; tower stays reserved for the host's old container logs while
-    # logs from before 1.4.0 remain (a former Docker alias), as the collector treats it
+    # Renamed: tower-old is taken and tower is free
     resp = await client.put("/api/docker/hosts/2", json={"source_alias": "tower-old"}, headers=headers)
     assert resp.status_code == 200, resp.text
-    assert {r["message"]: r["source_alias"] for r in stored_logs(env)} == {"job done": PRINTER_IP, "other": PRINTER_IP}
+    assert {r["message"]: r["source_alias"] for r in stored_logs(env)} == {"job done": "tower", "other": PRINTER_IP}
 
-    # Deleted, then the legacy table goes: tower is free, tower-old was the host's and is reserved no more
+    # Deleted: tower-old was the host's and is reserved no more
     resp = await client.delete("/api/docker/hosts/2", headers=headers)
     assert resp.status_code == 200
-    with open_db(env) as conn:
-        assert log_store.drop_empty_legacy(conn)
     assert {r["message"]: r["source_alias"] for r in stored_logs(env)} == {"job done": "tower", "other": "tower-old"}
 
 

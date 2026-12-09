@@ -1,5 +1,6 @@
 """The restore command: an archive in place of the database, checked first, with the old one kept aside."""
 
+from tests.db_helpers import insert_logs_sql
 import collections
 import io
 import json
@@ -282,8 +283,7 @@ def test_restore_into_an_empty_folder(db, tmp_path, capsys):
 
 def test_a_backup_without_logs_says_so(db, capsys):
     with closing(get_connection(db)) as conn:
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
             "VALUES ('2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00', '10.0.0.1', 'nas', 'app', 1, 6, 'm', 'r')"
         )
         conn.commit()

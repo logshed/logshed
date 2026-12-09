@@ -14,7 +14,6 @@ export const LOG_FILES_SHOWN = 7;
 const STATES: Record<string, { label: string; tone: BadgeTone; title: string }> = {
   open: { label: 'open', tone: 'accent', title: 'Receiving logs, or its day is over and it is still being indexed' },
   sealed: { label: 'sealed', tone: 'neutral', title: 'Its day is over: the search index is compacted and its counts are stored' },
-  legacy: { label: 'before 1.4.0', tone: 'warning', title: 'Logs stored before the upgrade, inside logs.db; retention removes them as they age' },
 };
 
 function stateBadge(state: string): React.ReactNode {
@@ -33,7 +32,7 @@ interface LogFilesCardProps {
 
 /**
  * The Storage page's list of day files: one per UTC day, deleted whole by retention. It starts closed,
- * as a summary (the day files' size, when the oldest expires, the logs left from before 1.4.0), so a
+ * as a summary (the day files' size and when the oldest expires), so a
  * long retention does not make the page long; the list opens under it.
  */
 export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays }) => {
@@ -44,8 +43,7 @@ export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays
   const isMobile = useMediaQuery('(max-width: 767px)');
   if (files.length === 0) return null;
 
-  const days = files.filter((f) => f.state !== 'legacy');
-  const legacy = files.find((f) => f.state === 'legacy');
+  const days = files;
   const shown = showAll ? days : days.slice(0, LOG_FILES_SHOWN);
   const expires = (f: LogFileItem) => (f.expires_at ? formatLocalTimestamp(f.expires_at, false, serverTimezone) : '');
   const oldest = days[days.length - 1];
@@ -84,18 +82,6 @@ export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays
             )}
           </p>
         )}
-        {legacy && (
-          <p>
-            Logs from before 1.4.0: <span className="font-mono text-fg-soft">{legacy.logs.toLocaleString()}</span> in
-            logs.db
-            {legacy.expires_at && (
-              <>
-                , all gone by <span className="font-mono text-fg-soft">{expires(legacy)}</span>
-              </>
-            )}
-            .
-          </p>
-        )}
       </div>
       {/* The text size and colour come from here: a component's className is for layout only */}
       <div className="text-xs text-fg-soft">
@@ -124,25 +110,6 @@ export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays
               </div>
             </div>
           ))}
-          {legacy && (
-            <div className="p-3 space-y-1.5" role="listitem" data-testid="legacy-row">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-fg-strong">Before 1.4.0</span>
-                {stateBadge('legacy')}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-muted">
-                <span>
-                  Logs: <span className="font-mono text-fg-soft">{legacy.logs.toLocaleString()}</span>
-                </span>
-                <span>in logs.db</span>
-                {legacy.expires_at && (
-                  <span>
-                    All gone by: <span className="font-mono text-fg-soft">{expires(legacy)}</span>
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <div className="overflow-x-auto border border-line rounded-lg">
@@ -166,17 +133,6 @@ export const LogFilesCard: React.FC<LogFilesCardProps> = ({ files, retentionDays
                   <td className="py-2 px-4 font-mono text-fg-muted whitespace-nowrap">{expires(f)}</td>
                 </tr>
               ))}
-              {legacy && (
-                <tr data-testid="legacy-row">
-                  <td className="py-2 px-4 text-fg-strong whitespace-nowrap">Before 1.4.0</td>
-                  <td className="py-2 px-4 font-mono text-right whitespace-nowrap">{legacy.logs.toLocaleString()}</td>
-                  <td className="py-2 px-4 text-fg-muted text-right whitespace-nowrap">in logs.db</td>
-                  <td className="py-2 px-4">{stateBadge('legacy')}</td>
-                  <td className="py-2 px-4 font-mono text-fg-muted whitespace-nowrap">
-                    {legacy.expires_at ? `all gone by ${expires(legacy)}` : ''}
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>

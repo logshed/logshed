@@ -6,15 +6,13 @@ worked out in the background and served from memory.
 
 import datetime
 from pathlib import Path
-from unittest import mock
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-import app.core.migrations as migrations_mod
 from app.core import day_files
-from app.core.migrations import MIGRATIONS, run_migrations
+from app.core.migrations import run_migrations
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
 from app.services import day_store, log_store, top_sources
@@ -89,31 +87,6 @@ class TestCounts:
         with open_db(db) as conn:
             day_store.seal_finished_days(conn, now_us=_us(D2, 0, 5))
         assert _counts(db, _us(D1, 0)).hosts == {"10.0.0.7": 2, "10.0.0.8": 1}
-
-    def test_logs_kept_in_the_legacy_table_are_counted(self, tmp_path):
-        day_store.forget_id_blocks()
-        day_store.forget_connections()
-        path = tmp_path / "logs.db"
-        with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-            run_migrations(path)
-        with open_db(path) as conn:
-            conn.executemany(
-                "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-                "VALUES (?, ?, '10.0.0.1', ?, ?, 1, 6, 'm', 'm')",
-                [
-                    ("2026-03-27T09:00:00+00:00", "2026-03-27T09:00:00+00:00", "nas", "kernel"),
-                    ("2026-03-27T11:00:00+00:00", "2026-03-27T11:00:00+00:00", "nas", "kernel"),
-                    ("2026-03-27T12:00:00+00:00", "2026-03-27T12:00:00+00:00", "", ""),
-                ],
-            )
-        run_migrations(path, backup=False)
-        _write(path, [_row(D1, 13, host="pve")])
-        try:
-            found = _counts(path, _us(D1, 10))
-        finally:
-            day_store.forget_connections()
-        assert found.hosts == {"nas": 1, "10.0.0.1": 1, "pve": 1}
-        assert found.apps == {"kernel": 2, "unknown": 1}
 
 
 class TestWindow:

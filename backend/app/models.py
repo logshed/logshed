@@ -624,16 +624,15 @@ class StorageMetricItem(BaseModel):
 
 
 class LogFileItem(BaseModel):
-    """One place logs are stored: a day file, or the table of logs kept from before 1.4.0."""
-    day: str = Field(description="The UTC day ('YYYY-MM-DD') whose logs the file holds, or 'legacy'")
+    """One place logs are stored: a day file."""
+    day: str = Field(description="The UTC day ('YYYY-MM-DD') whose logs the file holds")
     file_name: str
-    state: str = Field(description="'open' (today's, or still being indexed), 'sealed' or 'legacy'")
+    state: str = Field(description="'open' (today's, or still being indexed) or 'sealed'")
     logs: int
-    size_bytes: Optional[int] = Field(None, description="File size with its WAL; none for 'legacy', which is inside logs.db")
+    size_bytes: Optional[int] = Field(None, description="File size with its WAL")
     expires_at: Optional[str] = Field(
         None,
-        description="UTC time from which retention deletes the file (its whole day older than the retention); "
-        "for 'legacy', when its newest log goes",
+        description="UTC time from which retention deletes the file (its whole day older than the retention)",
     )
 
 

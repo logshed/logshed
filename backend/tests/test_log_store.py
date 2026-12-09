@@ -164,7 +164,6 @@ def test_search_pages_by_offset_and_by_position_agree(db):
 
 @pytest.mark.parametrize("page_size", [1, 2, 3, 50])
 def test_walk_newest_reads_every_part_newest_first_in_pages(db, page_size):
-    _legacy_rows(db, _row(_ts(5, day=1), message="legacy"))
     # Two rows share a time: the walk orders them by id and neither is lost at a page edge
     store_logs(db, _row(_ts(1, day=2)), _row(_ts(2, day=2)), _row(_ts(2, day=2)), _row(_ts(3, day=3)))
     with open_db(db, sqlite3.Row) as conn:
@@ -172,8 +171,8 @@ def test_walk_newest_reads_every_part_newest_first_in_pages(db, page_size):
         expected = log_store.search(conn, LogFilter(), fetch=10, count_limit=10)[1]
     assert all(0 < len(page) <= page_size for page in pages)
     walked = [r["id"] for page in pages for r in page]
-    assert walked == [r["id"] for r in expected] and len(walked) == 5
-    assert pages[-1][-1]["message"] == "legacy" and "raw" in pages[0][0].keys()
+    assert walked == [r["id"] for r in expected] and len(walked) == 4
+    assert "raw" in pages[0][0].keys()
 
 
 def test_walk_newest_keeps_to_the_filter_and_stops_when_the_caller_does(db):
@@ -273,21 +272,6 @@ def test_context_is_the_same_host_in_time_order(db):
     assert [r["id"] for r in after] == [ids[3]]
 
 
-def test_relabel_host_changes_all_but_the_kept_names(db):
-    ids = store_logs(
-        db,
-        _row(_ts(1), ip="10.0.0.5", alias=""),
-        _row(_ts(2), ip="10.0.0.5", alias="old"),
-        _row(_ts(3), ip="10.0.0.5", alias="dockerhost"),
-        _row(_ts(4), ip="10.0.0.6", alias=""),
-    )
-    with open_db(db, sqlite3.Row) as conn:
-        changed = log_store.relabel_host(conn, "10.0.0.5", "nas", keep_aliases=("dockerhost",), batch_size=1)
-    names = {r["id"]: r["source_alias"] for r in stored_logs(db)}
-    assert changed == 2
-    assert [names[i] for i in ids] == ["nas", "nas", "dockerhost", ""]
-
-
 def test_relabel_host_only_one_name(db):
     ids = store_logs(db, _row(_ts(1), ip="docker", alias="a"), _row(_ts(2), ip="docker", alias="b"))
     with open_db(db, sqlite3.Row) as conn:
@@ -342,17 +326,6 @@ def test_delete_everything_keeps_rows_written_after_it_starts(db):
 def _legacy_rows(db, *rows: dict) -> None:
     """Rows in the legacy logs table, as 1.3.x stored them."""
     insert_legacy_rows(db, *rows)
-
-
-def test_prune_deletes_only_indexed_legacy_rows_older_than_the_cutoff(db):
-    _legacy_rows(db, _row(_ts(1, day=1)), _row(_ts(1, day=2)))
-    index_pending_logs(db)
-    _legacy_rows(db, _row(_ts(2, day=1)))  # old but not indexed yet
-    cutoff = "2026-11-02T00:00:00+00:00"
-    with open_db(db, sqlite3.Row) as conn:
-        assert log_store.count_prunable(conn, cutoff) == 1
-        assert log_store.prune(conn, cutoff, lambda: None, batch_size=1) == 1
-        assert log_store.count_rows(conn) == 2
 
 
 def test_prune_deletes_whole_day_files_once_their_day_is_past_the_cutoff(db):

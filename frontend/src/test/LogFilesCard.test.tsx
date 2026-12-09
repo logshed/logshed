@@ -18,15 +18,6 @@ function dayFile(day: string, state = 'sealed', logs = 1000): LogFileItem {
   };
 }
 
-const LEGACY: LogFileItem = {
-  day: 'legacy',
-  file_name: 'logs.db',
-  state: 'legacy',
-  logs: 1204551,
-  size_bytes: null,
-  expires_at: '2026-11-26T09:15:00+00:00',
-};
-
 const openList = () => fireEvent.click(screen.getByRole('button', { name: 'Show the day files' }));
 
 function days(count: number): LogFileItem[] {
@@ -79,7 +70,7 @@ describe('LogFilesCard', () => {
   });
 
   it('starts closed, with a summary of the days, their size and when the oldest goes', async () => {
-    render(<LogFilesCard files={[...days(30), LEGACY]} retentionDays={30} />);
+    render(<LogFilesCard files={days(30)} retentionDays={30} />);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
     expect(screen.getByText('30 days')).toBeInTheDocument();
@@ -87,33 +78,13 @@ describe('LogFilesCard', () => {
     // 30 files of 2 MB; the oldest is the last in the list, 29 days before 13 Nov
     expect(summary).toHaveTextContent('60 MB in day files.');
     await waitFor(() => expect(summary).toHaveTextContent('The oldest day, 2026-10-15, expires at 2026-10-30 00:00.'));
-    await waitFor(() => expect(summary).toHaveTextContent('Logs from before 1.4.0: 1,204,551 in logs.db, all gone by 2026-11-26 09:15.'));
     const toggle = screen.getByRole('button', { name: 'Show the day files' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Hide the day files' })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(screen.getByRole('table', { name: 'Log files' })).getAllByRole('row')).toHaveLength(LOG_FILES_SHOWN + 2);
+    expect(within(screen.getByRole('table', { name: 'Log files' })).getAllByRole('row')).toHaveLength(LOG_FILES_SHOWN + 1);
     fireEvent.click(screen.getByRole('button', { name: 'Hide the day files' }));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  });
-
-  it('summarises only the logs from before 1.4.0 when there are no day files yet', async () => {
-    render(<LogFilesCard files={[LEGACY]} />);
-    const summary = screen.getByTestId('log-files-summary');
-    expect(summary).not.toHaveTextContent('in day files');
-    expect(screen.queryByText(/\d+ days?$/)).not.toBeInTheDocument();
-    await waitFor(() => expect(summary).toHaveTextContent('Logs from before 1.4.0: 1,204,551 in logs.db, all gone by 2026-11-26 09:15.'));
-  });
-
-  it('ends with the logs from before 1.4.0 while any are left, always shown', async () => {
-    render(<LogFilesCard files={[...days(10), LEGACY]} />);
-    openList();
-    const row = screen.getByTestId('legacy-row');
-    expect(row).toHaveTextContent('Before 1.4.0');
-    expect(row).toHaveTextContent('1,204,551');
-    expect(row).toHaveTextContent('in logs.db');
-    await waitFor(() => expect(row).toHaveTextContent('all gone by 2026-11-26 09:15'));
-    expect(screen.getByRole('button', { name: 'Show all 10' })).toBeInTheDocument();
   });
 
   it('stacks each day on a phone, as the other tables do, with nothing cut off at the side', async () => {
@@ -127,28 +98,22 @@ describe('LogFilesCard', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }));
-    render(<LogFilesCard files={[...days(10), LEGACY]} />);
+    render(<LogFilesCard files={days(10)} />);
     openList();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Log files' });
     const items = within(list).getAllByRole('listitem');
-    expect(items).toHaveLength(LOG_FILES_SHOWN + 1);
+    expect(items).toHaveLength(LOG_FILES_SHOWN);
     expect(items[0]).toHaveTextContent('2026-11-13');
     expect(within(items[0]).getByText('open')).toBeInTheDocument();
     expect(items[0]).toHaveTextContent('Logs: 1,000');
     expect(items[0]).toHaveTextContent('Size: 2 MB');
     await waitFor(() => expect(items[0]).toHaveTextContent('Expires: 2026-11-28 00:00'));
-    const legacy = screen.getByTestId('legacy-row');
-    expect(legacy).toHaveTextContent('Before 1.4.0');
-    expect(within(legacy).getByText('before 1.4.0')).toBeInTheDocument();
-    expect(legacy).toHaveTextContent('Logs: 1,204,551');
-    expect(legacy).toHaveTextContent('in logs.db');
-    await waitFor(() => expect(legacy).toHaveTextContent('All gone by: 2026-11-26 09:15'));
     fireEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
-    expect(within(list).getAllByRole('listitem')).toHaveLength(11);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
   });
 
-  it('is not drawn without day files or legacy logs', () => {
+  it('is not drawn without day files', () => {
     const { container } = render(<LogFilesCard files={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -158,13 +123,12 @@ describe('dbSplitLabel', () => {
   const base: StorageMetricsResponse = makeStorageMetricsResponse({ db_size_bytes: 0, disk_free_bytes: 0, disk_total_bytes: 0, history: [] });
 
   it('splits the database size into logs.db and the day files', () => {
-    const metrics = { ...base, main_db_size_bytes: 18 * 1024 ** 2, day_files_size_bytes: 4 * 1024 ** 3, log_files: [...days(14), LEGACY] };
+    const metrics = { ...base, main_db_size_bytes: 18 * 1024 ** 2, day_files_size_bytes: 4 * 1024 ** 3, log_files: days(14) };
     expect(dbSplitLabel(metrics)).toBe('logs.db 18 MB + 14 day files 4 GB');
     expect(dbSplitLabel({ ...metrics, log_files: days(1) })).toBe('logs.db 18 MB + 1 day file 4 GB');
   });
 
   it('names the files as before when there are no day files yet', () => {
     expect(dbSplitLabel(base)).toBe('logs.db + WAL + SHM');
-    expect(dbSplitLabel({ ...base, main_db_size_bytes: 1, log_files: [LEGACY] })).toBe('logs.db + WAL + SHM');
   });
 });

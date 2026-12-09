@@ -1,28 +1,25 @@
 """
-Reading logs from day files gives the same results as reading them from the legacy table.
+Reading logs from a sealed day file (its ranges and counts from the catalogue) gives the same
+results as reading them from an open one (read from the file itself).
 
-The same logs are stored three ways: all in the legacy logs table (a 1.3.x database), all in
-day files (a new 1.4.0 database), and split, older logs in the legacy table and newer ones in
-day files (an upgraded database). Every read of the log store must give the same answer on the
-three, so day files change no API or MCP response.
+The same logs are stored twice: in open day files, and in the same files with every day sealed.
+Every read of the log store must give the same answer on both, so sealing changes no API or MCP
+response.
 """
 
 import datetime
 import random
 import sqlite3
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
-import app.core.migrations as migrations_mod
 from app.core import day_files
 from app.core.day_files import iso_to_us
-from app.core.migrations import MIGRATIONS, run_migrations
+from app.core.migrations import run_migrations
 from app.services import day_store, log_store
-from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
-from tests.db_helpers import open_db, insert_legacy_rows
+from tests.db_helpers import open_db
 
 _UTC = datetime.timezone.utc
 START = datetime.datetime(2026, 3, 27, 20, 0, tzinfo=_UTC)
@@ -71,19 +68,10 @@ def _rows(count: int = 900, seed: int = 7) -> list[dict]:
 
 
 ROWS = _rows()
-# The split database's switch-over: the first 300 logs are legacy rows (25 hours of them)
-SPLIT_AT = 300
-
-
 def _configure(path: Path) -> None:
     with open_db(path) as conn:
         conn.execute("UPDATE docker_endpoints SET source_alias = 'dock1' WHERE id = 1")
         conn.execute("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.2', 'router', datetime('now'))")
-
-
-def _insert_legacy(path: Path, rows: list[dict]) -> None:
-    insert_legacy_rows(path, *rows)
-    index_pending_logs(path)
 
 
 def _write_days(path: Path, rows: list[dict]) -> None:
@@ -98,18 +86,10 @@ def _write_days(path: Path, rows: list[dict]) -> None:
 
 @pytest.fixture(scope="module")
 def layouts(tmp_path_factory) -> dict[str, Path]:
-    """The same logs as a legacy table, as day files, and split between the two."""
+    """The same logs as open day files, and with every day sealed."""
     day_store.forget_id_blocks()
     base = tmp_path_factory.mktemp("day-store")
     paths = {}
-    legacy = base / "legacy" / "logs.db"
-    legacy.parent.mkdir()
-    with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-        run_migrations(legacy)
-    _configure(legacy)
-    _insert_legacy(legacy, ROWS)
-    paths["legacy"] = legacy
-
     days = base / "days" / "logs.db"
     days.parent.mkdir()
     run_migrations(days)
@@ -117,18 +97,8 @@ def layouts(tmp_path_factory) -> dict[str, Path]:
     _write_days(days, ROWS)
     paths["days"] = days
 
-    split = base / "split" / "logs.db"
-    split.parent.mkdir()
-    with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-        run_migrations(split)
-    _configure(split)
-    _insert_legacy(split, ROWS[:SPLIT_AT])
-    run_migrations(split, backup=False)
-    _write_days(split, ROWS[SPLIT_AT:])
-    paths["split"] = split
-
-    # The same two with every day sealed: ranges and whole-file counts come from the catalogue
-    for name, source in (("sealed", days), ("split_sealed", split)):
+    # The same with every day sealed: ranges and whole-file counts come from the catalogue
+    for name, source in (("sealed", days),):
         copy = base / name / "logs.db"
         copy.parent.mkdir()
         for f in source.parent.iterdir():
@@ -163,36 +133,19 @@ def _plain(value):
     return value
 
 
-_DAY_FILE_ONLY = {"source_kind", "reported_host", "host_self_reported", "host_kinds"}
-
-
-def _without_kind(value):
-    """value without each row's source kind and reported host: legacy rows have neither, day-file rows do."""
-    if isinstance(value, dict):
-        return {k: _without_kind(v) for k, v in value.items() if k not in _DAY_FILE_ONLY}
-    if isinstance(value, (list, tuple)):
-        return type(value)(_without_kind(v) for v in value)
-    return value
-
-
 def _assert_same(results: dict) -> None:
-    reference = _without_kind(results["legacy"])
-    for name in ("days", "split", "sealed", "split_sealed"):
-        assert _without_kind(results[name]) == reference, name
+    assert results["sealed"] == results["days"]
 
 
 def test_the_layouts_hold_what_they_should(layouts):
     with open_db(layouts["days"], sqlite3.Row) as conn:
         files = {day for day, _ in day_store.catalogue_days(conn)}
         assert files == {"legacy", "2026-03-27", "2026-03-28", "2026-03-29", "2026-03-30"}
-        assert [p.legacy for p in day_store.parts(conn)] == [False] * 4
-    with open_db(layouts["split"], sqlite3.Row) as conn:
-        assert sum(p.legacy for p in day_store.parts(conn)) == 1
-        assert len(day_store.parts(conn)) > 2
-    # Ids are the same in every layout
+        assert len(day_store.parts(conn)) == 4
+    # Ids are the same in both layouts
     results = _each(layouts, lambda c: [r["id"] for r in log_store.get_many(c, list(range(1, 1000)))])
     _assert_same(results)
-    assert len(results["legacy"]) == len(ROWS)
+    assert len(results["days"]) == len(ROWS)
 
 
 def test_rows_come_back_exactly_as_they_were_stored(layouts):

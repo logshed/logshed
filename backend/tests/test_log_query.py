@@ -2,6 +2,7 @@
 Unit tests for the shared log query helpers in app.services.log_query.
 """
 
+import contextlib
 import datetime
 import sqlite3
 from unittest.mock import MagicMock
@@ -10,6 +11,7 @@ import pytest
 
 from fastapi import HTTPException
 
+from app.core.day_files import iso_to_us, us_to_iso
 from app.core.migrations import run_migrations
 from app.services import log_query
 from app.services.fts_indexer import index_pending_logs, set_fts_worker
@@ -21,7 +23,7 @@ from app.services.log_query import (
     run_search_query,
     to_utc_bound,
 )
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql_many
 
 
 class TestToUtcBound:
@@ -121,13 +123,23 @@ def _seed_numbered_logs(db_path, rows: list[tuple[str, str]]) -> None:
     """Insert (timestamp, message) rows in order, so ids follow the list, and index them."""
     run_migrations(db_path)
     with open_db(db_path) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility,"
+        insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility,"
             " severity, message, raw) VALUES (?, ?, '10.0.0.1', 'srv1', 'web', 1, 6, ?, ?)",
             [(ts, ts, msg, msg) for ts, msg in rows],
         )
         conn.commit()
     index_pending_logs(db_path)
+
+
+@contextlib.contextmanager
+def _day_conn(db_path):
+    """The day file the seeded logs went to (they all fall on 2026-11-01)."""
+    from app.core.day_files import day_path
+    from app.services import day_store
+
+    day_conn = day_store.connection(day_path(db_path, "2026-11-01"))
+    assert day_conn is not None
+    yield day_conn
 
 
 def _newest_page(conn, query: str, limit: int, cap: int, attempts: list[int], from_ts=None):
@@ -136,17 +148,17 @@ def _newest_page(conn, query: str, limit: int, cap: int, attempts: list[int], fr
     params: dict = {}
     add_fts_filter(where, params, query)
     if from_ts:
-        where.append("logs.timestamp >= :from_ts")
-        params["from_ts"] = from_ts
+        where.append("logs.ts >= :from_ts")
+        params["from_ts"] = iso_to_us(from_ts)
     where_sql = "WHERE " + " AND ".join(where)
 
     def _run(p):
         attempts.append(p["fts_min_rowid"])
         total = conn.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM logs {where_sql} LIMIT {cap})", p).fetchone()[0]
         rows = conn.execute(
-            f"SELECT id, timestamp FROM logs {where_sql} ORDER BY timestamp DESC, id DESC LIMIT {limit}", p
+            f"SELECT id, ts FROM logs {where_sql} ORDER BY ts DESC, id DESC LIMIT {limit}", p
         ).fetchall()
-        return total, [tuple(r) for r in rows]
+        return total, [(r[0], us_to_iso(r[1])) for r in rows]
 
     def _oldest(result):
         total, rows = result
@@ -165,7 +177,7 @@ class TestRunNewestFirst:
         db = tmp_path / "logs.db"
         _seed_numbered_logs(db, [(_ts(i), f"timeout {i}") for i in range(1, 501)])
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             windowed = _newest_page(conn, "timeout", limit=10, cap=21, attempts=attempts)
             monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", ())
@@ -179,7 +191,7 @@ class TestRunNewestFirst:
         rows = [(_ts(i), "stale handle" if i % 100 == 0 else f"noise {i}") for i in range(1, 501)]
         _seed_numbered_logs(db, rows)
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             total, page = _newest_page(conn, "stale", limit=10, cap=21, attempts=attempts)
         # One match in the 50-row window: 1,050 rows would be needed, so the 200-row one is skipped
@@ -192,7 +204,7 @@ class TestRunNewestFirst:
         rows = [(_ts(i), "stale handle" if i % 100 == 0 else f"noise {i}") for i in range(1, 501)]
         _seed_numbered_logs(db, rows)
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             recent = _newest_page(conn, "stale", limit=10, cap=21, attempts=attempts, from_ts=_ts(460))
             # The range starts before the window, so only every row is complete
@@ -208,7 +220,7 @@ class TestRunNewestFirst:
         rows = [(_ts(i), "stale handle" if i % 5 == 0 else f"noise {i}") for i in range(1, 2001)]
         _seed_numbered_logs(db, rows)
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 100, 400))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             windowed = _newest_page(conn, "stale", limit=10, cap=21, attempts=attempts)
             monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", ())
@@ -224,7 +236,7 @@ class TestRunNewestFirst:
         rows = [(_ts(10_000), "timeout early")] + [(_ts(i), f"timeout {i}") for i in range(2, 501)]
         _seed_numbered_logs(db, rows)
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             total, page = _newest_page(conn, "timeout", limit=10, cap=21, attempts=attempts)
         assert attempts == [451, 301, 0]
@@ -237,7 +249,7 @@ class TestRunNewestFirst:
         rows = [(_ts(470), "stale early")] + [(_ts(i), "stale handle" if i == 480 else f"noise {i}") for i in range(2, 501)]
         _seed_numbered_logs(db, rows)
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             total, page = _newest_page(conn, "stale", limit=10, cap=21, attempts=attempts, from_ts=_ts(460))
         assert attempts == [451, 0]
@@ -248,7 +260,7 @@ class TestRunNewestFirst:
         db = tmp_path / "logs.db"
         _seed_numbered_logs(db, [(_ts(i), f"stale {i}") for i in range(1, 501)])
         monkeypatch.setattr(log_query, "NEWEST_FIRST_WINDOWS", (50, 200))
-        with open_db(db) as conn:
+        with _day_conn(db) as conn:
             attempts: list[int] = []
             result = _newest_page(conn, "stale", limit=10, cap=21, attempts=attempts, from_ts=_ts(1000))
         assert attempts == [451]
@@ -333,7 +345,7 @@ class TestLogFilter:
     def test_blank_values_are_no_criterion(self, values):
         f = log_query.LogFilter.parse(**values)
         assert f.is_empty
-        assert log_query.build_where(None, f) == ("", {})
+        assert log_query.build_day_where(f, []) == ("", {})
 
     def test_severity_zero_is_a_criterion(self):
         assert not log_query.LogFilter.parse(severity_max=0).is_empty
@@ -344,21 +356,13 @@ class TestLogFilter:
         assert str(exc.value) == log_query.INVALID_DATETIME_DETAIL
         assert isinstance(exc.value, ValueError)
 
-    def test_build_where_without_a_connection_matches_sources_as_given(self):
-        f = log_query.LogFilter(sources=("pve1",), apps=("web", "db"), log_ids=(4, 5), from_ts="a", to_ts="b")
-        where, params = log_query.build_where(None, f)
-        assert where.startswith("WHERE logs.id IN (:id_0, :id_1) AND ")
-        assert params == {
-            "id_0": 4, "id_1": 5, "src_0": "pve1", "app_0": "web", "app_1": "db", "from_ts": "a", "to_ts": "b",
-        }
-
-    def test_build_where_expands_host_aliases(self, tmp_path):
+    def test_sources_expand_through_host_aliases(self, tmp_path):
         db = tmp_path / "logs.db"
         run_migrations(db)
         with open_db(db) as conn:
             conn.execute("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.1', 'Tower', '')")
-            _, params = log_query.build_where(conn, log_query.LogFilter(sources=("tower",)))
-        assert sorted(v for k, v in params.items() if k.startswith("src_")) == ["10.0.0.1", "Tower", "tower"]
+            expanded = log_query.expand_sources(conn, log_query.LogFilter(sources=("tower",)))
+        assert sorted(expanded.sources) == ["10.0.0.1", "Tower", "tower"]
 
 
 class TestRowToLogEntry:

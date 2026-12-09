@@ -10,7 +10,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token
 from app.core.migrations import run_migrations
 from app.main import create_app
 from tests.test_logs_api import _seed_logs
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql_many
 
 
 @pytest.fixture(autouse=True)
@@ -85,8 +85,7 @@ class TestFacetsCaps:
 
     def _insert(self, db_file: Path, rows: list[tuple]) -> None:
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES ('2026-10-15T12:00:00+00:00', '2026-10-15T12:00:00+00:00', ?, ?, ?, 1, 6, 'm', 'r')""",
                 rows,
             )

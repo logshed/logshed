@@ -213,13 +213,12 @@ def main_path(conn: sqlite3.Connection) -> Optional[Path]:
 @dataclass
 class Part:
     """
-    One place logs are stored: the legacy table in logs.db, or one day file. A sealed day
+    One place logs are stored: one day file. A sealed day
     file's ranges come from the catalogue, and the file is opened only when a query uses it.
     """
 
     day: str
     _conn: Optional[sqlite3.Connection]
-    legacy: bool
     min_id: Optional[int]
     max_id: Optional[int]
     # The logs' own times, UTC microseconds; None when unknown (the part is then searched)
@@ -270,38 +269,6 @@ def has_legacy_table(conn: sqlite3.Connection) -> bool:
     ).fetchone() is not None
 
 
-def _time_or_none(value: Any) -> Optional[int]:
-    if value is None:
-        return None
-    try:
-        return iso_to_us(str(value))
-    except (ValueError, OverflowError):
-        return None
-
-
-def is_missing_table(exc: sqlite3.OperationalError) -> bool:
-    """
-    True when SQLite reports the legacy logs table missing (dropped concurrently once retention
-    emptied it). Any other missing table is a real error, so it is not matched.
-    """
-    return str(exc).lower().strip() in ("no such table: logs", "no such table: main.logs")
-
-
-def _legacy_part(conn: sqlite3.Connection) -> Optional[Part]:
-    try:
-        row = conn.execute(
-            "SELECT (SELECT MIN(id) FROM logs), (SELECT MAX(id) FROM logs), "
-            "(SELECT MIN(timestamp) FROM logs), (SELECT MAX(timestamp) FROM logs)"
-        ).fetchone()
-    except sqlite3.OperationalError as exc:
-        if is_missing_table(exc):
-            return None
-        raise
-    if row[0] is None:
-        return None
-    return Part(day_files.LEGACY_DAY, conn, True, row[0], row[1], _time_or_none(row[2]), _time_or_none(row[3]))
-
-
 def _day_part(day: str, day_conn: sqlite3.Connection) -> Optional[Part]:
     row = day_conn.execute(
         "SELECT (SELECT MIN(id) FROM logs), (SELECT MAX(id) FROM logs), "
@@ -309,7 +276,7 @@ def _day_part(day: str, day_conn: sqlite3.Connection) -> Optional[Part]:
     ).fetchone()
     if row[0] is None:
         return None
-    return Part(day, day_conn, False, row[0], row[1], row[2], row[3])
+    return Part(day, day_conn, row[0], row[1], row[2], row[3])
 
 
 def catalogue_days(conn: sqlite3.Connection) -> list[tuple[str, str]]:
@@ -323,12 +290,10 @@ def catalogue_days(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 def parts(conn: sqlite3.Connection) -> list[Part]:
     """
     Every place that holds logs, newest first (by the newest log time each holds), with the
-    id and time ranges of what each holds now. Without a catalogue (a database before schema
-    4) the logs table is the only one.
+    id and time ranges of what each holds now. A database without a catalogue holds none.
     """
     if not has_catalogue(conn):
-        legacy = _legacy_part(conn) if has_legacy_table(conn) else None
-        return [legacy] if legacy else []
+        return []
     db_path = main_path(conn)
     found: list[Part] = []
     rows = conn.execute(
@@ -336,10 +301,6 @@ def parts(conn: sqlite3.Connection) -> list[Part]:
     ).fetchall()
     for day, state, row_count, min_id, max_id, min_ts, max_ts in rows:
         if day == day_files.LEGACY_DAY:
-            if has_legacy_table(conn):
-                part = _legacy_part(conn)
-                if part:
-                    found.append(part)
             continue
         if db_path is None or state == "deleting":
             continue
@@ -347,7 +308,7 @@ def parts(conn: sqlite3.Connection) -> list[Part]:
         if state == "sealed":
             # The seal wrote the file's figures, and a write after it opens the file again
             if row_count and path.exists():
-                found.append(Part(day, None, False, min_id, max_id, min_ts, max_ts, path, True, row_count))
+                found.append(Part(day, None, min_id, max_id, min_ts, max_ts, path, True, row_count))
             continue
         day_conn = connection(path)
         if day_conn is None:

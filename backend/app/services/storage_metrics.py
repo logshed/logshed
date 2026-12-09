@@ -10,7 +10,6 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Optional
 
 from app.core.migrations import get_connection
 from app.services import log_store
@@ -25,9 +24,6 @@ logger = logging.getLogger(__name__)
 _count_lock = threading.Lock()
 _count_generation = 0
 _count_state: dict[str, tuple[int, int, int]] = {}  # db path -> (generation, count, max id)
-# The legacy table's count: it takes no new rows after the upgrade to day files, so it changes
-# only when logs are deleted
-_legacy_state: dict[str, tuple[int, Optional[int]]] = {}  # db path -> (generation, count)
 
 
 def note_logs_deleted() -> None:
@@ -59,29 +55,13 @@ def count_logs(conn: sqlite3.Connection, db_path: str | Path) -> int:
     return total
 
 
-def _legacy_count(conn: sqlite3.Connection, db_path: str | Path) -> Optional[int]:
-    """The legacy table's row count, kept until logs are deleted (None when the table is gone)."""
-    key = str(db_path)
-    with _count_lock:
-        generation = _count_generation
-        state = _legacy_state.get(key)
-    if state is not None and state[0] == generation:
-        return state[1]
-    total = log_store.legacy_count(conn)
-    with _count_lock:
-        if generation == _count_generation:
-            _legacy_state[key] = (generation, total)
-    return total
-
-
 def _file_items(conn: sqlite3.Connection, db_path: str | Path) -> list[dict]:
-    """The Storage page's list of day files (and the legacy table), as dicts."""
+    """The Storage page's list of day files, as dicts."""
     items = []
     for f in log_store.files(conn):
-        rows = _legacy_count(conn, db_path) if f.state == "legacy" else f.row_count
         items.append({
             "day": f.day, "file_name": f.file_name, "state": f.state,
-            "logs": rows or 0, "size_bytes": f.size_bytes, "newest_log_at": f.max_ts,
+            "logs": f.row_count or 0, "size_bytes": f.size_bytes, "newest_log_at": f.max_ts,
         })
     return items
 
@@ -295,4 +275,3 @@ def clear_storage_snapshot_cache() -> None:
         _snapshot_cache.clear()
     with _count_lock:
         _count_state.clear()
-        _legacy_state.clear()

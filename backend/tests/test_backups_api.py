@@ -1,5 +1,6 @@
 """The web UI's backups: list, Create backup now (a job), download and delete, and their path checks."""
 
+from tests.db_helpers import insert_logs_sql
 import asyncio
 import collections
 import os
@@ -147,8 +148,7 @@ async def test_create_backup_now_makes_an_archive_while_logs_are_written(env, cl
     def writer():
         with closing(sqlite3.connect(env, timeout=5)) as conn:
             while not stop.is_set():
-                conn.execute(
-                    "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
+                insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
                     "VALUES ('2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00', '10.0.0.1', 'nas', 'app', 1, 6, 'm', 'r')"
                 )
                 conn.commit()
@@ -169,7 +169,7 @@ async def test_create_backup_now_makes_an_archive_while_logs_are_written(env, cl
     assert written
     archive = db_backup.backups_dir(env) / job["filename"]
     with tarfile.open(archive, "r:gz") as tar:
-        assert tar.getnames() == ["logs.db", "manifest.json"]
+        assert sorted(tar.getnames()) == ["logs-2026-11-01-UTC.db", "logs.db", "manifest.json"]  # the day file holds the written logs
     listed = (await client.get("/api/system/backups")).json()["backups"]
     assert [b["filename"] for b in listed] == [job["filename"]]
     assert listed[0]["days_until_expiry"] == 30

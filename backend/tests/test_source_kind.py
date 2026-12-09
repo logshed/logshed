@@ -27,7 +27,7 @@ from app.core.sse import SSELogEvent
 from app.core.utils import AliasIndex
 from app.main import create_app
 from app.services import log_store
-from tests.db_helpers import open_db, store_logs, stored_logs, insert_legacy_rows
+from tests.db_helpers import open_db, store_logs, stored_logs
 
 IP = "192.168.1.60"
 TS = "2026-11-14T10:00:00+00:00"
@@ -69,9 +69,6 @@ def _row(message: str, alias: str, kind: int, app: str = "app", ip: str = IP) ->
     }
 
 
-def _legacy_row(db_file: Path, message: str, alias: str) -> None:
-    insert_legacy_rows(db_file, {"timestamp": TS, "source_ip": IP, "source_alias": alias, "app_name": "app", "message": message})
-
 
 async def _messages(client: AsyncClient, headers: dict, **params) -> list[str]:
     resp = await client.get("/api/logs", params=params, headers=headers)
@@ -104,11 +101,10 @@ async def test_a_syslog_row_named_like_a_docker_host_is_found_by_its_address(cli
 @pytest.mark.asyncio
 async def test_logs_say_which_collector_stored_them(client, headers, env):
     store_logs(env, _row("container line", "tower", KIND_DOCKER), _row("api line", IP, KIND_INGEST))
-    _legacy_row(env, "old line", IP)
 
     resp = await client.get("/api/logs", headers=headers)
     kinds = {log["message"]: log["source_kind"] for log in resp.json()["logs"]}
-    assert kinds == {"container line": "docker", "api line": "ingest", "old line": None}
+    assert kinds == {"container line": "docker", "api line": "ingest"}
 
 
 @pytest.mark.asyncio
@@ -145,26 +141,6 @@ def test_the_live_stream_names_the_kind_and_classes_rows_by_it():
     assert not index.is_docker("docker", IP, "syslog")
     # No kind (a log stored before 1.4.0): the Docker host name decides, as before
     assert index.is_docker("docker", IP, None)
-
-
-@pytest.mark.asyncio
-async def test_former_docker_aliases_go_with_the_legacy_table(client, headers, env):
-    from app.core.utils import load_former_docker_aliases, note_docker_alias_change
-
-    # While logs from before 1.4.0 remain, a deleted Docker host's alias stays reserved for them
-    with open_db(env) as conn:
-        note_docker_alias_change(conn, "old-nas", None)
-    resp = await client.post("/api/aliases", json={"ip": IP, "alias": "old-nas"}, headers=headers)
-    assert resp.status_code == 409
-
-    with open_db(env) as conn:
-        assert log_store.drop_empty_legacy(conn)
-        assert load_former_docker_aliases(conn) == []
-        # Day-file rows record their kind, so a later deletion reserves nothing
-        note_docker_alias_change(conn, "tower", None)
-        assert load_former_docker_aliases(conn) == []
-    resp = await client.post("/api/aliases", json={"ip": IP, "alias": "old-nas"}, headers=headers)
-    assert resp.status_code == 200
 
 
 @pytest.mark.asyncio

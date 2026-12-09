@@ -25,7 +25,7 @@ from app.main import create_app
 from app.services import log_export, log_store
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
-from tests.db_helpers import open_db, store_logs
+from tests.db_helpers import open_db, store_logs, insert_logs_sql
 
 BASE = datetime(2026, 11, 15, 10, 0, 0, tzinfo=timezone.utc)
 
@@ -198,8 +198,7 @@ class TestConsoleExport:
         with open_db(db) as conn:
             for i in range(3):
                 ts = (BASE - timedelta(days=2, seconds=-i)).isoformat()
-                conn.execute(
-                    "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
+                insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
                     "VALUES (?, ?, '10.0.0.1', 'old', 'app', 1, 6, ?, 'raw')",
                     (ts, ts, f"legacy {i}"),
                 )

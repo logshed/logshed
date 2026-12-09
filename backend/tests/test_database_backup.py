@@ -1,5 +1,6 @@
 """Database backups: the archive, the backup before a migration, the backup command and expiry."""
 
+from tests.db_helpers import insert_legacy_rows
 import collections
 import datetime
 import errno
@@ -40,13 +41,12 @@ def _migrate_to(path: Path, version: int, monkeypatch) -> None:
 
 
 def _add_logs(path: Path, count: int, start: int = 0) -> None:
-    with closing(get_connection(path)) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-            "VALUES ('2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00', '10.0.0.1', 'nas', 'app', 1, 6, ?, ?)",
-            [(f"message {i}", f"raw {i}") for i in range(start, start + count)],
-        )
-        conn.commit()
+    """Store logs in the legacy logs table of the main database, as 1.3.x did (the table the backup carries)."""
+    insert_legacy_rows(path, *(
+        {"timestamp": "2026-11-01T00:00:00+00:00", "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "app",
+         "message": f"message {i}", "raw": f"raw {i}"}
+        for i in range(start, start + count)
+    ))
 
 
 def _add_settings_rows(path: Path) -> None:

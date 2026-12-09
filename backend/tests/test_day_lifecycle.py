@@ -14,10 +14,9 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-import app.core.migrations as migrations_mod
 from app.core import day_files, lifecycle
 from app.core import pipeline as pipeline_mod
-from app.core.migrations import MIGRATIONS, run_migrations
+from app.core.migrations import run_migrations
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
 from app.models import LogDeleteRequest
@@ -306,131 +305,6 @@ def _upgraded_with_legacy(path: Path, rows: list[tuple[str, str]]) -> None:
     ))
 
 
-class TestLegacyTableEnd:
-    @pytest.fixture(autouse=True)
-    def _fresh(self):
-        day_store.forget_id_blocks()
-        day_store.forget_connections()
-        storage_metrics.clear_storage_snapshot_cache()
-        yield
-        day_store.forget_connections()
-
-    @pytest.mark.asyncio
-    async def test_the_emptied_legacy_table_is_dropped_and_logs_db_compacted(self, tmp_path):
-        path = tmp_path / "logs.db"
-        old = (datetime.datetime.now(_UTC) - datetime.timedelta(days=40)).isoformat()
-        _upgraded_with_legacy(path, [(old, f"old {i}") for i in range(2000)])
-        today = datetime.datetime.now(_UTC).replace(microsecond=0)
-        _write(path, [{**_row(today.date().isoformat(), today.hour), "message": "new one"}])
-        size_before = path.stat().st_size
-
-        result = await retention.execute_prune_async(path, retention_days=14)
-
-        assert result["legacy_dropped"] is True and result["deleted_logs"] == 2000
-        with open_db(path) as conn:
-            names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
-            assert not {"logs", "logs_fts", "fts_index_state", "logs_ai", "logs_ad", "logs_au"} & names
-            assert "legacy" not in {d for d, _ in day_store.catalogue_days(conn)}
-            assert conn.execute("PRAGMA freelist_count").fetchone()[0] == 0
-        assert path.stat().st_size < size_before / 4
-        # The day files are untouched, and reads and writes go on without the table
-        assert [r["message"] for r in stored_logs(path)] == ["new one"]
-        _write(path, [{**_row(today.date().isoformat(), today.hour), "message": "after"}])
-        index_pending_logs(path)
-        with open_db(path, sqlite3.Row) as conn:
-            assert log_store.search(conn, LogFilter(query="after"), fetch=5, count_limit=5)[0] == 1
-        # A subsequent prune does not compact logs.db again
-        with mock.patch.object(retention, "execute_vacuum") as vacuum_mock:
-            second = await retention.execute_prune_async(path, retention_days=14)
-        assert second["legacy_dropped"] is False
-        vacuum_mock.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_an_indexing_pass_that_checked_just_before_the_drop_indexes_nothing(self, tmp_path):
-        # The worker checks for the legacy table, then the midnight prune drops it before the
-        # worker's batch takes the write lock: the batch must see the table gone, not fail
-        from app.services import fts_indexer
-
-        path = tmp_path / "logs.db"
-        old = (datetime.datetime.now(_UTC) - datetime.timedelta(days=40)).isoformat()
-        _upgraded_with_legacy(path, [(old, "old")])
-        today = datetime.datetime.now(_UTC).replace(microsecond=0)
-        assert (await retention.execute_prune_async(path, retention_days=14))["legacy_dropped"] is True
-        _write(path, [{**_row(today.date().isoformat(), today.hour), "message": "arrived after the drop"}])
-
-        with open_db(path) as conn, mock.patch.object(fts_indexer, "_has_legacy_logs", return_value=True):
-            assert fts_indexer.index_pending_chunk(conn, batch_size=100) == 1  # the day file's row only
-        with open_db(path, sqlite3.Row) as conn:
-            assert log_store.search(conn, LogFilter(query="arrived"), fetch=5, count_limit=5)[0] == 1
-
-    def test_only_the_missing_legacy_table_counts_as_dropped(self):
-        from app.services import day_store
-
-        conn = sqlite3.connect(":memory:")
-        try:
-            errors = []
-            for sql in ("SELECT 1 FROM logs", "SELECT 1 FROM main.logs", "SELECT 1 FROM fts_index_state"):
-                with pytest.raises(sqlite3.OperationalError) as caught:
-                    conn.execute(sql)
-                errors.append(caught.value)
-        finally:
-            conn.close()
-        assert [day_store.is_missing_table(e) for e in errors] == [True, True, False]
-
-    @pytest.mark.asyncio
-    async def test_no_compaction_without_room_and_the_drop_still_happens(self, tmp_path):
-        path = tmp_path / "logs.db"
-        old = (datetime.datetime.now(_UTC) - datetime.timedelta(days=40)).isoformat()
-        _upgraded_with_legacy(path, [(old, "old")])
-        with mock.patch.object(retention, "check_vacuum_headroom", side_effect=retention.InsufficientDiskSpaceError("full")):
-            result = await retention.execute_prune_async(path, retention_days=14)
-        assert result["legacy_dropped"] is True
-        with open_db(path) as conn:
-            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'logs'").fetchone() is None
-
-    def test_the_legacy_table_stays_while_it_holds_logs(self, tmp_path):
-        path = tmp_path / "logs.db"
-        now = datetime.datetime.now(_UTC)
-        _upgraded_with_legacy(path, [((now - datetime.timedelta(days=40)).isoformat(), "old"), ((now - datetime.timedelta(days=2)).isoformat(), "kept")])
-        result = retention.execute_prune(path, retention_days=14)
-        assert result["legacy_dropped"] is False and result["deleted_logs"] == 1
-        assert [r["message"].split()[0] for r in stored_logs(path)] == ["kept"]
-
-    def test_a_database_before_schema_4_keeps_its_logs_table(self, tmp_path):
-        path = tmp_path / "logs.db"
-        with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-            run_migrations(path)
-            result = retention.execute_prune(path, retention_days=14)
-        assert result["legacy_dropped"] is False
-        with open_db(path) as conn:
-            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'logs'").fetchone() is not None
-
-    def test_readers_handle_legacy_table_dropped_after_presence_check(self, tmp_path):
-        """A reader that saw the legacy table just before PruneWorker dropped it must not crash."""
-        path = tmp_path / "logs.db"
-        run_migrations(path)
-        with open_db(path) as conn:
-            legacy_row = conn.execute(
-                "SELECT * FROM log_files WHERE day = ?", (day_files.LEGACY_DAY,)
-            ).fetchone()
-            assert legacy_row is not None
-            assert log_store.drop_empty_legacy(conn) is True
-            # Re-insert the catalogue row to reproduce a reader that read log_files before COMMIT
-            placeholders = ",".join("?" for _ in legacy_row)
-            conn.execute(f"INSERT INTO log_files VALUES ({placeholders})", legacy_row)
-            conn.commit()
-            with mock.patch.object(day_store, "has_legacy_table", return_value=True):
-                assert day_store._legacy_part(conn) is None
-                assert day_store.parts(conn) == []
-                assert log_store.files(conn) == []
-                assert log_store.legacy_count(conn) is None
-                assert log_store.count_prunable(conn, "2026-12-01T00:00:00+00:00") == 0
-            stale_legacy_part = day_store.Part(day_files.LEGACY_DAY, conn, True, 1, 1, None, None)
-            with mock.patch.object(day_store, "parts", return_value=[stale_legacy_part]):
-                assert log_store.count_rows(conn) == 0
-                assert log_store.count_rows(conn, after_id=0) == 0
-
-
 class TestStartUpCheck:
     def test_unfinished_deletes_are_finished_and_unlisted_files_named_not_used(self, three_days):
         folder = three_days.parent
@@ -455,7 +329,7 @@ class TestStorageFigures:
         day_store.forget_id_blocks()
         storage_metrics.clear_storage_snapshot_cache()
         path = tmp_path / "logs.db"
-        _upgraded_with_legacy(path, [("2026-03-20T10:00:00+00:00", "old a"), ("2026-03-21T10:00:00+00:00", "old b")])
+        _upgraded_with_legacy(path, [])
         _write(path, [_row(D1, 1), _row(D1, 2), _row(D2, 3)])
         index_pending_logs(path)
         _seal_all(path)
@@ -468,12 +342,10 @@ class TestStorageFigures:
         assert snap["main_db_size_bytes"] == main
         assert snap["day_files_size_bytes"] == days
         assert snap["db_size_bytes"] == main + days
-        assert snap["total_logs_count"] == 6
+        assert snap["total_logs_count"] == 4
         assert [(f["day"], f["state"], f["logs"]) for f in snap["log_files"]] == [
-            (D2, "open", 2), (D1, "sealed", 2), ("legacy", "legacy", 2),
+            (D2, "open", 2), (D1, "sealed", 2),
         ]
-        assert snap["log_files"][-1]["newest_log_at"] == "2026-03-21T10:00:00+00:00"
-        assert snap["log_files"][-1]["size_bytes"] is None
         day_store.forget_connections()
 
 
@@ -489,7 +361,7 @@ def api_env(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(path))
     monkeypatch.setenv("SECRET_KEY_PATH", str(tmp_path / ".secret_key"))
     monkeypatch.delenv("LOGSHED_SECRET_KEY", raising=False)
-    _upgraded_with_legacy(path, [("2026-03-21T10:00:00+00:00", "old")])
+    _upgraded_with_legacy(path, [])
     get_or_create_master_key(tmp_path / ".secret_key")
     yield path
     reset_crypto_cache()
@@ -516,9 +388,7 @@ async def test_the_storage_overview_lists_each_file_with_when_it_expires(api_env
     assert files[D1]["logs"] == 1 and files[D1]["file_name"] == "logs-2026-03-27-UTC.db"
     # Deleted from the first prune once its whole day is 7 days old: 00:00 UTC, 8 days after its start
     assert files[D1]["expires_at"] == "2026-04-04T00:00:00+00:00"
-    # Its newest log is 7 days old at 10:00 on 28 March; the prune after that midnight removes it
-    assert files["legacy"]["expires_at"] == "2026-03-29T00:00:00+00:00"
-    assert files["legacy"]["logs"] == 1 and files["legacy"]["size_bytes"] is None
+    assert "legacy" not in files
 
 
 def test_the_indexer_seals_finished_days_when_idle_at_most_once_a_minute(db):
@@ -543,19 +413,6 @@ def test_the_indexer_seals_finished_days_when_idle_at_most_once_a_minute(db):
 
 
 class TestReviewFixes:
-    def test_compaction_headroom_counts_the_live_data_not_the_file(self, tmp_path):
-        day_store.forget_id_blocks()
-        path = tmp_path / "logs.db"
-        old = (datetime.datetime.now(_UTC) - datetime.timedelta(days=40)).isoformat()
-        _upgraded_with_legacy(path, [(old, f"old {i}") for i in range(2000)])
-        retention.execute_prune(path, retention_days=14)  # drops the table; the file keeps its size
-        footprint = retention.get_db_footprint_bytes(path)
-        live = retention.get_db_live_bytes(path)
-        assert live < footprint / 4
-        free = 2 * live + 10 * 1024**2  # room for the live data twice, not for the file twice
-        with mock.patch.object(retention, "_free_bytes", return_value=free):
-            assert retention.check_vacuum_headroom(path, safe_margin_bytes=0)[0] == live
-
     def test_the_snapshot_keeps_its_figures_while_logs_db_cannot_be_written(self, three_days):
         storage_metrics.clear_storage_snapshot_cache()
         with mock.patch.object(day_store, "refresh_open_figures", side_effect=sqlite3.OperationalError("database is locked")):

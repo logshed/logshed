@@ -41,7 +41,7 @@ from app.services.storage_metrics import (
     record_metrics,
     sample_storage_metrics,
 )
-from tests.db_helpers import open_db, stored_logs
+from tests.db_helpers import open_db, stored_logs, count_logs, insert_logs_sql, insert_logs_sql_many
 from tests.wait_helpers import stays_true, wait_until
 
 
@@ -101,7 +101,7 @@ def _seed_logs(db_path: Path, entries: list[dict]):
         )
     """
     with open_db(db_path) as conn:
-        conn.executemany(query, entries)
+        insert_logs_sql_many(conn, query, entries)
         conn.commit()
 
 
@@ -141,8 +141,7 @@ class TestStorageMetrics:
         db_file = tmp_path / "logs.db"
         conn = get_connection(db_file)
         for i in range(5):
-            conn.execute(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias,
+            insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias,
                    app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 ("2024-01-15T10:00:00", "2024-01-15T10:00:00",
@@ -284,35 +283,6 @@ class TestRetentionAndPruneWorker:
         await worker.stop()
         await task
 
-    def test_prune_retains_freelist_for_reuse(self, tmp_path: Path):
-        db_file = tmp_path / "logs.db"
-        now = datetime.datetime.now(datetime.timezone.utc)
-        old_time = (now - datetime.timedelta(days=40)).isoformat()
-
-        # Insert 1500 logs older than retention period
-        entries = [
-            (old_time, old_time, f"192.168.1.{i % 250}", f"host-{i}", "app", 1, 6, f"large log payload with lots of text {i} " * 10, "raw")
-            for i in range(1500)
-        ]
-        with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias,
-                   app_name, facility, severity, message, raw)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                entries
-            )
-            conn.commit()
-
-        # Run execute_prune without VACUUM (retention_days=14)
-        res = execute_prune(db_file, retention_days=14)
-        assert res["deleted_logs"] == 1500
-        assert res["status"] == "ok"
-
-        with open_db(db_file) as conn:
-            # In SQLite WAL mode without offline VACUUM, freelist pages exist for reuse by new rows
-            freelist = conn.execute("PRAGMA freelist_count;").fetchone()[0]
-            assert freelist > 0
-
     def test_execute_prune_safety_clamps_zero_and_negative_days(self, tmp_path: Path):
         """execute_prune must clamp retention_days <= 0 to at least 1 day so recent logs are preserved."""
         db_file = tmp_path / "logs.db"
@@ -322,8 +292,7 @@ class TestRetentionAndPruneWorker:
         with open_db(db_file) as conn:
             now = datetime.datetime.now(datetime.timezone.utc).isoformat()
             for i in range(10):
-                conn.execute(
-                    """
+                insert_logs_sql(conn, """
                     INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                     VALUES (?, ?, '192.168.1.1', 'gw', 'app', 1, 6, 'recent log', 'recent log')
                     """,
@@ -338,9 +307,7 @@ class TestRetentionAndPruneWorker:
         res_neg = execute_prune(db_file, retention_days=-5)
         assert res_neg["deleted_logs"] == 0
 
-        with open_db(db_file) as conn:
-            remaining = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-            assert remaining == 10
+        assert count_logs(db_file) == 10
 
     def test_execute_prune_iso_datetime_boundary_comparison(self, tmp_path: Path):
         """execute_prune accurately compares ISO-8601 timestamps containing 'T' against cutoff_iso."""
@@ -354,15 +321,13 @@ class TestRetentionAndPruneWorker:
         fresh_ts = (now - datetime.timedelta(days=13)).isoformat()
 
         with open_db(db_file) as conn:
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.1', 'gw', 'app', 1, 6, 'old iso log', 'old iso log')
                 """,
                 (old_ts, old_ts),
             )
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.1', 'gw', 'app', 1, 6, 'fresh iso log', 'fresh iso log')
                 """,
@@ -373,10 +338,7 @@ class TestRetentionAndPruneWorker:
         res = execute_prune(db_file, retention_days=14)
         assert res["deleted_logs"] == 1
 
-        with open_db(db_file) as conn:
-            remaining = conn.execute("SELECT message FROM logs").fetchall()
-            assert len(remaining) == 1
-            assert remaining[0][0] == "fresh iso log"
+        assert [r["message"] for r in stored_logs(db_file)] == ["fresh iso log"]
 
 
     @pytest.mark.asyncio
@@ -610,8 +572,7 @@ class TestRetentionAndPruneWorker:
         # Seed log
         with open_db(db_file) as conn:
             now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
                 "VALUES (?, ?, '10.0.0.1', 'host', 'app', 1, 6, 'test log', 'test raw')",
                 (now, now),
             )
@@ -1184,13 +1145,11 @@ class TestHostAliases:
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         with open_db(db_file) as conn:
-            conn.execute(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, '192.168.1.99', '192.168.1.99', 'kernel', 1, 3, 'Link down on eth0', 'raw log 1')""",
                 (now, now),
             )
-            conn.execute(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, '192.168.1.99', '192.168.1.99', 'dhcp', 1, 6, 'Assigned 192.168.1.105', 'raw log 2')""",
                 (now, now),
             )
@@ -1245,8 +1204,7 @@ class TestHostAliases:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         # Seed 1200 logs (more than 2 batches of 500) for target_ip
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, 'app', 1, 6, ?, 'raw')""",
                 [(now, now, target_ip, target_ip, f"log msg {i}") for i in range(1200)],
             )
@@ -1261,8 +1219,7 @@ class TestHostAliases:
             while not stop_concurrent.is_set():
                 def _write(conn):
                     c = conn.cursor()
-                    c.execute(
-                        """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+                    insert_logs_sql(c, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                            VALUES (?, ?, '10.99.99.99', 'other-host', 'writer', 1, 6, ?, 'raw')""",
                         (now, now, f"concurrent msg {writer_idx}"),
                     )
@@ -1289,12 +1246,10 @@ class TestHostAliases:
         assert len(concurrent_inserted) > 0
 
         # Verify all 1200 logs were updated to chunked-switch
-        with open_db(db_file) as conn:
-            updated_count = conn.execute(
-                "SELECT COUNT(*) FROM logs WHERE source_ip = ? AND source_alias = 'chunked-switch'",
-                (target_ip,),
-            ).fetchone()[0]
-            assert updated_count == 1200
+        updated_count = len(
+            [r for r in stored_logs(db_file) if r["source_ip"] == target_ip and r["source_alias"] == "chunked-switch"]
+        )
+        assert updated_count == 1200
 
         # Test delete alias chunked update with concurrent writes
         stop_concurrent.clear()
@@ -1305,8 +1260,7 @@ class TestHostAliases:
             while not stop_concurrent.is_set():
                 def _write(conn):
                     c = conn.cursor()
-                    c.execute(
-                        """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+                    insert_logs_sql(c, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                            VALUES (?, ?, '10.99.99.99', 'other-host', 'writer', 1, 6, ?, 'raw')""",
                         (now, now, f"concurrent delete msg {w_idx}"),
                     )
@@ -1327,12 +1281,10 @@ class TestHostAliases:
         assert len(concurrent_deleted) > 0
 
         # Verify all 1200 logs reverted to target_ip
-        with open_db(db_file) as conn:
-            reverted_count = conn.execute(
-                "SELECT COUNT(*) FROM logs WHERE source_ip = ? AND source_alias = ?",
-                (target_ip, target_ip),
-            ).fetchone()[0]
-            assert reverted_count == 1200
+        reverted_count = len(
+            [r for r in stored_logs(db_file) if r["source_ip"] == target_ip and r["source_alias"] == target_ip]
+        )
+        assert reverted_count == 1200
 
     @pytest.mark.asyncio
     async def test_docker_host_alias_crud_retroactive_and_collector_sync(
@@ -1345,13 +1297,11 @@ class TestHostAliases:
 
         # Seed initial Docker logs
         with open_db(db_file) as conn:
-            conn.execute(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, 'docker', 'docker', 'caddy', 1, 6, 'Serving HTTP traffic', 'raw 1')""",
                 (now, now),
             )
-            conn.execute(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, 'docker', 'docker', 'nextcloud', 1, 6, 'User login', 'raw 2')""",
                 (now, now),
             )
@@ -1523,42 +1473,38 @@ class TestHostAliases:
     def test_batch_update_log_aliases_orders_by_id_desc(self, tmp_path: Path, monkeypatch):
         """_batch_update_log_aliases processes the newest logs (highest id) first."""
         from app.api.aliases import _batch_update_log_aliases
+        from app.services import log_store
+        from app.services.log_query import LogFilter
+
         db_file = tmp_path / "logs.db"
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        def _alias_by_id(conn) -> dict[int, str]:
+            _, rows = log_store.search(conn, LogFilter(), fetch=10, count_limit=10)
+            return {r["id"]: r["source_alias"] for r in rows}
+
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
-                   VALUES (?, ?, ?, '192.168.1.50', '192.168.1.50', 'app', 1, 6, 'msg', 'raw')""",
-                [(i, now, now) for i in [10, 20, 30, 40]],
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+                   VALUES (?, ?, '192.168.1.50', '192.168.1.50', 'app', 1, 6, 'msg', 'raw')""",
+                [(now, now)] * 4,
             )
             conn.commit()
+            ids = sorted(_alias_by_id(conn))
+            assert len(ids) == 4
 
-            sleep_called = False
+            seen: list[dict[int, str]] = []
 
             def mock_sleep(_duration):
-                nonlocal sleep_called
-                if not sleep_called:
-                    sleep_called = True
-                    # After first batch of 2 rows, IDs 40 and 30 should be updated, 10 and 20 not yet
-                    c = conn.cursor()
-                    c.execute("SELECT id, source_alias FROM logs ORDER BY id ASC")
-                    rows = c.fetchall()
-                    row_map = {r[0]: r[1] for r in rows}
-                    assert row_map[40] == "target-alias"
-                    assert row_map[30] == "target-alias"
-                    assert row_map[20] == "192.168.1.50"
-                    assert row_map[10] == "192.168.1.50"
+                if not seen:
+                    seen.append(_alias_by_id(conn))
 
             monkeypatch.setattr("time.sleep", mock_sleep)
             _batch_update_log_aliases(conn, "192.168.1.50", "target-alias", batch_size=2)
-            assert sleep_called is True
 
+            # After the first batch of 2 rows, the two newest are updated and the two oldest are not yet
+            assert [seen[0][i] for i in ids] == ["192.168.1.50", "192.168.1.50", "target-alias", "target-alias"]
             # All 4 rows should now be updated
-            c = conn.cursor()
-            c.execute("SELECT id, source_alias FROM logs ORDER BY id ASC")
-            rows = c.fetchall()
-            for r in rows:
-                assert r[1] == "target-alias"
+            assert set(_alias_by_id(conn).values()) == {"target-alias"}
 
     @pytest.mark.asyncio
     async def test_background_alias_update_logs_cleanly_on_db_error(self, client: AsyncClient, auth_cookie: dict, caplog):
@@ -1655,7 +1601,7 @@ class TestDatabaseVacuum:
         headers = await self._write_token_headers(client, auth_cookie)
         db_file = tmp_path / "logs.db"
 
-        # Seed 1000 logs, then delete 900 of them to generate freelist pages
+        # Seed 1000 logs (in day files)
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         entries = [
             {
@@ -1673,11 +1619,6 @@ class TestDatabaseVacuum:
         ]
         _seed_logs(db_file, entries)
 
-        # Delete most logs to create empty freelist pages
-        with open_db(db_file) as conn:
-            conn.execute("DELETE FROM logs WHERE id > 100")
-            conn.commit()
-
         res = await client.post("/api/v1/system/vacuum", headers=headers)
         assert res.status_code == 200
         data = res.json()
@@ -1687,41 +1628,30 @@ class TestDatabaseVacuum:
         assert data["reclaimed_bytes"] >= 0
         assert "metrics" in data
         metrics = data["metrics"]
-        assert metrics["db_size_bytes"] == data["new_size_bytes"]
-        assert metrics["total_logs_count"] == 100
+        assert metrics["db_size_bytes"] > data["new_size_bytes"]  # logs.db plus the day files
+        assert metrics["total_logs_count"] == 1000
 
     @pytest.mark.asyncio
     async def test_vacuum_shrinks_file_while_another_connection_is_open(self, tmp_path: Path):
         """
-        One vacuum shrinks logs.db after every log is deleted, even while another connection
+        One vacuum shrinks logs.db after a big table is dropped, even while another connection
         stays open. In WAL mode the vacuumed pages sit in the WAL until a checkpoint, and an
         almost empty result is too small to trigger one automatically.
         """
         db_file = tmp_path / "logs.db"
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        _seed_logs(db_file, [
-            {
-                "timestamp": now,
-                "received_at": now,
-                "source_ip": "192.168.1.100",
-                "source_alias": "test-host",
-                "app_name": "app",
-                "facility": 1,
-                "severity": 6,
-                "message": f"Log entry {i} padding " + ("x" * 500),
-                "raw": f"raw {i}",
-            }
-            for i in range(5000)
-        ])
+        run_migrations(db_file)
         with open_db(db_file) as conn:
-            conn.execute("DELETE FROM logs")
+            conn.execute("CREATE TABLE padding (x TEXT)")
+            conn.executemany("INSERT INTO padding VALUES (?)", [("x" * 500,)] * 5000)
+            conn.commit()
+            conn.execute("DROP TABLE padding")
             conn.commit()
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         full_size = db_file.stat().st_size
 
         other = sqlite3.connect(str(db_file))
         try:
-            other.execute("SELECT COUNT(*) FROM logs").fetchone()
+            other.execute("SELECT COUNT(*) FROM system_settings").fetchone()
             result = await execute_vacuum(db_file, queue_consumer=None, fts_worker=None)
         finally:
             other.close()

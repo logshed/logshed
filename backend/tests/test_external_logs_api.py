@@ -24,7 +24,7 @@ from app.main import create_app
 from app.services.drop_filter import init_drop_filter
 from app.services.alert_evaluator import init_alert_evaluator
 from app.services.fts_indexer import index_pending_logs
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql, stored_logs
 
 
 @pytest.fixture(autouse=True)
@@ -102,25 +102,20 @@ class TestExternalLogsApi:
 
         # Seed test logs
         with open_db(db_path) as conn:
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.10', 'server-01', 'traefik', 1, 3, 'Connection refused to backend upstream: 10.0.0.12', 'raw')
                 """,
                 (now_iso, now_iso),
             )
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.20', 'nas-01', 'nextcloud', 1, 6, 'User logged in successfully', 'raw')
                 """,
                 (now_iso, now_iso),
             )
-            # Sync FTS
-            conn.execute(
-                "INSERT INTO logs_fts(rowid, app_name, source_alias, message) SELECT id, app_name, source_alias, message FROM logs"
-            )
             conn.commit()
+        index_pending_logs(db_path)
 
         # 1. Query with FTS5 search
         res = await client.get(
@@ -153,8 +148,7 @@ class TestExternalLogsApi:
         with open_db(db_path) as conn:
             for i in range(5):
                 ts = (now + timedelta(seconds=i)).isoformat()
-                conn.execute(
-                    """
+                insert_logs_sql(conn, """
                     INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                     VALUES (?, ?, '192.168.1.10', 'server-01', 'app-x', 1, 6, ?, ?)
                     """,
@@ -184,8 +178,7 @@ class TestExternalLogsApi:
         now_iso = datetime.now(timezone.utc).isoformat()
 
         with open_db(db_path) as conn:
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.10', 'compute-01', 'traefik', 1, 6, 'message', 'raw')
                 """,
@@ -280,14 +273,14 @@ def _context_ids(body: dict) -> list[int]:
     ]
 
 
-def _insert_log(conn, i: int, source_ip: str, source_alias, app_name, severity: int = 6) -> None:
+def _insert_log(conn, i: int, source_ip: str, source_alias, app_name, severity: int = 6, message=None) -> None:
     ts = (_BASE_TS + timedelta(seconds=i)).isoformat()
-    conn.execute(
-        """
+    message = message or f"msg {i}"
+    insert_logs_sql(conn, """
         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
         """,
-        (ts, ts, source_ip, source_alias, app_name, severity, f"msg {i}", f"raw {i}"),
+        (ts, ts, source_ip, source_alias, app_name, severity, message, message if message != f"msg {i}" else f"raw {i}"),
     )
 
 
@@ -299,11 +292,10 @@ class TestExternalLogQueryHardening:
         self, client: AsyncClient, logs_token_headers: dict, tmp_path: Path
     ):
         db_path = tmp_path / "logs.db"
-        _make_logs_nullable(db_path)
         with open_db(db_path) as conn:
             _insert_log(conn, 1, "10.0.0.1", "host-a", "web")
-            _insert_log(conn, 2, "10.0.0.1", "host-a", None)
-            _insert_log(conn, 3, "10.0.0.2", None, None)
+            _insert_log(conn, 2, "10.0.0.1", "host-a", "worker")
+            _insert_log(conn, 3, "10.0.0.2", None, "worker")
             conn.commit()
 
         res_app = await client.get(
@@ -312,7 +304,7 @@ class TestExternalLogQueryHardening:
         assert res_app.status_code == 200
         data = res_app.json()
         assert data["total"] == 3
-        assert data["breakdown"] == {"unknown": 2, "web": 1}
+        assert data["breakdown"] == {"worker": 2, "web": 1}
         assert data["truncated"] is False
 
         res_src = await client.get(
@@ -544,10 +536,7 @@ class TestExternalRedaction:
     def _seed(self, db_path: Path) -> None:
         with open_db(db_path) as conn:
             for i in range(1, 4):
-                _insert_log(conn, i, "10.0.0.1", "host-a", "web")
-            conn.execute(
-                "UPDATE logs SET message = ?, raw = ? WHERE id = 2", (_SECRET_MSG, _SECRET_MSG)
-            )
+                _insert_log(conn, i, "10.0.0.1", "host-a", "web", message=_SECRET_MSG if i == 2 else None)
             conn.commit()
 
     @pytest.mark.asyncio
@@ -607,9 +596,12 @@ class TestExternalRedaction:
         assert "[REDACTED]" in item["sample_log"]
 
 
+def _ids_newest_first(db_path: Path) -> list[int]:
+    return [r["id"] for r in sorted(stored_logs(db_path), key=lambda r: (r["timestamp"], r["id"]), reverse=True)]
+
+
 def _insert_log_at(conn, ts: str, app_name: str = "web", message: str = "msg", severity: int = 6, raw: str = "raw") -> int:
-    cur = conn.execute(
-        """
+    cur = insert_logs_sql(conn, """
         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
         VALUES (?, ?, '10.0.0.1', 'host-a', ?, 1, ?, ?, ?)
         """,
@@ -650,9 +642,7 @@ class TestKeysetPagination:
                 for _ in range(5):
                     _insert_log_at(conn, ts)
             conn.commit()
-            expected = [
-                r[0] for r in conn.execute("SELECT id FROM logs ORDER BY timestamp DESC, id DESC")
-            ]
+        expected = _ids_newest_first(db_path)
 
         entries, pages = await self._collect(client, logs_token_headers, limit=4)
         assert [e["id"] for e in entries] == expected
@@ -766,30 +756,6 @@ class TestKeysetPagination:
         assert "cursor" in params
         assert "offset" not in params
 
-    def test_keyset_query_uses_an_index_without_a_full_sort(self, tmp_path: Path):
-        db_path = tmp_path / "logs.db"
-        run_migrations(db_path)
-        with open_db(db_path) as conn:
-            for i in range(1, 200):
-                _insert_log(conn, i, "10.0.0.1", "host-a", "web", severity=i % 8)
-            conn.commit()
-            ts = (_BASE_TS + timedelta(seconds=100)).isoformat()
-            plan = conn.execute(
-                """
-                EXPLAIN QUERY PLAN
-                SELECT id FROM logs
-                WHERE (logs.timestamp < :ts OR (logs.timestamp = :ts AND logs.id < :id))
-                ORDER BY logs.timestamp DESC, logs.id DESC
-                LIMIT 51
-                """,
-                {"ts": ts, "id": 100},
-            ).fetchall()
-        details = " | ".join(str(r[-1]) for r in plan)
-        assert "SEARCH logs USING" in details and "idx_logs_time_sev" in details
-        assert "SCAN logs" not in details
-        # Only ties on the same timestamp are sorted ("LAST TERM"), never the whole result set
-        assert "TEMP B-TREE FOR ORDER BY" not in details
-
 
 class TestLogPageTextBudget:
     """A page of GET /api/v1/logs stops at the text budget of message plus raw and returns a cursor."""
@@ -801,7 +767,7 @@ class TestLogPageTextBudget:
                 ts = (_BASE_TS + timedelta(seconds=i)).isoformat()
                 _insert_log_at(conn, ts, message=f"m{i:04d} " + "m" * (size - 6), raw=f"r{i:04d} " + "r" * (size - 6))
             conn.commit()
-            return [r[0] for r in conn.execute("SELECT id FROM logs ORDER BY timestamp DESC, id DESC")]
+        return _ids_newest_first(db_path)
 
     @pytest.mark.asyncio
     async def test_large_rows_stop_at_the_budget_with_a_cursor(

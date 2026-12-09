@@ -13,9 +13,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-import app.core.migrations as migrations_mod
 from app.core import day_files
-from app.core.migrations import MIGRATIONS, run_migrations
+from app.core.migrations import run_migrations
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
 from app.services import day_store, log_histogram, log_store
@@ -212,29 +211,6 @@ class TestCounting:
         _write(db, [_row(D2, 0, 59), _row(D2, 1), _row(D2, 1, 20), _row(D2, 2)])
         found = _histogram(db, LogFilter(to_ts=_iso(_s(D2, 1, 10))), [_s(D2, 1), _s(D2, 2)])
         assert found == [{6: 1}]
-
-    def test_logs_kept_in_the_legacy_table_are_counted(self, tmp_path):
-        day_store.forget_id_blocks()
-        day_store.forget_connections()
-        path = tmp_path / "logs.db"
-        with mock.patch.object(migrations_mod, "MIGRATIONS", MIGRATIONS[:3]):
-            run_migrations(path)
-        with open_db(path) as conn:
-            conn.executemany(
-                "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
-                "VALUES (?, ?, '10.0.0.1', 'nas', 'kernel', 1, ?, 'm', 'm')",
-                [
-                    ("2026-03-27T09:10:00.250000+00:00", "2026-03-27T09:10:00+00:00", 3),
-                    ("2026-03-27T10:20:00+00:00", "2026-03-27T10:20:00+00:00", 6),
-                ],
-            )
-        run_migrations(path, backup=False)
-        _write(path, [_row(D1, 10, 40, severity=4)])
-        try:
-            found = _histogram(path, LogFilter(), [_s(D1, 9), _s(D1, 10), _s(D1, 11)])
-        finally:
-            day_store.forget_connections()
-        assert found == [{3: 1}, {6: 1, 4: 1}]
 
 
 class TestBuild:

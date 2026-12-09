@@ -18,7 +18,7 @@ from app.services import log_store
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_query import LogFilter
 from app.core.migrations import run_migrations
-from tests.db_helpers import open_db, store_logs
+from tests.db_helpers import open_db, store_logs, insert_logs_sql_many
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "search_filter_cases.json").read_text(encoding="utf-8"))
 KINDS = {"syslog": KIND_SYSLOG, "docker": KIND_DOCKER, "ingest": KIND_INGEST}
@@ -57,8 +57,7 @@ def db(request, tmp_path_factory):
     with open_db(db_file) as conn:
         if request.param == "legacy table":
             # 1.3.x rows have no source kind: Docker rows are known by their host name
-            conn.executemany(
-                "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, severity, message, raw) "
+            insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, severity, message, raw) "
                 "VALUES (:timestamp, :received_at, :source_ip, :source_alias, :app_name, :severity, :message, :raw)",
                 rows,
             )

@@ -26,7 +26,7 @@ from app.services import log_query, log_store
 from app.services.alert_evaluator import init_alert_evaluator
 from app.services.drop_filter import init_drop_filter
 from app.services.fts_indexer import index_pending_logs
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql_many
 
 _BASE = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
@@ -83,8 +83,7 @@ def _ts(i: int) -> str:
 def _seed(db_path: Path, rows: list[tuple]) -> None:
     """rows: (seconds, source_ip, source_alias, app_name, severity, message)."""
     with open_db(db_path) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility,"
+        insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility,"
             " severity, message, raw) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
             [(_ts(s), _ts(s), ip, alias, app, sev, msg, msg) for s, ip, alias, app, sev, msg in rows],
         )

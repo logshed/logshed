@@ -3,6 +3,8 @@ Tests for thread-local SQLite connection reuse, multi-threaded isolation,
 WAL concurrency, and connection lifecycle management in app.api.deps.
 """
 
+from app.services import log_store
+from tests.db_helpers import insert_logs_sql
 import asyncio
 import concurrent.futures
 from pathlib import Path
@@ -261,7 +263,7 @@ async def test_wal_concurrency_reads_do_not_block_wal_checkpoint(db_path: Path):
     """
     # Seed the database with some log rows to generate WAL pages
     def _seed(conn: sqlite3.Connection):
-        conn.execute("""
+        insert_logs_sql(conn, """
             INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES (datetime('now'), datetime('now'), '127.0.0.1', 'local', 'test', 1, 6, 'test message', 'raw message');
         """)
@@ -277,9 +279,8 @@ async def test_wal_concurrency_reads_do_not_block_wal_checkpoint(db_path: Path):
     async def _read_worker():
         for _ in range(10):
             def _query(conn: sqlite3.Connection):
-                row = conn.execute("SELECT COUNT(*) FROM logs;").fetchone()
                 # in_transaction should not be left open
-                return row[0]
+                return log_store.count_rows(conn)
             val = await run_db_query(_query, custom_db_path=db_path)
             assert val >= 20
 

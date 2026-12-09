@@ -4,21 +4,26 @@ FTSIndexWorker lifecycle, catch-up latency, and chunked batch inserts.
 """
 
 import asyncio
-import datetime
 from pathlib import Path
-import sqlite3
 import threading
 import time
 import pytest
 
 from app.core import pipeline as pipeline_mod
-from app.core.migrations import get_connection, run_migrations
-from tests.db_helpers import fts_matches, stored_logs
+from app.core.migrations import run_migrations
+from tests.db_helpers import fts_matches, store_logs, stored_logs
 from app.core.pipeline import QueueConsumer, get_queue
 from app.core.sse import sse_manager
 import app.services.fts_indexer as fts_indexer_mod
-from app.services.fts_indexer import FTSIndexWorker, index_pending_batch, index_pending_logs
-from app.services.retention import execute_prune
+from app.services.fts_indexer import FTSIndexWorker, index_pending_logs
+
+
+def _store(db_path: Path, messages: list[str], ts: str = "2026-09-01T12:00:00+00:00") -> None:
+    """Store one log per message in the day files, as ingest does."""
+    store_logs(db_path, *({
+        "timestamp": ts, "source_ip": "10.0.0.1", "source_alias": "h1", "app_name": "app",
+        "facility": 1, "severity": 6, "message": m, "raw": m,
+    } for m in messages))
 
 
 def _make_entry(i: int, message: str = "test message", timestamp: str | None = None) -> dict:
@@ -108,28 +113,15 @@ class TestFTSIndexWorkerCatchUpLatency:
 
         # Direct SQL insert to logs table without calling worker.notify_new_logs()
         start_time = time.monotonic()
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(20):
-                conn.execute(
-                    """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES ('2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'host1', 'app', ?, ?)""",
-                    (f"direct insert {unique_token} {i}", f"raw {i}"),
-                )
-        conn.close()
+        _store(db_path, [f"direct insert {unique_token} {i}" for i in range(20)])
 
         # Wait for worker polling pass
         indexed_count = 0
         deadline = start_time + 2.0
         while time.monotonic() < deadline:
-            conn = get_connection(db_path)
-            row = conn.execute(
-                "SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH ?",
-                (unique_token,),
-            ).fetchone()
-            conn.close()
-            if row and row[0] == 20:
-                indexed_count = row[0]
+            matched = fts_matches(db_path, unique_token)
+            if matched == 20:
+                indexed_count = matched
                 break
             await asyncio.sleep(0.05)
 
@@ -150,93 +142,32 @@ class TestFTSIndexWorkerDurableRecovery:
 
     @pytest.mark.asyncio
     async def test_durable_last_indexed_id_recovery_across_worker_restarts(self, db_path: Path):
-        """Worker recovers progress cleanly from fts_index_state across restarts without duplicate or omitted index rows."""
-        # 1. Insert 40 logs and index them with Worker 1
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(1, 41):
-                conn.execute(
-                    """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES (?, '2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'h1', 'app', ?, ?)""",
-                    (i, f"batch1 message {i}", f"raw {i}"),
-                )
-        conn.close()
+        """A new indexing pass picks up where the last one stopped, without duplicate or omitted index rows."""
+        # 1. Store 40 logs and index them
+        _store(db_path, [f"batch1 message {i}" for i in range(1, 41)])
+        assert index_pending_logs(db_path) == 40
+        assert fts_matches(db_path, "batch1") == 40
 
-        indexed1 = index_pending_logs(db_path)
-        assert indexed1 == 40
+        # 2. Ingest 30 more logs while no pass runs: they are not in the index yet
+        _store(db_path, [f"batch2 message {i}" for i in range(41, 71)])
+        assert fts_matches(db_path, "batch2") == 0
 
-        # Verify state
-        conn = get_connection(db_path)
-        state1 = conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
-        fts_docsize1 = conn.execute("SELECT COUNT(*) FROM logs_fts_docsize").fetchone()[0]
-        batch1_match = conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH 'batch1'").fetchone()[0]
-        conn.close()
-        assert state1 == 40
-        assert fts_docsize1 == 40
-        assert batch1_match == 40
-
-        # 2. Worker 1 is stopped. Ingest 30 more logs (IDs 41 to 70) while worker is offline.
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(41, 71):
-                conn.execute(
-                    """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES (?, '2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'h1', 'app', ?, ?)""",
-                    (i, f"batch2 message {i}", f"raw {i}"),
-                )
-        conn.close()
-
-        # Confirm state still at 40 and newly inserted rows are not yet in FTS index
-        conn = get_connection(db_path)
-        assert conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0] == 40
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts_docsize").fetchone()[0] == 40
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH 'batch2'").fetchone()[0] == 0
-        conn.close()
-
-        # 3. Start Worker 2 (new instance). It should pick up from last_indexed_id=40 and index only 41..70.
-        indexed2 = index_pending_logs(db_path)
-        assert indexed2 == 30
-
-        conn = get_connection(db_path)
-        state2 = conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
-        fts_docsize2 = conn.execute("SELECT COUNT(*) FROM logs_fts_docsize").fetchone()[0]
-        batch2_match = conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH 'batch2'").fetchone()[0]
-        conn.close()
-
-        assert state2 == 70
-        assert fts_docsize2 == 70
-        assert batch2_match == 30
-
-        # Verify exact row IDs in logs_fts match 1..70
-        conn = get_connection(db_path)
-        fts_ids = [r[0] for r in conn.execute("SELECT id FROM logs_fts_docsize ORDER BY id ASC").fetchall()]
-        conn.close()
-        assert fts_ids == list(range(1, 71))
+        # 3. The next pass indexes only the 30 new ones
+        assert index_pending_logs(db_path) == 30
+        assert fts_matches(db_path, "batch2") == 30
+        assert fts_matches(db_path, "batch1") == 40
+        assert index_pending_logs(db_path) == 0
 
     @pytest.mark.asyncio
     async def test_worker_stop_drains_pending_logs(self, db_path: Path):
         """Calling worker.stop() drains all remaining unindexed logs to logs_fts before returning."""
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(1, 26):
-                conn.execute(
-                    """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES (?, '2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'h1', 'app', ?, ?)""",
-                    (i, f"shutdown drain message {i}", f"raw {i}"),
-                )
-        conn.close()
+        _store(db_path, [f"shutdown drain message {i}" for i in range(1, 26)])
 
         worker = FTSIndexWorker(db_path, batch_size=100)
         # Without starting worker.run(), call stop()
         await worker.stop()
 
-        conn = get_connection(db_path)
-        last_id = conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
-        fts_count = conn.execute("SELECT COUNT(*) FROM logs_fts_docsize").fetchone()[0]
-        conn.close()
-
-        assert last_id == 25
-        assert fts_count == 25
+        assert fts_matches(db_path, "shutdown") == 25
 
     @pytest.mark.asyncio
     async def test_stop_waits_for_running_pass_before_closing_connection(self, db_path: Path, monkeypatch):
@@ -351,360 +282,12 @@ class TestChunkedBatchInsertsWithReturningID:
         assert received_ids == list(range(1, entry_count + 1))
 
 
-class TestRetentionPruningCoordination:
-
-    def test_retention_pruning_skips_unindexed_rows(self, db_path: Path):
-        """Retention prune must skip rows that have not yet been indexed by FTSIndexWorker."""
-        old_ts = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).isoformat()
-
-        # Insert 10 old rows directly with id 1..10, without running FTSIndexWorker
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(1, 11):
-                conn.execute(
-                    """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES (?, ?, ?, '10.0.0.1', 'h1', 'app', ?, ?)""",
-                    (i, old_ts, old_ts, f"old message {i}", f"raw {i}"),
-                )
-        conn.close()
-
-        # Confirm fts_index_state is 0
-        conn = get_connection(db_path)
-        assert conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0] == 0
-        conn.close()
-
-        # Execute retention prune for > 14 days with index_pending=False to test unindexed row guard
-        res1 = execute_prune(db_path, retention_days=14, index_pending=False)
-        # Because id <= last_indexed_id (0), none of rows 1..10 should be deleted
-        assert res1["deleted_logs"] == 0
-
-        conn = get_connection(db_path)
-        count_logs = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-        conn.close()
-        assert count_logs == 10
-
-        # Now index them into FTS
-        indexed = index_pending_logs(db_path)
-        assert indexed == 10
-
-        conn = get_connection(db_path)
-        assert conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0] == 10
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts").fetchone()[0] == 10
-        conn.close()
-
-        # Now execute retention prune again
-        res2 = execute_prune(db_path, retention_days=14)
-        # Rows 1..10 should now be deleted cleanly
-        assert res2["deleted_logs"] == 10
-
-        # Emptied, the legacy table is dropped with its full-text index
-        conn = get_connection(db_path)
-        left = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name IN ('logs', 'logs_fts')")}
-        conn.close()
-        assert left == set()
-
-
-class _CursorProxy:
-    """Cursor wrapper that passes each executed statement through a hook."""
-
-    def __init__(self, cursor: sqlite3.Cursor, on_execute):
-        self._cursor = cursor
-        self._on_execute = on_execute
-        self._current = cursor
-
-    def __getattr__(self, name):
-        return getattr(self._cursor, name)
-
-    def execute(self, sql, params=()):
-        self._current = self._on_execute(sql, self._cursor.execute(sql, params))
-        return self
-
-    def fetchone(self):
-        return self._current.fetchone()
-
-    def fetchall(self):
-        return self._current.fetchall()
-
-
-class _ConnectionProxy:
-    """
-    sqlite3 connection wrapper for index_pending_batch: on_execute(sql, cursor) sees every
-    statement right after it runs and returns the cursor the caller gets back.
-    """
-
-    def __init__(self, conn: sqlite3.Connection, on_execute):
-        self._conn = conn
-        self._on_execute = on_execute
-
-    def __enter__(self):
-        self._conn.__enter__()
-        return self
-
-    def __exit__(self, *exc):
-        return self._conn.__exit__(*exc)
-
-    def __getattr__(self, name):
-        return getattr(self._conn, name)
-
-    def execute(self, sql, params=()):
-        return self._on_execute(sql, self._conn.execute(sql, params))
-
-    def cursor(self):
-        return _CursorProxy(self._conn.cursor(), self._on_execute)
-
-
-class _ReversedRows:
-    def __init__(self, cursor: sqlite3.Cursor):
-        self._cursor = cursor
-
-    def fetchone(self):
-        return self._cursor.fetchone()
-
-    def fetchall(self):
-        return list(reversed(self._cursor.fetchall()))
-
-
-def _insert_plain_logs(
-    db_path: Path, count: int, word: str, timestamp: str = "2026-09-01T12:00:00+00:00"
-) -> None:
-    conn = get_connection(db_path)
-    with conn:
-        conn.executemany(
-            """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-               VALUES (?, ?, '10.0.0.1', 'h1', 'app', ?, 'raw')""",
-            [(timestamp, timestamp, f"{word} line {i}") for i in range(count)],
-        )
-    conn.close()
-
-
-def _assert_fts_consistent(db_path: Path, word: str, expected: int) -> None:
-    conn = get_connection(db_path)
-    try:
-        # Raises "database disk image is malformed" when the index holds rows twice
-        conn.execute("INSERT INTO logs_fts(logs_fts) VALUES('integrity-check')")
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH ?", (word,)).fetchone()[0] == expected
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts_docsize").fetchone()[0] == expected
-        assert conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0] == expected
-    finally:
-        conn.close()
-
-
-class TestConcurrentIndexers:
-
-    def test_concurrent_indexers_do_not_index_rows_twice(self, db_path: Path):
-        """A second indexer that runs while the first is between its read and its insert adds nothing."""
-        _insert_plain_logs(db_path, 30, "racing")
-        first_read = threading.Event()
-        second_done = threading.Event()
-        results: dict[str, int] = {}
-        errors: list[BaseException] = []
-
-        def _pause_after_state_read(sql, cursor):
-            if "FROM fts_index_state" in sql and sql.lstrip().upper().startswith("SELECT") and not first_read.is_set():
-                first_read.set()
-                # Give the second indexer its chance to run; it either finishes or waits for our write lock
-                second_done.wait(timeout=0.3)
-            return cursor
-
-        def _first():
-            conn = get_connection(db_path)
-            try:
-                results["first"] = index_pending_batch(_ConnectionProxy(conn, _pause_after_state_read))
-            except BaseException as e:
-                errors.append(e)
-            finally:
-                conn.close()
-
-        def _second():
-            first_read.wait(timeout=2)
-            conn = get_connection(db_path)
-            try:
-                results["second"] = index_pending_batch(conn)
-            except BaseException as e:
-                errors.append(e)
-            finally:
-                second_done.set()
-                conn.close()
-
-        threads = [threading.Thread(target=_first), threading.Thread(target=_second)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=10)
-
-        assert errors == []
-        assert results["first"] + results["second"] == 30
-        _assert_fts_consistent(db_path, "racing", 30)
-
-    def test_last_indexed_id_uses_highest_returned_rowid(self, db_path: Path):
-        """RETURNING order is not guaranteed, so the indexer records the highest rowid it indexed."""
-        _insert_plain_logs(db_path, 10, "unordered")
-
-        def _reverse_returning(sql, cursor):
-            return _ReversedRows(cursor) if "RETURNING" in sql else cursor
-
-        conn = get_connection(db_path)
-        try:
-            assert index_pending_batch(_ConnectionProxy(conn, _reverse_returning)) == 10
-        finally:
-            conn.close()
-        assert index_pending_logs(db_path) == 0
-        _assert_fts_consistent(db_path, "unordered", 10)
-
-
-def _index_in_small_segments(db_path: Path, batch_size: int = 10) -> None:
-    """Index pending rows in many small commits with automerge off, so logs_fts holds many b-trees."""
-    conn = get_connection(db_path)
-    try:
-        conn.execute("INSERT INTO logs_fts(logs_fts, rank) VALUES('automerge', 0)")
-        conn.commit()
-        while index_pending_batch(conn, batch_size=batch_size):
-            pass
-    finally:
-        conn.close()
-
-
-def _merge_would_do_work(conn: sqlite3.Connection) -> bool:
-    """A full ('merge', -N) pass changes fewer than two rows only when the index is already compact."""
-    before = conn.total_changes
-    conn.execute("INSERT INTO logs_fts(logs_fts, rank) VALUES('merge', -500)")
-    conn.commit()
-    return conn.total_changes - before >= 2
-
-
-def _assert_index_compact_and_valid(db_path: Path, word: str, expected: int) -> None:
-    conn = get_connection(db_path)
-    try:
-        conn.execute("INSERT INTO logs_fts(logs_fts) VALUES('integrity-check')")
-        assert conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH ?", (word,)).fetchone()[0] == expected
-        assert not _merge_would_do_work(conn)
-    finally:
-        conn.close()
-
-
-class TestIncrementalFtsMerge:
-    """Index compaction after a prune or a large delete runs in short, separately committed merge steps."""
-
-    def _segmented_index_with_deletes(self, db_path: Path) -> sqlite3.Connection:
-        """400 rows of 30 distinct terms each in 40 b-trees, then half the rows deleted."""
-        conn = get_connection(db_path)
-        with conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                   VALUES ('2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'h1', 'app', ?, 'raw')""",
-                [("segment " + " ".join(f"term{i}x{k}" for k in range(30)),) for i in range(400)],
-            )
-        conn.close()
-        _index_in_small_segments(db_path)
-        conn = get_connection(db_path)
-        conn.execute("DELETE FROM logs WHERE id % 2 = 0")
-        conn.commit()
-        return conn
-
-    def test_prune_and_delete_no_longer_run_optimize(self):
-        services = Path(fts_indexer_mod.__file__).parent
-        for name in ("retention.py", "log_deletion.py"):
-            source = (services / name).read_text()
-            assert "'optimize'" not in source, name
-            assert "merge_fts_index" in source, name
-
-    def test_merge_loop_compacts_index_in_steps(self, db_path: Path):
-        conn = self._segmented_index_with_deletes(db_path)
-        try:
-            steps = fts_indexer_mod.merge_fts_index(conn, pages=4)
-            assert 1 < steps < 200
-            assert not conn.in_transaction
-        finally:
-            conn.close()
-        _assert_index_compact_and_valid(db_path, "segment", 200)
-
-    def test_merge_loop_stops_at_step_cap(self, db_path: Path):
-        conn = self._segmented_index_with_deletes(db_path)
-        try:
-            assert fts_indexer_mod.merge_fts_index(conn, pages=1, max_steps=3) == 3
-            assert not conn.in_transaction
-        finally:
-            conn.close()
-
-    def test_merge_loop_commits_after_each_step(self, db_path: Path):
-        conn = self._segmented_index_with_deletes(db_path)
-        calls: list[str] = []
-
-        def _record(sql, cursor):
-            if "'merge'" in sql:
-                calls.append("merge")
-            return cursor
-
-        class _RecordingConnection(_ConnectionProxy):
-            def commit(self):
-                calls.append("commit")
-                self._conn.commit()
-
-        try:
-            fts_indexer_mod.merge_fts_index(_RecordingConnection(conn, _record), pages=4)
-        finally:
-            conn.close()
-        assert len(calls) >= 4
-        assert calls == ["merge", "commit"] * (len(calls) // 2)
-
-    def test_prune_compacts_index_with_merge_steps(self, db_path: Path, monkeypatch):
-        old_ts = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).isoformat()
-        new_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        _insert_plain_logs(db_path, 300, "expired", timestamp=old_ts)
-        _insert_plain_logs(db_path, 100, "kept", timestamp=new_ts)
-        _index_in_small_segments(db_path)
-
-        calls = []
-        real_merge = fts_indexer_mod.merge_fts_index
-
-        def _recording_merge(conn, *args, **kwargs):
-            calls.append(1)
-            return real_merge(conn, *args, **kwargs)
-
-        monkeypatch.setattr(fts_indexer_mod, "merge_fts_index", _recording_merge)
-        result = execute_prune(db_path, retention_days=14)
-
-        assert result["deleted_logs"] == 300
-        assert calls == [1]
-        _assert_index_compact_and_valid(db_path, "kept", 100)
-
-    def test_large_delete_compacts_index_with_merge_steps(self, db_path: Path, monkeypatch):
-        from app.models import LogDeleteRequest
-        from app.services.log_deletion import execute_delete_logs
-
-        _insert_plain_logs(db_path, 5000, "bulk")
-        _insert_plain_logs(db_path, 10, "survivor")
-        index_pending_logs(db_path)
-
-        calls = []
-        real_merge = fts_indexer_mod.merge_fts_index
-
-        def _recording_merge(conn, *args, **kwargs):
-            calls.append(1)
-            return real_merge(conn, *args, **kwargs)
-
-        monkeypatch.setattr(fts_indexer_mod, "merge_fts_index", _recording_merge)
-        result = execute_delete_logs(db_path, LogDeleteRequest(query="bulk"))
-
-        assert result["deleted_count"] == 5000
-        assert calls == [1]
-        _assert_index_compact_and_valid(db_path, "survivor", 10)
-
-
 class TestFTSIndexWorkerPersistentConnection:
 
     @pytest.mark.asyncio
     async def test_worker_reuses_persistent_connection_without_descriptor_leaks(self, db_path: Path):
         """Verify that FTSIndexWorker reuses persistent connection across iterations and cleans up on pause/close."""
-        conn = get_connection(db_path)
-        with conn:
-            for i in range(1, 11):
-                conn.execute(
-                    """INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, message, raw)
-                       VALUES (?, '2026-09-01T12:00:00+00:00', '2026-09-01T12:00:00+00:00', '10.0.0.1', 'h1', 'app', ?, ?)""",
-                    (i, f"message {i}", f"raw {i}"),
-                )
-        conn.close()
+        _store(db_path, [f"message {i}" for i in range(1, 11)])
 
         worker = FTSIndexWorker(db_path, batch_size=5)
         assert worker._conn is None

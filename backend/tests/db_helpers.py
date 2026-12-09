@@ -114,3 +114,71 @@ def make_upgraded_with_legacy(db_path, *rows: dict) -> None:
         migrations_mod.run_migrations(db_path)
     insert_legacy_rows(db_path, *rows)
     migrations_mod.run_migrations(db_path, backup=False)
+
+
+_PLAIN_LOGS_TABLE = """
+CREATE TABLE logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp DATETIME NOT NULL,
+    received_at DATETIME NOT NULL,
+    source_ip TEXT NOT NULL,
+    source_alias TEXT,
+    source_kind INTEGER NOT NULL DEFAULT 0,
+    app_name TEXT,
+    facility INTEGER NOT NULL DEFAULT 1,
+    severity INTEGER NOT NULL DEFAULT 6,
+    message TEXT NOT NULL,
+    raw TEXT NOT NULL
+)
+"""
+
+
+def insert_logs_sql(conn, sql: str, params=(), *, many: bool = False):
+    """
+    Store the rows an `INSERT INTO logs (...) VALUES (...)` statement describes, through the log
+    store (into day files), so a test can keep its plain SQL seed. The statement runs against a
+    scratch table of the old shape, which fills in the column defaults; its rows are then stored
+    in the order they were inserted. `conn` is the connection of the database to store them in.
+    Returns an object with `lastrowid`, the id of the last row stored.
+    """
+    import sqlite3
+
+    from app.services import log_store
+
+    conn = getattr(conn, "connection", conn)  # a cursor stands for its connection
+    scratch = sqlite3.connect(":memory:")
+    scratch.row_factory = sqlite3.Row
+    try:
+        scratch.execute(_PLAIN_LOGS_TABLE)
+        (scratch.executemany if many else scratch.execute)(sql, params)
+        rows = [dict(r) for r in scratch.execute("SELECT * FROM logs ORDER BY id")]
+    finally:
+        scratch.close()
+    for row in rows:
+        row.pop("id")
+    if conn.in_transaction:
+        conn.commit()
+    log_store.insert_rows(conn, rows)
+    from types import SimpleNamespace
+
+    return SimpleNamespace(lastrowid=rows[-1]["id"] if rows else None)
+
+
+def insert_logs_sql_many(conn, sql: str, params) -> None:
+    """insert_logs_sql for a statement run once for each of several parameter rows (executemany)."""
+    insert_logs_sql(conn, sql, params, many=True)
+
+
+def set_log_message(db_path, log_id: int, message: str) -> None:
+    """Make the stored log log_id read message (its raw line the same), in the day file that holds it."""
+    from app.services import day_store
+
+    with open_db(db_path) as conn:
+        for part in day_store.parts(conn):
+            if part.min_id is not None and part.min_id <= log_id <= part.max_id:
+                part.conn.execute(
+                    "UPDATE logs SET message = ?, raw = NULL, raw_kind = 0 WHERE id = ?", (message, log_id)
+                )
+                part.conn.commit()
+                return
+    raise AssertionError(f"no stored log {log_id}")

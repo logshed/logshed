@@ -255,7 +255,6 @@ def execute_prune(
     """
     retention_days = max(1, retention_days)
     total_deleted = 0
-    legacy_dropped = False
     deleted_history = 0
     deleted_ai_audit = 0
     db_path_obj = Path(db_path)
@@ -273,39 +272,22 @@ def execute_prune(
     try:
         cursor = conn.cursor()
         
-        # 1. Batch deletion of logs older than retention_days. Only rows the FTS indexer has
-        # reached are deleted, so no deleted row leaves its tokens in logs_fts.
+        # 1. Delete the day files older than retention_days.
         note_logs_deleted()
         try:
             total_deleted = log_store.prune(conn, cutoff_iso, wait_for_ingest_write)
         finally:
             note_logs_deleted()
 
-        # 1a. Once the logs from before the upgrade to day files are all gone, their table goes too
-        try:
-            legacy_dropped = log_store.drop_empty_legacy(conn)
-        except sqlite3.Error as e:
-            legacy_dropped = False
-            logger.warning(f"Could not drop the emptied table of logs from before 1.4.0: {e}")
-        if legacy_dropped:
-            logger.info("The table of logs stored before the upgrade to day files is empty, so it is dropped.")
-
-        # 1b. Prune alert history (alerts, digests, on-demand analyses, maintenance windows)
+        # 2. Prune alert history (alerts, digests, on-demand analyses, maintenance windows)
         # older than the cutoff, plus the AI audit records they link to.
         deleted_history, deleted_ai_audit = _prune_history(conn, cutoff_iso)
 
-        # 2. Compact FTS5 index segments in short, separately committed merge steps
-        from app.services.fts_indexer import merge_fts_index
-        try:
-            merge_fts_index(conn)
-        except sqlite3.Error as e:
-            logger.warning(f"FTS5 compaction warning: {e}")
-
-        # 2b. Compact the sealed day files that deletes left sparse and that were not compacted
+        # 3. Compact the sealed day files that deletes left sparse and that were not compacted
         # straight after the delete (yesterday's, or skipped while another operation ran)
         log_store.compact_sparse_sealed_files(conn)
 
-        # 3. Checkpoint and truncate WAL
+        # 4. Checkpoint and truncate WAL
         try:
             cursor.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             row = cursor.fetchone()
@@ -359,30 +341,14 @@ def execute_prune(
         "deleted_history": deleted_history,
         "deleted_ai_audit": deleted_ai_audit,
         "metrics": metrics,
-        "legacy_dropped": legacy_dropped,
     }
 
 
 async def execute_prune_async(
     db_path: str | Path, retention_days: int = 14, index_pending: bool = True
 ) -> dict:
-    """
-    Async wrapper executing prune on a thread. When the prune dropped the emptied legacy logs
-    table, logs.db is compacted once (it holds only settings and history by then, so this takes
-    seconds) if the disk has room; otherwise the space can be reclaimed with POST /api/v1/system/vacuum.
-    """
-    result = await asyncio.to_thread(execute_prune, db_path, retention_days, index_pending)
-    if result.get("legacy_dropped"):
-        try:
-            vacuumed = await execute_vacuum(db_path)
-            result["metrics"] = vacuumed["metrics"]
-            logger.info(f"Compacted logs.db after dropping the old logs table: {vacuumed['reclaimed_bytes']} bytes reclaimed.")
-        except InsufficientDiskSpaceError as e:
-            logger.warning(f"logs.db was not compacted after dropping the old logs table (reclaim later with POST /api/v1/system/vacuum): {e}")
-        except Exception as e:
-            logger.warning(f"Could not compact logs.db after dropping the old logs table: {e}")
-    return result
-
+    """Async wrapper executing prune on a thread."""
+    return await asyncio.to_thread(execute_prune, db_path, retention_days, index_pending)
 
 
 def get_effective_retention_days(conn: sqlite3.Connection) -> int:

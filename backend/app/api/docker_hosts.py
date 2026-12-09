@@ -30,7 +30,6 @@ from app.collectors.syslog import reload_active_alias_caches
 from app.core.day_files import KIND_DOCKER
 from app.core.net_guard import DOCKER_HOSTS, is_blocked_docker_address, parse_ip, resolves_to_blocked_address
 from app.core.security import decrypt_value, encrypt_value
-from app.core.utils import note_docker_alias_change
 from app.services.alias_rename import (
     AliasRenameResult,
     alias_in_use,
@@ -315,7 +314,6 @@ async def create_docker_endpoint(
             ),
         )
         new_id = cur.lastrowid
-        note_docker_alias_change(conn, None, payload.source_alias.strip() or "docker")
         conn.commit()
         return new_id
 
@@ -486,7 +484,6 @@ async def update_docker_endpoint(
         )
 
         if alias_val != row["source_alias"]:
-            note_docker_alias_change(conn, row["source_alias"], alias_val)
             # Rules and views naming the host by its previous alias follow the rename
             if row["source_alias"] and not alias_in_use(conn, row["source_alias"], except_endpoint_id=endpoint_id):
                 followed_box[0] = follow_alias_rename(conn, row["source_alias"], alias_val)
@@ -568,8 +565,6 @@ async def delete_docker_endpoint(
                 detail="Docker endpoint not found.",
             )
         cur.execute("DELETE FROM docker_endpoints WHERE id = ?", (endpoint_id,))
-        # Its container logs keep their alias, so they must stay Docker rows
-        note_docker_alias_change(conn, row[0], None)
         conn.commit()
         return row[0]
 

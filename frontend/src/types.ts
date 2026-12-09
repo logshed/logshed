@@ -52,7 +52,7 @@ export type SettingsSubTab = 'app' | 'sources' | 'tokens' | 'advanced';
 
 export type StorageMetricsSnapshot = G.StorageMetricItem;
 
-/** One place logs are stored: a UTC day's file, or the logs kept from before 1.4.0 ("legacy"). */
+/** One place logs are stored: a UTC day's file. */
 export type LogFileItem = G.LogFileItem;
 
 export type StorageMetricsResponse = G.StorageOverviewResponse;

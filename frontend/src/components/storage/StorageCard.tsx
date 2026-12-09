@@ -11,7 +11,7 @@ import { formatBytes } from '../../utils/formatters.ts';
 
 /** What the Database Size figure is made of: logs.db and the day files. */
 export function dbSplitLabel(metrics: StorageMetricsResponse): string {
-  const dayFiles = (metrics.log_files ?? []).filter((f) => f.state !== 'legacy').length;
+  const dayFiles = (metrics.log_files ?? []).length;
   if (metrics.main_db_size_bytes === undefined || dayFiles === 0) return 'logs.db + WAL + SHM';
   return `logs.db ${formatBytes(metrics.main_db_size_bytes)} + ${dayFiles} day ${dayFiles === 1 ? 'file' : 'files'} ${formatBytes(
     metrics.day_files_size_bytes ?? 0

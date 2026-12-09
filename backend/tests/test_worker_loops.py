@@ -7,6 +7,7 @@ Covers DailyDigestWorker (and the digest's storage change line), StorageMetricsW
 FTSIndexWorker and DockerTailer (reconnecting, and settings changed while running).
 """
 
+from tests.db_helpers import fts_matches, insert_logs_sql_many
 import asyncio
 import datetime
 import logging
@@ -262,8 +263,7 @@ class TestStorageMetricsWorkerLoop:
 def _insert_logs(db_file: Path, messages: list[str]) -> None:
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     conn = get_connection(db_file)
-    conn.executemany(
-        "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, message, raw) "
+    insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, message, raw) "
         "VALUES (?, ?, '10.0.0.1', 'srv', 'app', ?, ?)",
         [(now, now, m, m) for m in messages],
     )
@@ -272,10 +272,7 @@ def _insert_logs(db_file: Path, messages: list[str]) -> None:
 
 
 def _matches(db_file: Path, term: str) -> int:
-    conn = get_connection(db_file)
-    count = conn.execute("SELECT COUNT(*) FROM logs_fts WHERE logs_fts MATCH ?", (term,)).fetchone()[0]
-    conn.close()
-    return count
+    return fts_matches(db_file, term)
 
 
 class TestFtsIndexWorkerLoop:

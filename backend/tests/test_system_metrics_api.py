@@ -28,7 +28,7 @@ from app.main import create_app
 from app.services.drop_filter import init_drop_filter
 from app.services.alert_evaluator import init_alert_evaluator
 import app.services.system_metrics as metrics_mod
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql
 
 
 @pytest.fixture(autouse=True)
@@ -112,16 +112,14 @@ class TestSystemMetricsApi:
         two_hours_ago = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
         with open_db(db_path) as conn:
             for i in range(3):
-                conn.execute(
-                    """
+                insert_logs_sql(conn, """
                     INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                     VALUES (?, ?, '192.168.1.50', 'compute-01', 'postgres', 1, 3, 'Fatal DB error', 'raw')
                     """,
                     (now_iso, now_iso),
                 )
             for i in range(2):
-                conn.execute(
-                    """
+                insert_logs_sql(conn, """
                     INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                     VALUES (?, ?, '192.168.1.50', 'compute-01', 'postgres', 1, 3, 'Old DB error', 'raw')
                     """,
@@ -234,8 +232,7 @@ class TestSystemMetricsApi:
         with open_db(db_path) as conn:
             for severity, ts, count in seed:
                 for _ in range(count):
-                    conn.execute(
-                        """
+                    insert_logs_sql(conn, """
                         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                         VALUES (?, ?, '192.168.1.50', 'compute-01', 'nginx', 1, ?, 'msg', 'raw')
                         """,

@@ -26,7 +26,7 @@ from app.services.alert_evaluator import init_alert_evaluator
 from app.services.drop_filter import init_drop_filter
 from app.services.operation_guard import reset_operation_state
 from app.services.retention import compute_prune_preview, execute_prune, get_prune_schedule
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql
 from tests.wait_helpers import wait_until
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
@@ -104,8 +104,7 @@ def auth_headers():
 
 
 def _insert_log(conn, ts: str) -> int:
-    cur = conn.execute(
-        """
+    cur = insert_logs_sql(conn, """
         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name,
                           facility, severity, message, raw)
         VALUES (?, ?, '10.0.0.1', 'host-a', 'web', 1, 6, 'msg', 'raw')
@@ -311,25 +310,6 @@ class TestPreview:
         assert preview["history_on_demand"] == 1
         assert preview["history_maintenance"] == 1
         assert preview["history_total"] == 4
-
-    def test_preview_logs_honour_fts_indexed_guard(self, db_path: Path):
-        from app.services.fts_indexer import index_pending_logs
-
-        with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            _insert_log(conn, _ago(30))
-            _insert_log(conn, _ago(30))
-            conn.commit()
-        index_pending_logs(db_path)
-        # A third old log arrives after indexing and must not be counted or deleted yet
-        with open_db(db_path, row_factory=sqlite3.Row) as conn:
-            _insert_log(conn, _ago(30))
-            conn.commit()
-            preview = compute_prune_preview(conn, 14)
-        assert preview["logs"] == 2
-
-        # The prune applies the same guard when it does not index first
-        result = execute_prune(db_path, retention_days=14, index_pending=False)
-        assert result["deleted_logs"] == 2
 
     def test_preview_is_read_only(self, db_path: Path):
         ids = _seed_mixed(db_path)

@@ -14,67 +14,14 @@ from pathlib import Path
 from typing import Optional, Union
 
 from app.core.migrations import get_connection
-from app.core.pipeline import wait_for_ingest_write
 from app.services import day_store
 
 logger = logging.getLogger(__name__)
 
 
-def index_pending_batch(conn: sqlite3.Connection, batch_size: int = 1000) -> int:
-    """
-    Index a single batch of unindexed logs into logs_fts atomically.
-    Reads last_indexed_id from fts_index_state, inserts up to batch_size rows,
-    and updates fts_index_state.last_indexed_id in the same transaction.
-
-    The transaction starts with BEGIN IMMEDIATE, so the write lock is held before
-    last_indexed_id is read. Indexers on other connections (the worker, the drain
-    before a prune or delete, the drain on shutdown) then wait instead of reading
-    the same value and indexing the same rows twice. The caller's connection must
-    not have a transaction open.
-
-    Returns:
-        Number of newly indexed rows.
-    """
-    conn.execute("BEGIN IMMEDIATE")
-    with conn:
-        cursor = conn.cursor()
-        # Checked again under the write lock: the prune that empties the legacy table drops it with
-        # fts_index_state, and may have done so after the caller looked
-        if cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fts_index_state'").fetchone() is None:
-            return 0
-        cursor.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1")
-        row = cursor.fetchone()
-        if row is None:
-            return 0
-        last_id = row[0]
-
-        cursor.execute(
-            """
-            INSERT INTO logs_fts(rowid, app_name, source_alias, message)
-            SELECT id, app_name, source_alias, message
-            FROM logs
-            WHERE id > ?
-            ORDER BY id ASC
-            LIMIT ?
-            RETURNING rowid
-            """,
-            (last_id, batch_size),
-        )
-        returned_rows = cursor.fetchall()
-        if returned_rows:
-            # SQLite does not guarantee the order of RETURNING rows
-            new_last_id = max(r[0] for r in returned_rows)
-            cursor.execute(
-                "UPDATE fts_index_state SET last_indexed_id = ?, updated_at = datetime('now') WHERE id = 1",
-                (new_last_id,),
-            )
-            return len(returned_rows)
-        return 0
-
-
 def index_pending_logs(db_path: Union[str, Path], batch_size: int = 5000) -> int:
     """
-    Synchronously index all pending logs, in the legacy logs table and in every open day file.
+    Synchronously index all pending logs, in every open day file.
     Drains unindexed rows in batches and returns the total number of indexed rows.
     Useful for testing, maintenance, and clean shutdown draining.
     """
@@ -91,66 +38,12 @@ def index_pending_logs(db_path: Union[str, Path], batch_size: int = 5000) -> int
         conn.close()
 
 
-_has_legacy_logs = day_store.has_legacy_table
-
-
 def index_pending_chunk(conn: sqlite3.Connection, batch_size: int) -> int:
     """
-    One indexing batch in the legacy logs table (while it exists) and one in each open day file
-    with unindexed rows. Returns how many rows it indexed in all; batch_size or more means more
-    may be waiting.
+    One indexing batch in each open day file with unindexed rows. Returns how many rows it
+    indexed in all; batch_size or more means more may be waiting.
     """
-    indexed = index_pending_batch(conn, batch_size=batch_size) if _has_legacy_logs(conn) else 0
-    return indexed + day_store.index_pending_all(conn, batch_size)
-
-
-# Incremental logs_fts compaction: pages written per merge step, and the most steps per run
-FTS_MERGE_PAGES = 500
-FTS_MERGE_MAX_STEPS = 200
-
-
-def merge_fts_index(
-    conn: sqlite3.Connection,
-    pages: int = FTS_MERGE_PAGES,
-    max_steps: int = FTS_MERGE_MAX_STEPS,
-) -> int:
-    """
-    Compact logs_fts with FTS5 'merge' steps, committing after each one, instead of a single
-    'optimize' that holds the write lock until the whole index is rewritten (long enough on a
-    large index to outlast busy_timeout and make ingestion inserts fail).
-
-    The first step uses a negative page count, which starts a full merge of every b-tree, as
-    'optimize' does. Later steps use a positive count so they continue that merge without
-    restarting it when the indexer adds new b-trees meanwhile. The loop stops when a step
-    changes fewer than two rows (nothing left to merge) or after max_steps; an unfinished merge
-    carries on at the next run. A waiting ingest write goes between steps. The connection must
-    not have a transaction open.
-
-    Returns:
-        Number of merge steps that did work.
-    """
-    if not _has_legacy_logs(conn):
-        # Day files compact their own index when sealed
-        return 0
-    steps = 0
-    for step in range(max_steps):
-        before = conn.total_changes
-        try:
-            conn.execute(
-                "INSERT INTO logs_fts(logs_fts, rank) VALUES('merge', ?)",
-                (-pages if step == 0 else pages,),
-            )
-            conn.commit()
-        except BaseException:
-            # Earlier steps stay committed; do not leave the caller's connection mid-transaction
-            if conn.in_transaction:
-                conn.rollback()
-            raise
-        if conn.total_changes - before < 2:
-            break
-        steps += 1
-        wait_for_ingest_write()
-    return steps
+    return day_store.index_pending_all(conn, batch_size)
 
 
 _active_fts_worker: Optional["FTSIndexWorker"] = None

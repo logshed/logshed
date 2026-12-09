@@ -964,17 +964,17 @@ export interface LogFacetsResponse {
   self_reported_sources: Record<string, string[]>;
 }
 
-/** One place logs are stored: a day file, or the table of logs kept from before 1.4.0. */
+/** One place logs are stored: a day file. */
 export interface LogFileItem {
-  /** The UTC day ('YYYY-MM-DD') whose logs the file holds, or 'legacy' */
+  /** The UTC day ('YYYY-MM-DD') whose logs the file holds */
   day: string;
   file_name: string;
-  /** 'open' (today's, or still being indexed), 'sealed' or 'legacy' */
+  /** 'open' (today's, or still being indexed) or 'sealed' */
   state: string;
   logs: number;
-  /** File size with its WAL; none for 'legacy', which is inside logs.db */
+  /** File size with its WAL */
   size_bytes: number | null;
-  /** UTC time from which retention deletes the file (its whole day older than the retention); for 'legacy', when its newest log goes */
+  /** UTC time from which retention deletes the file (its whole day older than the retention) */
   expires_at: string | null;
 }
 

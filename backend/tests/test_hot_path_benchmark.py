@@ -249,7 +249,7 @@ def test_small_per_call_costs(tmp_path: Path):
 def test_idle_fts_pass(tmp_path: Path):
     """An indexing pass with nothing to index, as the FTS worker runs twice a second when idle."""
     from app.core.migrations import get_connection, run_migrations
-    from app.services.fts_indexer import index_pending_batch
+    from app.services.fts_indexer import index_pending_chunk
 
     db_file = tmp_path / "logs.db"
     run_migrations(db_file)
@@ -258,7 +258,7 @@ def test_idle_fts_pass(tmp_path: Path):
     passes = 5_000
     start = time.perf_counter()
     for _ in range(passes):
-        assert index_pending_batch(conn, batch_size=1000) == 0
+        assert index_pending_chunk(conn, batch_size=1000) == 0
     seconds = time.perf_counter() - start
     conn.close()
 
@@ -271,7 +271,7 @@ def test_idle_fts_pass(tmp_path: Path):
         c = get_connection(db_file)
         c.isolation_level = None
         while not stop.is_set():
-            index_pending_batch(c, batch_size=1000)
+            index_pending_chunk(c, batch_size=1000)
         c.close()
 
     writer = get_connection(db_file)

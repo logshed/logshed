@@ -29,7 +29,7 @@ from app.services.daily_digest import (
 )
 from app.services.drop_filter import init_drop_filter
 from app.services.notifier import encrypt_channel_url
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql
 from tests.wait_helpers import wait_until
 
 
@@ -108,42 +108,35 @@ def _seed_logs(db_file: Path):
         # Logs within 24h:
         # Service 1: nginx (5 logs, 2 errors from host-a)
         for i in range(3):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.1', 'host-a', 'nginx', ?, ?)",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.1', 'host-a', 'nginx', ?, ?)",
                 (recent_str, recent_str, f"nginx info log {i}", f"nginx info log {i}"),
             )
         for i in range(2):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.1', 'host-a', 'nginx', ?, ?)",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.1', 'host-a', 'nginx', ?, ?)",
                 (recent_str, recent_str, f"nginx error log {i}", f"nginx error log {i}"),
             )
 
         # Service 2: backend (3 logs, all errors from docker container web-app)
         for i in range(3):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 2, 1, '127.0.0.1', 'docker', 'web-app', ?, ?)",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 2, 1, '127.0.0.1', 'docker', 'web-app', ?, ?)",
                 (recent_str, recent_str, f"web-app critical error {i}", f"web-app critical error {i}"),
             )
 
         # Service 3: postgres (2 logs, 1 error from host-db)
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.2', 'host-db', 'postgres', 'query ok', 'query ok')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.2', 'host-db', 'postgres', 'query ok', 'query ok')",
             (recent_str, recent_str),
         )
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.2', 'host-db', 'postgres', 'syntax error in query', 'syntax error in query')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.2', 'host-db', 'postgres', 'syntax error in query', 'syntax error in query')",
             (recent_str, recent_str),
         )
 
         # Service 4: redis (1 log, info)
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.3', 'host-cache', 'redis', 'connected', 'connected')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.3', 'host-cache', 'redis', 'connected', 'connected')",
             (recent_str, recent_str),
         )
 
         # Old log (>24h ago, must not be counted in 24h rollup)
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 1, 1, '10.0.0.9', 'old-host', 'old-service', 'ancient error', 'ancient error')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 1, 1, '10.0.0.9', 'old-host', 'old-service', 'ancient error', 'ancient error')",
             (old_str, old_str),
         )
 
@@ -205,8 +198,7 @@ def test_compute_daily_digest_rollup_docker_custom_alias_shows_app(tmp_path: Pat
 
     with open_db(db_file) as conn:
         # Ingest error from docker container with custom source_alias (e.g. docker-unraid) and source_ip='docker'
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, 'docker', 'docker-unraid', 'seer', 'seer error occurred', 'seer error occurred')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, 'docker', 'docker-unraid', 'seer', 'seer error occurred', 'seer error occurred')",
             (recent_str, recent_str),
         )
         rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
@@ -227,25 +219,21 @@ def test_compute_daily_digest_rollup_prioritizes_severity_over_error_count(tmp_p
     with open_db(db_file) as conn:
         # Host 1: 5 error logs (severity 3)
         for i in range(5):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.10', 'host-err-1', 'app1', 'err', 'err')",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.10', 'host-err-1', 'app1', 'err', 'err')",
                 (recent_str, recent_str),
             )
         # Host 2: 5 error logs (severity 3)
         for i in range(5):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.20', 'host-err-2', 'app2', 'err', 'err')",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.20', 'host-err-2', 'app2', 'err', 'err')",
                 (recent_str, recent_str),
             )
         # Host 3: 5 error logs (severity 3)
         for i in range(5):
-            conn.execute(
-                "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.30', 'host-err-3', 'app3', 'err', 'err')",
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.30', 'host-err-3', 'app3', 'err', 'err')",
                 (recent_str, recent_str),
             )
         # Host 4: 1 critical log (severity 2)
-        conn.execute(
-            "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 2, 1, '10.0.0.40', 'host-crit', 'database', 'fatal storage error', 'fatal storage error')",
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 2, 1, '10.0.0.40', 'host-crit', 'database', 'fatal storage error', 'fatal storage error')",
             (recent_str, recent_str),
         )
 

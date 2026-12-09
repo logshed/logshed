@@ -249,8 +249,9 @@ def test_keep_after_a_delete_stopped_before_the_drop_copies_every_row(tmp_path, 
         m.setattr(log_store, "drop_legacy", full_disk)
         with pytest.raises(sqlite3.OperationalError):
             legacy_logs.delete(db, _no_progress)
-    # The copies are gone, and so is the progress that counted them
-    assert [r["id"] for r in stored_logs(db)] == ids
+    # The copies are gone, and so is the progress that counted them; the legacy rows are all still there
+    assert stored_logs(db) == []
+    assert _legacy_ids(db) == ids
     assert legacy_logs.figures(db).converted == 0
 
     legacy_logs.convert(db, _no_progress, threading.Event(), chunk_rows=10)

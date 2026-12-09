@@ -10,7 +10,8 @@ import pytest
 import app.services.system_metrics as metrics_mod
 import app.services.storage_metrics as storage_mod
 from app.core.migrations import get_connection, run_migrations
-from tests.db_helpers import open_db
+from app.services import day_store, log_store
+from tests.db_helpers import open_db, insert_logs_sql, stored_logs
 from tests.wait_helpers import wait_until
 
 
@@ -31,8 +32,7 @@ def _insert(conn, minutes_ago: float, severity: int, app_name: str = "web", host
     ts = (
         datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes_ago)
     ).strftime("%Y-%m-%dT%H:%M:%S")
-    conn.execute(
-        """
+    insert_logs_sql(conn, """
         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
         VALUES (?, ?, '10.0.0.1', ?, ?, 1, ?, 'm', 'r')
         """,
@@ -174,10 +174,14 @@ class TestKeptLogCount:
 
     def _count(self, db: Path, statements: list[str]) -> int:
         conn = get_connection(db)
+        parts = day_store.parts(conn)
         try:
-            conn.set_trace_callback(statements.append)
+            for part in parts:
+                part.conn.set_trace_callback(statements.append)
             return storage_mod.count_logs(conn, db)
         finally:
+            for part in parts:
+                part.conn.set_trace_callback(None)
             conn.close()
 
     def _add(self, db: Path, n: int, minutes_ago: float = 1) -> None:
@@ -192,11 +196,11 @@ class TestKeptLogCount:
         self._add(db, 5)
         first: list[str] = []
         assert self._count(db, first) == 5
-        assert any("SELECT COUNT(*) FROM logs" == s.strip() for s in first)
+        assert any(s.strip().startswith("SELECT COUNT(*) FROM logs") and "id >" not in s for s in first), first
         self._add(db, 3)
         second: list[str] = []
         assert self._count(db, second) == 8
-        assert not any("SELECT COUNT(*) FROM logs" == s.strip() for s in second)
+        assert not any(s.strip().startswith("SELECT COUNT(*) FROM logs") and "id >" not in s for s in second), second
 
     def test_targeted_delete_and_prune_recount(self, tmp_path: Path):
         from app.models import LogDeleteRequest
@@ -210,29 +214,24 @@ class TestKeptLogCount:
         assert self._count(db, []) == 6
         execute_prune(db, retention_days=30)
         assert self._count(db, []) == 4
-        with open_db(db) as conn:
-            first_id = conn.execute("SELECT MIN(id) FROM logs").fetchone()[0]
+        first_id = min(r["id"] for r in stored_logs(db))
         execute_delete_logs(db, LogDeleteRequest(log_ids=[first_id]))
         assert self._count(db, []) == 3
 
-    def test_count_taken_during_a_delete_is_not_kept(self, tmp_path: Path):
+    def test_count_taken_during_a_delete_is_not_kept(self, tmp_path: Path, monkeypatch):
         db = tmp_path / "logs.db"
         run_migrations(db)
         self._add(db, 2)
+        real_count_rows = log_store.count_rows
+
+        def _delete_mid_count(*args, **kwargs):
+            storage_mod.note_logs_deleted()
+            return real_count_rows(*args, **kwargs)
+
+        monkeypatch.setattr(log_store, "count_rows", _delete_mid_count)
         conn = get_connection(db)
         try:
-            real_execute = conn.execute
-
-            class _DeleteMidCount:
-                def execute(self, sql, *args):
-                    if sql.startswith("SELECT COUNT(*)"):
-                        storage_mod.note_logs_deleted()
-                    return real_execute(sql, *args)
-
-                def rollback(self):
-                    conn.rollback()
-
-            assert storage_mod.count_logs(_DeleteMidCount(), db) == 2
+            assert storage_mod.count_logs(conn, db) == 2
         finally:
             conn.close()
         assert str(db) not in storage_mod._count_state
@@ -246,20 +245,13 @@ class TestKeptLogCount:
 
 class TestErrorAggregatePlans:
 
-    def test_top_error_apps_reads_only_the_24_hour_range(self, tmp_path: Path):
-        """The app ranking uses the time index, not a walk over every app's range."""
+    def test_top_error_apps_count_only_the_24_hour_range(self, tmp_path: Path):
         db = tmp_path / "logs.db"
         run_migrations(db)
-        statements: list[str] = []
         with open_db(db) as conn:
             for minutes, app in ((5, "a"), (10, "a"), (20, "b"), (60 * 30, "c")):
                 _insert(conn, minutes, 3, app_name=app)
-            conn.execute("ANALYZE")
             conn.commit()
             conn.row_factory = sqlite3.Row
-            conn.set_trace_callback(statements.append)
             result = metrics_mod._fetch_error_aggregates(conn)
-            apps_sql = next(s for s in statements if "GROUP BY +app_name" in s)
-            plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + apps_sql)]
         assert [(e.name, e.count) for e in result["top_apps"]] == [("a", 2), ("b", 1)]
-        assert any("idx_logs_time_sev" in step for step in plan)

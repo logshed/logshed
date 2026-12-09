@@ -22,7 +22,7 @@ from app.core.security import (
 from app.core.sse import sse_manager
 from app.main import create_app
 from app.services.fts_indexer import index_pending_logs
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +80,7 @@ def _seed_logs(db_path: Path, entries: list[dict]):
         )
     """
     with open_db(db_path) as conn:
-        conn.executemany(query, entries)
+        insert_logs_sql_many(conn, query, entries)
         conn.commit()
     index_pending_logs(db_path)
 
@@ -219,8 +219,7 @@ class TestLogQuerying:
             ("2026-08-30T10:02:00Z", "2026-08-30T10:02:01Z", "10.0.0.2", "server2", "auth", 1, 2, "Authentication error: password mismatch", "<10>auth: Authentication error: password mismatch"),
         ]
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 entries,
             )
@@ -281,8 +280,7 @@ class TestLogQuerying:
             for i in range(1005)
         ]
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 bulk_entries,
             )
@@ -316,8 +314,7 @@ class TestLogQuerying:
             ("2026-08-30T10:02:00Z", "2026-08-30T10:02:01Z", "10.0.0.2", "server2", "auth", 1, 2, "Authentication error: password mismatch", "<10>auth: Authentication error: password mismatch"),
         ]
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 entries,
             )
@@ -404,8 +401,7 @@ class TestLogQuerying:
             ("2026-08-30T10:02:00Z", "2026-08-30T10:02:01Z", "10.0.0.2", "auth-srv", "auth", 1, 2, "User login from 10.0.0.1 authenticated", "<10>auth: User login from 10.0.0.1 authenticated"),
         ]
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 entries,
             )
@@ -460,8 +456,7 @@ class TestLogQuerying:
                 f"Not importing movie{i}, existing file is better", "raw",
             ))
         with open_db(db_file) as conn:
-            conn.executemany(
-                """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+            insert_logs_sql_many(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 entries,
             )
@@ -1118,16 +1113,14 @@ class TestLogStreamAndFacets:
                 (2, "Host A Docker", "tcp://192.168.1.50:2375", "host-a-docker-new", 1, 0, ts1, ts1),
             )
             # 3. Seed Syslog log
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (ts1, ts1, "192.168.1.50", "host-a-new", "unraid-os", 1, 6, "Array started cleanly", "<14>1 unraid-os Array started cleanly"),
             )
             # 4. Seed Docker log on the same host IP
-            conn.execute(
-                """
+            insert_logs_sql(conn, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1214,6 +1207,17 @@ def _patch_locked_fts(monkeypatch, module) -> None:
     monkeypatch.setattr(module, "run_db_query", _locked_run_db_query)
     # Searches reach run_db_query through run_search_query, which imports it from deps
     monkeypatch.setattr(deps, "run_db_query", _locked_run_db_query)
+    # The logs are in day files, each read through its own connection
+    import dataclasses
+
+    from app.services import day_store
+
+    real_parts = day_store.parts
+    monkeypatch.setattr(
+        day_store,
+        "parts",
+        lambda *a, **kw: [dataclasses.replace(p, _conn=_LockedFtsConnection(p.conn)) for p in real_parts(*a, **kw)],
+    )
 
 
 def _utc_row(ts: str, app_name: str = "web", message: str = "boundary row") -> dict:

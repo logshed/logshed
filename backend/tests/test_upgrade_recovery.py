@@ -6,6 +6,7 @@ The lifespan runs for real; the services it starts afterwards are replaced by mo
 whether they started without running the workers.
 """
 
+from tests.db_helpers import insert_logs_sql_many
 import collections
 import json
 import sqlite3
@@ -332,8 +333,7 @@ async def test_a_marker_for_a_schema_already_reached_is_removed(env):
 
 async def test_stopping_during_the_backup_leaves_no_partial_file_and_no_marker(env, monkeypatch):
     with closing(sqlite3.connect(env.db)) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
+        insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
             "VALUES ('2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00', '10.0.0.1', 'nas', 'app', 1, 6, ?, ?)",
             [(f"message {i} " * 20, "raw") for i in range(2000)],
         )

@@ -21,7 +21,7 @@ from app.core.security import (
     reset_crypto_cache,
 )
 from app.main import create_app
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, stored_logs
 
 
 @pytest.fixture(autouse=True)
@@ -212,8 +212,7 @@ class TestDockerHostsApi:
         with open_db(db_file) as conn:
             cur = conn.cursor()
             # Seed logs for primary docker
-            cur.execute(
-                """
+            insert_logs_sql(cur, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES ('2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z', 'docker', 'docker', 'nginx', 1, 6, 'Log 1', 'Log 1'),
                        ('2026-10-12T00:01:00Z', '2026-10-12T00:01:00Z', 'docker', 'docker', 'plex', 1, 6, 'Log 2', 'Log 2')
@@ -227,11 +226,10 @@ class TestDockerHostsApi:
                 """
             )
             # Seed logs for remote node and syslog logs from same IP
-            cur.execute(
-                """
-                INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
-                VALUES ('2026-10-12T00:02:00Z', '2026-10-12T00:02:00Z', '10.0.0.5', 'node-old', 'redis', 1, 6, 'Docker Log', 'Docker Log'),
-                       ('2026-10-12T00:03:00Z', '2026-10-12T00:03:00Z', '10.0.0.5', 'syslog-box', 'kernel', 1, 6, 'Syslog Log', 'Syslog Log')
+            insert_logs_sql(cur, """
+                INSERT INTO logs (timestamp, received_at, source_ip, source_alias, source_kind, app_name, facility, severity, message, raw)
+                VALUES ('2026-10-12T00:02:00Z', '2026-10-12T00:02:00Z', '10.0.0.5', 'node-old', 2, 'redis', 1, 6, 'Docker Log', 'Docker Log'),
+                       ('2026-10-12T00:03:00Z', '2026-10-12T00:03:00Z', '10.0.0.5', 'syslog-box', 1, 'kernel', 1, 6, 'Syslog Log', 'Syslog Log')
                 """
             )
             conn.commit()
@@ -252,19 +250,13 @@ class TestDockerHostsApi:
         )
         assert resp_sec.status_code == 200
 
-        with open_db(db_file) as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT source_alias FROM logs WHERE source_ip = 'docker' ORDER BY id")
-            pri_aliases = [row[0] for row in cur.fetchall()]
-            assert pri_aliases == ["unraid-main", "unraid-main"]
-
-            cur.execute("SELECT source_alias, message FROM logs WHERE source_ip = '10.0.0.5' ORDER BY id")
-            sec_rows = cur.fetchall()
-            assert sec_rows[0][0] == "node-new"
-            assert sec_rows[0][1] == "Docker Log"
-            # Syslog log is untouched
-            assert sec_rows[1][0] == "syslog-box"
-            assert sec_rows[1][1] == "Syslog Log"
+        assert _log_aliases(db_file, "docker") == ["unraid-main", "unraid-main"]
+        sec_rows = [r for r in stored_logs(db_file) if r["source_ip"] == "10.0.0.5"]
+        assert sec_rows[0]["source_alias"] == "node-new"
+        assert sec_rows[0]["message"] == "Docker Log"
+        # Syslog log is untouched
+        assert sec_rows[1]["source_alias"] == "syslog-box"
+        assert sec_rows[1]["message"] == "Syslog Log"
 
     @pytest.mark.asyncio
     async def test_delete_endpoint_protection(self, client: AsyncClient, auth_headers: dict):
@@ -401,23 +393,20 @@ def _seed_endpoint(db_file: Path, **cols) -> None:
         conn.commit()
 
 
-def _seed_logs(db_file: Path, rows: list[tuple[str, str, str]]) -> None:
-    """Insert logs as (source_ip, source_alias, message) tuples."""
+def _seed_logs(db_file: Path, rows: list[tuple[str, str, str]], kind: int = 0) -> None:
+    """Insert logs as (source_ip, source_alias, message) tuples; kind is their source_kind (2 is Docker)."""
     with open_db(db_file) as conn:
-        conn.executemany(
-            """
-            INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
-            VALUES ('2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z', ?, ?, 'app', 1, 6, ?, ?)
+        insert_logs_sql_many(conn, """
+            INSERT INTO logs (timestamp, received_at, source_ip, source_alias, source_kind, app_name, facility, severity, message, raw)
+            VALUES ('2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z', ?, ?, ?, 'app', 1, 6, ?, ?)
             """,
-            [(ip, alias, msg, msg) for ip, alias, msg in rows],
+            [(ip, alias, kind, msg, msg) for ip, alias, msg in rows],
         )
         conn.commit()
 
 
 def _log_aliases(db_file: Path, source_ip: str) -> list[str]:
-    with open_db(db_file) as conn:
-        cur = conn.execute("SELECT source_alias FROM logs WHERE source_ip = ? ORDER BY id", (source_ip,))
-        return [r[0] for r in cur.fetchall()]
+    return [r["source_alias"] for r in stored_logs(db_file) if r["source_ip"] == source_ip]
 
 
 _PEM_CERT = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
@@ -614,7 +603,7 @@ class TestDockerHostsFixes:
         with open_db(db_file) as conn:
             conn.execute("UPDATE docker_endpoints SET url = 'tcp://socket-proxy:2375', source_alias = 'old-main' WHERE id = 1")
             conn.commit()
-        _seed_logs(db_file, [("socket-proxy", "old-main", "a"), ("socket-proxy", "old-main", "b")])
+        _seed_logs(db_file, [("socket-proxy", "old-main", "a"), ("socket-proxy", "old-main", "b")], kind=2)
 
         resp = await client.put("/api/docker/hosts/1", json={"source_alias": "new-main"}, headers=auth_headers)
         assert resp.status_code == 200
@@ -650,7 +639,7 @@ class TestDockerHostsFixes:
         """A second Unix-socket endpoint stamps rows with its old alias as source_ip; they are backfilled."""
         db_file = tmp_path / "docker_hosts_test.db"
         _seed_endpoint(db_file, id=2, name="Rootless", url="unix:///run/user/1000/docker.sock", source_alias="rootless-old")
-        _seed_logs(db_file, [("rootless-old", "rootless-old", "a"), ("rootless-old", "rootless-old", "b")])
+        _seed_logs(db_file, [("rootless-old", "rootless-old", "a"), ("rootless-old", "rootless-old", "b")], kind=2)
 
         resp = await client.put("/api/docker/hosts/2", json={"source_alias": "rootless-new"}, headers=auth_headers)
         assert resp.status_code == 200
@@ -1014,98 +1003,3 @@ class TestAdditionalHostsEnvParsing:
         with caplog.at_level("WARNING", logger="app.core.config"):
             assert get_docker_additional_hosts() == []
         assert any("DOCKER_ADDITIONAL_HOSTS" in r.getMessage() for r in caplog.records)
-
-
-class TestFormerDockerHostLogsStayDocker:
-    """Logs of a deleted or renamed Docker host keep counting as Docker rows."""
-
-    _IP = "192.168.1.60"
-
-    def _seed_nas(self, db_file: Path) -> None:
-        _seed_endpoint(db_file, id=2, name="NAS", url=f"tcp://{self._IP}:2375", source_alias="nas-docker")
-        _seed_logs(db_file, [(self._IP, "nas-docker", "container line"), (self._IP, self._IP, "syslog line")])
-
-    @staticmethod
-    def _former(db_file: Path) -> list[str]:
-        from app.core.utils import load_former_docker_aliases
-
-        with open_db(db_file) as conn:
-            return load_former_docker_aliases(conn)
-
-    async def _messages(self, client: AsyncClient, headers: dict, source: str) -> list[str]:
-        resp = await client.get("/api/logs", params={"source": source}, headers=headers)
-        assert resp.status_code == 200
-        return sorted(log["message"] for log in resp.json()["logs"])
-
-    @pytest.mark.asyncio
-    async def test_deleted_host_rows_keep_their_alias_and_stay_out_of_syslog_filters(
-        self, client: AsyncClient, auth_headers: dict, tmp_path: Path
-    ):
-        db_file = tmp_path / "docker_hosts_test.db"
-        self._seed_nas(db_file)
-
-        resp = await client.delete("/api/docker/hosts/2", headers=auth_headers)
-        assert resp.status_code == 200
-        resp = await client.post("/api/aliases", json={"ip": self._IP, "alias": "nas"}, headers=auth_headers)
-        assert resp.status_code == 200
-
-        # The syslog alias save relabels only the syslog row
-        assert _log_aliases(db_file, self._IP) == ["nas-docker", "nas"]
-        assert await self._messages(client, auth_headers, "nas") == ["syslog line"]
-        assert await self._messages(client, auth_headers, self._IP) == ["syslog line"]
-        assert await self._messages(client, auth_headers, "nas-docker") == ["container line"]
-
-        facets = (await client.get("/api/logs/facets", headers=auth_headers)).json()
-        assert {"nas", "nas-docker"} <= set(facets["sources"])
-        assert facets["former_docker_aliases"] == ["nas-docker"]
-
-        resp = await client.post("/api/logs/delete/preview", json={"sources": ["nas"]}, headers=auth_headers)
-        assert resp.status_code == 200
-        assert resp.json()["matched_count"] == 1
-
-        token = (
-            await client.post("/api/tokens", json={"name": "Reader", "scopes": ["logs:read"]}, headers=auth_headers)
-        ).json()["raw_token"]
-        resp = await client.get(
-            "/api/v1/logs", params={"source": "nas"}, headers={"Authorization": f"Bearer {token}"}
-        )
-        assert [log["message"] for log in resp.json()["logs"]] == ["syslog line"]
-
-    @pytest.mark.asyncio
-    async def test_former_alias_list_follows_creates_renames_and_deletes(
-        self, client: AsyncClient, auth_headers: dict, tmp_path: Path
-    ):
-        db_file = tmp_path / "docker_hosts_test.db"
-        self._seed_nas(db_file)
-
-        assert (await client.put("/api/docker/hosts/2", json={"source_alias": "nas-box"}, headers=auth_headers)).status_code == 200
-        assert self._former(db_file) == ["nas-docker"]
-        assert (await client.delete("/api/docker/hosts/2", headers=auth_headers)).status_code == 200
-        assert self._former(db_file) == ["nas-docker", "nas-box"]
-
-        # Adding a Docker host again with a former alias takes it off the list
-        resp = await client.post(
-            "/api/docker/hosts",
-            json={"name": "NAS", "url": f"tcp://{self._IP}:2375", "source_alias": "nas-docker"},
-            headers=auth_headers,
-        )
-        assert resp.status_code == 200
-        assert self._former(db_file) == ["nas-box"]
-
-        # The local host renamed
-        assert (await client.put("/api/docker/hosts/1", json={"source_alias": "main"}, headers=auth_headers)).status_code == 200
-        assert self._former(db_file) == ["nas-box"]  # "docker" always counts as Docker, so it is not listed
-        assert (await client.put("/api/docker/hosts/1", json={"source_alias": "main-2"}, headers=auth_headers)).status_code == 200
-        assert self._former(db_file) == ["nas-box", "main"]
-
-    @pytest.mark.asyncio
-    async def test_syslog_alias_cannot_take_a_former_docker_alias(
-        self, client: AsyncClient, auth_headers: dict, tmp_path: Path
-    ):
-        db_file = tmp_path / "docker_hosts_test.db"
-        self._seed_nas(db_file)
-        assert (await client.delete("/api/docker/hosts/2", headers=auth_headers)).status_code == 200
-
-        resp = await client.post("/api/aliases", json={"ip": self._IP, "alias": "NAS-Docker"}, headers=auth_headers)
-        assert resp.status_code == 409
-        assert "deleted or renamed" in resp.json()["detail"]

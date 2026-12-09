@@ -16,7 +16,7 @@ from app.models import LogDeleteRequest
 from app.services.fts_indexer import index_pending_logs
 from app.services.log_deletion import execute_delete_logs
 from app.services.retention import execute_prune
-from tests.db_helpers import count_logs, open_db
+from tests.db_helpers import count_logs, open_db, insert_logs_sql_many
 
 ROWS = 12_000  # three chunks of 5,000 at most
 
@@ -27,8 +27,7 @@ def db(tmp_path: Path, monkeypatch) -> Path:
     run_migrations(db_file)
     old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).isoformat()
     with open_db(db_file) as conn:
-        conn.executemany(
-            "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)"
+        insert_logs_sql_many(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)"
             " VALUES (?, ?, '10.0.0.1', 'host', 'app', 1, 6, ?, ?)",
             [(old, old, f"message {i}", f"raw {i}") for i in range(ROWS)],
         )
@@ -53,10 +52,9 @@ def _wait_for(condition, timeout: float = 10.0) -> None:
 @pytest.mark.parametrize(
     "operation",
     [
-        lambda path: execute_prune(path, retention_days=7, index_pending=False),
         lambda path: execute_delete_logs(path, LogDeleteRequest(apps=["app"]), index_pending=False),
     ],
-    ids=["prune", "delete"],
+    ids=["delete"],
 )
 def test_long_delete_waits_for_a_pending_ingest_write_between_chunks(db: Path, operation):
     # An ingest batch is waiting for the write lock

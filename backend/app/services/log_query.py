@@ -2,7 +2,7 @@
 The one way to select logs by filter: ``LogFilter`` holds the filter, which the web UI list
 (``app/api/logs.py``), REST v1 and MCP (``app/services/log_search.py``) and scoped deletion
 (``app/services/log_deletion.py``) pass to the log store (``app/services/log_store.py``).
-``build_where`` turns a filter into SQL for the store, and ``row_to_log_entry`` maps the rows
+``build_day_where`` turns a filter into SQL for the store, and ``row_to_log_entry`` maps the rows
 the store returns. The helpers below them keep FTS5 error handling, the FTS indexer wake-up,
 newest-first windows and the search time limit the same on every path.
 """
@@ -26,7 +26,6 @@ from app.core.utils import (
     format_fts_query,
     parse_multi_values,
     parse_relative_or_iso_time,
-    source_filter_sql,
 )
 from app.models import LogEntry
 
@@ -159,55 +158,8 @@ class LogFilter:
         )
 
 
-def build_where(conn: Optional[sqlite3.Connection], f: LogFilter) -> tuple[str, dict[str, Any]]:
-    """
-    The WHERE clause (empty for an empty filter) and named parameters selecting f's logs. A host
-    name or address matches through the configured host aliases (AliasIndex.expand), read from
-    conn; without a connection, sources match as given.
-    """
-    where_clauses: list[str] = []
-    params: dict[str, Any] = {}
-
-    if f.log_ids:
-        id_placeholders = ", ".join(f":id_{i}" for i in range(len(f.log_ids)))
-        where_clauses.append(f"logs.id IN ({id_placeholders})")
-        params.update({f"id_{i}": log_id for i, log_id in enumerate(f.log_ids)})
-
-    add_fts_filter(where_clauses, params, f.query)
-
-    if f.sources:
-        sources = AliasIndex.load(conn).expand(list(f.sources)) if conn is not None else list(f.sources)
-        where_clauses.append(source_filter_sql(", ".join(f":src_{i}" for i in range(len(sources)))))
-        params.update({f"src_{i}": s for i, s in enumerate(sources)})
-
-    if f.apps:
-        app_placeholders = ", ".join(f":app_{i}" for i in range(len(f.apps)))
-        where_clauses.append(f"logs.app_name IN ({app_placeholders})")
-        params.update({f"app_{i}": a for i, a in enumerate(f.apps)})
-
-    if f.severity_max is not None:
-        where_clauses.append("logs.severity <= :severity_max")
-        params["severity_max"] = f.severity_max
-
-    if f.severities:
-        sev_placeholders = ", ".join(f":sev_{i}" for i in range(len(f.severities)))
-        where_clauses.append(f"logs.severity IN ({sev_placeholders})")
-        params.update({f"sev_{i}": s for i, s in enumerate(f.severities)})
-
-    if f.from_ts:
-        where_clauses.append("logs.timestamp >= :from_ts")
-        params["from_ts"] = f.from_ts
-
-    if f.to_ts:
-        where_clauses.append("logs.timestamp <= :to_ts")
-        params["to_ts"] = f.to_ts
-
-    where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
-    return where_sql, params
-
-
 def expand_sources(conn: sqlite3.Connection, f: LogFilter) -> LogFilter:
-    """f with its host names and addresses expanded through the configured host aliases (as build_where does)."""
+    """f with its host names and addresses expanded through the configured host aliases (as build_day_where expects)."""
     if not f.sources:
         return f
     return replace(f, sources=tuple(AliasIndex.load(conn).expand(list(f.sources))))
@@ -221,7 +173,7 @@ def docker_aliases(conn: sqlite3.Connection) -> list[str]:
 def day_docker_sql(docker_placeholders: str) -> str:
     """
     SQL true for a day file's Docker rows: by source kind, or for a row of unknown kind (0) by
-    the Docker host names in docker_placeholders and the address "docker", as legacy rows are.
+    the Docker host names in docker_placeholders and the address "docker".
     """
     return (
         f"(logs.source_kind = {KIND_DOCKER} OR (logs.source_kind = 0 AND (logs.source_ip = 'docker'"
@@ -231,8 +183,8 @@ def day_docker_sql(docker_placeholders: str) -> str:
 
 def build_day_where(f: LogFilter, docker_names: list[str]) -> tuple[str, dict[str, Any]]:
     """
-    build_where for a day file: the same selection on its stored forms (integer times, host and
-    app ids). f's sources must be expanded already (expand_sources), and docker_names is
+    The WHERE clause (empty for an empty filter) and named parameters selecting f's logs in a day
+    file, on its stored forms (integer times, host and app ids). f's sources must be expanded already (expand_sources), and docker_names is
     docker_aliases(), because a day file cannot read logs.db's tables.
     """
     where_clauses: list[str] = []
@@ -288,20 +240,6 @@ def build_day_where(f: LogFilter, docker_names: list[str]) -> tuple[str, dict[st
 
     where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
     return where_sql, params
-
-
-LOG_COLUMNS = (
-    "logs.id, logs.timestamp, logs.received_at, logs.source_ip, "
-    "logs.source_alias, logs.app_name, logs.facility, logs.severity, logs.message"
-)
-
-
-def log_columns(include_raw: bool = True) -> str:
-    """The SELECT column list for log rows, with the raw packet only when it is needed."""
-    # Legacy rows have no source kind (they are classed by host name instead)
-    # nor a reported host name
-    extra = "NULL AS source_kind, NULL AS reported_host, 0 AS host_self_reported"
-    return f"{LOG_COLUMNS}, logs.raw, {extra}" if include_raw else f"{LOG_COLUMNS}, {extra}"
 
 
 def _kind_name(row: Any) -> Optional[str]:
@@ -379,7 +317,6 @@ def run_newest_first(
     oldest_needed: Callable[[T], Optional[str]],
     matches: Callable[[T], int],
     needed: int,
-    day_file: bool = False,
 ) -> T:
     """
     Run a newest-first search ``run(params)``, matching full-text terms in the newest rows first.
@@ -393,8 +330,7 @@ def run_newest_first(
     every row. ``matches`` is an attempt's capped match count and ``needed`` the count that
     fills a page and the total's cap: windows too small to hold that many at the density just
     seen are skipped, so a rare term goes straight to every row. Queries without a full-text
-    term run once, unchanged. conn is the database whose logs table is searched; day_file says
-    it is a day file (integer times in ts).
+    term run once, unchanged. conn is the day file whose logs table is searched (integer times in ts).
     """
     if "fts_term" not in params:
         return run(params)
@@ -416,9 +352,8 @@ def run_newest_first(
                 # window that does not cover the time range fails at once. With no row at or
                 # after the cutoff, the window is accepted, which is still exact: no row outside
                 # it can belong on the page.
-                time_column, cutoff_value = ("ts", iso_to_us(cutoff)) if day_file else ("timestamp", cutoff)
                 outside = conn.execute(
-                    f"SELECT EXISTS(SELECT 1 FROM logs WHERE {time_column} >= ? AND +id < ?)", (cutoff_value, min_rowid)
+                    "SELECT EXISTS(SELECT 1 FROM logs WHERE ts >= ? AND +id < ?)", (iso_to_us(cutoff), min_rowid)
                 ).fetchone()[0]
                 if not outside:
                     return result
@@ -571,18 +506,3 @@ def db_busy_exception(exc: BaseException, action: str) -> HTTPException:
     """Log a database OperationalError and return a generic 503 for the client."""
     logger.warning(f"Database error while {action}: {exc}")
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DB_BUSY_DETAIL)
-
-
-def context_source_clause(source_alias: Optional[str], source_ip: Optional[str]) -> tuple[str, tuple]:
-    """
-    WHERE fragment (and parameters) selecting the same host as a context target row.
-
-    ``source_alias`` is NOT NULL and an empty string means "no alias", so alias-less rows
-    are matched by ``source_ip`` as well; otherwise every alias-less host would mix into
-    the context. The IS NULL branch covers older databases with a nullable column.
-    """
-    if source_alias is None:
-        return "source_alias IS NULL AND source_ip = ? ", (source_ip,)
-    if source_alias == "":
-        return "source_alias = '' AND source_ip = ? ", (source_ip,)
-    return "source_alias = ? ", (source_alias,)

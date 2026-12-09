@@ -229,9 +229,9 @@ def parse_multi_values(values: Optional[list[str]]) -> list[str]:
 
 
 # system_settings key holding a JSON list of the aliases of deleted Docker hosts and the old
-# aliases of renamed ones. Rows of the legacy logs table (stored before 1.4.0) have no source
-# kind, so this list is what keeps those hosts' old container logs classed as Docker. It is
-# deleted with the legacy table.
+# aliases of renamed ones, kept by 1.4.x and 1.5.x. Rows of the legacy logs table (stored before
+# 1.4.0) have no source kind, so this list keeps those hosts' old container logs classed as Docker
+# while the recovery screen converts them. It is deleted with the legacy table.
 FORMER_DOCKER_ALIASES_KEY = "former_docker_aliases"
 
 # Every source_alias that marks a row as Docker output: the alias of each Docker host (enabled or
@@ -247,18 +247,6 @@ DOCKER_ALIASES_SQL = (
 )
 
 
-def source_filter_sql(placeholders: str) -> str:
-    """
-    The WHERE fragment for a host filter: rows whose alias is one of the names, or syslog and
-    ingest rows from one of the addresses (never Docker rows, which share the address).
-    """
-    return (
-        f"(logs.source_alias IN ({placeholders}) OR (logs.source_ip IN ({placeholders})"
-        f" AND (logs.source_alias IS NULL OR logs.source_alias NOT IN ({DOCKER_ALIASES_SQL}))"
-        " AND logs.source_ip != 'docker'))"
-    )
-
-
 def load_former_docker_aliases(conn: Any) -> list[str]:
     """The aliases of deleted Docker hosts and the old aliases of renamed ones, oldest first."""
     try:
@@ -271,29 +259,6 @@ def load_former_docker_aliases(conn: Any) -> list[str]:
     if not isinstance(values, list):
         return []
     return [v.strip() for v in values if isinstance(v, str) and v.strip()]
-
-
-def note_docker_alias_change(conn: Any, old_alias: Optional[str], new_alias: Optional[str]) -> None:
-    """
-    Record that a Docker host stopped using old_alias (deleted, or renamed to new_alias) and
-    started using new_alias (created or renamed). The old alias joins the former Docker aliases,
-    so the legacy container logs that carry it stay Docker; the new one leaves that list. Once the
-    legacy table is gone no old alias is added: day-file rows record their source kind. The
-    caller commits.
-    """
-    from app.services import log_store
-    from app.services.system_settings import put_setting
-
-    old_alias = (old_alias or "").strip()
-    new_alias = (new_alias or "").strip()
-    former = load_former_docker_aliases(conn)
-    updated = [a for a in former if a != new_alias]
-    keep_old = old_alias and old_alias != new_alias and old_alias != "docker" and log_store.has_legacy_table(conn)
-    if keep_old and old_alias not in updated:
-        updated.append(old_alias)
-    if updated == former:
-        return
-    put_setting(conn, FORMER_DOCKER_ALIASES_KEY, json.dumps(updated))
 
 
 def load_docker_source_aliases(conn: Any) -> set[str]:

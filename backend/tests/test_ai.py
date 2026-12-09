@@ -2,6 +2,7 @@
 Tests for AI engine, prompt construction, token estimation, Gemini/OpenAI dispatch, and audit logging.
 """
 
+from tests.db_helpers import insert_logs_sql, insert_logs_sql_many
 import asyncio
 import datetime
 import json
@@ -121,8 +122,7 @@ def populated_db(tmp_path: Path):
         ("2026-08-29T12:00:02Z", "2026-08-29T12:00:02Z", "192.168.1.1", "router", "dnsmasq", 1, 4, "upstream timeout connecting to 1.1.1.1:53 with api_key=supersecret12345", "raw2"),
         ("2026-08-29T12:00:03Z", "2026-08-29T12:00:03Z", "192.168.1.50", "proxmox-01", "pve-ha", 1, 3, "quorum lost on node 2", "raw3"),
     ]
-    cursor.executemany(
-        """
+    insert_logs_sql_many(cursor, """
         INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
@@ -838,8 +838,7 @@ class TestAiPreviewAndGating:
         cursor = conn.cursor()
         big_log_ids = []
         for _ in range(8):
-            cursor.execute(
-                """
+            inserted = insert_logs_sql(cursor, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -855,7 +854,7 @@ class TestAiPreviewAndGating:
                     "raw_big",
                 ),
             )
-            big_log_ids.append(cursor.lastrowid)
+            big_log_ids.append(inserted.lastrowid)
         conn.commit()
         conn.close()
 
@@ -2180,14 +2179,13 @@ class TestPromptFormattingAndStructuredData:
         raw_sd = '<131>1 2026-10-05T03:14:21.418878+01:00 - homeassistant - - [opentelemetry code.file.path="components/wled/coordinator.py" code.line.number="117"] No PONG received after 15.0 seconds'
         conn = sqlite3.connect(populated_db)
         cur = conn.cursor()
-        cur.execute(
-            """
+        inserted = insert_logs_sql(cur, """
             INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
             VALUES ('2026-10-05T02:14:21.418878+00:00', '2026-10-05T02:14:21.418878+00:00', '192.168.1.10', 'Home Assistant', 'homeassistant', 16, 3, 'No PONG received after 15.0 seconds', ?)
             """,
             (raw_sd,),
         )
-        log_id = cur.lastrowid
+        log_id = inserted.lastrowid
         conn.commit()
         conn.close()
 
@@ -2265,14 +2263,13 @@ class TestPromptFormattingAndStructuredData:
         cur = conn.cursor()
         ids = []
         for ts, msg in (("2026-10-24T14:00:00+00:00", "Saturday backup"), ("2026-10-26T14:00:00+00:00", "Monday backup")):
-            cur.execute(
-                """
+            inserted = insert_logs_sql(cur, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.10', 'nas', 'backup', 1, 6, ?, ?)
                 """,
                 (ts, ts, msg, msg),
             )
-            ids.append(cur.lastrowid)
+            ids.append(inserted.lastrowid)
         conn.commit()
         conn.close()
 

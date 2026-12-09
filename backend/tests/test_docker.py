@@ -35,7 +35,7 @@ from app.collectors.docker_collector import (
     _tail_container_logs,
     resolve_container_display_name,
 )
-from tests.db_helpers import open_db
+from tests.db_helpers import open_db, insert_logs_sql, stored_logs
 from tests.wait_helpers import stays_true, wait_for_log, wait_until
 
 
@@ -3055,16 +3055,14 @@ class TestBatchUpdateAppAliases:
         with open_db(db_path) as conn:
             cursor = conn.cursor()
             for i in range(5):
-                cursor.execute(
-                    """
+                insert_logs_sql(cursor, """
                     INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                     VALUES (?, ?, 'docker', 'docker', 'homelab_radarr_1', 1, 6, ?, ?)
                     """,
                     (now, now, f"msg {i}", f"msg {i}"),
                 )
             # Insert a non-docker log with the same app_name
-            cursor.execute(
-                """
+            insert_logs_sql(cursor, """
                 INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
                 VALUES (?, ?, '192.168.1.10', 'server', 'homelab_radarr_1', 1, 6, 'syslog msg', 'syslog msg')
                 """,
@@ -3074,17 +3072,16 @@ class TestBatchUpdateAppAliases:
 
             _batch_update_app_aliases(conn, "homelab_radarr_1", "radarr", batch_size=2)
 
-            cursor.execute("SELECT app_name, source_ip FROM logs ORDER BY id ASC")
-            rows = cursor.fetchall()
+        rows = [(r["app_name"], r["source_ip"]) for r in stored_logs(db_path)]
 
-            # First 5 docker rows should be updated to 'radarr'
-            for row in rows[:5]:
-                assert row[0] == "radarr"
-                assert row[1] == "docker"
+        # First 5 docker rows should be updated to 'radarr'
+        for row in rows[:5]:
+            assert row[0] == "radarr"
+            assert row[1] == "docker"
 
-            # The 6th non-docker row should retain 'homelab_radarr_1'
-            assert rows[5][0] == "homelab_radarr_1"
-            assert rows[5][1] == "192.168.1.10"
+        # The 6th non-docker row should retain 'homelab_radarr_1'
+        assert rows[5][0] == "homelab_radarr_1"
+        assert rows[5][1] == "192.168.1.10"
 
     @pytest.mark.asyncio
     async def test_schedule_app_alias_update_deduplication(self, db_path: Path):

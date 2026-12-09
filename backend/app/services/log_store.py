@@ -40,13 +40,10 @@ from app.services import day_store
 from app.services.log_query import (
     LogFilter,
     build_day_where,
-    build_where,
-    context_source_clause,
     day_docker_sql,
     docker_aliases,
     execute_with_fts_fallback,
     expand_sources,
-    log_columns,
     notify_fts_worker,
     run_newest_first,
 )
@@ -121,19 +118,16 @@ def relabel_host(
     target_alias: str,
     *,
     only_alias: Optional[str] = None,
-    keep_aliases: tuple[str, ...] = (),
     docker_rows: Optional[bool] = None,
     batch_size: int = 1000,
 ) -> int:
     """
     Set the host name of stored logs from source_ip to target_alias, newest first (day files from
-    the newest, then the legacy table), in batches of batch_size committed separately. With
+    the newest), in batches of batch_size committed separately. With
     only_alias, only rows named only_alias change; otherwise every row not already named
-    target_alias, except rows named one of keep_aliases. Returns the number of rows changed.
+    target_alias. Returns the number of rows changed.
 
-    In day files, docker_rows True changes only Docker rows and False only the others, told
-    apart by source kind (keep_aliases then only matters to the legacy table, whose rows have
-    none).
+    docker_rows True changes only Docker rows and False only the others, told apart by source kind.
     """
     total = 0
     if only_alias is not None:
@@ -141,9 +135,8 @@ def relabel_host(
     elif docker_rows is not None:
         day_sql, day_params = "source_ip = ? AND host_id IS NOT (SELECT id FROM hosts WHERE name = ?)", (source_ip, target_alias)
     else:
-        kept = (target_alias, *keep_aliases)
-        day_sql = f"source_ip = ? AND host_id NOT IN (SELECT id FROM hosts WHERE name IN ({','.join('?' * len(kept))}))"
-        day_params = (source_ip, *kept)
+        day_sql = "source_ip = ? AND host_id NOT IN (SELECT id FROM hosts WHERE name = ?)"
+        day_params = (source_ip, target_alias)
     if docker_rows is not None:
         names = docker_aliases(conn)
         docker_sql = day_docker_sql(",".join("?" * len(names)))
@@ -155,17 +148,7 @@ def relabel_host(
             total += day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
         finally:
             day_store.refresh_figures(conn, day)
-    if not day_store.has_legacy_table(conn):
-        return total
-    if only_alias is not None:
-        alias_sql, alias_params = "+source_alias = ?", (only_alias,)
-    elif keep_aliases:
-        placeholders = ",".join("?" for _ in keep_aliases)
-        alias_sql = f"+source_alias IS NULL OR (+source_alias != ? AND +source_alias NOT IN ({placeholders}))"
-        alias_params = (target_alias, *keep_aliases)
-    else:
-        alias_sql, alias_params = "+source_alias != ? OR +source_alias IS NULL", (target_alias,)
-    return total + _keyset_alias_backfill(conn, source_ip, alias_sql, alias_params, target_alias, batch_size)
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -320,59 +303,6 @@ def _pause() -> None:
     time.sleep(0.005)
 
 
-# Whether logs.db still holds the logs table kept from before 1.4.0, for callers outside the store
-has_legacy_table = day_store.has_legacy_table
-
-
-def _keyset_alias_backfill(
-    conn: sqlite3.Connection,
-    source_ip: str,
-    alias_filter_sql: str,
-    alias_filter_params: tuple,
-    target_alias: str,
-    batch_size: int,
-) -> int:
-    """
-    Set source_alias = target_alias on rows with this source_ip that match alias_filter_sql,
-    newest first, in batches of batch_size committed separately.
-
-    Each batch starts below the lowest id of the previous one (keyset batching), so rows
-    already updated are never walked again. alias_filter_sql writes the column as
-    `+source_alias`: the unary plus keeps SQLite on the (source_ip, rowid) index, so each
-    batch is a range seek instead of a scan of every remaining row for that alias.
-    """
-    cursor = conn.cursor()
-    where_sql = f"source_ip = ? AND ({alias_filter_sql})"
-    where_params = (source_ip, *alias_filter_params)
-    upper_id: Optional[int] = None
-    total = 0
-    while True:
-        bound_sql = "" if upper_id is None else " AND id < ?"
-        bound_params: tuple = () if upper_id is None else (upper_id,)
-        cursor.execute(
-            f"""
-            SELECT MIN(id), COUNT(*) FROM (
-                SELECT id FROM logs WHERE {where_sql}{bound_sql} ORDER BY id DESC LIMIT ?
-            )
-            """,
-            (*where_params, *bound_params, batch_size),
-        )
-        low_id, count = cursor.fetchone()
-        if not count:
-            break
-        cursor.execute(
-            f"UPDATE logs SET source_alias = ? WHERE {where_sql} AND id >= ?{bound_sql}",
-            (target_alias, *where_params, low_id, *bound_params),
-        )
-        total += max(cursor.rowcount, 0)
-        conn.commit()
-        if count < batch_size:
-            break
-        upper_id = low_id
-        time.sleep(0.005)
-    return total
-
-
 @_changes_logs
 def relabel_docker_app(
     conn: sqlite3.Connection,
@@ -385,8 +315,7 @@ def relabel_docker_app(
     """
     Rename a Docker app (container) from raw_name to target_name on stored logs from source_ip,
     in batches committed separately. With source_alias, only that Docker host's rows change;
-    otherwise every Docker row (in day files by source kind, in the legacy table by Docker host
-    name), so syslog rows from a shared address keep theirs.
+    otherwise every Docker row (by source kind), so syslog rows from a shared address keep theirs.
     """
     names = docker_aliases(conn)
     docker_sql = day_docker_sql(",".join("?" * len(names)))
@@ -401,51 +330,11 @@ def relabel_docker_app(
             day_store.set_names(day_conn, "app_id", day_sql, (source_ip, raw_name, *host_params), target_name, batch_size, _pause)
         finally:
             day_store.refresh_figures(conn, day)
-    if not day_store.has_legacy_table(conn):
-        return
-    cursor = conn.cursor()
-    if source_alias:
-        update_query = """
-            UPDATE logs SET app_name = ?
-            WHERE source_ip = ? AND app_name = ? AND source_alias = ? AND id IN (
-                SELECT id FROM logs
-                WHERE source_ip = ? AND app_name = ? AND source_alias = ?
-                ORDER BY id DESC
-                LIMIT ?
-            )
-        """
-        params: tuple = (target_name, source_ip, raw_name, source_alias, source_ip, raw_name, source_alias, batch_size)
-    else:
-        update_query = f"""
-            UPDATE logs SET app_name = ?
-            WHERE source_ip = ? AND app_name = ?
-              AND source_alias IN ({DOCKER_ALIASES_SQL})
-              AND id IN (
-                SELECT id FROM logs
-                WHERE source_ip = ? AND app_name = ?
-                  AND source_alias IN ({DOCKER_ALIASES_SQL})
-                ORDER BY id DESC
-                LIMIT ?
-            )
-        """
-        params = (target_name, source_ip, raw_name, source_ip, raw_name, batch_size)
-
-    while True:
-        cursor.execute(update_query, params)
-        count = cursor.rowcount
-        conn.commit()
-        if count < batch_size:
-            break
-        time.sleep(0.005)
 
 
 # ---------------------------------------------------------------------------
 # Deleting
 # ---------------------------------------------------------------------------
-
-# Log ids per DELETE when a delete names its logs by id alone
-_DELETE_ID_CHUNK = 500
-
 
 @_changes_logs
 def delete(
@@ -460,14 +349,7 @@ def delete(
     named by id are deleted only when they also match the filter's other criteria: the same
     logs count_matching counts. Returns how many went.
     """
-    found = _parts_for(conn, log_filter)
-    if not _only_legacy(found):
-        return _delete_in_parts(conn, found, log_filter, batch_size, between_batches)
-    if log_filter.log_ids and log_filter == LogFilter(log_ids=log_filter.log_ids):
-        return _delete_ids(conn, log_filter.log_ids, between_batches)
-
-    where_sql, params = build_where(conn, log_filter)
-    return _delete_legacy_where(conn, where_sql, params, log_filter.query, batch_size, between_batches)
+    return _delete_in_parts(conn, _parts_for(conn, log_filter), log_filter, batch_size, between_batches)
 
 
 def _delete_in_parts(
@@ -482,14 +364,6 @@ def _delete_in_parts(
     query = _PartQuery.prepare(conn, log_filter)
     deleted = 0
     for part in found:
-        if part.legacy:
-            if by_ids:
-                ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
-                deleted += _delete_ids(conn, tuple(ids), between_batches)
-            else:
-                where_sql, params = query.where(part)
-                deleted += _delete_legacy_where(conn, where_sql, params, log_filter.query, batch_size, between_batches)
-            continue
         # A sealed file's figures are rewritten even when the delete stops part way, and also when
         # the file was sealed after this delete began (refresh_figures checks its state itself)
         try:
@@ -506,7 +380,7 @@ def _delete_in_parts(
                 )
         finally:
             day_store.refresh_figures(conn, part.day)
-    _delete_emptied_files(conn, [part.day for part in found if not part.legacy])
+    _delete_emptied_files(conn, [part.day for part in found])
     return deleted
 
 
@@ -560,57 +434,10 @@ def _delete_emptied_files(conn: sqlite3.Connection, days: list[str]) -> None:
                 logger.info("Deleted the day file of %s: a delete left it with no logs", day)
 
 
-def _delete_legacy_where(
-    conn: sqlite3.Connection,
-    where_sql: str,
-    params: dict[str, Any],
-    query: Optional[str],
-    batch_size: int,
-    between_batches: Callable[[], None],
-) -> int:
-    cursor = conn.cursor()
-    delete_sql = f"DELETE FROM logs WHERE id IN (SELECT id FROM logs {where_sql} LIMIT :batch_limit)"
-
-    def _delete_batches(run_params: dict[str, Any]) -> int:
-        deleted = 0
-        while True:
-            cursor.execute(delete_sql, {**run_params, "batch_limit": batch_size})
-            count = cursor.rowcount
-            conn.commit()
-            deleted += count
-            if count == 0:
-                return deleted
-            between_batches()
-
-    return execute_with_fts_fallback(_delete_batches, params, query, empty=0)
-
-
-def _delete_ids(conn: sqlite3.Connection, log_ids: tuple[int, ...], between_batches: Callable[[], None]) -> int:
-    """Delete the logs with these ids, a chunk per commit; return how many went."""
-    cursor = conn.cursor()
-    deleted = 0
-    for i in range(0, len(log_ids), _DELETE_ID_CHUNK):
-        chunk = log_ids[i:i + _DELETE_ID_CHUNK]
-        placeholders = ", ".join(f":id_{j}" for j in range(len(chunk)))
-        chunk_params = {f"id_{j}": log_id for j, log_id in enumerate(chunk)}
-        cursor.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", chunk_params)
-        conn.commit()
-        deleted += cursor.rowcount
-        between_batches()
-    return deleted
-
-
 @_changes_logs
 def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches: Callable[[], None]) -> int:
     """
     Delete every log stored when the delete starts; return how many went.
-
-    logs_fts is emptied in one step ('delete-all') instead of row by row through the logs_ad
-    trigger, which is most of the work of a large delete and leaves delete markers that the
-    merge afterwards has to rewrite. last_indexed_id goes back to 0 in the same transaction,
-    so the trigger does not fire for the rows still to be deleted. Logs that arrive meanwhile
-    have higher ids: they are kept, and the indexer, starting again from 0, finds only them
-    once the old rows are gone. If the delete stops halfway, the indexer indexes the rows left.
 
     Day files of days before yesterday (UTC) are deleted whole. Today's and yesterday's may still
     receive a batch that was waiting in the ingest queue, so their rows stored when the delete
@@ -619,12 +446,12 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
     deleted = 0
     if _writes_day_files(conn):
         yesterday = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)).isoformat()
+        old_days = []
         for part in day_store.parts(conn):
-            if part.legacy:
-                continue
             if part.day < yesterday:
+                # Counted now: deleting a file drops every open connection, the other parts' too
                 deleted += part.conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-                day_store.delete_file(conn, part.day)
+                old_days.append(part.day)
             else:
                 try:
                     deleted += day_store.delete_rows(
@@ -632,35 +459,9 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
                     )
                 finally:
                     day_store.refresh_figures(conn, part.day)
-    if not day_store.has_legacy_table(conn):
-        return deleted
-    conn.execute("BEGIN IMMEDIATE")
-    with conn:
-        last_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM logs").fetchone()[0]
-        conn.execute("INSERT INTO logs_fts(logs_fts) VALUES('delete-all')")
-        conn.execute(
-            "UPDATE fts_index_state SET last_indexed_id = 0, updated_at = datetime('now') WHERE id = 1"
-        )
-
-    while True:
-        cursor = conn.execute(
-            "DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE id <= ? ORDER BY id LIMIT ?)",
-            (last_id, batch_size),
-        )
-        count = cursor.rowcount
-        conn.commit()
-        deleted += count
-        if count == 0:
-            return deleted
-        between_batches()
-
-
-# Only rows the full-text indexer has reached are pruned, so the logs_ad trigger removes every
-# pruned row's tokens from logs_fts (an unindexed row has none to remove)
-_PRUNABLE_WHERE = """
-    timestamp < :cutoff
-      AND id <= (SELECT COALESCE(last_indexed_id, 0) FROM fts_index_state WHERE id = 1)
-"""
+        for day in old_days:
+            day_store.delete_file(conn, day)
+    return deleted
 
 
 def _expired_days(conn: sqlite3.Connection, cutoff_iso: str) -> list[tuple[str, int]]:
@@ -681,16 +482,9 @@ _DAY_US = 86_400_000_000
 def count_prunable(conn: sqlite3.Connection, cutoff_iso: str) -> int:
     """
     How many logs prune(cutoff_iso) would delete now: those of the day files whose whole day is
-    older than the cutoff, and the legacy rows older than it.
+    older than the cutoff.
     """
-    total = sum(rows for _day, rows in _expired_days(conn, cutoff_iso)) if _writes_day_files(conn) else 0
-    if day_store.has_legacy_table(conn):
-        try:
-            total += conn.execute(f"SELECT COUNT(*) FROM logs WHERE {_PRUNABLE_WHERE}", {"cutoff": cutoff_iso}).fetchone()[0]
-        except sqlite3.OperationalError as exc:
-            if not day_store.is_missing_table(exc):
-                raise
-    return total
+    return sum(rows for _day, rows in _expired_days(conn, cutoff_iso)) if _writes_day_files(conn) else 0
 
 
 @_changes_logs
@@ -703,8 +497,7 @@ def prune(
     """
     Delete the logs older than cutoff_iso (UTC ISO): every day file whose whole UTC day is older
     than the cutoff, at once, so a log is kept up to a day longer than the cutoff asks and its
-    space comes back at once; then the legacy rows older than the cutoff, a batch per commit,
-    calling between_batches after each one. Returns how many went.
+    space comes back at once, calling between_batches after each file. Returns how many went.
     """
     total = 0
     if _writes_day_files(conn):
@@ -714,18 +507,7 @@ def prune(
             between_batches()
         # A reported host name not seen since the cutoff has no stored log left to name
         day_store.forget_reported_hosts(conn, "last_seen_us < ?", (iso_to_us(cutoff_iso),))
-    if not day_store.has_legacy_table(conn):
-        return total
-    cursor = conn.cursor()
-    delete_query = f"DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE {_PRUNABLE_WHERE} LIMIT :batch)"
-    while True:
-        cursor.execute(delete_query, {"cutoff": cutoff_iso, "batch": batch_size})
-        count = cursor.rowcount
-        conn.commit()
-        total += count
-        if count == 0:
-            return total
-        between_batches()
+    return total
 
 
 @_changes_logs
@@ -796,15 +578,10 @@ def legacy_summary(conn: sqlite3.Connection) -> Optional[LegacySummary]:
     """How many logs the legacy table holds, their highest id and time range; None when it is gone."""
     if not day_store.has_legacy_table(conn):
         return None
-    try:
-        count = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-        top = conn.execute("SELECT MAX(id) FROM logs").fetchone()[0]
-        oldest = conn.execute("SELECT MIN(timestamp) FROM logs").fetchone()[0]
-        newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
-    except sqlite3.OperationalError as exc:
-        if day_store.is_missing_table(exc):
-            return None
-        raise
+    count = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+    top = conn.execute("SELECT MAX(id) FROM logs").fetchone()[0]
+    oldest = conn.execute("SELECT MIN(timestamp) FROM logs").fetchone()[0]
+    newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
     return LegacySummary(count, top or 0, _utc_iso_or_none(oldest), _utc_iso_or_none(newest))
 
 
@@ -885,7 +662,7 @@ def delete_converted_legacy(conn: sqlite3.Connection, top_id: int, between_batch
         return 0
     # Every day file, not only those whose catalogue min_id is low enough: a crash between a
     # copy's commit and the catalogue update leaves that figure out of date
-    days = [p.day for p in day_store.parts(conn) if not p.legacy]
+    days = [p.day for p in day_store.parts(conn)]
     deleted = 0
     for day in days:
         # Opened for each day: deleting a file closes every day file connection
@@ -913,8 +690,6 @@ def legacy_copies_on_disk(conn: sqlite3.Connection, top_id: int) -> int:
         return 0
     held = 0
     for p in day_store.parts(conn):
-        if p.legacy:
-            continue
         day_conn = day_store.connection(day_files.day_path(db_path, p.day))
         if day_conn is None:
             continue
@@ -931,10 +706,8 @@ def legacy_copies_on_disk(conn: sqlite3.Connection, top_id: int) -> int:
 # Where logs are
 # ---------------------------------------------------------------------------
 #
-# Logs live in parts (day_store.Part): the legacy table in logs.db (until retention empties it)
-# and one file per UTC day. A read that needs one part runs there as it always has; one that
-# needs several runs in each, newest first, and merges the results. A database whose only part
-# is the legacy table (every database before its first day file) runs the legacy SQL unchanged.
+# Logs live in parts (day_store.Part): one file per UTC day. A read that needs one part runs
+# there; one that needs several runs in each, newest first, and merges the results.
 
 
 def _bound_us(value: Optional[str]) -> Optional[int]:
@@ -953,10 +726,6 @@ def _parts_for(conn: sqlite3.Connection, log_filter: LogFilter) -> list[day_stor
     if log_filter.log_ids:
         found = [p for p in found if p.holds_any(log_filter.log_ids)]
     return found
-
-
-def _only_legacy(found: list[day_store.Part]) -> bool:
-    return len(found) == 1 and found[0].legacy
 
 
 def _row_us(row: Any) -> float:
@@ -987,8 +756,6 @@ class _PartQuery:
         return cls(expand_sources(conn, log_filter), docker_aliases(conn) if log_filter.sources else [])
 
     def where(self, part: day_store.Part) -> tuple[str, dict[str, Any]]:
-        if part.legacy:
-            return build_where(None, self.log_filter)
         return build_day_where(self.log_filter, self.docker_names)
 
 
@@ -1024,16 +791,11 @@ def search(
         if log_filter.query:
             notify_fts_worker()
         return 0, []
-    if _only_legacy(found):
-        where_sql, params = build_where(conn, log_filter)
-        return _search_part(
-            conn, False, where_sql, params, log_filter, fetch, count_limit, offset, before, include_raw, on_fts_fallback
-        )
     query = _PartQuery.prepare(conn, log_filter)
     if len(found) == 1:
         part = found[0]
         return _search_part(
-            part.conn, not part.legacy, *query.where(part), log_filter, fetch, count_limit, offset, before, include_raw, on_fts_fallback
+            part.conn, *query.where(part), log_filter, fetch, count_limit, offset, before, include_raw, on_fts_fallback
         )
 
     needed = offset + fetch
@@ -1045,7 +807,7 @@ def search(
         if rows_complete and cap == 0:
             break
         part_total, part_rows = _search_part(
-            part.conn, not part.legacy, *query.where(part), log_filter,
+            part.conn, *query.where(part), log_filter,
             0 if rows_complete else needed, cap, 0, before, include_raw, on_fts_fallback,
         )
         total += part_total
@@ -1072,7 +834,6 @@ def walk_newest(conn: sqlite3.Connection, log_filter: LogFilter, page_size: int)
 
 def _search_part(
     table_conn: sqlite3.Connection,
-    day_file: bool,
     where_sql: str,
     params: dict[str, Any],
     log_filter: LogFilter,
@@ -1093,39 +854,29 @@ def _search_part(
 
         return execute_with_fts_fallback(_count_only, params, log_filter.query, empty=(0, []), on_fallback=on_fts_fallback)
 
-    time_column = "ts" if day_file else "timestamp"
     page_where = where_sql
     page_params: dict[str, Any] = {"count_limit": count_limit, "fetch_limit": fetch, "offset": offset}
     if before is not None:
         keyset_sql = (
-            f"(logs.{time_column} < :before_ts OR (logs.{time_column} = :before_ts AND logs.id < :before_id))"
+            "(logs.ts < :before_ts OR (logs.ts = :before_ts AND logs.id < :before_id))"
         )
         page_where = f"{where_sql} AND {keyset_sql}" if where_sql else f"WHERE {keyset_sql}"
-        page_params["before_ts"] = iso_to_us(before[0]) if day_file else before[0]
+        page_params["before_ts"] = iso_to_us(before[0])
         page_params["before_id"] = before[1]
 
-    if day_file:
-        # The page's ids first, then its columns: the names and ISO times are built for the page
-        # only, not for every row the sort reads
-        select_sql = f"""
-            SELECT {day_store.columns(include_raw)}
-            FROM (
-                SELECT logs.id, logs.ts FROM logs
-                {page_where}
-                ORDER BY logs.ts DESC, logs.id DESC
-                LIMIT :fetch_limit OFFSET :offset
-            ) AS page
-            JOIN logs ON logs.id = page.id
-            ORDER BY page.ts DESC, page.id DESC
-        """
-    else:
-        select_sql = f"""
-            SELECT {log_columns(include_raw)}
-            FROM logs
+    # The page's ids first, then its columns: the names and ISO times are built for the page
+    # only, not for every row the sort reads
+    select_sql = f"""
+        SELECT {day_store.columns(include_raw)}
+        FROM (
+            SELECT logs.id, logs.ts FROM logs
             {page_where}
-            ORDER BY logs.timestamp DESC, logs.id DESC
+            ORDER BY logs.ts DESC, logs.id DESC
             LIMIT :fetch_limit OFFSET :offset
-        """
+        ) AS page
+        JOIN logs ON logs.id = page.id
+        ORDER BY page.ts DESC, page.id DESC
+    """
 
     def _run(run_params: dict[str, Any]) -> tuple[int, list]:
         cursor.execute(count_sql, {**run_params, **page_params})
@@ -1146,7 +897,7 @@ def _search_part(
     else:
         matches, needed = (lambda r: len(r[1])), fetch
     return execute_with_fts_fallback(
-        lambda p: run_newest_first(table_conn, p, _run, _oldest_needed, matches, needed, day_file=day_file),
+        lambda p: run_newest_first(table_conn, p, _run, _oldest_needed, matches, needed),
         params,
         log_filter.query,
         empty=(0, []),
@@ -1181,9 +932,6 @@ def count(
     found = _parts_for(conn, log_filter)
     if not found:
         return 0, label, {}, False
-    if _only_legacy(found):
-        return _legacy_count(conn, log_filter, label, group_limit, on_fts_fallback)
-
     query = _PartQuery.prepare(conn, log_filter)
     if label is None:
         total = 0
@@ -1249,13 +997,6 @@ def _part_groups(
         sql = f"SELECT NULL, COUNT(*) FROM logs {where_sql}"
     elif label == "severity":
         sql = f"SELECT logs.severity, COUNT(*) FROM logs {where_sql} GROUP BY logs.severity"
-    elif part.legacy and label == "app":
-        sql = f"SELECT COALESCE(logs.app_name, 'unknown') AS grp, COUNT(*) FROM logs {where_sql} GROUP BY grp"
-    elif part.legacy:
-        sql = (
-            "SELECT COALESCE(NULLIF(logs.source_alias, ''), logs.source_ip, 'unknown') AS grp, COUNT(*) "
-            f"FROM logs {where_sql} GROUP BY grp"
-        )
     elif label == "app":
         sql = (
             "SELECT (SELECT name FROM apps WHERE apps.id = g.app_id), g.cnt FROM "
@@ -1277,73 +1018,6 @@ def _part_groups(
     return execute_with_fts_fallback(_run, params, query.log_filter.query, empty={}, on_fallback=on_fts_fallback)
 
 
-def _legacy_count(
-    conn: sqlite3.Connection,
-    log_filter: LogFilter,
-    label: Optional[str],
-    group_limit: int,
-    on_fts_fallback: Optional[Callable[[str], None]] = None,
-) -> tuple[int, Optional[str], dict[str, int], bool]:
-    """count() on the legacy table alone."""
-    where_sql, params = build_where(conn, log_filter)
-    cursor = conn.cursor()
-
-    def _total_count(run_params: dict[str, Any]) -> int:
-        cursor.execute(f"SELECT COUNT(*) FROM logs {where_sql}", run_params)
-        return cursor.fetchone()[0]
-
-    def _limited_group(run_params: dict[str, Any], expr: str, label: str):
-        """Run a capped GROUP BY, fetching one extra row to detect truncation."""
-        group_sql = f"""
-            SELECT {expr} as grp, COUNT(*) as cnt
-            FROM logs
-            {where_sql}
-            GROUP BY grp
-            ORDER BY cnt DESC, grp ASC
-            LIMIT :group_fetch_limit
-        """
-        cursor.execute(group_sql, {**run_params, "group_fetch_limit": group_limit + 1})
-        rows = cursor.fetchall()
-        truncated = len(rows) > group_limit
-        rows = rows[:group_limit]
-        breakdown = {r[0]: r[1] for r in rows}
-        # When every group was returned, the group counts sum to the exact total,
-        # so the extra COUNT query is only needed when the breakdown is truncated.
-        total = _total_count(run_params) if truncated else sum(breakdown.values())
-        return total, label, breakdown, truncated
-
-    def _severity_groups(run_params: dict[str, Any]):
-        group_sql = f"""
-            SELECT logs.severity, COUNT(*) as cnt
-            FROM logs
-            {where_sql}
-            GROUP BY logs.severity
-            ORDER BY logs.severity ASC
-        """
-        cursor.execute(group_sql, run_params)
-        breakdown: dict[str, int] = {}
-        total = 0
-        for r in cursor.fetchall():
-            total += r[1]
-            breakdown[format_severity_label(r[0])] = r[1]
-        return total, "severity", breakdown, False
-
-    if label == "severity":
-        run = _severity_groups
-    elif label == "app":
-        run = lambda p: _limited_group(p, "COALESCE(logs.app_name, 'unknown')", "app")  # noqa: E731
-    elif label == "source":
-        run = lambda p: _limited_group(  # noqa: E731
-            p, "COALESCE(NULLIF(logs.source_alias, ''), logs.source_ip, 'unknown')", "source"
-        )
-    else:
-        run = lambda p: (_total_count(p), None, {}, False)  # noqa: E731
-
-    return execute_with_fts_fallback(
-        run, params, log_filter.query, empty=(0, label, {}, False), on_fallback=on_fts_fallback
-    )
-
-
 def count_matching(conn: sqlite3.Connection, log_filter: LogFilter) -> int:
     """How many logs log_filter selects."""
     return count(conn, log_filter)[0]
@@ -1359,7 +1033,7 @@ def stored_time_span(conn: sqlite3.Connection) -> tuple[Optional[int], Optional[
     newest: Optional[int] = None
     for part in day_store.parts(conn):
         low, high = part.min_ts, part.max_ts
-        if (low is None or high is None) and not part.legacy:
+        if low is None or high is None:
             low, high = part.conn.execute("SELECT MIN(ts), MAX(ts) FROM logs").fetchone()
         if low is None or high is None:
             continue
@@ -1431,10 +1105,9 @@ def histogram(conn: sqlite3.Connection, log_filter: LogFilter, edges: list[int])
     return buckets
 
 
-# Counts of parts that do not change between refreshes (sealed day files, and the legacy table,
-# which takes no new logs), per filter and buckets. The chart refreshes every 10 to 60 s while the
-# Console follows new logs, and without this it recounted every past day each time: a host filter
-# on 30 days still in the legacy table took about a minute every time.
+# Counts of parts that do not change between refreshes (sealed day files), per filter and
+# buckets. The chart refreshes every 10 to 60 s while the Console follows new logs, and without
+# this it recounted every past day each time.
 HISTOGRAM_CACHE_SIZE = 512
 _HISTOGRAM_CACHE: "collections.OrderedDict[tuple, list[tuple[int, int, int]]]" = collections.OrderedDict()
 _histogram_cache_lock = threading.Lock()
@@ -1445,14 +1118,10 @@ def _histogram_cache_key(
 ) -> Optional[tuple]:
     """
     The key a part's counts are remembered under, or None when they cannot be: a part still being
-    written, or search words on the legacy table (its full-text index may still be catching up
-    after an upgrade). The filter's time bounds are left out when the part lies wholly inside
+    written. The filter's time bounds are left out when the part lies wholly inside
     them, so a moving range ("Last 7d") still finds the days it keeps.
     """
-    if part.legacy:
-        if query.log_filter.query or not _writes_day_files(conn):
-            return None
-    elif not part.sealed:
+    if not part.sealed:
         return None
     if part.min_ts is None or part.max_ts is None:
         return None
@@ -1465,7 +1134,7 @@ def _histogram_cache_key(
         to_ts=log_filter.to_ts if to_us is not None and to_us < part.max_ts else None,
     )
     return (
-        generation, part.day, part.legacy, part.row_count, part.min_id, part.max_id,
+        generation, part.day, part.row_count, part.min_id, part.max_id,
         repr(within), tuple(query.docker_names), tuple(edges),
     )
 
@@ -1526,13 +1195,8 @@ def _histogram_part(
 ) -> None:
     """histogram() for one part, grouped in its file by time step and severity."""
     where_sql, params = query.where(part)
-    if part.legacy:
-        moment = "unixepoch(logs.timestamp) / :hist_step"
-        run_step = step
-    else:
-        moment = "logs.ts / :hist_step"
-        run_step = step * 1_000_000
-    sql = f"SELECT {moment} AS slot, logs.severity, COUNT(*) FROM logs {where_sql} GROUP BY slot, logs.severity"
+    run_step = step * 1_000_000
+    sql = f"SELECT logs.ts / :hist_step AS slot, logs.severity, COUNT(*) FROM logs {where_sql} GROUP BY slot, logs.severity"
     cursor = part.conn.cursor()
 
     def _run(run_params: dict[str, Any]) -> None:
@@ -1618,9 +1282,6 @@ def _histogram_from_catalogue(
         _histogram_part(part, _PartQuery(piece, query.docker_names), 3600, add)
 
 
-_GET_MANY_LEGACY = "id, timestamp, source_ip, source_alias, app_name, severity, message, raw"
-
-
 def get_many(conn: sqlite3.Connection, log_ids: list[int]) -> list:
     """The logs with these ids that exist, oldest first, without received_at and facility."""
     if not log_ids:
@@ -1631,16 +1292,13 @@ def get_many(conn: sqlite3.Connection, log_ids: list[int]) -> list:
     for part in found:
         part_ids = [i for i in ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
         placeholders = ",".join("?" * len(part_ids))
-        if part.legacy:
-            sql = f"SELECT {_GET_MANY_LEGACY} FROM logs WHERE id IN ({placeholders}) ORDER BY timestamp ASC, id ASC"
-        else:
-            sql = (
-                f"SELECT logs.id, {iso_sql('logs.ts')} AS timestamp, logs.source_ip, "
-                "(SELECT name FROM hosts WHERE hosts.id = logs.host_id) AS source_alias, "
-                "(SELECT name FROM apps WHERE apps.id = logs.app_id) AS app_name, "
-                f"logs.severity, logs.message, {RAW_SQL} AS raw "
-                f"FROM logs WHERE id IN ({placeholders}) ORDER BY ts ASC, id ASC"
-            )
+        sql = (
+            f"SELECT logs.id, {iso_sql('logs.ts')} AS timestamp, logs.source_ip, "
+            "(SELECT name FROM hosts WHERE hosts.id = logs.host_id) AS source_alias, "
+            "(SELECT name FROM apps WHERE apps.id = logs.app_id) AS app_name, "
+            f"logs.severity, logs.message, {RAW_SQL} AS raw "
+            f"FROM logs WHERE id IN ({placeholders}) ORDER BY ts ASC, id ASC"
+        )
         rows.extend(part.conn.execute(sql, part_ids).fetchall())
     return rows if len(found) <= 1 else _oldest_first(rows)
 
@@ -1654,7 +1312,7 @@ def context(
     include_raw: bool = True,
 ) -> Optional[tuple[Any, list[Any], list[Any]]]:
     """
-    The rows around one log, from the same host (context_source_clause) and, with same_app, the
+    The rows around one log, from the same host and, with same_app, the
     same app: (target, up to before earlier rows, up to after later rows), each list in time
     order. None when the log does not exist. The rows may come from other parts than the
     target's (the day before or after midnight UTC).
@@ -1668,9 +1326,6 @@ def context(
                 break
     if target is None:
         return None
-    if _only_legacy(found):
-        return _legacy_context(conn, target, before, after, same_app, include_raw)
-
     t_us = _row_us(target)
     before_parts = [p for p in found if p.min_ts is None or p.min_ts <= t_us]
     before_rows: list = []
@@ -1691,8 +1346,6 @@ def context(
 
 
 def _context_target(part: day_store.Part, log_id: int, include_raw: bool) -> Any:
-    if part.legacy:
-        return part.conn.execute(f"SELECT {log_columns(include_raw)} FROM logs WHERE id = ?", (log_id,)).fetchone()
     return part.conn.execute(f"SELECT {day_store.columns(include_raw)} FROM logs WHERE id = ?", (log_id,)).fetchone()
 
 
@@ -1702,24 +1355,6 @@ def _context_rows(part: day_store.Part, target: Any, limit: int, same_app: bool,
         return []
     t_time, t_id = target["timestamp"], target["id"]
     direction, order = ("<", "DESC") if older else (">", "ASC")
-    if part.legacy:
-        source_clause, source_params = context_source_clause(target["source_alias"], target["source_ip"])
-        if not same_app:
-            app_clause, app_params = "", ()
-        elif target["app_name"] is None:
-            app_clause, app_params = "AND app_name IS NULL ", ()
-        else:
-            app_clause, app_params = "AND app_name = ? ", (target["app_name"],)
-        return part.conn.execute(
-            f"""
-            SELECT {log_columns(include_raw)} FROM logs
-            WHERE {source_clause}{app_clause}AND (timestamp {direction} ? OR (timestamp = ? AND id {direction} ?))
-            ORDER BY timestamp {order}, id {order}
-            LIMIT ?
-            """,
-            (*source_params, *app_params, t_time, t_time, t_id, limit),
-        ).fetchall()
-
     alias, source_ip = target["source_alias"], target["source_ip"]
     if alias is None:
         return []
@@ -1745,42 +1380,6 @@ def _context_rows(part: day_store.Part, target: Any, limit: int, same_app: bool,
     ).fetchall()
 
 
-def _legacy_context(
-    conn: sqlite3.Connection, target: Any, before: int, after: int, same_app: bool, include_raw: bool
-) -> tuple[Any, list[Any], list[Any]]:
-    """context() on the legacy table alone."""
-    columns = log_columns(include_raw)
-    source_clause, source_params = context_source_clause(target["source_alias"], target["source_ip"])
-    if not same_app:
-        app_clause, app_params = "", ()
-    elif target["app_name"] is None:
-        app_clause, app_params = "AND app_name IS NULL ", ()
-    else:
-        app_clause, app_params = "AND app_name = ? ", (target["app_name"],)
-    t_time, t_id = target["timestamp"], target["id"]
-
-    before_rows = conn.execute(
-        f"""
-        SELECT {columns} FROM logs
-        WHERE {source_clause}{app_clause}AND (timestamp < ? OR (timestamp = ? AND id < ?))
-        ORDER BY timestamp DESC, id DESC
-        LIMIT ?
-        """,
-        (*source_params, *app_params, t_time, t_time, t_id, before),
-    ).fetchall()
-    before_rows.reverse()
-    after_rows = conn.execute(
-        f"""
-        SELECT {columns} FROM logs
-        WHERE {source_clause}{app_clause}AND (timestamp > ? OR (timestamp = ? AND id > ?))
-        ORDER BY timestamp ASC, id ASC
-        LIMIT ?
-        """,
-        (*source_params, *app_params, t_time, t_time, t_id, after),
-    ).fetchall()
-    return target, before_rows, after_rows
-
-
 # ---------------------------------------------------------------------------
 # Hosts and apps seen (the facets)
 # ---------------------------------------------------------------------------
@@ -1803,7 +1402,7 @@ class SeenNames:
     # (app_name, source_ip) of logs with no alias; empty when bare_ips is
     bare_ip_apps: list[tuple[str, str]]
     # The source kinds of each host name's rows in day files (day_files.KIND_*, 0 unknown); a name
-    # only legacy rows carry is not listed, and is classed by name
+    # only legacy rows carried is not listed, and is classed by name
     host_kinds: dict[str, frozenset[int]] = field(default_factory=dict)
 
 
@@ -1821,10 +1420,6 @@ def seen_names(conn: sqlite3.Connection, scan_limit: int, pair_limit: int) -> Se
     # Per day file: each host's first (app, address) pair, when its index walk saw every triple
     walked: list[Optional[dict[str, tuple[str, str]]]] = []
     for part in found:
-        if part.legacy:
-            results.append(_legacy_seen_names(part.conn, scan_limit, pair_limit))
-            walked.append(None)
-            continue
         # A sealed file's sources are listed in logs.db, so it is not opened (31 files took 0.15 s
         # warm and 3.8 s cold at 50M rows, growing with the days kept); today's file is walked
         stored = _sealed_seen(conn, part, scan_limit, pair_limit) if part.sealed else None
@@ -1865,21 +1460,13 @@ def _alias_first_addresses(part: day_store.Part, aliases: list[str]) -> dict[str
     """For each host name in one part, the (app, address) pair that sorts first: its address is the one listed."""
     found: dict[str, tuple[str, str]] = {}
     for alias in aliases:
-        if part.legacy:
-            row = part.conn.execute(
-                "SELECT app_name, source_ip FROM logs WHERE source_alias = ? ORDER BY source_alias, app_name, source_ip LIMIT 1",
-                (alias,),
-            ).fetchone()
-            if row:
-                found[alias] = (row[0] or "", row[1])
-        else:
-            for app, ip in part.conn.execute(
-                "SELECT (SELECT name FROM apps WHERE apps.id = logs.app_id), source_ip FROM logs "
-                "WHERE host_id = (SELECT id FROM hosts WHERE name = ?) GROUP BY app_id, source_ip",
-                (alias,),
-            ).fetchall():
-                if alias not in found or (app, ip) < found[alias]:
-                    found[alias] = (app, ip)
+        for app, ip in part.conn.execute(
+            "SELECT (SELECT name FROM apps WHERE apps.id = logs.app_id), source_ip FROM logs "
+            "WHERE host_id = (SELECT id FROM hosts WHERE name = ?) GROUP BY app_id, source_ip",
+            (alias,),
+        ).fetchall():
+            if alias not in found or (app, ip) < found[alias]:
+                found[alias] = (app, ip)
     return found
 
 
@@ -1944,7 +1531,7 @@ def _seen_from_triples(
             if app:
                 bare_ip_apps.add((app, ip))
     seen = SeenNames(
-        # Each host name with the address of its first (app, address) pair, as the legacy index gives
+        # Each host name with the address of its first (app, address) pair
         aliases=sorted((host, pair[1]) for host, pair in first_pair.items())[:scan_limit],
         bare_ips=sorted(bare_ips)[:scan_limit],
         apps=sorted(apps)[:scan_limit],
@@ -1955,115 +1542,6 @@ def _seen_from_triples(
     return seen, (first_pair if complete else None)
 
 
-def _legacy_seen_names(conn: sqlite3.Connection, scan_limit: int, pair_limit: int) -> SeenNames:
-    """seen_names() of the legacy table."""
-    cursor = conn.cursor()
-
-    cursor.execute(
-        f"""
-        WITH RECURSIVE distinct_sources AS (
-            SELECT MIN(source_alias) AS val FROM logs WHERE source_alias != ''
-            UNION ALL
-            SELECT (SELECT MIN(source_alias) FROM logs WHERE source_alias > s.val AND source_alias != '')
-            FROM distinct_sources s
-            WHERE s.val IS NOT NULL
-            LIMIT {scan_limit}
-        )
-        SELECT s.val, (SELECT source_ip FROM logs WHERE source_alias = s.val LIMIT 1)
-        FROM distinct_sources s
-        WHERE s.val IS NOT NULL;
-        """
-    )
-    aliases = [(r[0], r[1]) for r in cursor.fetchall()]
-
-    cursor.execute(
-        f"""
-        WITH RECURSIVE distinct_ips AS (
-            SELECT MIN(source_ip) AS val FROM logs WHERE source_alias = '' AND source_ip != ''
-            UNION ALL
-            SELECT (SELECT MIN(source_ip) FROM logs WHERE source_alias = '' AND source_ip > s.val AND source_ip != '')
-            FROM distinct_ips s
-            WHERE s.val IS NOT NULL
-            LIMIT {scan_limit}
-        )
-        SELECT val FROM distinct_ips WHERE val IS NOT NULL;
-        """
-    )
-    bare_ips = [r[0] for r in cursor.fetchall()]
-
-    cursor.execute(
-        f"""
-        WITH RECURSIVE distinct_apps AS (
-            SELECT MIN(app_name) AS val FROM logs WHERE app_name != ''
-            UNION ALL
-            SELECT (SELECT MIN(app_name) FROM logs WHERE app_name > a.val AND app_name != '')
-            FROM distinct_apps a
-            WHERE a.val IS NOT NULL
-            LIMIT {scan_limit}
-        )
-        SELECT val FROM distinct_apps WHERE val IS NOT NULL;
-        """
-    )
-    apps = [r[0] for r in cursor.fetchall()]
-
-    # Distinct (source_alias, app_name, source_ip) pairs via covering index skip-scan
-    cursor.execute(
-        f"""
-        WITH RECURSIVE cte(s, a, ip) AS (
-            SELECT s.source_alias, s.app_name, s.source_ip
-            FROM (
-                SELECT source_alias, app_name, source_ip
-                FROM logs
-                WHERE source_alias != '' AND app_name != ''
-                ORDER BY source_alias ASC, app_name ASC
-                LIMIT 1
-            ) s
-            UNION ALL
-            SELECT nxt.source_alias, nxt.app_name, nxt.source_ip
-            FROM cte
-            JOIN logs nxt ON nxt.id = COALESCE(
-                (SELECT id FROM logs WHERE source_alias = cte.s AND app_name > cte.a AND app_name != '' ORDER BY app_name ASC LIMIT 1),
-                (SELECT id FROM logs WHERE source_alias > cte.s AND source_alias != '' AND app_name != '' ORDER BY source_alias ASC, app_name ASC LIMIT 1)
-            )
-            LIMIT {pair_limit}
-        )
-        SELECT s AS source_alias, a AS app_name, ip AS source_ip FROM cte;
-        """
-    )
-    alias_apps = [(r[0], r[1], r[2]) for r in cursor.fetchall()]
-
-    # Every (app, IP) pair of alias-less logs in one skip-scan over idx_logs_source_app_ip, with
-    # one index seek per pair, instead of one query per IP that read all of that IP's logs
-    bare_ip_apps: list[tuple[str, str]] = []
-    if bare_ips:
-        cursor.execute(
-            f"""
-            WITH RECURSIVE ip_apps(a, ip) AS (
-                SELECT * FROM (
-                    SELECT app_name, source_ip FROM logs
-                    WHERE source_alias = '' AND app_name != '' AND source_ip != ''
-                    ORDER BY source_alias, app_name, source_ip
-                    LIMIT 1
-                )
-                UNION ALL
-                SELECT nxt.app_name, nxt.source_ip
-                FROM ip_apps
-                JOIN logs nxt ON nxt.id = COALESCE(
-                    (SELECT id FROM logs WHERE source_alias = '' AND app_name = ip_apps.a AND source_ip > ip_apps.ip
-                     ORDER BY source_alias, app_name, source_ip LIMIT 1),
-                    (SELECT id FROM logs WHERE source_alias = '' AND app_name > ip_apps.a AND source_ip != ''
-                     ORDER BY source_alias, app_name, source_ip LIMIT 1)
-                )
-                LIMIT {pair_limit}
-            )
-            SELECT a, ip FROM ip_apps;
-            """
-        )
-        bare_ip_apps = [(r[0], r[1]) for r in cursor.fetchall()]
-
-    return SeenNames(aliases, bare_ips, apps, alias_apps, bare_ip_apps)
-
-
 # ---------------------------------------------------------------------------
 # Figures for the dashboard, the digest and the Storage page
 # ---------------------------------------------------------------------------
@@ -2071,20 +1549,19 @@ def _legacy_seen_names(conn: sqlite3.Connection, scan_limit: int, pair_limit: in
 
 @dataclass
 class StoredFile:
-    """One place logs are stored, for the Storage page: a day file, or the legacy table in logs.db."""
+    """One day file, for the Storage page."""
 
-    day: str  # 'YYYY-MM-DD' (UTC), or 'legacy'
+    day: str  # 'YYYY-MM-DD' (UTC)
     file_name: str
-    state: str  # 'open', 'sealed' or 'legacy'
-    row_count: Optional[int]  # None for the legacy table (the caller counts it)
-    size_bytes: Optional[int]  # None for the legacy table, which shares logs.db
+    state: str  # 'open' or 'sealed'
+    row_count: Optional[int]
+    size_bytes: Optional[int]
     max_ts: Optional[str]  # the newest log's own time (ISO, UTC)
 
 
 def files(conn: sqlite3.Connection) -> list[StoredFile]:
     """
-    Every day file in the catalogue (newest day first) with its logs and size, then the legacy
-    table while it exists. The open files' figures are brought up to date first when logs.db can
+    Every day file in the catalogue (newest day first) with its logs and size. The open files' figures are brought up to date first when logs.db can
     be written (not during a Compact, which holds it: the figures of the last refresh are used).
     """
     if not _writes_day_files(conn):
@@ -2103,27 +1580,7 @@ def files(conn: sqlite3.Connection) -> list[StoredFile]:
         # Sizes from the disk, so they are right even when the refresh above could not run
         size = day_store.file_bytes(db_path.parent / file_name) if db_path is not None else 0
         found.append(StoredFile(day, file_name, state, row_count, size, None))
-    if day_store.has_legacy_table(conn):
-        try:
-            newest = conn.execute("SELECT MAX(timestamp) FROM logs").fetchone()[0]
-        except sqlite3.OperationalError as exc:
-            if not day_store.is_missing_table(exc):
-                raise
-        else:
-            found.append(StoredFile(LEGACY_DAY, "logs.db", "legacy", None, None, newest))
     return found
-
-
-def legacy_count(conn: sqlite3.Connection) -> Optional[int]:
-    """How many logs the legacy table holds, or None when it is gone."""
-    if not day_store.has_legacy_table(conn):
-        return None
-    try:
-        return conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-    except sqlite3.OperationalError as exc:
-        if day_store.is_missing_table(exc):
-            return None
-        raise
 
 
 def max_id(conn: sqlite3.Connection) -> int:
@@ -2135,17 +1592,12 @@ def count_rows(conn: sqlite3.Connection, after_id: Optional[int] = None) -> int:
     """How many logs are stored, or only those with an id above after_id."""
     total = 0
     for part in day_store.parts(conn):
-        try:
-            if after_id is None and part.row_count is not None:
-                total += part.row_count
-            elif after_id is None:
-                total += part.conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-            elif part.max_id is not None and part.max_id > after_id:
-                total += part.conn.execute("SELECT COUNT(*) FROM logs WHERE id > ?", (after_id,)).fetchone()[0]
-        except sqlite3.OperationalError as exc:
-            if part.legacy and day_store.is_missing_table(exc):
-                continue
-            raise
+        if after_id is None and part.row_count is not None:
+            total += part.row_count
+        elif after_id is None:
+            total += part.conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+        elif part.max_id is not None and part.max_id > after_id:
+            total += part.conn.execute("SELECT COUNT(*) FROM logs WHERE id > ?", (after_id,)).fetchone()[0]
     return total
 
 
@@ -2170,35 +1622,17 @@ def error_figures(conn: sqlite3.Connection, since_1h: str, since_24h: str) -> Er
     """
     since_24h_us = _bound_us(since_24h)
     found = [p for p in day_store.parts(conn) if p.overlaps(since_24h_us, None)]
-    if not found or _only_legacy(found):
-        return _legacy_error_figures(conn, since_1h, since_24h)
-
     counts = dict.fromkeys(_ERROR_COUNT_COLUMNS, 0)
     apps: dict[str, int] = {}
     hosts: dict[str, int] = {}
     for part in found:
-        if part.legacy:
-            row = _legacy_error_counts(part.conn, since_1h, since_24h)
-            app_rows = part.conn.execute(
-                "SELECT app_name, COUNT(*) FROM logs WHERE severity <= 3 AND timestamp >= ? "
-                "AND +app_name IS NOT NULL AND +app_name != '' GROUP BY +app_name",
-                (since_24h,),
-            ).fetchall()
-            host_rows = part.conn.execute(
-                "SELECT COALESCE(NULLIF(source_alias, ''), source_ip, 'unknown'), COUNT(*) FROM logs "
-                "WHERE severity <= 3 AND timestamp >= ? GROUP BY 1",
-                (since_24h,),
-            ).fetchall()
-        else:
-            row = part.conn.execute(
-                _ERROR_COUNTS_SQL.replace("timestamp", "ts"), (iso_to_us(since_1h), since_24h_us)
-            ).fetchone()
-            app_rows = part.conn.execute(
-                "SELECT (SELECT name FROM apps WHERE apps.id = g.app_id), g.cnt FROM "
-                "(SELECT app_id, COUNT(*) AS cnt FROM logs WHERE severity <= 3 AND ts >= ? GROUP BY +app_id) AS g",
-                (since_24h_us,),
-            ).fetchall()
-            host_rows = part.conn.execute(_DAY_ERROR_HOSTS_SQL, (since_24h_us,)).fetchall()
+        row = part.conn.execute(_ERROR_COUNTS_SQL, (iso_to_us(since_1h), since_24h_us)).fetchone()
+        app_rows = part.conn.execute(
+            "SELECT (SELECT name FROM apps WHERE apps.id = g.app_id), g.cnt FROM "
+            "(SELECT app_id, COUNT(*) AS cnt FROM logs WHERE severity <= 3 AND ts >= ? GROUP BY +app_id) AS g",
+            (since_24h_us,),
+        ).fetchall()
+        host_rows = part.conn.execute(_DAY_ERROR_HOSTS_SQL, (since_24h_us,)).fetchall()
         for name, value in zip(_ERROR_COUNT_COLUMNS, row):
             counts[name] += value or 0
         for name, cnt in app_rows:
@@ -2239,54 +1673,15 @@ _DAY_DIGEST_ERRORS_SQL = """
 # 24-hour range of idx_logs_time_sev, so use conditional aggregation
 _ERROR_COUNTS_SQL = """
     SELECT COALESCE(SUM(CASE WHEN severity <= 3 THEN 1 ELSE 0 END), 0) AS count_24h,
-           COALESCE(SUM(CASE WHEN severity <= 3 AND timestamp >= ? THEN 1 ELSE 0 END), 0) AS count_1h,
+           COALESCE(SUM(CASE WHEN severity <= 3 AND ts >= ? THEN 1 ELSE 0 END), 0) AS count_1h,
            COALESCE(SUM(CASE WHEN severity = 0 THEN 1 ELSE 0 END), 0) AS count_emergency,
            COALESCE(SUM(CASE WHEN severity = 1 THEN 1 ELSE 0 END), 0) AS count_alert,
            COALESCE(SUM(CASE WHEN severity = 2 THEN 1 ELSE 0 END), 0) AS count_critical,
            COALESCE(SUM(CASE WHEN severity = 3 THEN 1 ELSE 0 END), 0) AS count_error,
            COALESCE(SUM(CASE WHEN severity = 4 THEN 1 ELSE 0 END), 0) AS count_warning
     FROM logs
-    WHERE severity <= 4 AND timestamp >= ?
+    WHERE severity <= 4 AND ts >= ?
 """
-
-
-def _legacy_error_counts(conn: sqlite3.Connection, since_1h: str, since_24h: str) -> Any:
-    return conn.execute(_ERROR_COUNTS_SQL, (since_1h, since_24h)).fetchone()
-
-
-def _legacy_error_figures(conn: sqlite3.Connection, since_1h: str, since_24h: str) -> ErrorFigures:
-    """error_figures() on the legacy table alone."""
-    cur = conn.cursor()
-    counts = _legacy_error_counts(conn, since_1h, since_24h)
-
-    # Top error apps (24h). The unary + keeps SQLite on the 24-hour range of idx_logs_time_sev:
-    # left to itself it walks every app's range of idx_logs_app_time (1.3 s instead of 0.13 s at
-    # 50 million logs).
-    cur.execute(
-        """
-        SELECT app_name, COUNT(*) as cnt
-        FROM logs
-        WHERE severity <= 3 AND timestamp >= ? AND +app_name IS NOT NULL AND +app_name != ''
-        GROUP BY +app_name
-        ORDER BY cnt DESC, app_name ASC
-        LIMIT 5
-        """,
-        (since_24h,),
-    )
-    top_apps = cur.fetchall()
-
-    cur.execute(
-        """
-        SELECT COALESCE(NULLIF(source_alias, ''), source_ip, 'unknown') as host_val, COUNT(*) as cnt
-        FROM logs
-        WHERE severity <= 3 AND timestamp >= ?
-        GROUP BY host_val
-        ORDER BY cnt DESC, host_val ASC
-        LIMIT 5
-        """,
-        (since_24h,),
-    )
-    return ErrorFigures(counts, top_apps, cur.fetchall())
 
 
 @dataclass
@@ -2306,49 +1701,22 @@ def digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
     """
     since_us = _bound_us(since_iso)
     found = [p for p in day_store.parts(conn) if p.overlaps(since_us, None)]
-    if not found or _only_legacy(found):
-        return _legacy_digest_figures(conn, since_iso)
-
     total_logs = total_errors = 0
     # entity -> [errors, emergency, alert, critical, error, lowest severity]
     entities: dict[Any, list[int]] = {}
     services: dict[str, int] = {}
     for part in found:
-        if part.legacy:
-            since: Any = since_iso
-            time_column = "timestamp"
-            error_rows = part.conn.execute(
-                f"""
-                SELECT {_DIGEST_ENTITY_SQL} AS entity, COUNT(*),
-                       SUM(severity = 0), SUM(severity = 1), SUM(severity = 2), SUM(severity = 3), MIN(severity)
-                FROM logs WHERE severity <= 3 AND timestamp >= ? GROUP BY entity
-                """,
-                (since,),
-            ).fetchall()
-            service_rows = part.conn.execute(
-                "SELECT COALESCE(NULLIF(app_name, ''), 'unknown') AS service, COUNT(*) FROM logs "
-                "WHERE timestamp >= ? GROUP BY service",
-                (since,),
-            ).fetchall()
-        else:
-            since = since_us
-            time_column = "ts"
-            error_rows = []
-            for alias, ip, app, *figures in part.conn.execute(
-                _DAY_DIGEST_ERRORS_SQL,
-                (since,),
-            ).fetchall():
-                docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
-                error_rows.append((app if docker else (alias or ip), *figures))
-            service_rows = part.conn.execute(
-                "SELECT COALESCE(NULLIF((SELECT name FROM apps WHERE apps.id = g.app_id), ''), 'unknown'), g.cnt FROM "
-                "(SELECT app_id, COUNT(*) AS cnt FROM logs WHERE ts >= ? GROUP BY app_id) AS g",
-                (since,),
-            ).fetchall()
-        total_logs += part.conn.execute(f"SELECT COUNT(*) FROM logs WHERE {time_column} >= ?", (since,)).fetchone()[0]
-        total_errors += part.conn.execute(
-            f"SELECT COUNT(*) FROM logs WHERE severity <= 3 AND {time_column} >= ?", (since,)
-        ).fetchone()[0]
+        error_rows = []
+        for alias, ip, app, *figures in part.conn.execute(_DAY_DIGEST_ERRORS_SQL, (since_us,)).fetchall():
+            docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
+            error_rows.append((app if docker else (alias or ip), *figures))
+        service_rows = part.conn.execute(
+            "SELECT COALESCE(NULLIF((SELECT name FROM apps WHERE apps.id = g.app_id), ''), 'unknown'), g.cnt FROM "
+            "(SELECT app_id, COUNT(*) AS cnt FROM logs WHERE ts >= ? GROUP BY app_id) AS g",
+            (since_us,),
+        ).fetchall()
+        total_logs += part.conn.execute("SELECT COUNT(*) FROM logs WHERE ts >= ?", (since_us,)).fetchone()[0]
+        total_errors += part.conn.execute("SELECT COUNT(*) FROM logs WHERE severity <= 3 AND ts >= ?", (since_us,)).fetchone()[0]
         for entity, cnt, e0, e1, e2, e3, low in error_rows:
             figures = entities.setdefault(entity, [0, 0, 0, 0, 0, low])
             for i, value in enumerate((cnt, e0, e1, e2, e3)):
@@ -2368,75 +1736,6 @@ def digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
     return DigestFigures(total_logs, total_errors, top_errors, top_services)
 
 
-_DIGEST_ENTITY_SQL = """
-    CASE
-        WHEN lower(source_ip) = 'docker' OR lower(source_alias) = 'docker' THEN app_name
-        ELSE COALESCE(NULLIF(source_alias, ''), source_ip, 'unknown')
-    END
-"""
-
-
-def _legacy_digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
-    """digest_figures() on the legacy table alone."""
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT COUNT(*) FROM logs WHERE timestamp >= ?", (since_iso,))
-    total_logs = cursor.fetchone()[0]
-
-    cursor.execute("SELECT COUNT(*) FROM logs WHERE severity <= 3 AND timestamp >= ?", (since_iso,))
-    total_errors = cursor.fetchone()[0]
-
-    cursor.execute(
-        """
-        SELECT
-            CASE
-                WHEN lower(source_ip) = 'docker' OR lower(source_alias) = 'docker' THEN app_name
-                ELSE COALESCE(NULLIF(source_alias, ''), source_ip, 'unknown')
-            END AS entity,
-            COUNT(*) as error_count,
-            SUM(CASE WHEN severity = 0 THEN 1 ELSE 0 END) as emerg_count,
-            SUM(CASE WHEN severity = 1 THEN 1 ELSE 0 END) as alert_count,
-            SUM(CASE WHEN severity = 2 THEN 1 ELSE 0 END) as crit_count,
-            SUM(CASE WHEN severity = 3 THEN 1 ELSE 0 END) as err_count,
-            MIN(severity) as min_severity
-        FROM logs
-        WHERE severity <= 3 AND timestamp >= ?
-        GROUP BY entity
-        ORDER BY min_severity ASC, error_count DESC, entity ASC
-        LIMIT 3
-        """,
-        (since_iso,),
-    )
-    top_errors = [
-        {
-            "entity": row[0],
-            "error_count": row[1],
-            "emerg_count": row[2] or 0,
-            "alert_count": row[3] or 0,
-            "crit_count": row[4] or 0,
-            "err_count": row[5] or 0,
-        }
-        for row in cursor.fetchall()
-    ]
-
-    cursor.execute(
-        """
-        SELECT
-            COALESCE(NULLIF(app_name, ''), 'unknown') AS service,
-            COUNT(*) as log_count
-        FROM logs
-        WHERE timestamp >= ?
-        GROUP BY service
-        ORDER BY log_count DESC, service ASC
-        LIMIT 3
-        """,
-        (since_iso,),
-    )
-    top_services = [{"service": row[0], "log_count": row[1]} for row in cursor.fetchall()]
-
-    return DigestFigures(total_logs, total_errors, top_errors, top_services)
-
-
 @dataclass(frozen=True)
 class SourceCounts:
     """Logs per host and per app since a time, every one of them (the caller takes the top)."""
@@ -2451,7 +1750,7 @@ def source_counts(conn: sqlite3.Connection, since_us: int) -> SourceCounts:
     Logs per host and per app whose own time is since_us or later, for the Storage page's top
     sources. A sealed day file is read from the catalogue's hourly counts (since_us is meant to
     be the start of an hour; the hour holding it is counted whole), an open one is counted with
-    its host and app indexes, and the legacy table by its own columns.
+    its host and app indexes.
     """
     hosts: dict[str, int] = {}
     apps: dict[str, int] = {}
@@ -2463,18 +1762,6 @@ def source_counts(conn: sqlite3.Connection, since_us: int) -> SourceCounts:
 
     for part in day_store.parts(conn):
         if not part.overlaps(since_us, None):
-            continue
-        if part.legacy:
-            since_iso = datetime.datetime.fromtimestamp(since_us / 1_000_000, tz=datetime.timezone.utc).isoformat()
-            add(hosts, part.conn.execute(
-                "SELECT COALESCE(NULLIF(source_alias, ''), source_ip, 'unknown') AS h, COUNT(*) FROM logs "
-                "WHERE timestamp >= ? GROUP BY h",
-                (since_iso,),
-            ).fetchall())
-            add(apps, part.conn.execute(
-                "SELECT COALESCE(NULLIF(app_name, ''), 'unknown') AS a, COUNT(*) FROM logs WHERE timestamp >= ? GROUP BY a",
-                (since_iso,),
-            ).fetchall())
             continue
         if part.sealed:
             hour_from = since_us // 1_000_000 - (since_us // 1_000_000) % 3600
