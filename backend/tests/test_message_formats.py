@@ -70,6 +70,10 @@ def test_shared_cases_cover_every_format_the_collector_parses():
         # Serilog's and MariaDB's words count only in brackets
         ("Note: the backup ran", 6),
         ("inf loop detected in config", 6),
+        # A spaced colon is Bazarr's level only with its " - " after it
+        ("- my.logger :  ERROR - Disk full", 3),
+        ("Log level : DEBUG", 6),
+        ("Notify on : ERROR", 6),
     ],
 )
 def test_severity_keyword_check_reads_serilog_and_mariadb_levels(line, severity):

@@ -416,11 +416,10 @@ JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the s
 
 - **JSON Export & Import**: Export all configured drop rules as a clean, human-readable JSON bundle. Import rules across multiple LogShed instances with automatic conflict resolution and deduplication.
 
-<a id="maintenance-windows"></a>
 <a id="severity-rules"></a>
 ## Severity Rules
 
-Some senders mark lines with a severity their text does not mean: an OpenWrt router sends many routine messages as errors (`<27>... collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.` arrives as Error), apcupsd sends `UPS Self Test completed: Battery OK` as Alert, and Supervisor writes `[CRIT]` before a warning about its own settings. A severity rule stores such lines with the severity they mean, so they stop raising alerts and colouring the Console red.
+Some senders mark lines with a severity their text does not mean: an OpenWrt router sends many routine messages as errors (`<27>... collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.` arrives as Error), apcupsd sends `UPS Self Test completed: Battery OK` as Alert, and Supervisor writes `[CRIT]` before a warning about its own settings. A severity rule stores such lines with the severity they mean, so they stop raising alerts and showing red in the Console.
 
 Severity rules are under **Rules & History > Severity Rules**.
 
@@ -436,12 +435,13 @@ A rule must name at least a host, an app, a message pattern or a sent severity, 
 
 **How they run.** Severity rules run on every received line (syslog, Docker, the HTTP ingest API and LogShed's own lines) before the drop rules. The first enabled rule in the list that matches decides; drag rules, or use their arrows, to change the order. The new severity is what everything after them sees: drop rules' severity range, alert rules, the Console, the live stream, search and the daily digest. A line that is really an alert, such as `UPS battery failed` from apcupsd, is not changed by a rule for `Self Test completed`.
 
-**Sent as.** The log drawer shows `Sent as Alert (1)` beside the severity badge when a rule changed a line's severity. LogShed reads this from the stored raw line (the syslog priority, or the level word in a container line), so it is shown for syslog and Docker lines, while a rule for the line's host and app is still enabled. Lines from the HTTP ingest API, LogShed's own lines and lines merged from several (a traceback) do not show it.
+**Sent as.** The log drawer shows `Sent as Alert (1)` beside the severity badge when a rule changed a line's severity. LogShed reads this from the stored raw line (the syslog priority, or the level word in a container line), so it is shown for syslog and Docker lines, while an enabled rule still matches the line as sent and gives it its stored severity. Lines from the HTTP ingest API, LogShed's own lines and lines merged from several (a traceback) do not show it.
 
 **What does not change.** A rule changes lines that arrive after it is saved; logs already stored keep their severity, and deleting or editing a rule does not change them back. Each rule counts the lines it changed (reset with **Reset counters**, as for drop rules). **Check last 24h** counts stored logs the rule would have matched, compared with the severity they were stored with.
 
 Severity rules are exported and imported like drop rules (**Export All**, **Import**, and one rule at a time), and are part of the configuration file under **Settings > Advanced > Configuration Export & Import**.
 
+<a id="maintenance-windows"></a>
 ## Maintenance Windows
 
 **Rules & History > Maintenance** holds back alerts while you work on a machine: start a window on demand (for 1, 4, 8 or 24 hours, or until a time you choose) or on a daily, weekly or monthly schedule. Home Assistant, the REST API (`POST /api/v1/maintenance/enable`) and MCP start the same windows.

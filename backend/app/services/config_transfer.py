@@ -640,6 +640,41 @@ def _plan_drop_rules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     return plan
 
 
+def _severity_rule_key(raw: dict[str, Any]) -> tuple:
+    from app.services.severity_rules import criteria_key
+
+    def text(v: Any) -> Optional[str]:
+        return v if isinstance(v, str) else None
+    sent = raw.get("sent_severity")
+    return criteria_key(text(raw.get("source_pattern")), text(raw.get("app_pattern")),
+                        text(raw.get("message_pattern")), sent if isinstance(sent, int) else None)
+
+
+def _plan_severity_rules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
+    """
+    A severity rule is the same rule when it matches the same lines (hosts, apps, text and sent
+    severity), as in the Rules tab's import: its name is often the default, so names repeat.
+    """
+    plan = SectionPlan("severity_rules")
+    conn.row_factory = sqlite3.Row
+    by_criteria: dict[tuple, int] = {}
+    for row in conn.execute("SELECT * FROM severity_rules ORDER BY display_order, id"):
+        by_criteria.setdefault(_severity_rule_key(dict(row)), row["id"])
+    seen: set[tuple] = set()
+    for raw in _item_dicts(cfg, "severity_rules", plan):
+        key = _severity_rule_key(raw)
+        label = _name_of(raw) or f"(no name) {raw.get('message_pattern') or '*'}"
+        if key in seen:
+            plan.items.append(PlanItem(label=label, action="skip",
+                                       note="An earlier rule in this file matches the same lines."))
+            continue
+        seen.add(key)
+        match = by_criteria.get(key)
+        plan.items.append(PlanItem(label=label, action="replace" if match is not None else "add", data=dict(raw),
+                                   existing_id=match))
+    return plan
+
+
 def _plan_schedules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     plan = SectionPlan("maintenance_schedules")
     row = conn.execute("SELECT value FROM system_settings WHERE key = 'maintenance_schedules'").fetchone()
@@ -776,7 +811,12 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
 
     # A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults
     file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True, "group_by": None, "notify": True}}
-    for section in ("alert_rules", "severity_rules", "saved_views", "maintenance_schedules"):
+    severities = {_severity_rule_key(r): r for r in reversed(current.get("severity_rules", []))}
+    for item in plans["severity_rules"].items:
+        if item.action == "replace" and _same(item.data, severities.get(_severity_rule_key(item.data))):
+            item.action, item.note = "unchanged", None
+
+    for section in ("alert_rules", "saved_views", "maintenance_schedules"):
         named = by(section, lambda r: (r.get("name") or "").strip().lower())
         for item in plans[section].items:
             wanted = {**file_defaults.get(section, {}), **item.data}
@@ -810,7 +850,7 @@ def plan_import(conn: sqlite3.Connection, cfg: ConfigFile) -> list[SectionPlan]:
         "host_aliases": _plan_aliases(conn, cfg),
         "alert_rules": _plan_alert_rules(conn, cfg, target_names, file_targets),
         "drop_rules": _plan_drop_rules(conn, cfg),
-        "severity_rules": _plan_by_name(conn, cfg, "severity_rules", "severity_rules"),
+        "severity_rules": _plan_severity_rules(conn, cfg),
         "saved_views": _plan_by_name(conn, cfg, "saved_views", "saved_views"),
         "maintenance_schedules": _plan_schedules(conn, cfg),
         "api_tokens": _plan_tokens(conn, cfg),

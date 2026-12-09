@@ -506,6 +506,26 @@ class TestImportEdges:
         assert (result["added"], len(result["failed"])) == (1, 1)
 
     @pytest.mark.asyncio
+    async def test_severity_rules_with_one_name_are_matched_by_the_lines_they_change(self, client, auth_headers):
+        # The default name repeats: two rules called "collectd as Info" are two rules
+        await client.post("/api/severity-rules", json={
+            "app_pattern": "collectd", "sent_severity": 3, "new_severity": 6,
+        }, headers=auth_headers)
+        rule = {"name": "collectd as Info", "source_pattern": None, "app_pattern": "collectd", "message_pattern": "*",
+                "is_regex": False, "sent_severity": 3, "new_severity": 6, "is_enabled": True}
+        other = {**rule, "sent_severity": 4}
+        doc = _file({"severity_rules": [rule, other, {**other, "new_severity": 5}]})
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        [section] = res.json()["sections"]
+        assert (section["add"], section["replace"], section["skip"], section["unchanged"]) == (1, 0, 1, 1)
+
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["severity_rules"]}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        rules = (await client.get("/api/severity-rules", headers=auth_headers)).json()
+        assert sorted((r["sent_severity"], r["new_severity"]) for r in rules) == [(3, 6), (4, 6)]
+
+    @pytest.mark.asyncio
     async def test_a_token_whose_expiry_cannot_be_read_is_skipped(self, client, auth_headers):
         doc = _file({}, {"api_tokens": [{"name": "HA", "token_hash": "b" * 64, "scopes": ["logs:read"], "expires_at": "soon"}]})
         res = await client.post("/api/config/import/preview", json={"file": doc, "password": PASSWORD}, headers=auth_headers)

@@ -62,13 +62,17 @@ const LEVEL_WORD_SET = new Set(LEVEL_WORDS.split('|'));
 const BRACKETED_LEVEL_WORD_SET = new Set([...LEVEL_WORD_SET, 'vrb', 'dbg', 'inf', 'wrn', 'ftl', 'note']);
 
 // The head of a message up to its level word, as the collectors peel it (backend/app/core/log_formats.py):
-// an optional process or thread id ([1], [27], MariaDB's 0), or a component kept in front ([MONITOR],
-// [vaultwarden::api]), then [LEVEL] or a bare level word (upper case, or followed by a colon)
+// an optional process or thread id after a timestamp ([1], [27], MariaDB's 0 before a bracketed level),
+// or a component kept in front ([MONITOR], [vaultwarden::api]), then [LEVEL] or a bare level word (upper
+// case, or followed by a colon)
 const LEVEL_TOKEN_PATTERN = '(?:\\[[ \\t]*([A-Za-z]+)[ \\t]*\\]|([A-Za-z]+)(?=[: \\t]))[ \\t]*(:?)[ \\t]*';
-const LEVEL_HEAD_REGEX = new RegExp(`^(?:\\[\\d+\\][ \\t]*|\\d+[ \\t]+)?${LEVEL_TOKEN_PATTERN}`);
+const LEVEL_HEAD_REGEX = new RegExp(`^(?:\\[\\d+\\][ \\t]*|\\d+[ \\t]+(?=\\[))?${LEVEL_TOKEN_PATTERN}`);
+const BARE_LEVEL_HEAD_REGEX = new RegExp(`^${LEVEL_TOKEN_PATTERN}`);
 const COMPONENT_LEVEL_HEAD_REGEX = new RegExp(`^(\\[(?!\\d+\\])[^\\][]+\\])[ \\t]*${LEVEL_TOKEN_PATTERN}`);
-// Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42], nginx's pid#tid:
-const AFTER_LEVEL_NOISE_REGEX = /^(?:\([\w.-]+\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)/;
+// Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42], nginx's pid#tid:.
+// A word in brackets is a thread only before a [logger] or when it reads as one, so "(sda) I/O error" stays
+const AFTER_LEVEL_NOISE_REGEX =
+  /^(?:\([\w.-]+\)[ \t]+(?=\[)|\((?:[\w.-]*(?:Thread|Worker)[\w.-]*|[\w.]+[_-]\d+)\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)/;
 // Spring Boot (UniFi): INFO 1 --- [app] [main] o.s.b.TomcatWebServer      : Tomcat started
 const SPRING_REGEX = /^\d+[ \t]+---[ \t]+(?:\[[^\]]*\][ \t]*)+([\w.$-]+)[ \t]+:[ \t]+/;
 // NestJS (Immich): [Nest] 42  - 11/09/2026, 12:00:00 PM     LOG [RouterExplorer] Mapped {/api, GET}
@@ -89,10 +93,14 @@ function isLevelToken(match: RegExpMatchArray, offset: number, afterTimestamp: b
   return afterTimestamp || /\s{2,}$/.test(match[0]);
 }
 
-/** The text after a level word and the noise around it, with a component before the level kept; null when there is none. */
+/**
+ * The text after a level word and the noise around it, with a component before the level kept; null when there is
+ * none. Without a leading timestamp only the level word goes, as ingest strips ids and threads only after one
+ * ("[1] Error: Cannot find module" and "Error: (sda) I/O failure" keep their ids).
+ */
 function peelLevel(text: string, afterTimestamp: boolean): string | null {
   let component = '';
-  let match = text.match(LEVEL_HEAD_REGEX);
+  let match = text.match(afterTimestamp ? LEVEL_HEAD_REGEX : BARE_LEVEL_HEAD_REGEX);
   if (!match || !isLevelToken(match, 0, afterTimestamp)) {
     match = text.startsWith('[') ? text.match(COMPONENT_LEVEL_HEAD_REGEX) : null;
     if (!match || !isLevelToken(match, 1, afterTimestamp)) return null;
@@ -102,7 +110,7 @@ function peelLevel(text: string, afterTimestamp: boolean): string | null {
   const spring = body.match(SPRING_REGEX);
   if (spring) {
     body = `${spring[1]}: ${body.slice(spring[0].length)}`;
-  } else {
+  } else if (afterTimestamp) {
     body = body.replace(AFTER_LEVEL_NOISE_REGEX, '');
   }
   if (!body.trim()) return null;

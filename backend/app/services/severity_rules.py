@@ -1,5 +1,5 @@
 """
-Severity rules: change the severity a line was sent with before it is stored (BL-280).
+Severity rules: change the severity a line was sent with before it is stored.
 
 A sender can mark a harmless line as an error (an `ERR` tag on a status line, every stderr line
 as a warning). A severity rule names the host, app and text of such lines and the severity they
@@ -21,7 +21,7 @@ from typing import Any, Optional, Union
 import regex
 
 from app.core.config import get_db_path
-from app.core.utils import wildcard_text_key
+from app.core.utils import split_pattern_list, wildcard_text_key
 from app.models import LogEntry
 from app.services.drop_filter import CompiledDropRule, DropFilter
 
@@ -120,6 +120,19 @@ class SeverityFilter(DropFilter):
         return False
 
 
+def _pattern_list_key(pattern_list: Optional[str]) -> tuple[str, ...]:
+    """A pattern list compared ignoring letter case, spaces and order."""
+    return tuple(sorted(p.lower() for p in split_pattern_list(pattern_list)))
+
+
+def criteria_key(source: Optional[str], app: Optional[str], message: Optional[str], sent: Optional[int]) -> tuple:
+    """
+    What makes two rules the same rule on import (the Rules tab's and the Settings file's): hosts,
+    apps, text and the severity sent. Names are no key, as the default name repeats.
+    """
+    return (_pattern_list_key(source), _pattern_list_key(app), (message or "*").strip().lower(), sent)
+
+
 def sender_severity(raw: Optional[str], source_kind: Optional[str], source_ip: Optional[str]) -> Optional[int]:
     """
     The severity the sender gave a stored line, read again from its raw text: the syslog PRI (or the
@@ -145,9 +158,10 @@ def sender_severity(raw: Optional[str], source_kind: Optional[str], source_ip: O
 def add_sent_severity(entries: list[LogEntry]) -> list[LogEntry]:
     """
     Set `sent_severity` on stored logs whose severity a severity rule changed, so the log drawer can
-    show "Sent as". Only logs from a host and app that an enabled rule names are read again; a log whose
-    re-read severity equals the stored one is left alone. A rule deleted or disabled since leaves none.
-    Returns the same list.
+    show "Sent as". Only logs from a host and app that an enabled rule names are read again, and the
+    label is set only when a rule matches the line with its re-read severity and gives the stored one:
+    a row whose severity the parser of its day read differently (an older release, say) shows none.
+    A rule deleted or disabled since leaves none. Returns the same list.
     """
     severity_filter = get_severity_filter()
     for entry in entries:
@@ -156,7 +170,12 @@ def add_sent_severity(entries: list[LogEntry]) -> list[LogEntry]:
         if not severity_filter.has_candidates(entry.source_alias, entry.source_ip, entry.app_name):
             continue
         sent = sender_severity(entry.raw, entry.source_kind, entry.source_ip)
-        if sent is not None and sent != entry.severity:
+        if sent is None or sent == entry.severity:
+            continue
+        rule = severity_filter._first_match(
+            entry.source_alias, entry.source_ip, entry.app_name, entry.message or "", sent
+        )
+        if rule is not None and rule.new_severity == entry.severity:
             entry.sent_severity = sent
     return entries
 

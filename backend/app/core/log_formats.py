@@ -122,16 +122,23 @@ _RE_PYTHON_THREAD_LOG = re.compile(
 _RE_PYTHON_DASH_LOG = re.compile(r"^-[ \t]+[A-Za-z0-9_.-]+[ \t]+-[ \t]+([A-Za-z]+)[ \t]+-[ \t]+")
 
 # The head of a message before its level word, the level word, and the noise after it:
-# - an optional process or thread id: Gunicorn [1], PostgreSQL [27], MariaDB's 0
+# - an optional process or thread id: Gunicorn [1], PostgreSQL [27], MariaDB's 0 (a bare number
+#   only before a bracketed level, so "404 ERROR not found" keeps its number)
 # - an optional component, kept: Vaultwarden [vaultwarden::api][INFO], Uptime Kuma [MONITOR] WARN:
 # - the level: [INFO], [INF], [Note], or a bare word (checked below: upper case, or followed by ":")
 _LEVEL_PATTERN = r"(?:\[[ \t]*([A-Za-z]+)[ \t]*\]|([A-Za-z]+)(?=:|[ \t]))[ \t]*(:?)[ \t]*"
-_RE_LEVEL_HEAD = re.compile(r"(?:\[\d+\][ \t]*|\d+[ \t]+)?" + _LEVEL_PATTERN)
+_RE_LEVEL_HEAD = re.compile(r"(?:\[\d+\][ \t]*|\d+[ \t]+(?=\[))?" + _LEVEL_PATTERN)
 _RE_COMPONENT_LEVEL_HEAD = re.compile(r"(\[(?!\d+\])[^\]\[]+\])[ \t]*" + _LEVEL_PATTERN)
 
 # Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42],
-# nginx's pid#tid:
-_RE_AFTER_LEVEL_NOISE = re.compile(r"(?:\([\w.-]+\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)")
+# nginx's pid#tid:. A word in brackets is a thread only when a [logger] follows it, as in Home
+# Assistant's lines, or when it reads as one (MainThread, SyncWorker_0, Thread-5), so
+# "WARNING (sda) I/O error" keeps its device name
+_RE_AFTER_LEVEL_NOISE = re.compile(
+    r"(?:\([\w.-]+\)[ \t]+(?=\[)"
+    r"|\((?:[\w.-]*(?:Thread|Worker)[\w.-]*|[\w.]+[_-]\d+)\)[ \t]+"
+    r"|\[\d+\][ \t]*|\d+#\d+:[ \t]*)"
+)
 # Spring Boot (UniFi): INFO 1 --- [app] [main] o.s.b.TomcatWebServer      : Tomcat started
 _RE_SPRING = re.compile(r"\d+[ \t]+---[ \t]+(?:\[[^\]]*\][ \t]*)+([\w.$-]+)[ \t]+:[ \t]+")
 

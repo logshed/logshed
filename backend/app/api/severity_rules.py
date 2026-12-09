@@ -1,7 +1,7 @@
 """
 Severity rules API: list, create, update, delete, reorder, counters, preview, export and import.
 
-A severity rule changes the severity of matching lines before they are stored (BL-280); the
+A severity rule changes the severity of matching lines before they are stored; the
 engine is services/severity_rules.py. The routes follow the drop rules router.
 """
 
@@ -39,7 +39,7 @@ from app.models import (
     SeverityRuleUpdate,
 )
 from app.services.rule_preview import PREVIEW_BUSY_DETAIL, PreviewBusy, TimeoutCounter, preview_response, run_preview
-from app.services.severity_rules import CompiledSeverityRule, get_severity_filter
+from app.services.severity_rules import CompiledSeverityRule, criteria_key, get_severity_filter
 
 router = APIRouter(prefix="/severity-rules", tags=["Severity Rules"])
 
@@ -66,16 +66,6 @@ def _default_name(app: Optional[str], source: Optional[str], new_severity: int) 
     if len(target) + len(suffix) > _NAME_MAX_LENGTH:
         target = target[: _NAME_MAX_LENGTH - len(suffix) - 3] + "..."
     return target + suffix
-
-
-def _pattern_list_key(pattern_list: Optional[str]) -> tuple[str, ...]:
-    """A pattern list compared ignoring letter case, spaces and order (for import de-duplication)."""
-    return tuple(sorted(p.lower() for p in split_pattern_list(pattern_list)))
-
-
-def _criteria_key(source: Optional[str], app: Optional[str], message: Optional[str], sent: Optional[int]) -> tuple:
-    """What makes two rules the same rule on import: hosts, apps, text and the severity sent."""
-    return (_pattern_list_key(source), _pattern_list_key(app), (message or "").lower(), sent)
 
 
 def _check_criteria(
@@ -254,11 +244,11 @@ def parse_import_item(raw_item: Any, label: str) -> tuple[Optional[dict[str, Any
 def existing_criteria_keys(conn: sqlite3.Connection) -> set[tuple]:
     """The criteria keys of the stored severity rules (for import de-duplication)."""
     rows = conn.execute("SELECT source_pattern, app_pattern, message_pattern, sent_severity FROM severity_rules").fetchall()
-    return {_criteria_key(r[0], r[1], r[2], r[3]) for r in rows}
+    return {criteria_key(r[0], r[1], r[2], r[3]) for r in rows}
 
 
-def rule_criteria_key(rule: dict[str, Any]) -> tuple:
-    return _criteria_key(rule["source_pattern"], rule["app_pattern"], rule["message_pattern"], rule["sent_severity"])
+def rulecriteria_key(rule: dict[str, Any]) -> tuple:
+    return criteria_key(rule["source_pattern"], rule["app_pattern"], rule["message_pattern"], rule["sent_severity"])
 
 
 @router.post("/import", response_model=DropRuleImportResponse)
@@ -281,7 +271,7 @@ async def import_severity_rules(payload: Any = Body(...), user: dict = Depends(g
         if error:
             errors.append(error)
             continue
-        key = rule_criteria_key(rule)
+        key = rulecriteria_key(rule)
         if key in existing:
             skipped += 1
             continue

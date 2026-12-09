@@ -508,8 +508,9 @@ _RE_KV = re.compile(r"""\b(?:level|lvl|severity)\s*=\s*["']?([a-zA-Z]+)["']?""")
 _RE_JSON = re.compile(r"""["'](?:level|severity)["']\s*:\s*["']([a-zA-Z]+)["']""")
 _RE_BRACKET = re.compile(r"""\[\s*([a-zA-Z]+)\s*\]""")
 _RE_COLON = re.compile(r"""(?:^|[\s\]])([a-zA-Z]+):(?:\s|$)""")
-# A level after a spaced colon, as Bazarr writes it: "root (150e17048b30) :  INFO (upgrade:39) - ..."
-_RE_SPACED_COLON = re.compile(r"""\s:\s+([A-Z]+)\b""")
+# A level after a spaced colon, as Bazarr writes it: "root (150e17048b30) :  INFO (upgrade:39) - ...".
+# The " - " after it is needed, so "Log level : DEBUG" or "Notify on : ERROR" is no level
+_RE_SPACED_COLON = re.compile(r"""\s:\s+([A-Z]+)\s+(?:\([^)]*\)\s+)?-\s""")
 _RE_AFTER_TS = re.compile(
     r"""^(?:[0-9T:.,Z+-]{8,}|\w{3}\s+\d+\s+[0-9:]{8})(?:\s+[0-9:.,Z+-]+)?(?:\s+(?:UTC|GMT|CET|EET|WET|MSK|[A-Z]{1,2}[SD]T))?\s+\[?([a-zA-Z]+)\]?\b"""
 )

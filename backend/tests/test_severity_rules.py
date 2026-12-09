@@ -1,5 +1,5 @@
 """
-Severity rules (BL-280): a rule changes the severity a line was sent with before it is stored.
+Severity rules: a rule changes the severity a line was sent with before it is stored.
 They run before the drop rules, the first enabled match in display order decides, and the log
 list shows the sent severity ("Sent as") read back from the raw line.
 """
@@ -24,7 +24,7 @@ from app.services.drop_filter import init_drop_filter
 from app.services.severity_rules import SeverityFilter, get_severity_filter, init_severity_filter, sender_severity
 from tests.db_helpers import store_logs
 
-# BL-280's lines: the sender gives each a severity its text does not mean
+# The reported lines (GitHub issue 7): the sender gives each a severity its text does not mean
 OPENWRT = '<27>Dec  9 00:13:26 flint2 collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.'
 APCUPSD = "<25>Dec  2 06:42:00 unraid apcupsd[1044516]: UPS Self Test completed: Battery OK"
 APCUPSD_FAILED = "<25>Dec  2 06:42:00 unraid apcupsd[1044516]: UPS battery failed"
@@ -355,6 +355,25 @@ class TestApi:
 
         [log] = (await client.get("/api/logs")).json()["logs"]
         assert (log["severity"], log["sent_severity"], log["source_kind"]) == (4, 2, "docker")
+
+    @pytest.mark.asyncio
+    async def test_a_row_the_parser_now_reads_differently_shows_no_sent_as(self, client, env):
+        # Stored by an older release as Error; today's parser reads the line's WARNING. Neither rule
+        # gave the row its severity: one is for other text, the other stores Info
+        raw = "2026-12-03 11:13:48 WARNING (MainThread) [homeassistant.core] Error: y"
+        await client.post("/api/severity-rules", json={
+            "app_pattern": "homeassistant", "message_pattern": "something else", "new_severity": 6,
+        })
+        await client.post("/api/severity-rules", json={
+            "app_pattern": "homeassistant", "message_pattern": "Error: y", "new_severity": 6,
+        })
+        store_logs(env, {
+            "timestamp": _now(), "source_ip": "docker", "source_alias": "docker", "source_kind": KIND_DOCKER,
+            "app_name": "homeassistant", "facility": 1, "severity": 3, "message": raw, "raw": raw,
+        })
+
+        [log] = (await client.get("/api/logs")).json()["logs"]
+        assert (log["severity"], log["sent_severity"]) == (3, None)
 
     @pytest.mark.asyncio
     async def test_preview_counts_stored_logs(self, client, env):

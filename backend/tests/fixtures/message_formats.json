@@ -219,6 +219,31 @@
       "line": "2026-12-02 13:15:54 Error on Supervisor API: Timeout",
       "stored": "Error on Supervisor API: Timeout",
       "display": "Error on Supervisor API: Timeout"
+    },
+    {
+      "name": "Negative: a word in brackets after a level stays unless it is a thread",
+      "line": "2026-12-02 13:15:54 WARNING (sda) I/O error",
+      "stored": "(sda) I/O error",
+      "display": "(sda) I/O error",
+      "severity": 4
+    },
+    {
+      "name": "Negative: a number before a bare level word after a timestamp stays",
+      "line": "2026-12-02 13:15:54 404 ERROR not found",
+      "stored": "404 ERROR not found",
+      "display": "404 ERROR not found"
+    },
+    {
+      "name": "Negative: without a timestamp, an id before the level stays",
+      "line": "[1] Error: Cannot find module",
+      "stored": "[1] Error: Cannot find module",
+      "display": "[1] Cannot find module"
+    },
+    {
+      "name": "Negative: without a timestamp, a word in brackets after the level stays",
+      "line": "Error: (sda) I/O failure",
+      "stored": "Error: (sda) I/O failure",
+      "display": "(sda) I/O failure"
     }
   ]
 }
