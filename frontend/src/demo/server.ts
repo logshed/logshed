@@ -432,7 +432,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/patterns$/, (_m, q) => demoPatterns(q)],
   ['GET', /^\/api\/patterns\/(\d+)$/, (m) => {
     const id = Number(m[1]);
-    const list = demoPatterns(new URLSearchParams()).patterns;
+    const list = demoPatterns(new URLSearchParams({ limit: '100000' })).patterns;
     const p = found(list.find((item) => item.id === id));
     return {
       id: p.id,
@@ -453,7 +453,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/logs$/, (_m, q) => {
     const match = logFilter(q);
     const patId = q.get('pattern_id') ? Number(q.get('pattern_id')) : null;
-    const pat = patId ? demoPatterns(new URLSearchParams()).patterns.find((p) => p.id === patId) : null;
+    const pat = patId ? demoPatterns(new URLSearchParams({ limit: '100000' })).patterns.find((p) => p.id === patId) : null;
     const limit = Number(q.get('limit') || 100);
     const offset = Number(q.get('offset') || 0);
     const foundLogs: LogEntry[] = [];

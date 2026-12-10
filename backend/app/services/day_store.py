@@ -1460,3 +1460,13 @@ def delete_ids(day_conn: sqlite3.Connection, log_ids: list[int], between_batches
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", chunk).rowcount
         between_batches()
     return deleted
+
+
+def host_names_where(day_conn: sqlite3.Connection, where_sql: str, params: tuple) -> list[str]:
+    """The host names shown on the rows where_sql selects."""
+    return [
+        str(r[0])
+        for r in day_conn.execute(
+            f"SELECT name FROM hosts WHERE id IN (SELECT DISTINCT host_id FROM logs WHERE {where_sql})", params
+        )
+    ]

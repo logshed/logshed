@@ -56,13 +56,23 @@ describe('templateToDropRule', () => {
     return new RegExp(rule.pattern, 'i').test(message);
   };
 
-  it('builds an anchored expression of the words, each <*> the rest of a word', () => {
+  it('builds an expression of the words anchored to the first line, each <*> the rest of a word', () => {
     expect(templateToDropRule('Connection from <*> port=<*> closed').pattern).toBe(
-      '^\\s*Connection\\s+from\\s+\\S+\\s+port=\\S+\\s+closed',
+      '^\\s*Connection\\s+from\\s+\\S+\\s+port=\\S+\\s+closed[^\\S\\n]*(?:\\n|$)',
     );
     expect(templateToDropRule('[homeassistant.mqtt] Publish <*>').pattern).toBe(
-      '^\\s*\\[homeassistant\\.mqtt\\]\\s+Publish\\s+\\S+',
+      '^\\s*\\[homeassistant\\.mqtt\\]\\s+Publish\\s+\\S+[^\\S\\n]*(?:\\n|$)',
     );
+  });
+
+  it('does not match a longer line or a longer last word', () => {
+    expect(drops('Connection closed', 'Connection closed by 10.0.0.1 port 22')).toBe(false);
+    expect(drops('Connection closed', 'Connection closed: auth failed')).toBe(false);
+    expect(drops('<*> ok', 'Request okay')).toBe(false);
+    expect(drops('Connection closed', 'Connection closed  \nTraceback follows')).toBe(true);
+    expect(drops('Disk full', '{"msg":"Disk full on sda"}', '{"msg":"Disk full"}')).toBe(false);
+    expect(drops('Disk full', '{"msg":"Disk full\\nmore"}', '{"msg":"Disk full"}')).toBe(true);
+    expect(drops('Disk full', '{"msg":"No Disk full"}', '{"msg":"Disk full"}')).toBe(false);
   });
 
   it('does not match inside another word', () => {
@@ -88,6 +98,7 @@ describe('templateToDropRule', () => {
     const { pattern } = templateToDropRule(template);
     expect(pattern.length).toBeLessThanOrEqual(1000);
     expect(new RegExp(pattern, 'i').test(template)).toBe(true);
+    expect(new RegExp(pattern, 'i').test(`${template} and more`)).toBe(true);
   });
 });
 

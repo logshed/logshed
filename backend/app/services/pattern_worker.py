@@ -94,6 +94,9 @@ _SLOT_US = SLOT_SECONDS * 1_000_000
 # Days whose file is at least this many days old have their 15-minute slots folded into hours
 HOURLY_AFTER_DAYS = 2
 BASELINE_KEY = "baseline_complete_at"
+# Set while days reset by remine_days are not mined again yet: their patterns have no buckets for
+# a while, and the prune must not take them for patterns whose logs are gone
+REMINE_KEY = "remine_pending"
 
 
 def day_number(day: str) -> int:
@@ -180,9 +183,9 @@ def mine_pending_chunk(
     backfill_days: int = DEFAULT_BACKFILL_DAYS,
 ) -> int:
     """
-    Mine up to ``batch_size`` unmined rows from the oldest day file within the backfill window
-    (or older, when its patterns are being mined again: it has a pattern_miner_state row).
-    Returns the number of rows mined (0 when caught up, which also notes the baseline).
+    Mine up to ``batch_size`` unmined rows from the newest day file, so live logs are never held
+    back, or else from the oldest one within the backfill window (or older, when its patterns are
+    being mined again: it has a pattern_miner_state row). Returns the number of rows mined (0 when caught up, which also notes the baseline).
     """
     if not _has_pattern_tables(conn):
         return 0
@@ -192,6 +195,7 @@ def mine_pending_chunk(
         for r in conn.execute("SELECT day, last_mined_id, hourly FROM pattern_miner_state").fetchall()
     }
     days = log_store.minable_days(conn, _min_backfill_day(backfill_days), state.keys())
+    days = days[-1:] + days[:-1]
 
     for day in days:
         after_id, hourly = state.get(day, (0, False))
@@ -312,6 +316,9 @@ def mine_pending_chunk(
             raise
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
+    if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
+        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
+        conn.commit()
     return 0
 
 
@@ -350,7 +357,8 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
     """
     After the prune: delete the buckets and miner state of the expired day files (and of any day
     whose file is gone), fold the 15-minute slots of days at least HOURLY_AFTER_DAYS old into
-    hours, and drop patterns with no bucket left. kept_days are the day files still stored.
+    hours, and drop patterns with no bucket left (not while days are being mined again: theirs
+    come back). kept_days are the day files still stored.
     """
     if not _has_pattern_tables(conn):
         return
@@ -370,9 +378,13 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
             ]
             for day in to_fold:
                 _fold_day_to_hours(conn, day)
-            conn.execute(
-                "DELETE FROM log_patterns WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)"
-            )
+            remine_pending = conn.execute(
+                "SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)
+            ).fetchone()
+            if remine_pending is None:
+                conn.execute(
+                    "DELETE FROM log_patterns WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)"
+                )
             conn.commit()
         except BaseException:
             conn.rollback()
@@ -448,7 +460,7 @@ def remine_days(
     conn: sqlite3.Connection,
     days: Collection[str],
     *,
-    renamed_host: Optional[tuple[str, Optional[str], str]] = None,
+    renamed_host: Optional[tuple[Optional[Collection[str]], str, str]] = None,
     mined_past_id: Optional[int] = None,
     clear_baseline: bool = False,
 ) -> None:
@@ -458,8 +470,8 @@ def remine_days(
     already mined (with a pattern_miner_state row) need it; with mined_past_id, only those mined
     past that id (rows written below it would otherwise never be mined).
 
-    renamed_host (old name or None, address, new name): first move the per-host first-seen rows of
-    the old name (or, with None, of every other name the address had) to the new name.
+    renamed_host (old names or None, address, new name): first move the per-host first-seen rows of
+    the old names (or, with None, of every other name the address had) to the new name.
     clear_baseline: patterns the re-mine creates count as baseline, not new (a Docker app rename
     makes new patterns under the new name).
 
@@ -488,10 +500,22 @@ def remine_days(
                 )
                 conn.execute("DELETE FROM log_pattern_buckets WHERE day = ?", (day_num,))
                 conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
+            if redo:
+                conn.execute(
+                    "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso())
+                )
             if renamed_host is not None:
-                old_name, address, new_name = renamed_host
-                if old_name is not None:
-                    old_ids = [int(r[0]) for r in conn.execute("SELECT id FROM pattern_sources WHERE name = ?", (old_name,))]
+                old_names, address, new_name = renamed_host
+                if old_names is not None:
+                    old_ids = [
+                        int(r[0])
+                        for name in old_names
+                        for r in conn.execute(
+                            # Docker rows (address "") are told apart from other hosts of the same name
+                            "SELECT id FROM pattern_sources WHERE name = ? AND (? != '' OR source_ip = '')",
+                            (name, address),
+                        )
+                    ]
                 else:
                     old_ids = [
                         int(r[0]) for r in conn.execute(

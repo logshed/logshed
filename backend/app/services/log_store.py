@@ -143,8 +143,13 @@ def relabel_host(
         day_sql = f"{day_sql} AND {'' if docker_rows else 'NOT '}{docker_sql}"
         day_params = (*day_params, *names)
     changed_days: list[str] = []
+    # The local Docker host's rows keep no address in the patterns' host rows, so its old names are
+    # read from the rows about to change, for their first-seen rows to follow the rename
+    docker_old_names: Optional[set[str]] = set() if source_ip == "docker" and only_alias is None else None
     try:
         for day, day_conn in day_store.open_day_connections(conn):
+            if docker_old_names is not None:
+                docker_old_names.update(day_store.host_names_where(day_conn, day_sql, day_params))
             # The figures are rewritten even when a batch fails part way (refresh_figures skips a file not sealed)
             try:
                 changed = day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
@@ -154,7 +159,11 @@ def relabel_host(
             if changed:
                 changed_days.append(day)
     finally:
-        _remine(conn, changed_days, renamed_host=(only_alias, source_ip, target_alias))
+        if docker_old_names is not None:
+            renamed_host = (sorted(docker_old_names), "", target_alias)
+        else:
+            renamed_host = (None if only_alias is None else [only_alias], source_ip, target_alias)
+        _remine(conn, changed_days, renamed_host=renamed_host)
     return total
 
 

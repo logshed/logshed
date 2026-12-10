@@ -58,15 +58,20 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** The most words the miner keeps from a line (pattern_miner.MAX_TOKENS): a longer line's template has its first words only. */
+const MAX_TEMPLATE_WORDS = 80;
+
 /**
  * The drop rule that matches a Drain template's lines: a regular expression of its words in order,
  * each `<*>` standing for the rest of a word (`\S+`) and any run of spaces or tabs between words
- * (`\s+`), from the start of the message. Regular expressions are matched case-insensitively and
- * against the whole message, so `^` is the start of its first line, the line patterns are mined
- * from. A JSON line's template comes from its message field, inside the line, so it is not
- * anchored. Words are left off the end while the expression is longer than a rule takes: the
- * miner keeps only a line's first words too, so the rest is not anchored either. A template with
- * no fixed word matches every message: it gives the plain `*`, which the dialog asks about.
+ * (`\s+`). Regular expressions are matched case-insensitively and against the whole message, so
+ * `^` is the start of its first line, the line patterns are mined from, and the expression ends
+ * with that line, so a longer line or a longer last word does not match. A JSON line's template
+ * comes from its message field, inside the line, so it runs from that field's opening quote to its
+ * closing quote or first escaped line break. Words are left off the end while the expression is
+ * longer than a rule takes, and then the end is open, as it is for a template of as many words as
+ * the miner keeps. A template with no fixed word matches every message: it gives the plain `*`,
+ * which the dialog asks about.
  */
 export function templateToDropRule(template: string, sampleMessage = ''): { pattern: string; isRegex: boolean } {
   const words = template.split(' ').filter((word) => word !== '');
@@ -74,7 +79,10 @@ export function templateToDropRule(template: string, sampleMessage = ''): { patt
   const firstLine = sampleMessage.split('\n', 1)[0].trim();
   const json = firstLine.startsWith('{') && firstLine.endsWith('}');
   const parts = words.map((word) => word.split(WILDCARD).map(escapeRegex).join('\\S+'));
-  const start = json ? '' : '^\\s*';
+  const start = json ? '"\\s*' : '^\\s*';
+  const end = json ? '\\s*(?=\\\\[nr]|")' : '[^\\S\\n]*(?:\\n|$)';
+  const closed = words.length < MAX_TEMPLATE_WORDS && start.length + parts.join('\\s+').length + end.length <= MAX_DROP_PATTERN_LENGTH;
+  if (closed) return { pattern: start + parts.join('\\s+') + end, isRegex: true };
   while (parts.length > 1 && start.length + parts.join('\\s+').length > MAX_DROP_PATTERN_LENGTH) parts.pop();
   return { pattern: start + parts.join('\\s+'), isRegex: true };
 }

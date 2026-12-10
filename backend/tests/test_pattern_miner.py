@@ -129,7 +129,7 @@ def _dnsmasq_lines(domains: int) -> list[str]:
 
 
 def test_variable_second_token_stays_under_cap():
-    """H2: a domain in the second token routes down the wildcard branch, so 5 templates stay 5."""
+    """A domain in the second token routes down the wildcard branch, so 5 templates stay 5."""
     miner = DrainMiner()
     for line in _dnsmasq_lines(3000):
         miner.match_or_create("dnsmasq", line)
@@ -150,14 +150,14 @@ def test_a_word_ending_in_a_colon_still_routes_by_itself():
 
 
 def test_constant_tokens_unicode():
-    """H3: whole words in any script, as the full-text index splits them."""
+    """Whole words in any script, as the full-text index splits them."""
     words = constant_tokens("Ausführung fehlgeschlagen für Gerät")
     assert set(words) == {"Ausführung", "fehlgeschlagen", "für", "Gerät"}
     assert constant_tokens("snake_case_name ok") == ["snake", "case", "name"]
 
 
 def test_camel_case_exception_names_are_kept():
-    """L8: a long CamelCase name is a word, not an opaque token; a random mixed-case id is masked."""
+    """A long CamelCase name is a word, not an opaque token; a random mixed-case id is masked."""
     toks = tokenize_message("ClientConnectorCertificateError raised during HTTPServerErrorHandlerFactory setup")
     assert toks[0] == "ClientConnectorCertificateError"
     assert toks[3] == "HTTPServerErrorHandlerFactory"

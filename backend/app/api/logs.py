@@ -33,6 +33,7 @@ from app.services.log_facets import get_facets
 from app.services.log_histogram import HISTOGRAM_TIME_LIMIT_DETAIL, HISTOGRAM_TIME_LIMIT_SECONDS, build_histogram
 from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
 from app.services.log_export import check_export_ids, export_logs
+from app.core.day_files import iso_to_us
 from app.core.pattern_miner import constant_tokens
 from app.services.pattern_membership import PatternMembership
 from app.services import log_store
@@ -92,6 +93,11 @@ async def list_logs(
     runtime_fallback: list[str] = []
 
     before = (before_ts, before_id) if before_ts is not None and before_id is not None else None
+    if before is not None:
+        try:
+            iso_to_us(before_ts)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="before_ts must be an ISO 8601 time")
 
     def _query_db(conn):
         if pattern_id is not None:

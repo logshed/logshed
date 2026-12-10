@@ -65,6 +65,21 @@ const SINCE_MIDNIGHT = 'since_midnight';
 const isTimePreset = (from?: string): from is string =>
   Boolean(from) && (from === SINCE_MIDNIGHT || Object.prototype.hasOwnProperty.call(TIME_PRESET_MS, from as string));
 
+/**
+ * The match count beside the search bar. A capped count is 1,000+, except under a pattern filter,
+ * where the total is the logs found so far and more may follow (they are read a page at a time).
+ */
+function countLabel(total: number, capped: boolean, patternFiltered: boolean): string {
+  if (capped) return patternFiltered ? `${total.toLocaleString()}+ logs` : '1,000+ logs';
+  return `${total.toLocaleString()} log${total === 1 ? '' : 's'}`;
+}
+
+function countTooltip(total: number, capped: boolean, patternFiltered: boolean): string {
+  if (capped && patternFiltered) return `${total.toLocaleString()} logs of this pattern found so far, more as you scroll`;
+  if (capped) return 'Results capped at 1,000+ records';
+  return `${total.toLocaleString()} ${total === 1 ? 'log' : 'logs'} matched`;
+}
+
 /** The time preset matching the filters: 'all', a relative preset such as '1h', or 'custom' for absolute bounds. */
 export function deriveTimePreset(from?: string, to?: string): string {
   if (!from && !to) return 'all';
@@ -173,6 +188,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   // bounds are entered is the only local choice.
   const [customTimeRequested, setCustomTimeRequested] = useState<boolean>(false);
   const derivedTimePreset = deriveTimePreset(filters.from, filters.to);
+  const patternFiltered = filters.pattern_id !== undefined && filters.pattern_id !== null;
   const timePreset = customTimeRequested ? 'custom' : derivedTimePreset;
   const showCustomTime = timePreset === 'custom';
   useEffect(() => {
@@ -462,12 +478,12 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
 
           {/* Capped or Matched Count Indicator (on the phone toolbar, in the filter row below instead) */}
           {!mobileToolbar && hasActiveFilters && totalCount !== undefined && totalCount !== null && (
-            <Tooltip content={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}>
+            <Tooltip content={countTooltip(totalCount, totalCapped, patternFiltered)}>
               <span
                 className="text-fg-muted font-mono text-[11px] shrink-0"
                 data-testid="search-bar-total-count"
               >
-                {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
+                {countLabel(totalCount, totalCapped, patternFiltered)}
               </span>
             </Tooltip>
           )}
@@ -501,12 +517,12 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             className={`md:hidden -mx-2.5 -mt-2 ${active.query && queryFallbackReason ? '' : '-mb-2.5'} px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2`}
           >
             {totalCount !== undefined && totalCount !== null && (
-              <Tooltip content={totalCapped ? 'Results capped at 1,000+ records' : `${totalCount.toLocaleString()} ${totalCount === 1 ? 'log' : 'logs'} matched`}>
+              <Tooltip content={countTooltip(totalCount, totalCapped, patternFiltered)}>
                 <span
                   className="text-fg-muted font-mono text-[11px] shrink-0"
                   data-testid="search-bar-total-count"
                 >
-                  {totalCapped ? '1,000+ logs' : `${totalCount.toLocaleString()} log${totalCount === 1 ? '' : 's'}`}
+                  {countLabel(totalCount, totalCapped, patternFiltered)}
                 </span>
               </Tooltip>
             )}

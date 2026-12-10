@@ -199,6 +199,22 @@ describe('LogSearchBar Component (Items #6, #22, #31)', () => {
     expect(screen.queryByText('1,001 logs')).toBeNull();
   });
 
+  it('shows the logs found so far, not 1,000+, under a pattern filter with more to read', async () => {
+    await renderSettled(
+      <LogSearchBar
+        filters={{ pattern_id: 7 }}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+        totalCount={500}
+        totalCapped={true}
+      />
+    );
+
+    expect(screen.getByText('500+ logs')).toBeInTheDocument();
+    expect(screen.queryByText('1,000+ logs')).toBeNull();
+  });
+
   it('displays exact log count next to Filter button when filter is active and totalCapped is false', async () => {
     const filters: LogFilterParams = { query: 'error' };
     await renderSettled(

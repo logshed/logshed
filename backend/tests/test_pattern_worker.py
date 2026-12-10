@@ -100,8 +100,29 @@ def test_host_relabel_counts_again_and_keeps_first_seen(env: Path):
         ).fetchone()[0] == 0
 
 
+def test_local_docker_host_rename_keeps_first_seen(env: Path):
+    """The local Docker host's rows keep no address in the patterns' host rows, so its old name is read from its logs."""
+    ts = _ago(hours=1)
+    docker = {"ip": "docker", "host": "unraid", "source_kind": KIND_DOCKER}
+    store_logs(env, _row("Request 1 ok", ts, **docker), _row("Request 2 ok", ts, host="unraid", ip="10.0.0.3"))
+    mine_pending_logs(env)
+    first_seen = (
+        "SELECT lps.first_seen, lps.created_at FROM log_pattern_sources lps JOIN pattern_sources s ON s.id = lps.source_id"
+        " WHERE s.name = ? AND s.source_ip = ?"
+    )
+    with open_db(env) as conn:
+        before = conn.execute(first_seen, ("unraid", "")).fetchone()
+        log_store.relabel_host(conn, "docker", "tower")
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert conn.execute(first_seen, ("tower", "")).fetchone() == before
+        assert conn.execute(first_seen, ("unraid", "")).fetchone() is None
+        # A syslog host of the old name keeps its own
+        assert conn.execute(first_seen, ("unraid", "10.0.0.3")).fetchone() is not None
+
+
 def test_host_relabel_by_address_renames_rows_stored_under_a_reported_name(env: Path):
-    """M4: rows from the address stored under a name other than the address follow the relabel."""
+    """Rows from the address stored under a name other than the address follow the relabel."""
     ts = _ago(hours=1)
     store_logs(env, _row("Link up on port 3", ts, host="edge", ip="10.0.0.9", app="kernel"))
     mine_pending_logs(env)
@@ -113,7 +134,7 @@ def test_host_relabel_by_address_renames_rows_stored_under_a_reported_name(env: 
 
 
 def test_a_chunk_read_before_a_rename_is_counted_again_after_it(env: Path, monkeypatch):
-    """M4: the worker reads rows under the old name; the rename commits before the chunk writes."""
+    """The worker reads rows under the old name; the rename commits before the chunk writes."""
     ts = _ago(hours=1)
     store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts))
     worker = PatternWorker(env, batch_size=100)
@@ -177,6 +198,38 @@ def test_docker_app_rename_moves_counts_and_new_patterns_are_baseline(env: Path)
         assert baseline is not None and created <= baseline
 
 
+def test_a_day_mined_again_does_not_hold_back_live_logs(env: Path):
+    """Days reset by a rename are mined after the newest day file, not before it."""
+    store_logs(env, *[_row(f"Request {i} ok", _ago(days=3)) for i in range(5)])
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+    store_logs(env, _row("Disk sda full", _ago(minutes=1), app="kernel"))
+    with open_db(env) as conn:
+        miner = DrainMiner()
+        pattern_worker.hydrate_miner(conn, miner)
+        assert pattern_worker.mine_pending_chunk(conn, miner, batch_size=2) == 1
+        assert _totals(conn).get(("kernel", "Disk sda full")) == 1
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 5, ("kernel", "Disk sda full"): 1}
+
+
+def test_a_prune_while_days_are_mined_again_keeps_their_patterns(env: Path):
+    """A pattern with no bucket only because its day waits to be mined again keeps its id."""
+    store_logs(env, _row("Request 1 ok", _ago(hours=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        pattern_id = conn.execute("SELECT id FROM log_patterns").fetchone()[0]
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert conn.execute("SELECT id FROM log_patterns").fetchone()[0] == pattern_id
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert conn.execute("SELECT id, total_count FROM log_patterns").fetchall() == [(pattern_id, 1)]
+        assert conn.execute("SELECT COUNT(*) FROM pattern_miner_info WHERE key = 'remine_pending'").fetchone()[0] == 0
+
+
 def test_scoped_delete_counts_again(env: Path):
     ts = _ago(hours=1)
     ids = store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts), _row("Disk sda full", ts, app="kernel"))
@@ -190,7 +243,7 @@ def test_scoped_delete_counts_again(env: Path):
 
 
 def test_buckets_are_pruned_with_their_day_file_not_by_event_time(env: Path):
-    """L2: a line whose own time is old (a clock in 1970) keeps its counts while its day file is kept."""
+    """A line whose own time is old (a clock in 1970) keeps its counts while its day file is kept."""
     now = _ago(hours=1)
     store_logs(
         env,
@@ -234,7 +287,7 @@ async def test_rollup_folds_old_days_into_hours_and_keeps_the_sums(env: Path, cl
 
 @pytest.mark.asyncio
 async def test_recent_counts_use_quarter_hours(env: Path, client: AsyncClient):
-    """D6: a 15-minute window on a recent day does not count the rest of its hour."""
+    """A 15-minute window on a recent day does not count the rest of its hour."""
     now = datetime.datetime.now(datetime.timezone.utc)
     store_logs(env, _row("Request 1 ok", _iso(now - datetime.timedelta(minutes=50))), _row("Request 2 ok", _iso(now)))
     mine_pending_logs(env)
@@ -244,7 +297,7 @@ async def test_recent_counts_use_quarter_hours(env: Path, client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_a_host_filter_by_address_matches_syslog_rows(env: Path, client: AsyncClient):
-    """D4: the address of a syslog row finds its patterns, as in Logs."""
+    """The address of a syslog row finds its patterns, as in Logs."""
     store_logs(env, _row("Request 1 ok", _ago(hours=1), host="edge", ip="10.0.0.9"))
     mine_pending_logs(env)
     res = await client.get("/api/patterns", params={"source": ["10.0.0.9"]})
@@ -311,7 +364,7 @@ def _schema_tables(sql: str) -> set[str]:
 
 
 def test_backup_without_logs_leaves_every_pattern_table_out():
-    """M8: the list of left-out tables follows the schema, so a new pattern table cannot slip into settings backups."""
+    """The list of left-out tables follows the schema, so a new pattern table cannot slip into settings backups."""
     from app.core import backup as db_backup
     from app.core.migrations import LOG_PATTERNS_SCHEMA
 
@@ -319,7 +372,7 @@ def test_backup_without_logs_leaves_every_pattern_table_out():
 
 
 def test_settings_backup_holds_no_patterns_and_a_restore_starts_them_again(env: Path, capsys):
-    """M8: a backup without logs leaves the patterns out; after its restore there is no baseline and nothing to mine."""
+    """A backup without logs leaves the patterns out; after its restore there is no baseline and nothing to mine."""
     from app import cli
     from app.core import backup as db_backup
     from app.core.migrations import MIGRATIONS
@@ -339,7 +392,7 @@ def test_settings_backup_holds_no_patterns_and_a_restore_starts_them_again(env: 
 
 
 def test_backup_with_logs_keeps_the_patterns_that_count_them(env: Path):
-    """M8: a backup with its day files keeps the patterns, and mining after its restore adds nothing."""
+    """A backup with its day files keeps the patterns, and mining after its restore adds nothing."""
     from app import cli
     from app.core import backup as db_backup
     from app.core.migrations import MIGRATIONS

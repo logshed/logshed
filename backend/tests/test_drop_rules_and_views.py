@@ -1606,7 +1606,7 @@ class TestDropRulePatternLists:
 
 
 def test_rule_from_a_pattern_matches_its_lines_only():
-    """M1: the regular expression the Console builds from a template (api/patterns.ts templateToDropRule)."""
+    """The regular expression the Console builds from a template (api/patterns.ts templateToDropRule)."""
     import regex
 
     from app.services.drop_filter import CompiledDropRule, compile_user_pattern

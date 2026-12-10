@@ -160,9 +160,10 @@ def _term_clause(column: str, value: str) -> tuple[str, list[object]]:
         return "LOWER(p.app_name) LIKE ? ESCAPE '\\'", [like]
     if column == "host":
         return (
+            # An address is matched whole, as the Logs search does: 10.0.0.1 is not part of 10.0.0.10
             "b.source_id IN (SELECT id FROM pattern_sources WHERE LOWER(name) LIKE ? ESCAPE '\\'"
-            " OR source_ip LIKE ? ESCAPE '\\')",
-            [like, like],
+            " OR source_ip = ?)",
+            [like, value],
         )
     if column == "text":
         return "LOWER(p.template) LIKE ? ESCAPE '\\'", [like]

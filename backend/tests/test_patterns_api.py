@@ -285,7 +285,7 @@ def test_migration_v5_to_v6_creates_pattern_tables(tmp_path: Path):
 
 @pytest.mark.asyncio
 async def test_pattern_with_non_ascii_words_finds_its_logs(env: Path, client: AsyncClient):
-    """H3: the FTS pre-filter uses whole words, so a German template's rows come back."""
+    """The FTS pre-filter uses whole words, so a German template's rows come back."""
     t1 = _now_iso(hours_ago=1)
     _insert_logs(
         env,
@@ -328,7 +328,7 @@ def _store_overflow_app(env: Path, templates: int, lines: int) -> int:
 
 @pytest.mark.asyncio
 async def test_overflow_pattern_filter_bounded(env: Path, client: AsyncClient):
-    """H1: the overflow pattern tokenizes each line once and compares it with the templates it routes to."""
+    """The overflow pattern tokenizes each line once and compares it with the templates it routes to."""
     import time
 
     overflow_id = _store_overflow_app(env, templates=500, lines=3000)
@@ -353,7 +353,7 @@ async def test_overflow_pattern_filter_bounded(env: Path, client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_each_line_belongs_to_one_pattern(env: Path, client: AsyncClient):
-    """M2: a broad template does not also list the lines counted under a more specific one."""
+    """A broad template does not also list the lines counted under a more specific one."""
     t1 = _now_iso(hours_ago=1)
     messages = [f"worker {i} started" for i in range(3)] + [f"worker {i} started cleanly after a long wait" for i in range(2)]
     _insert_logs(env, [
@@ -373,7 +373,7 @@ async def test_each_line_belongs_to_one_pattern(env: Path, client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_pattern_paging_with_before(env: Path, client: AsyncClient):
-    """M6: pages follow on from the cursor, with no repeats or gaps."""
+    """Pages follow on from the cursor, with no repeats or gaps."""
     base = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
     _insert_logs(env, [
         {"timestamp": (base + datetime.timedelta(seconds=i)).isoformat().replace("+00:00", "Z"), "source_ip": "10.0.0.1",
@@ -392,11 +392,13 @@ async def test_pattern_paging_with_before(env: Path, client: AsyncClient):
             break
         params = {**params, "before_ts": body["next_before_ts"], "before_id": body["next_before_id"]}
     assert len(seen) == 25 and len(set(seen)) == 25
+    res = await client.get("/api/logs", params={"pattern_id": pid, "before_ts": "yesterday", "before_id": 1})
+    assert res.status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_pattern_scan_limit_says_how_far_it_read(env: Path, client: AsyncClient, monkeypatch):
-    """M6: a page that stops at the scan limit says how many logs it read and goes on from there."""
+    """A page that stops at the scan limit says how many logs it read and goes on from there."""
     from app.api import logs as logs_api
 
     monkeypatch.setattr(logs_api, "PATTERN_SCAN_CHUNK", 5)
@@ -418,7 +420,7 @@ async def test_pattern_scan_limit_says_how_far_it_read(env: Path, client: AsyncC
 
 @pytest.mark.asyncio
 async def test_patterns_search_reads_the_search_bar_syntax(env: Path, client: AsyncClient):
-    """M5: column filters, phrases, NOT, OR and a trailing * work on patterns; % and _ are literal."""
+    """Column filters, phrases, NOT, OR and a trailing * work on patterns; % and _ are literal."""
     ts = _now_iso(hours_ago=1)
     row = {"timestamp": ts, "source_ip": "10.0.0.1", "source_alias": "nas", "severity": 6}
     _insert_logs(
@@ -440,6 +442,8 @@ async def test_patterns_search_reads_the_search_bar_syntax(env: Path, client: As
     assert await apps("app:sshd") == ["sshd"]
     assert await apps("host:pve") == ["sshd"]
     assert await apps("host:10.0.0.2") == ["sshd"]
+    # An address is matched whole: 10.0.0.1 is not part of 10.0.0.10
+    assert await apps("host:10.0.0.") == []
     assert await apps('"failed password"') == ["sshd"]
     assert await apps("timeo*") == ["nginx"]
     assert await apps("timeout OR password") == ["nginx", "sshd"]
