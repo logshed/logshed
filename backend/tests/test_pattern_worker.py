@@ -409,3 +409,24 @@ def test_backup_with_logs_keeps_the_patterns_that_count_them(env: Path):
     with open_db(env) as conn:
         assert (_totals(conn), _bucket_sums(conn)) == before
         assert baseline_complete_at(conn) is not None
+
+
+@pytest.mark.asyncio
+async def test_backlog_waits_while_ingest_has_logs_waiting(env: Path, monkeypatch):
+    """Between backlog chunks the worker waits for the ingest queue to empty, up to a ceiling."""
+    monkeypatch.setattr(pattern_worker, "INGEST_WAIT_STEP_SECONDS", 0.001)
+    waiting = [3, 2, 1, 0]
+    worker = PatternWorker(env, ingest_waiting=lambda: waiting.pop(0) if waiting else 0)
+    try:
+        await worker._wait_for_ingest()
+        assert waiting == []
+        # Steady ingest: the wait ends at the ceiling
+        monkeypatch.setattr(pattern_worker, "INGEST_WAIT_MAX_SECONDS", 0.01)
+        busy = PatternWorker(env, ingest_waiting=lambda: 5)
+        started = asyncio.get_running_loop().time()
+        await busy._wait_for_ingest()
+        assert asyncio.get_running_loop().time() - started < 1
+        busy.close()
+    finally:
+        worker.close()
+        pattern_worker.set_pattern_worker(None)

@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Collection, Optional, Union
+from typing import Callable, Collection, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pattern_miner import (
@@ -533,6 +533,16 @@ def remine_days(
         notify_pattern_worker()
 
 
+INGEST_WAIT_STEP_SECONDS = 0.05
+INGEST_WAIT_MAX_SECONDS = 2.0
+
+
+def _ingest_queue_size() -> int:
+    from app.core.pipeline import get_queue
+
+    return get_queue().qsize()
+
+
 class PatternWorker:
     """
     Supervised background worker that mines unmined day-file rows into log_patterns
@@ -548,8 +558,11 @@ class PatternWorker:
         similarity: float = DEFAULT_SIMILARITY,
         depth: int = DEFAULT_DEPTH,
         cap_per_app: int = DEFAULT_CAP_PER_APP,
+        ingest_waiting: Optional[Callable[[], int]] = None,
     ):
         self._db_path = Path(db_path)
+        # How many received logs wait to be stored: a backlog chunk waits while there are any
+        self._ingest_waiting = ingest_waiting or _ingest_queue_size
         self._batch_size = batch_size
         self._poll_interval = poll_interval
         self._backfill_days = backfill_days
@@ -672,6 +685,7 @@ class PatternWorker:
                         # took, so mining holds the GIL about half the time and API answers and
                         # ingest keep their pace
                         await asyncio.sleep(max(0.01, time.monotonic() - started))
+                        await self._wait_for_ingest()
                         continue
                 except asyncio.CancelledError:
                     raise
@@ -690,6 +704,17 @@ class PatternWorker:
             if get_pattern_worker() is self:
                 set_pattern_worker(None)
             logger.info("PatternWorker stopped")
+
+    async def _wait_for_ingest(self) -> None:
+        """
+        Between backlog chunks, wait while received logs are waiting to be stored, so the backfill
+        does not slow ingest down. Up to INGEST_WAIT_MAX_SECONDS: under steady ingest the queue is
+        seldom empty, and the backlog must still move.
+        """
+        waited = 0.0
+        while waited < INGEST_WAIT_MAX_SECONDS and not self._stop_event.is_set() and self._ingest_waiting() > 0:
+            await asyncio.sleep(INGEST_WAIT_STEP_SECONDS)
+            waited += INGEST_WAIT_STEP_SECONDS
 
     async def stop(self) -> None:
         self._stop_event.set()
