@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Collection, Iterator, Optional
 
 from app.core import day_files
 from app.core.thread_end import close_at_thread_end
@@ -1261,15 +1261,15 @@ def index_pending_all(conn: sqlite3.Connection, batch_size: int) -> int:
     return indexed
 
 
-def minable_days(conn: sqlite3.Connection, min_day: str) -> list[str]:
-    """Day strings (oldest first) of open or sealed day files on or after min_day."""
+def minable_days(conn: sqlite3.Connection, min_day: str, also: Collection[str] = ()) -> list[str]:
+    """Day strings (oldest first) of open or sealed day files on or after min_day, or in also."""
     db_path = main_path(conn)
     if db_path is None or not has_catalogue(conn):
         return []
     days = [
         day
         for day, state in catalogue_days(conn)
-        if day != day_files.LEGACY_DAY and state in ("open", "sealed") and day >= min_day
+        if day != day_files.LEGACY_DAY and state in ("open", "sealed") and (day >= min_day or day in also)
     ]
     days.sort()
     return days
@@ -1280,10 +1280,12 @@ def read_unmined_batch(
     day: str,
     after_id: int,
     limit: int,
-) -> list[tuple[int, str, str, str, int, str]]:
+) -> list[tuple[int, int, str, str, str, str, int, str]]:
     """
     Read up to ``limit`` rows from one day file with ``id > after_id``, ordered by id ascending.
-    Returns ``(id, timestamp_iso, source_alias, app_name, severity, message)``.
+    Returns ``(id, ts_us, timestamp_iso, host, source_ip, app_name, severity, message)``, with
+    source_ip "" for Docker rows: a host filter given as an address matches syslog and ingest
+    rows only, as in the Logs search (log_query.build_day_where).
     """
     db_path = main_path(conn)
     if db_path is None:
@@ -1293,7 +1295,10 @@ def read_unmined_batch(
         return []
     rows = day_conn.execute(
         f"""
-        SELECT logs.id, {iso_sql("logs.ts")}, hosts.name, apps.name, logs.severity, logs.message
+        SELECT logs.id, logs.ts, {iso_sql("logs.ts")}, hosts.name,
+               CASE WHEN logs.source_kind = {day_files.KIND_DOCKER} OR logs.source_ip = 'docker' THEN ''
+                    ELSE logs.source_ip END,
+               apps.name, logs.severity, logs.message
         FROM logs
         JOIN hosts ON hosts.id = logs.host_id
         JOIN apps ON apps.id = logs.app_id
@@ -1304,7 +1309,7 @@ def read_unmined_batch(
         (after_id, limit),
     ).fetchall()
     return [
-        (int(r[0]), str(r[1]), str(r[2] or ""), str(r[3] or ""), int(r[4]), str(r[5] or ""))
+        (int(r[0]), int(r[1]), str(r[2]), str(r[3] or ""), str(r[4] or ""), str(r[5] or ""), int(r[6]), str(r[7] or ""))
         for r in rows
     ]
 

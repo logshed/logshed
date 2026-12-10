@@ -25,7 +25,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Collection, Iterator, Optional
 
 from app.core import day_files
 from app.core.day_files import LEGACY_DAY, RAW_SQL, day_start_us, iso_sql, iso_to_us, us_to_iso
@@ -142,18 +142,29 @@ def relabel_host(
         docker_sql = day_docker_sql(",".join("?" * len(names)))
         day_sql = f"{day_sql} AND {'' if docker_rows else 'NOT '}{docker_sql}"
         day_params = (*day_params, *names)
-    for day, day_conn in day_store.open_day_connections(conn):
-        # The figures are rewritten even when a batch fails part way (refresh_figures skips a file not sealed)
-        try:
-            total += day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
-        finally:
-            day_store.refresh_figures(conn, day)
-    if total > 0:
-        from app.services.pattern_worker import relabel_pattern_host
-
-        old_name = only_alias if only_alias is not None else source_ip
-        relabel_pattern_host(conn, old_name, target_alias)
+    changed_days: list[str] = []
+    try:
+        for day, day_conn in day_store.open_day_connections(conn):
+            # The figures are rewritten even when a batch fails part way (refresh_figures skips a file not sealed)
+            try:
+                changed = day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
+            finally:
+                day_store.refresh_figures(conn, day)
+            total += changed
+            if changed:
+                changed_days.append(day)
+    finally:
+        _remine(conn, changed_days, renamed_host=(only_alias, source_ip, target_alias))
     return total
+
+
+def _remine(conn: sqlite3.Connection, days: list[str], **kwargs: Any) -> None:
+    """The stored logs of these days changed: their patterns are counted again (pattern_worker.remine_days)."""
+    if not days:
+        return
+    from app.services.pattern_worker import remine_days
+
+    remine_days(conn, days, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +216,7 @@ def show_reported_hosts(conn: sqlite3.Connection, source_ip: str, batch_size: in
     taken = load_taken_host_names(conn)
     total = 0
     shown: set[str] = set()
+    changed_days: list[str] = []
     for day, day_conn in day_store.open_day_connections(conn):
         hidden = [
             (r[0], r[1]) for r in day_conn.execute(
@@ -230,12 +242,15 @@ def show_reported_hosts(conn: sqlite3.Connection, source_ip: str, batch_size: in
             )
         except BaseException:
             day_store.refresh_figures(conn, day)
+            _remine(conn, [*changed_days, day])
             raise
         if changed:
             day_store.refresh_figures(conn, day)
             shown.update(name for _i, name in free)
+            changed_days.append(day)
         total += changed
     day_store.remember_reported_hosts(conn, [(name, source_ip) for name in sorted(shown)])
+    _remine(conn, changed_days)
     return total
 
 
@@ -257,20 +272,25 @@ def withdraw_reported_name(
     Returns the number of rows changed.
     """
     total = 0
-    for day, day_conn in day_store.open_day_connections(conn):
-        ids = _host_ids_named(day_conn, name)
-        if not ids:
-            continue
-        where = f"host_id IN ({','.join('?' * len(ids))}) AND reported_host_id = host_id AND source_ip IS NOT ?"
-        addresses = [r[0] for r in day_conn.execute(f"SELECT DISTINCT source_ip FROM logs WHERE {where}", (*ids, keep_ip))]
-        try:
-            for address in addresses:
-                total += day_store.set_names(
-                    day_conn, "host_id", f"{where} AND source_ip = ?", (*ids, keep_ip, address), address, batch_size, _pause
-                )
-        finally:
-            if addresses:
-                day_store.refresh_figures(conn, day)
+    changed_days: list[str] = []
+    try:
+        for day, day_conn in day_store.open_day_connections(conn):
+            ids = _host_ids_named(day_conn, name)
+            if not ids:
+                continue
+            where = f"host_id IN ({','.join('?' * len(ids))}) AND reported_host_id = host_id AND source_ip IS NOT ?"
+            addresses = [r[0] for r in day_conn.execute(f"SELECT DISTINCT source_ip FROM logs WHERE {where}", (*ids, keep_ip))]
+            try:
+                for address in addresses:
+                    total += day_store.set_names(
+                        day_conn, "host_id", f"{where} AND source_ip = ?", (*ids, keep_ip, address), address, batch_size, _pause
+                    )
+            finally:
+                if addresses:
+                    day_store.refresh_figures(conn, day)
+                    changed_days.append(day)
+    finally:
+        _remine(conn, changed_days)
     return total
 
 
@@ -281,6 +301,7 @@ def restore_reported_name(conn: sqlite3.Connection, name: str, batch_size: int =
     address because the name was taken, show it again. Returns the number of rows changed.
     """
     total = 0
+    changed_days: list[str] = []
     for day, day_conn in day_store.open_day_connections(conn):
         ids = _host_ids_named(day_conn, name)
         if not ids:
@@ -296,10 +317,13 @@ def restore_reported_name(conn: sqlite3.Connection, name: str, batch_size: int =
         except BaseException:
             # Some batches may have committed: the day's figures follow them
             day_store.refresh_figures(conn, day)
+            _remine(conn, [*changed_days, day])
             raise
         if changed:
             day_store.refresh_figures(conn, day)
+            changed_days.append(day)
         total += changed
+    _remine(conn, changed_days)
     return total
 
 
@@ -330,11 +354,19 @@ def relabel_docker_app(
     else:
         hosts_sql, host_params = docker_sql, tuple(names)
     day_sql = f"source_ip = ? AND app_id = (SELECT id FROM apps WHERE name = ?) AND {hosts_sql}"
-    for day, day_conn in day_store.open_day_connections(conn):
-        try:
-            day_store.set_names(day_conn, "app_id", day_sql, (source_ip, raw_name, *host_params), target_name, batch_size, _pause)
-        finally:
-            day_store.refresh_figures(conn, day)
+    changed_days: list[str] = []
+    try:
+        for day, day_conn in day_store.open_day_connections(conn):
+            try:
+                if day_store.set_names(
+                    day_conn, "app_id", day_sql, (source_ip, raw_name, *host_params), target_name, batch_size, _pause
+                ):
+                    changed_days.append(day)
+            finally:
+                day_store.refresh_figures(conn, day)
+    finally:
+        # The re-mine makes the app's patterns again under target_name: baseline, not new
+        _remine(conn, changed_days, clear_baseline=True)
 
 
 # ---------------------------------------------------------------------------
@@ -368,23 +400,33 @@ def _delete_in_parts(
     by_ids = bool(log_filter.log_ids) and log_filter == LogFilter(log_ids=log_filter.log_ids)
     query = _PartQuery.prepare(conn, log_filter)
     deleted = 0
-    for part in found:
-        # A sealed file's figures are rewritten even when the delete stops part way, and also when
-        # the file was sealed after this delete began (refresh_figures checks its state itself)
-        try:
-            if by_ids:
-                ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
-                deleted += day_store.delete_ids(part.conn, ids, between_batches)
-            else:
-                where_sql, params = query.where(part)
-                deleted += execute_with_fts_fallback(
-                    lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches),
-                    params,
-                    log_filter.query,
-                    empty=0,
-                )
-        finally:
-            day_store.refresh_figures(conn, part.day)
+    changed_days: list[str] = []
+    try:
+        for part in found:
+            # A sealed file's figures are rewritten even when the delete stops part way, and also when
+            # the file was sealed after this delete began (refresh_figures checks its state itself)
+            before = deleted
+            failed = True
+            try:
+                if by_ids:
+                    ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
+                    deleted += day_store.delete_ids(part.conn, ids, between_batches)
+                else:
+                    where_sql, params = query.where(part)
+                    deleted += execute_with_fts_fallback(
+                        lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches),
+                        params,
+                        log_filter.query,
+                        empty=0,
+                    )
+                failed = False
+            finally:
+                day_store.refresh_figures(conn, part.day)
+                # A delete that failed part way may have committed some batches
+                if failed or deleted != before:
+                    changed_days.append(part.day)
+    finally:
+        _remine(conn, sorted(set(changed_days)))
     _delete_emptied_files(conn, [part.day for part in found])
     return deleted
 
@@ -508,22 +550,26 @@ def prune(
     space comes back at once, calling between_batches after each file. Returns how many went.
     """
     total = 0
+    expired: list[str] = []
     if _writes_day_files(conn):
         for day, rows in _expired_days(conn, cutoff_iso):
             day_store.delete_file(conn, day)
+            expired.append(day)
             total += rows
             between_batches()
         # A reported host name not seen since the cutoff has no stored log left to name
         day_store.forget_reported_hosts(conn, "last_seen_us < ?", (iso_to_us(cutoff_iso),))
     from app.services.pattern_worker import prune_patterns
 
-    prune_patterns(conn, cutoff_iso)
+    # Buckets go with the day files they were mined from, so a day's counts last as long as its logs
+    kept = [day for day, _state in day_store.catalogue_days(conn)] if _writes_day_files(conn) else []
+    prune_patterns(conn, expired, kept)
     return total
 
 
-def minable_days(conn: sqlite3.Connection, min_day: str) -> list[str]:
-    """Day strings (oldest first) of open or sealed day files on or after min_day."""
-    return day_store.minable_days(conn, min_day)
+def minable_days(conn: sqlite3.Connection, min_day: str, also: Collection[str] = ()) -> list[str]:
+    """Day strings (oldest first) of open or sealed day files on or after min_day, or in also."""
+    return day_store.minable_days(conn, min_day, also)
 
 
 def read_unmined_batch(
@@ -531,7 +577,7 @@ def read_unmined_batch(
     day: str,
     after_id: int,
     limit: int,
-) -> list[tuple[int, str, str, str, int, str]]:
+) -> list[tuple[int, int, str, str, str, str, int, str]]:
     """Read up to ``limit`` rows from one day file with ``id > after_id`` for pattern mining."""
     return day_store.read_unmined_batch(conn, day, after_id, limit)
 
@@ -664,7 +710,10 @@ def convert_legacy_chunk(conn: sqlite3.Connection, after_id: int, limit: int) ->
             "raw": r[9],
             "source_kind": kind,
         })
-    day_store.write_with_ids(conn, entries)
+    days = day_store.write_with_ids(conn, entries)
+    # Legacy ids are below those of rows stored since the upgrade: a day already mined past them
+    # (the upgrade day) is mined again, or these rows would never be
+    _remine(conn, days, mined_past_id=rows[0][0])
     return len(rows), rows[-1][0]
 
 

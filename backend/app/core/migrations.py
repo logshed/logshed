@@ -948,8 +948,10 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       (AES-128-CBC) to AES-256-GCM under the new stored-secrets key.
     - severity_rules: rules that change the severity a line was sent with (by host, app, message
       text and, optionally, the severity sent), run before the drop rules in display order.
-    - log_patterns, log_pattern_buckets, pattern_miner_state: per-app Drain templates and hourly
-      counts per pattern, host and severity, populated by the background pattern worker.
+    - log_patterns, pattern_sources, log_pattern_buckets, log_pattern_sources, pattern_miner_state,
+      pattern_miner_info: per-app Drain templates, counts per pattern, day file, 15-minute slot
+      (hourly once a day is 2 days old), host and severity, the first time each pattern was seen
+      from each host, and the miner's progress, all written by the background pattern worker.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
@@ -987,26 +989,49 @@ CREATE TABLE IF NOT EXISTS log_patterns (
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     min_severity INTEGER NOT NULL DEFAULT 6,
-    total_count INTEGER NOT NULL DEFAULT 0
+    total_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_log_patterns_app ON log_patterns(app_name);
 CREATE INDEX IF NOT EXISTS idx_log_patterns_last_seen ON log_patterns(last_seen DESC);
 
+CREATE TABLE IF NOT EXISTS pattern_sources (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    source_ip TEXT NOT NULL,
+    UNIQUE (name, source_ip)
+);
+
 CREATE TABLE IF NOT EXISTS log_pattern_buckets (
     pattern_id INTEGER NOT NULL,
-    hour_utc TEXT NOT NULL,
-    source_alias TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
     severity INTEGER NOT NULL,
-    count INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (pattern_id, hour_utc, source_alias, severity),
+    count INTEGER NOT NULL,
+    PRIMARY KEY (pattern_id, day, slot, source_id, severity),
     FOREIGN KEY (pattern_id) REFERENCES log_patterns(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_log_pattern_buckets_hour ON log_pattern_buckets(hour_utc);
-CREATE INDEX IF NOT EXISTS idx_log_pattern_buckets_host_hour ON log_pattern_buckets(source_alias, hour_utc);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_log_pattern_buckets_slot ON log_pattern_buckets(slot);
+
+CREATE TABLE IF NOT EXISTS log_pattern_sources (
+    pattern_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    first_seen TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (pattern_id, source_id),
+    FOREIGN KEY (pattern_id) REFERENCES log_patterns(id) ON DELETE CASCADE
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS pattern_miner_state (
     day TEXT PRIMARY KEY,
-    last_mined_id INTEGER NOT NULL DEFAULT 0
+    last_mined_id INTEGER NOT NULL DEFAULT 0,
+    hourly INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS pattern_miner_info (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 

@@ -9,6 +9,7 @@ and clustering tokens of the same length in a fixed-depth prefix tree.
 from dataclasses import dataclass, field
 import json
 import re
+import time
 from typing import Optional
 
 WILD = "<*>"
@@ -19,6 +20,11 @@ MAX_CHILDREN = 100
 MAX_TOKENS = 80
 MAX_LINE_CHARS = 2000
 MAX_SAMPLE_CHARS = 500
+# The cap counts only an app's patterns seen in this many seconds before the line being mined, so
+# a burst of one-off lines does not leave the app on its overflow pattern for the whole retention
+CAP_RECENT_SECONDS = 7 * 86400
+# At most one recount of an app's recent patterns per this many seconds while it is at the cap
+CAP_RECOUNT_INTERVAL = 60.0
 
 _RE_DIGIT = re.compile(r"\d")
 _RE_HEX_OR_UUID = re.compile(
@@ -215,6 +221,8 @@ class PatternNode:
     tokens: list[str]
     is_overflow: bool = False
     dirty: bool = False
+    # Unix seconds of the newest line it matched (event time), for the cap's recent count
+    last_seen_s: float = 0.0
 
     @property
     def template(self) -> str:
@@ -238,14 +246,19 @@ class DrainMiner:
     per_app_count: dict[str, int] = field(default_factory=dict)
     overflow: dict[str, PatternNode] = field(default_factory=dict)
     by_id: dict[int, PatternNode] = field(default_factory=dict)
+    # Monotonic time of each app's last recount at the cap
+    recounted_at: dict[str, float] = field(default_factory=dict)
 
     def clear(self) -> None:
         self.trees.clear()
         self.per_app_count.clear()
         self.overflow.clear()
         self.by_id.clear()
+        self.recounted_at.clear()
 
-    def load_existing(self, pattern_id: int, app_name: str, template: str, is_overflow: bool) -> PatternNode:
+    def load_existing(
+        self, pattern_id: int, app_name: str, template: str, is_overflow: bool, last_seen_s: float = 0.0
+    ) -> PatternNode:
         """Insert a pattern previously persisted in logs.db into the in-memory tree."""
         toks = template.split(" ") if template else []
         node = PatternNode(
@@ -253,6 +266,7 @@ class DrainMiner:
             app_name=app_name,
             tokens=toks,
             is_overflow=is_overflow,
+            last_seen_s=last_seen_s,
         )
         self.by_id[pattern_id] = node
         if is_overflow:
@@ -311,17 +325,35 @@ class DrainMiner:
             return node.setdefault("", [])
         return node.get("", [])
 
-    def _prefix_keys(self, toks: list[str]) -> tuple[str, ...]:
-        return tuple(WILD if WILD in t else t for t in toks[: self.depth])
+    def _below_cap_after_recount(self, app_name: str, seen_s: float) -> bool:
+        """
+        Count again the app's patterns seen in the CAP_RECENT_SECONDS before seen_s (at most once a
+        CAP_RECOUNT_INTERVAL per app); True when that leaves room for a new pattern. Older patterns
+        stay in the tree, with their ids and counts.
+        """
+        now = time.monotonic()
+        last = self.recounted_at.get(app_name)
+        if last is not None and now - last < CAP_RECOUNT_INTERVAL:
+            return False
+        self.recounted_at[app_name] = now
+        since = seen_s - CAP_RECENT_SECONDS
+        recent = sum(
+            1 for node in self.by_id.values()
+            if node.app_name == app_name and not node.is_overflow and node.last_seen_s >= since
+        )
+        self.per_app_count[app_name] = recent
+        return recent < self.cap_per_app
 
     def match_or_create(
         self,
         app_name: str,
         message: str,
         allocate_id: Optional[callable] = None,
+        seen_s: float = 0.0,
     ) -> tuple[PatternNode, bool, bool]:
         """
-        Match ``message`` under ``app_name`` or create a new pattern.
+        Match ``message`` under ``app_name`` or create a new pattern. ``seen_s`` is the line's own
+        time (Unix seconds), kept on the node for the cap's count of recent patterns.
 
         Returns ``(node, created, template_changed)``.
         When a new pattern (or overflow node) is created, ``allocate_id(app_name, template, is_overflow)``
@@ -332,7 +364,6 @@ class DrainMiner:
         candidate_leaves = self._search_leaves(app_name, toks)
 
         best: Optional[PatternNode] = None
-        best_leaf: Optional[list[PatternNode]] = None
         best_sim = -1.0
         for leaf in candidate_leaves:
             for candidate in leaf:
@@ -344,27 +375,24 @@ class DrainMiner:
                 sim = same / n if n else 1.0
                 if sim > best_sim:
                     best = candidate
-                    best_leaf = leaf
                     best_sim = sim
 
         if best is not None and (best_sim >= self.similarity or n == 0):
+            # A merge never changes the node's routing keys: reached by an exact key, the tokens
+            # there are equal; reached by the wildcard key, the merged token still routes there
             changed = False
-            old_prefix = self._prefix_keys(best.tokens)
             new_tpl = [_merge_token(a, b) for a, b in zip(best.tokens, toks)]
             if new_tpl != best.tokens:
                 best.tokens = new_tpl
                 best.dirty = True
                 changed = True
-                # If a prefix token widened to a wildcard, relocate node to the matching branch
-                if self._prefix_keys(new_tpl) != old_prefix and best_leaf is not None:
-                    try:
-                        best_leaf.remove(best)
-                    except ValueError:
-                        pass
-                    self._get_leaf(app_name, new_tpl, create=True).append(best)
+            if seen_s > best.last_seen_s:
+                best.last_seen_s = seen_s
             return best, False, changed
 
-        if self.per_app_count.get(app_name, 0) >= self.cap_per_app:
+        if self.per_app_count.get(app_name, 0) >= self.cap_per_app and not self._below_cap_after_recount(
+            app_name, seen_s
+        ):
             over = self.overflow.get(app_name)
             if over is None:
                 pid = allocate_id(app_name, WILD, True) if allocate_id else (len(self.by_id) + 1)
@@ -376,7 +404,7 @@ class DrainMiner:
 
         tpl_str = " ".join(toks)
         pid = allocate_id(app_name, tpl_str, False) if allocate_id else (len(self.by_id) + 1)
-        node = PatternNode(pattern_id=pid, app_name=app_name, tokens=toks, is_overflow=False)
+        node = PatternNode(pattern_id=pid, app_name=app_name, tokens=toks, is_overflow=False, last_seen_s=seen_s)
         self._get_leaf(app_name, toks, create=True).append(node)
         self.per_app_count[app_name] = self.per_app_count.get(app_name, 0) + 1
         self.by_id[pid] = node

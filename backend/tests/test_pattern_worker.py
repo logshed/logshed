@@ -1,0 +1,305 @@
+"""Tests for the pattern worker's buckets: re-mining after changes, prune, roll-up, baseline, cap and pause."""
+
+import asyncio
+import datetime
+import threading
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+from app.core.day_files import KIND_DOCKER, KIND_SYSLOG
+from app.core.migrations import run_migrations
+from app.core.pattern_miner import DrainMiner
+from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
+from app.main import create_app
+from app.services import log_store, pattern_worker
+from app.services.log_query import LogFilter
+from app.services.pattern_worker import PatternWorker, baseline_complete_at, mine_pending_logs, slot_of
+from tests.db_helpers import open_db, store_logs
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch):
+    reset_crypto_cache()
+    db_file = tmp_path / "logs.db"
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DB_PATH", str(db_file))
+    monkeypatch.setenv("SECRET_KEY_PATH", str(tmp_path / ".secret_key"))
+    monkeypatch.delenv("LOGSHED_SECRET_KEY", raising=False)
+    run_migrations(db_file)
+    get_or_create_master_key(tmp_path / ".secret_key")
+    return db_file
+
+
+@pytest_asyncio.fixture
+async def client(env):
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()),
+        base_url="http://test",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+        cookies={SESSION_COOKIE_NAME: create_session_token(user_id=1)},
+    ) as ac:
+        yield ac
+
+
+def _iso(dt: datetime.datetime) -> str:
+    return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _ago(**kwargs) -> str:
+    return _iso(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(**kwargs))
+
+
+def _row(message: str, ts: str, host: str = "nas", ip: str = "10.0.0.1", app: str = "nginx", **extra) -> dict:
+    return {
+        "timestamp": ts, "source_ip": ip, "source_alias": host, "app_name": app,
+        "severity": 6, "message": message, "source_kind": KIND_SYSLOG, **extra,
+    }
+
+
+def _bucket_sums(conn) -> dict[tuple[str, str, str], int]:
+    """(app, template, host) -> count over every bucket."""
+    rows = conn.execute(
+        """
+        SELECT p.app_name, p.template, s.name, SUM(b.count)
+        FROM log_pattern_buckets b JOIN log_patterns p ON p.id = b.pattern_id JOIN pattern_sources s ON s.id = b.source_id
+        GROUP BY p.app_name, p.template, s.name
+        """
+    ).fetchall()
+    return {(r[0], r[1], r[2]): int(r[3]) for r in rows}
+
+
+def _totals(conn) -> dict[tuple[str, str], int]:
+    rows = conn.execute("SELECT app_name, template, total_count FROM log_patterns WHERE total_count > 0").fetchall()
+    return {(r[0], r[1]): int(r[2]) for r in rows}
+
+
+def test_host_relabel_counts_again_and_keeps_first_seen(env: Path):
+    ts = _ago(hours=1)
+    store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts), _row("Request 3 ok", ts, host="pve", ip="10.0.0.2"))
+    assert mine_pending_logs(env) == 3
+    with open_db(env) as conn:
+        before = conn.execute(
+            "SELECT lps.first_seen, lps.created_at FROM log_pattern_sources lps JOIN pattern_sources s ON s.id = lps.source_id"
+            " WHERE s.name = 'nas'"
+        ).fetchone()
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == {("nginx", "Request <*> ok", "nas-main"): 2, ("nginx", "Request <*> ok", "pve"): 1}
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 3}
+        after = conn.execute(
+            "SELECT lps.first_seen, lps.created_at FROM log_pattern_sources lps JOIN pattern_sources s ON s.id = lps.source_id"
+            " WHERE s.name = 'nas-main'"
+        ).fetchone()
+        assert after == before
+        assert conn.execute(
+            "SELECT COUNT(*) FROM log_pattern_sources lps JOIN pattern_sources s ON s.id = lps.source_id WHERE s.name = 'nas'"
+        ).fetchone()[0] == 0
+
+
+def test_host_relabel_by_address_renames_rows_stored_under_a_reported_name(env: Path):
+    """M4: rows from the address stored under a name other than the address follow the relabel."""
+    ts = _ago(hours=1)
+    store_logs(env, _row("Link up on port 3", ts, host="edge", ip="10.0.0.9", app="kernel"))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.relabel_host(conn, "10.0.0.9", "router")
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == {("kernel", "Link up on port <*>", "router"): 1}
+
+
+def test_a_chunk_read_before_a_rename_is_counted_again_after_it(env: Path, monkeypatch):
+    """M4: the worker reads rows under the old name; the rename commits before the chunk writes."""
+    ts = _ago(hours=1)
+    store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts))
+    worker = PatternWorker(env, batch_size=100)
+    renamer: list[threading.Thread] = []
+    real_read = log_store.read_unmined_batch
+
+    def read_then_rename(conn, day, after_id, limit):
+        rows = real_read(conn, day, after_id, limit)
+        if rows and not renamer:
+            def rename():
+                with open_db(env) as rconn:
+                    log_store.relabel_host(rconn, "10.0.0.1", "nas-main", only_alias="nas")
+            renamer.append(threading.Thread(target=rename))
+            renamer[0].start()
+            # Wait until the rename's file changes are done and it is waiting for the worker's lock
+            for _ in range(200):
+                if _relabelled(env):
+                    break
+                threading.Event().wait(0.01)
+        return rows
+
+    monkeypatch.setattr(log_store, "read_unmined_batch", read_then_rename)
+    try:
+        assert worker._mine_once_sync() == 2
+        renamer[0].join(timeout=10)
+        monkeypatch.setattr(log_store, "read_unmined_batch", real_read)
+        while worker._mine_once_sync():
+            pass
+    finally:
+        worker.close()
+        pattern_worker.set_pattern_worker(None)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == {("nginx", "Request <*> ok", "nas-main"): 2}
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 2}
+
+
+def _relabelled(env: Path) -> bool:
+    with open_db(env) as conn:
+        _total, rows = log_store.search(conn, LogFilter(sources=("nas-main",)), fetch=10, count_limit=10)
+    return len(rows) == 2
+
+
+def test_docker_app_rename_moves_counts_and_new_patterns_are_baseline(env: Path):
+    ts = _ago(hours=1)
+    store_logs(
+        env,
+        _row("Job 1 done", ts, host="docker", ip="docker", app="abc123", source_kind=KIND_DOCKER),
+        _row("Job 2 done", ts, host="docker", ip="docker", app="abc123", source_kind=KIND_DOCKER),
+    )
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert baseline_complete_at(conn) is not None
+        log_store.relabel_docker_app(conn, "abc123", "web")
+        assert baseline_complete_at(conn) is None
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("web", "Job <*> done"): 2}
+        assert {k[0] for k in _bucket_sums(conn)} == {"web"}
+        baseline = baseline_complete_at(conn)
+        created = conn.execute("SELECT created_at FROM log_patterns WHERE app_name = 'web'").fetchone()[0]
+        assert baseline is not None and created <= baseline
+
+
+def test_scoped_delete_counts_again(env: Path):
+    ts = _ago(hours=1)
+    ids = store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts), _row("Disk sda full", ts, app="kernel"))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.delete(conn, LogFilter(log_ids=(ids[0],)), 1000, lambda: None)
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 1, ("kernel", "Disk sda full"): 1}
+        assert sum(_bucket_sums(conn).values()) == 2
+
+
+def test_buckets_are_pruned_with_their_day_file_not_by_event_time(env: Path):
+    """L2: a line whose own time is old (a clock in 1970) keeps its counts while its day file is kept."""
+    now = _ago(hours=1)
+    store_logs(
+        env,
+        _row("Clock reset happened", "1970-01-01T00:00:05Z", received_at=now),
+        _row("Backup 1 complete", _ago(days=4), app="backup"),
+    )
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.prune(conn, _ago(days=2), lambda: None)
+        assert _totals(conn) == {("nginx", "Clock reset happened"): 1}
+        assert conn.execute("SELECT COUNT(*) FROM pattern_miner_state").fetchone()[0] == 1
+
+
+@pytest.mark.asyncio
+async def test_rollup_folds_old_days_into_hours_and_keeps_the_sums(env: Path, client: AsyncClient):
+    day = datetime.datetime.now(datetime.timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0) - datetime.timedelta(days=3)
+    store_logs(env, *[
+        _row(f"Request {i} ok", _iso(day + datetime.timedelta(minutes=minute)))
+        for i, minute in enumerate((1, 16, 31, 46, 61))
+    ])
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert conn.execute("SELECT COUNT(DISTINCT slot) FROM log_pattern_buckets").fetchone()[0] == 5
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        slots = [r[0] for r in conn.execute("SELECT slot FROM log_pattern_buckets ORDER BY slot")]
+        assert [s % 4 for s in slots] == [0, 0]
+        assert sum(_bucket_sums(conn).values()) == 5
+        assert conn.execute("SELECT hourly FROM pattern_miner_state").fetchone()[0] == 1
+
+    # A from time inside an hour of an hourly day counts that whole hour
+    res = await client.get("/api/patterns", params={"from": _iso(day + datetime.timedelta(minutes=20))})
+    assert res.json()["total_logs"] == 5
+    # Mined again (after a rename), the day stays hourly
+    with open_db(env) as conn:
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        slots = [r[0] for r in conn.execute("SELECT slot FROM log_pattern_buckets ORDER BY slot")]
+        assert [s % 4 for s in slots] == [0, 0]
+
+
+@pytest.mark.asyncio
+async def test_recent_counts_use_quarter_hours(env: Path, client: AsyncClient):
+    """D6: a 15-minute window on a recent day does not count the rest of its hour."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    store_logs(env, _row("Request 1 ok", _iso(now - datetime.timedelta(minutes=50))), _row("Request 2 ok", _iso(now)))
+    mine_pending_logs(env)
+    res = await client.get("/api/patterns", params={"from": _iso(now - datetime.timedelta(minutes=15))})
+    assert res.json()["total_logs"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_host_filter_by_address_matches_syslog_rows(env: Path, client: AsyncClient):
+    """D4: the address of a syslog row finds its patterns, as in Logs."""
+    store_logs(env, _row("Request 1 ok", _ago(hours=1), host="edge", ip="10.0.0.9"))
+    mine_pending_logs(env)
+    res = await client.get("/api/patterns", params={"source": ["10.0.0.9"]})
+    assert res.json()["total_logs"] == 1
+    assert res.json()["patterns"][0]["hosts"] == ["edge"]
+
+
+def test_baseline_is_set_after_the_backfill_and_cleared_by_a_full_delete(env: Path):
+    store_logs(env, _row("Request 1 ok", _ago(hours=1)))
+    with open_db(env) as conn:
+        assert baseline_complete_at(conn) is None
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert baseline_complete_at(conn) is not None
+        log_store.delete_everything(conn, 1000, lambda: None)
+        assert baseline_complete_at(conn) is None
+        for table in ("log_patterns", "log_pattern_buckets", "log_pattern_sources", "pattern_sources", "pattern_miner_state"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_cap_counts_only_recently_seen_patterns():
+    miner = DrainMiner(cap_per_app=2)
+    old = 1_000_000.0
+    miner.match_or_create("app", "alpha one", seen_s=old)
+    miner.match_or_create("app", "beta two three", seen_s=old)
+    # Both seen within the last 7 days: a third goes to overflow
+    over, _created, _changed = miner.match_or_create("app", "gamma four five six", seen_s=old + 3600)
+    assert over.is_overflow
+    # Eight days on, the two are no longer recent: a new pattern is made (after the next recount)
+    miner.recounted_at.clear()
+    node, created, _changed = miner.match_or_create("app", "delta seven eight nine ten", seen_s=old + 8 * 86400)
+    assert created and not node.is_overflow
+    # The old patterns stay, with their ids
+    assert len([n for n in miner.by_id.values() if not n.is_overflow]) == 3
+
+
+@pytest.mark.asyncio
+async def test_pause_mining_cancelled_while_waiting_does_not_stay_paused(env: Path):
+    worker = PatternWorker(env)
+    try:
+        await worker._mine_lock.acquire()
+        pause = asyncio.create_task(worker.pause_mining())
+        await asyncio.sleep(0.01)
+        pause.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pause
+        worker._mine_lock.release()
+        assert worker._pause_count == 0
+        assert worker._paused is False
+    finally:
+        await worker.stop()
+        pattern_worker.set_pattern_worker(None)
+
+
+def test_slot_of_is_quarter_hours_since_1970():
+    assert slot_of(0) == 0
+    assert slot_of(900 * 1_000_000) == 1
+    assert slot_of(-1) == -1

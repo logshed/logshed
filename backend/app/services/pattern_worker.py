@@ -3,8 +3,8 @@ Background worker that mines log patterns from day files into logs.db.
 
 Runs after ingest (like FTSIndexWorker), never on the ingest hot path. Reads
 unmined rows from day files in chunks via log_store, clusters them per app with
-DrainMiner, and writes templates plus hourly (pattern, hour, host, severity)
-buckets into logs.db.
+DrainMiner, and writes templates, (pattern, day file, 15-minute slot, host, severity)
+buckets and per-host first-seen rows into logs.db.
 """
 
 import asyncio
@@ -12,8 +12,9 @@ import datetime
 import logging
 import sqlite3
 import threading
+import time
 from pathlib import Path
-from typing import Optional, Union
+from typing import Collection, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pattern_miner import (
@@ -70,11 +71,41 @@ def _has_pattern_tables(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
-def hour_bucket(ts_iso: str) -> str:
-    """Truncate a UTC ISO timestamp to its UTC hour bucket (YYYY-MM-DDTHH:00:00Z)."""
-    if len(ts_iso) >= 13 and ts_iso[10] in ("T", " "):
-        return f"{ts_iso[:10]}T{ts_iso[11:13]}:00:00Z"
-    return ts_iso
+SLOT_SECONDS = 900
+SLOTS_PER_HOUR = 4
+_SLOT_US = SLOT_SECONDS * 1_000_000
+# Days whose file is at least this many days old have their 15-minute slots folded into hours
+HOURLY_AFTER_DAYS = 2
+BASELINE_KEY = "baseline_complete_at"
+
+
+def day_number(day: str) -> int:
+    """Days since 1970-01-01 of a day file's day (YYYY-MM-DD)."""
+    return datetime.date.fromisoformat(day).toordinal() - _EPOCH_ORDINAL
+
+
+_EPOCH_ORDINAL = datetime.date(1970, 1, 1).toordinal()
+
+
+def slot_of(ts_us: int) -> int:
+    """The 15-minute slot (quarter-hours since 1970, UTC) of a time in microseconds."""
+    return ts_us // _SLOT_US
+
+
+def hour_slot(slot: int) -> int:
+    """The first 15-minute slot of the hour that slot is in."""
+    return slot - slot % SLOTS_PER_HOUR
+
+
+def _utc_now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _iso_seconds(ts_iso: str) -> float:
+    try:
+        return datetime.datetime.fromisoformat(ts_iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def hydrate_miner(conn: sqlite3.Connection, miner: DrainMiner) -> None:
@@ -83,15 +114,46 @@ def hydrate_miner(conn: sqlite3.Connection, miner: DrainMiner) -> None:
     if not _has_pattern_tables(conn):
         return
     rows = conn.execute(
-        "SELECT id, app_name, template, is_overflow FROM log_patterns ORDER BY id ASC"
+        "SELECT id, app_name, template, is_overflow, last_seen FROM log_patterns ORDER BY id ASC"
     ).fetchall()
-    for pid, app_name, template, is_overflow in rows:
-        miner.load_existing(int(pid), str(app_name or ""), str(template or ""), bool(is_overflow))
+    for pid, app_name, template, is_overflow, last_seen in rows:
+        miner.load_existing(
+            int(pid), str(app_name or ""), str(template or ""), bool(is_overflow), _iso_seconds(str(last_seen or ""))
+        )
 
 
 def _min_backfill_day(backfill_days: int) -> str:
     today = datetime.datetime.now(datetime.timezone.utc).date()
     return (today - datetime.timedelta(days=max(0, backfill_days))).isoformat()
+
+
+def _source_ids(conn: sqlite3.Connection, keys: set[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """The pattern_sources id of each (host name, address), made where missing."""
+    conn.executemany("INSERT OR IGNORE INTO pattern_sources (name, source_ip) VALUES (?, ?)", list(keys))
+    ids: dict[tuple[str, str], int] = {}
+    for name, ip in keys:
+        row = conn.execute("SELECT id FROM pattern_sources WHERE name = ? AND source_ip = ?", (name, ip)).fetchone()
+        ids[(name, ip)] = int(row[0])
+    return ids
+
+
+def baseline_complete_at(conn: sqlite3.Connection) -> Optional[str]:
+    """
+    When the miner last caught up with every day in its backfill window (UTC ISO), or None while it
+    has not since the patterns were last cleared or restored. Patterns and host rows created
+    before it are the baseline, not new.
+    """
+    if not _has_pattern_tables(conn):
+        return None
+    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (BASELINE_KEY,)).fetchone()
+    return str(row[0]) if row else None
+
+
+def _note_baseline(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO pattern_miner_info (key, value) VALUES (?, ?)", (BASELINE_KEY, _utc_now_iso())
+    )
+    conn.commit()
 
 
 def mine_pending_chunk(
@@ -101,24 +163,21 @@ def mine_pending_chunk(
     backfill_days: int = DEFAULT_BACKFILL_DAYS,
 ) -> int:
     """
-    Mine up to ``batch_size`` unmined rows from the oldest day file within the backfill window.
-    Returns the number of rows mined (0 when caught up).
+    Mine up to ``batch_size`` unmined rows from the oldest day file within the backfill window
+    (or older, when its patterns are being mined again: it has a pattern_miner_state row).
+    Returns the number of rows mined (0 when caught up, which also notes the baseline).
     """
     if not _has_pattern_tables(conn):
         return 0
 
-    min_day = _min_backfill_day(backfill_days)
-    days = log_store.minable_days(conn, min_day)
-    if not days:
-        return 0
-
     state = {
-        str(r[0]): int(r[1])
-        for r in conn.execute("SELECT day, last_mined_id FROM pattern_miner_state").fetchall()
+        str(r[0]): (int(r[1]), bool(r[2]))
+        for r in conn.execute("SELECT day, last_mined_id, hourly FROM pattern_miner_state").fetchall()
     }
+    days = log_store.minable_days(conn, _min_backfill_day(backfill_days), state.keys())
 
     for day in days:
-        after_id = state.get(day, 0)
+        after_id, hourly = state.get(day, (0, False))
         rows = log_store.read_unmined_batch(conn, day, after_id, batch_size)
         if not rows:
             continue
@@ -127,13 +186,18 @@ def mine_pending_chunk(
             conn.commit()
         conn.execute("BEGIN IMMEDIATE")
         try:
+            now_iso = _utc_now_iso()
+            day_num = day_number(day)
+            source_ids = _source_ids(conn, {(host, ip) for _i, _u, _t, host, ip, _a, _s, _m in rows})
             # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count]
             pat_updates: dict[int, list] = {}
-            # (pattern_id, hour_utc, source_alias, severity) -> delta_count
-            bucket_deltas: dict[tuple[int, str, str, int], int] = {}
+            # (pattern_id, slot, source_id, severity) -> delta_count
+            bucket_deltas: dict[tuple[int, int, int, int], int] = {}
+            # (pattern_id, source_id) -> first_seen
+            host_first: dict[tuple[int, int], str] = {}
             max_id = after_id
 
-            for row_id, ts_iso, host, app, sev, msg in rows:
+            for row_id, ts_us, ts_iso, host, ip, app, sev, msg in rows:
                 if row_id > max_id:
                     max_id = row_id
                 sample = msg[:MAX_SAMPLE_CHARS]
@@ -142,25 +206,22 @@ def mine_pending_chunk(
                     cur = conn.execute(
                         """
                         INSERT INTO log_patterns
-                            (app_name, template, sample_message, is_overflow, first_seen, last_seen, min_severity, total_count)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                            (app_name, template, sample_message, is_overflow, first_seen, last_seen,
+                             min_severity, total_count, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
                         """,
-                        (a_name, tpl, sample, 1 if is_over else 0, ts_iso, ts_iso, sev),
+                        (a_name, tpl, sample, 1 if is_over else 0, ts_iso, ts_iso, sev, now_iso),
                     )
                     return int(cur.lastrowid)
 
-                node, created, tpl_changed = miner.match_or_create(app, msg, allocate_id=_allocate)
+                node, _created, tpl_changed = miner.match_or_create(
+                    app, msg, allocate_id=_allocate, seen_s=ts_us / 1_000_000
+                )
                 pid = node.pattern_id
 
                 upd = pat_updates.get(pid)
                 if upd is None:
-                    pat_updates[pid] = [
-                        node.template if tpl_changed else None,
-                        ts_iso,
-                        ts_iso,
-                        sev,
-                        1,
-                    ]
+                    pat_updates[pid] = [node.template if tpl_changed else None, ts_iso, ts_iso, sev, 1]
                 else:
                     if tpl_changed:
                         upd[0] = node.template
@@ -172,8 +233,15 @@ def mine_pending_chunk(
                         upd[3] = sev
                     upd[4] += 1
 
-                bkey = (pid, hour_bucket(ts_iso), host, sev)
+                sid = source_ids[(host, ip)]
+                slot = slot_of(ts_us)
+                if hourly:
+                    slot = hour_slot(slot)
+                bkey = (pid, slot, sid, sev)
                 bucket_deltas[bkey] = bucket_deltas.get(bkey, 0) + 1
+                hkey = (pid, sid)
+                if hkey not in host_first or ts_iso < host_first[hkey]:
+                    host_first[hkey] = ts_iso
 
             conn.executemany(
                 """
@@ -185,22 +253,25 @@ def mine_pending_chunk(
                     total_count = total_count + ?
                 WHERE id = ?
                 """,
-                [
-                    (tpl, fs, fs, ls, ls, ms, cnt, pid)
-                    for pid, (tpl, fs, ls, ms, cnt) in pat_updates.items()
-                ],
+                [(tpl, fs, fs, ls, ls, ms, cnt, pid) for pid, (tpl, fs, ls, ms, cnt) in pat_updates.items()],
             )
             conn.executemany(
                 """
-                INSERT INTO log_pattern_buckets (pattern_id, hour_utc, source_alias, severity, count)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(pattern_id, hour_utc, source_alias, severity)
+                INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pattern_id, day, slot, source_id, severity)
                 DO UPDATE SET count = count + excluded.count
                 """,
-                [
-                    (pid, hr, host, sev, cnt)
-                    for (pid, hr, host, sev), cnt in bucket_deltas.items()
-                ],
+                [(pid, day_num, slot, sid, sev, cnt) for (pid, slot, sid, sev), cnt in bucket_deltas.items()],
+            )
+            conn.executemany(
+                """
+                INSERT INTO log_pattern_sources (pattern_id, source_id, first_seen, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(pattern_id, source_id)
+                DO UPDATE SET first_seen = MIN(first_seen, excluded.first_seen)
+                """,
+                [(pid, sid, fs, now_iso) for (pid, sid), fs in host_first.items()],
             )
             conn.execute(
                 """
@@ -218,6 +289,8 @@ def mine_pending_chunk(
             except Exception:
                 pass
             raise
+    if baseline_complete_at(conn) is None:
+        _note_baseline(conn)
     return 0
 
 
@@ -245,21 +318,39 @@ def mine_pending_logs(
         conn.close()
 
 
-def prune_patterns(conn: sqlite3.Connection, cutoff_iso: str) -> None:
-    """Remove pattern buckets and miner state older than cutoff_iso, and drop orphaned patterns."""
+def _forget_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
+    """Delete the buckets and miner state of these day files (inside the caller's transaction)."""
+    for day in days:
+        conn.execute("DELETE FROM log_pattern_buckets WHERE day = ?", (day_number(day),))
+    conn.executemany("DELETE FROM pattern_miner_state WHERE day = ?", [(d,) for d in days])
+
+
+def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept_days: Collection[str]) -> None:
+    """
+    After the prune: delete the buckets and miner state of the expired day files (and of any day
+    whose file is gone), fold the 15-minute slots of days at least HOURLY_AFTER_DAYS old into
+    hours, and drop patterns with no bucket left. kept_days are the day files still stored.
+    """
     if not _has_pattern_tables(conn):
         return
-    cutoff_hour = hour_bucket(cutoff_iso)
-    cutoff_day = cutoff_iso[:10]
     with _pattern_write_lock:
         try:
-            conn.execute("DELETE FROM log_pattern_buckets WHERE hour_utc < ?", (cutoff_hour,))
-            conn.execute("DELETE FROM pattern_miner_state WHERE day < ?", (cutoff_day,))
+            kept = set(kept_days)
+            state_days = [str(r[0]) for r in conn.execute("SELECT day FROM pattern_miner_state")]
+            gone = set(expired_days) | {d for d in state_days if d not in kept}
+            _forget_days(conn, sorted(gone))
+            today = datetime.datetime.now(datetime.timezone.utc).date()
+            fold_before = (today - datetime.timedelta(days=HOURLY_AFTER_DAYS)).isoformat()
+            to_fold = [
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT day FROM pattern_miner_state WHERE hourly = 0 AND day <= ?", (fold_before,)
+                )
+            ]
+            for day in to_fold:
+                _fold_day_to_hours(conn, day)
             conn.execute(
-                """
-                DELETE FROM log_patterns
-                WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)
-                """
+                "DELETE FROM log_patterns WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)"
             )
             conn.commit()
         except BaseException:
@@ -268,15 +359,38 @@ def prune_patterns(conn: sqlite3.Connection, cutoff_iso: str) -> None:
         reset_active_miner()
 
 
+def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
+    """Add a day's 15-minute buckets into the first slot of their hour, and mark the day hourly."""
+    day_num = day_number(day)
+    # ((slot % 4) + 4) % 4: SQLite's % keeps the sign, and a clock before 1970 gives negative slots
+    conn.execute(
+        """
+        INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count)
+        SELECT pattern_id, day, slot - ((slot % 4) + 4) % 4, source_id, severity, SUM(count)
+        FROM log_pattern_buckets
+        WHERE day = ? AND ((slot % 4) + 4) % 4 != 0
+        GROUP BY pattern_id, slot - ((slot % 4) + 4) % 4, source_id, severity
+        ON CONFLICT(pattern_id, day, slot, source_id, severity)
+        DO UPDATE SET count = count + excluded.count
+        """,
+        (day_num,),
+    )
+    conn.execute("DELETE FROM log_pattern_buckets WHERE day = ? AND ((slot % 4) + 4) % 4 != 0", (day_num,))
+    conn.execute("UPDATE pattern_miner_state SET hourly = 1 WHERE day = ?", (day,))
+
+
 def clear_all_patterns(conn: sqlite3.Connection) -> None:
-    """Clear all mined patterns, buckets, and miner state (after delete_everything)."""
+    """Clear all mined patterns, buckets, host rows, miner state and the baseline (after delete_everything)."""
     if not _has_pattern_tables(conn):
         return
     with _pattern_write_lock:
         try:
             conn.execute("DELETE FROM log_pattern_buckets")
+            conn.execute("DELETE FROM log_pattern_sources")
             conn.execute("DELETE FROM log_patterns")
+            conn.execute("DELETE FROM pattern_sources")
             conn.execute("DELETE FROM pattern_miner_state")
+            conn.execute("DELETE FROM pattern_miner_info")
             conn.commit()
         except BaseException:
             conn.rollback()
@@ -284,35 +398,92 @@ def clear_all_patterns(conn: sqlite3.Connection) -> None:
         reset_active_miner()
 
 
-def relabel_pattern_host_in_tx(conn: sqlite3.Connection, old_alias: str, new_alias: str) -> None:
-    """Merge pattern bucket counts from old_alias into new_alias inside the caller's transaction."""
-    if not old_alias or not new_alias or old_alias == new_alias or not _has_pattern_tables(conn):
-        return
-    conn.execute(
-        """
-        INSERT INTO log_pattern_buckets (pattern_id, hour_utc, source_alias, severity, count)
-        SELECT pattern_id, hour_utc, ?, severity, count
-        FROM log_pattern_buckets
-        WHERE source_alias = ?
-        ON CONFLICT(pattern_id, hour_utc, source_alias, severity)
-        DO UPDATE SET count = count + excluded.count
-        """,
-        (new_alias, old_alias),
-    )
-    conn.execute("DELETE FROM log_pattern_buckets WHERE source_alias = ?", (old_alias,))
+def _merge_sources(conn: sqlite3.Connection, old_ids: list[int], new_name: str) -> None:
+    """
+    Move each old source's per-pattern first-seen rows to the source of new_name with the same
+    address (earliest times kept), so a renamed host does not read as a new one.
+    """
+    for old_id in old_ids:
+        row = conn.execute("SELECT name, source_ip FROM pattern_sources WHERE id = ?", (old_id,)).fetchone()
+        if row is None or row[0] == new_name:
+            continue
+        new_id = _source_ids(conn, {(new_name, str(row[1]))})[(new_name, str(row[1]))]
+        conn.execute(
+            """
+            INSERT INTO log_pattern_sources (pattern_id, source_id, first_seen, created_at)
+            SELECT pattern_id, ?, first_seen, created_at FROM log_pattern_sources WHERE source_id = ?
+            ON CONFLICT(pattern_id, source_id) DO UPDATE SET
+                first_seen = MIN(first_seen, excluded.first_seen),
+                created_at = MIN(created_at, excluded.created_at)
+            """,
+            (new_id, old_id),
+        )
+        conn.execute("DELETE FROM log_pattern_sources WHERE source_id = ?", (old_id,))
 
 
-def relabel_pattern_host(conn: sqlite3.Connection, old_alias: str, new_alias: str) -> None:
-    """Merge pattern bucket counts from old_alias into new_alias after a host rename."""
-    if not old_alias or not new_alias or old_alias == new_alias or not _has_pattern_tables(conn):
+def remine_days(
+    conn: sqlite3.Connection,
+    days: Collection[str],
+    *,
+    renamed_host: Optional[tuple[str, Optional[str], str]] = None,
+    mined_past_id: Optional[int] = None,
+    clear_baseline: bool = False,
+) -> None:
+    """
+    Stored logs of these day files changed (a delete, a host or Docker app rename): take their
+    counts off the patterns, delete their buckets and mine them again from the start. Only days
+    already mined (with a pattern_miner_state row) need it; with mined_past_id, only those mined
+    past that id (rows written below it would otherwise never be mined).
+
+    renamed_host (old name or None, address, new name): first move the per-host first-seen rows of
+    the old name (or, with None, of every other name the address had) to the new name.
+    clear_baseline: patterns the re-mine creates count as baseline, not new (a Docker app rename
+    makes new patterns under the new name).
+
+    Run after the change has committed: this takes the lock the worker holds for a whole chunk,
+    so a chunk read before the change cannot write its buckets after this.
+    """
+    if not _has_pattern_tables(conn):
         return
     with _pattern_write_lock:
         try:
-            relabel_pattern_host_in_tx(conn, old_alias, new_alias)
+            state = {str(r[0]): int(r[1]) for r in conn.execute("SELECT day, last_mined_id FROM pattern_miner_state")}
+            redo = [
+                d for d in set(days)
+                if d in state and (mined_past_id is None or state[d] > mined_past_id)
+            ]
+            for day in sorted(redo):
+                day_num = day_number(day)
+                conn.execute(
+                    """
+                    UPDATE log_patterns SET total_count = MAX(0, total_count - (
+                        SELECT COALESCE(SUM(count), 0) FROM log_pattern_buckets b
+                        WHERE b.pattern_id = log_patterns.id AND b.day = ?))
+                    WHERE id IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets WHERE day = ?)
+                    """,
+                    (day_num, day_num),
+                )
+                conn.execute("DELETE FROM log_pattern_buckets WHERE day = ?", (day_num,))
+                conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
+            if renamed_host is not None:
+                old_name, address, new_name = renamed_host
+                if old_name is not None:
+                    old_ids = [int(r[0]) for r in conn.execute("SELECT id FROM pattern_sources WHERE name = ?", (old_name,))]
+                else:
+                    old_ids = [
+                        int(r[0]) for r in conn.execute(
+                            "SELECT id FROM pattern_sources WHERE source_ip = ? AND name != ?", (address, new_name)
+                        )
+                    ]
+                _merge_sources(conn, old_ids, new_name)
+            if clear_baseline:
+                conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (BASELINE_KEY,))
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
+    if redo:
+        notify_pattern_worker()
 
 
 class PatternWorker:
@@ -351,12 +522,20 @@ class PatternWorker:
         set_pattern_worker(self)
 
     async def pause_mining(self) -> None:
-        """Pause background mining, wait for any in-flight pass, and close the persistent connection."""
+        """
+        Pause background mining, wait for any in-flight pass, and close the persistent connection.
+        Cancelled while it waits, it resumes again, so the caller (which pauses before its try)
+        does not leave mining paused until restart.
+        """
         self._pause_count += 1
         self._paused = True
         self._resume_event.clear()
-        async with self._mine_lock:
-            self.close()
+        try:
+            async with self._mine_lock:
+                self.close()
+        except BaseException:
+            self.resume_mining()
+            raise
 
     def resume_mining(self) -> None:
         """Resume background mining after a matching pause_mining() call."""
@@ -439,9 +618,13 @@ class PatternWorker:
                     await self._resume_event.wait()
                     continue
                 try:
+                    started = time.monotonic()
                     mined = await self._mine_pass()
                     if mined >= self._batch_size:
-                        await asyncio.sleep(0.01)
+                        # A backlog (the backfill, or days mined again): rest as long as the chunk
+                        # took, so mining holds the GIL about half the time and API answers and
+                        # ingest keep their pace
+                        await asyncio.sleep(max(0.01, time.monotonic() - started))
                         continue
                 except asyncio.CancelledError:
                     raise

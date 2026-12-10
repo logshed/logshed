@@ -3,7 +3,8 @@ API endpoints for mined log patterns.
 
 Queries the pre-aggregated log_patterns and log_pattern_buckets tables in logs.db
 so the Console Patterns view returns filtered counts, first/last seen, hosts,
-and sparklines in milliseconds.
+and sparklines in milliseconds. Buckets are 15 minutes long, or an hour on days
+at least two days old, so a time range is counted by whole buckets.
 """
 
 import datetime
@@ -17,6 +18,7 @@ from app.api.deps import (
     get_current_user,
     run_db_query,
 )
+from app.core.day_files import iso_to_us
 from app.core.utils import AliasIndex
 from app.services.log_query import (
     InvalidTimeBound,
@@ -25,7 +27,7 @@ from app.services.log_query import (
     db_busy_exception,
     run_search_query,
 )
-from app.services.pattern_worker import hour_bucket
+from app.services.pattern_worker import SLOT_SECONDS, SLOTS_PER_HOUR, day_number, slot_of
 
 router = APIRouter(prefix="/patterns", tags=["patterns"])
 
@@ -71,12 +73,10 @@ class PatternDetailResponse(BaseModel):
     total_count: int
 
 
-def _parse_hour_epoch(hour_iso: str) -> int:
-    s = hour_iso.rstrip("Z")
-    if "+" not in s:
-        s += "+00:00"
-    dt = datetime.datetime.fromisoformat(s)
-    return int(dt.timestamp())
+def _hour_epoch(ts_iso: str) -> int:
+    """Unix seconds of the start of the UTC hour of an ISO time."""
+    seconds = iso_to_us(ts_iso) // 1_000_000
+    return seconds - seconds % 3600
 
 
 def _epoch_to_hour_iso(epoch_s: int) -> str:
@@ -89,22 +89,36 @@ def _epoch_to_hour_iso(epoch_s: int) -> str:
 def _build_bucket_filters(
     log_filter: LogFilter,
     expanded_sources: Optional[list[str]] = None,
+    hourly_days: Optional[list[int]] = None,
 ) -> tuple[list[str], list[object]]:
-    """Build WHERE clauses and params for log_pattern_buckets (alias b) joined with log_patterns (alias p)."""
+    """
+    Build WHERE clauses and params for log_pattern_buckets (alias b) joined with log_patterns (alias p).
+    hourly_days: the days (days since 1970) whose buckets are whole hours, where a from time inside
+    an hour takes that hour's bucket.
+    """
     clauses: list[str] = []
     params: list[object] = []
 
     if log_filter.from_ts:
-        clauses.append("b.hour_utc >= ?")
-        params.append(hour_bucket(log_filter.from_ts))
+        from_slot = slot_of(iso_to_us(log_filter.from_ts))
+        hour_start = from_slot - from_slot % SLOTS_PER_HOUR
+        if hour_start != from_slot and hourly_days:
+            clauses.append(f"(b.slot >= ? OR (b.slot >= ? AND b.day IN ({','.join('?' * len(hourly_days))})))")
+            params.extend([from_slot, hour_start, *hourly_days])
+        else:
+            clauses.append("b.slot >= ?")
+            params.append(from_slot)
     if log_filter.to_ts:
-        clauses.append("b.hour_utc <= ?")
-        params.append(hour_bucket(log_filter.to_ts))
-    sources = expanded_sources if expanded_sources is not None else list(log_filter.sources)
-    if sources:
-        placeholders = ",".join("?" * len(sources))
-        clauses.append(f"b.source_alias IN ({placeholders})")
-        params.extend(sources)
+        clauses.append("b.slot <= ?")
+        params.append(slot_of(iso_to_us(log_filter.to_ts)))
+    if log_filter.sources:
+        # A host name, or the address of syslog and ingest rows, as the Logs search matches
+        names = expanded_sources if expanded_sources is not None else list(log_filter.sources)
+        clauses.append(
+            f"b.source_id IN (SELECT id FROM pattern_sources WHERE name IN ({','.join('?' * len(names))})"
+            f" OR source_ip IN ({','.join('?' * len(log_filter.sources))}))"
+        )
+        params.extend([*names, *log_filter.sources])
     if log_filter.apps:
         placeholders = ",".join("?" * len(log_filter.apps))
         clauses.append(f"p.app_name IN ({placeholders})")
@@ -164,11 +178,16 @@ async def list_patterns(
         expanded_sources: Optional[list[str]] = None
         if log_filter.sources:
             expanded_sources = AliasIndex.load(conn).expand(list(log_filter.sources))
-        where_clauses, params = _build_bucket_filters(log_filter, expanded_sources=expanded_sources)
+        hourly_days = [
+            day_number(str(r[0])) for r in conn.execute("SELECT day FROM pattern_miner_state WHERE hourly = 1")
+        ]
+        where_clauses, params = _build_bucket_filters(
+            log_filter, expanded_sources=expanded_sources, hourly_days=hourly_days
+        )
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         summary_row = conn.execute(
             f"""
-            SELECT COUNT(DISTINCT p.id), COALESCE(SUM(b.count), 0), MIN(b.hour_utc), MAX(b.hour_utc)
+            SELECT COUNT(DISTINCT p.id), COALESCE(SUM(b.count), 0), MIN(b.slot), MAX(b.slot)
             FROM log_pattern_buckets b
             JOIN log_patterns p ON p.id = b.pattern_id
             {where_sql}
@@ -177,8 +196,8 @@ async def list_patterns(
         ).fetchone()
         total = int(summary_row[0] or 0)
         total_logs = int(summary_row[1] or 0)
-        min_hour: Optional[str] = summary_row[2]
-        max_hour: Optional[str] = summary_row[3]
+        min_slot: Optional[int] = summary_row[2]
+        max_slot: Optional[int] = summary_row[3]
 
         if total == 0:
             return PatternListResponse(
@@ -203,9 +222,10 @@ async def list_patterns(
                 p.first_seen,
                 p.last_seen,
                 MIN(b.severity) AS min_sev,
-                COUNT(DISTINCT b.source_alias) AS host_cnt
+                COUNT(DISTINCT s.name) AS host_cnt
             FROM log_pattern_buckets b
             JOIN log_patterns p ON p.id = b.pattern_id
+            JOIN pattern_sources s ON s.id = b.source_id
             {where_sql}
             GROUP BY p.id
             {order_sql}
@@ -234,12 +254,13 @@ async def list_patterns(
         # Top hosts per pattern in the active filter
         host_rows = conn.execute(
             f"""
-            SELECT b.pattern_id, b.source_alias, SUM(b.count) AS c
+            SELECT b.pattern_id, s.name, SUM(b.count) AS c
             FROM log_pattern_buckets b
             JOIN log_patterns p ON p.id = b.pattern_id
+            JOIN pattern_sources s ON s.id = b.source_id
             WHERE {page_where}
-            GROUP BY b.pattern_id, b.source_alias
-            ORDER BY b.pattern_id ASC, c DESC
+            GROUP BY b.pattern_id, s.name
+            ORDER BY b.pattern_id ASC, c DESC, s.name ASC
             """,
             page_params,
         ).fetchall()
@@ -255,13 +276,15 @@ async def list_patterns(
             .replace(minute=0, second=0, microsecond=0)
             .timestamp()
         )
-        end_epoch = _parse_hour_epoch(hour_bucket(log_filter.to_ts)) if log_filter.to_ts else max(
-            now_hour_epoch, _parse_hour_epoch(max_hour) if max_hour else now_hour_epoch
+        max_hour = None if max_slot is None else (max_slot * SLOT_SECONDS) - (max_slot * SLOT_SECONDS) % 3600
+        min_hour = None if min_slot is None else (min_slot * SLOT_SECONDS) - (min_slot * SLOT_SECONDS) % 3600
+        end_epoch = _hour_epoch(log_filter.to_ts) if log_filter.to_ts else max(
+            now_hour_epoch, max_hour if max_hour is not None else now_hour_epoch
         )
         if log_filter.from_ts:
-            start_epoch = _parse_hour_epoch(hour_bucket(log_filter.from_ts))
+            start_epoch = _hour_epoch(log_filter.from_ts)
         else:
-            observed_start = _parse_hour_epoch(min_hour) if min_hour else end_epoch - 23 * 3600
+            observed_start = min_hour if min_hour is not None else end_epoch - 23 * 3600
             start_epoch = min(observed_start, end_epoch - 23 * 3600)
         if end_epoch < start_epoch:
             end_epoch = start_epoch
@@ -273,20 +296,20 @@ async def list_patterns(
 
         spark_rows = conn.execute(
             f"""
-            SELECT b.pattern_id, b.hour_utc, SUM(b.count)
+            SELECT b.pattern_id, b.slot, SUM(b.count)
             FROM log_pattern_buckets b
             JOIN log_patterns p ON p.id = b.pattern_id
             WHERE {page_where}
-            GROUP BY b.pattern_id, b.hour_utc
+            GROUP BY b.pattern_id, b.slot
             """,
             page_params,
         ).fetchall()
         sparks: dict[int, list[int]] = {pid: [0] * SPARKLINE_BUCKETS for pid in page_ids}
-        for pid, hr, cnt in spark_rows:
+        for pid, slot, cnt in spark_rows:
             arr = sparks.get(int(pid))
             if arr is None:
                 continue
-            ep = _parse_hour_epoch(str(hr))
+            ep = int(slot) * SLOT_SECONDS
             idx = int((ep - start_epoch) / bucket_width)
             if idx < 0:
                 idx = 0

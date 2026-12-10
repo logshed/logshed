@@ -123,8 +123,13 @@ class FTSIndexWorker:
         self._pause_count += 1
         self._paused = True
         self._resume_event.clear()
-        async with self._index_lock:
-            await asyncio.to_thread(self.close)
+        try:
+            async with self._index_lock:
+                await asyncio.to_thread(self.close)
+        except BaseException:
+            # Cancelled while waiting: the caller pauses before its try, so undo the pause here
+            self.resume_indexing()
+            raise
 
     def resume_indexing(self) -> None:
         """

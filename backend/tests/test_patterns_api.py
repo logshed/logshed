@@ -132,10 +132,16 @@ def test_patterns_prune_relabel_and_delete_everything(env: Path):
     )
     assert mine_pending_logs(env, backfill_days=7) == 2
 
-    # Relabel host nas -> nas-main
+    # Relabel host nas -> nas-main: the days are mined again under the new name
     with open_db(env) as conn:
         log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
-        hosts = [r[0] for r in conn.execute("SELECT DISTINCT source_alias FROM log_pattern_buckets").fetchall()]
+    assert mine_pending_logs(env, backfill_days=7) == 2
+    with open_db(env) as conn:
+        hosts = [
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT s.name FROM log_pattern_buckets b JOIN pattern_sources s ON s.id = b.source_id"
+            ).fetchall()
+        ]
         assert hosts == ["nas-main"]
 
     # Prune logs older than 2 days: backup pattern should disappear, nginx stays
@@ -260,6 +266,13 @@ def test_migration_v5_to_v6_creates_pattern_tables(tmp_path: Path):
     run_migrations.uncached(db_file)
     with open_db(db_file) as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
-        assert {"log_patterns", "log_pattern_buckets", "pattern_miner_state"}.issubset(tables)
+        assert {
+            "log_patterns", "pattern_sources", "log_pattern_buckets", "log_pattern_sources",
+            "pattern_miner_state", "pattern_miner_info",
+        }.issubset(tables)
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()}
-        assert {"idx_log_patterns_app", "idx_log_patterns_last_seen", "idx_log_pattern_buckets_hour", "idx_log_pattern_buckets_host_hour"}.issubset(indexes)
+        assert {"idx_log_patterns_app", "idx_log_patterns_last_seen", "idx_log_pattern_buckets_slot"}.issubset(indexes)
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(log_patterns)")}
+        assert "created_at" in columns
+        bucket_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'log_pattern_buckets'").fetchone()[0]
+        assert "WITHOUT ROWID" in bucket_sql
