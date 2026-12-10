@@ -276,3 +276,23 @@ def test_migration_v5_to_v6_creates_pattern_tables(tmp_path: Path):
         assert "created_at" in columns
         bucket_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'log_pattern_buckets'").fetchone()[0]
         assert "WITHOUT ROWID" in bucket_sql
+
+
+@pytest.mark.asyncio
+async def test_pattern_with_non_ascii_words_finds_its_logs(env: Path, client: AsyncClient):
+    """H3: the FTS pre-filter uses whole words, so a German template's rows come back."""
+    t1 = _now_iso(hours_ago=1)
+    _insert_logs(
+        env,
+        [
+            {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "steuerung", "severity": 3, "message": "Ausführung fehlgeschlagen für Gerät 7"},
+            {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "steuerung", "severity": 3, "message": "Ausführung fehlgeschlagen für Gerät 9"},
+        ],
+    )
+    index_pending_logs(env)
+    mine_pending_logs(env, backfill_days=7)
+    pats = (await client.get("/api/patterns")).json()["patterns"]
+    assert len(pats) == 1
+    res = await client.get("/api/logs", params={"pattern_id": pats[0]["id"]})
+    assert res.status_code == 200
+    assert res.json()["total"] == 2

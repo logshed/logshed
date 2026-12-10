@@ -6,10 +6,9 @@ from app.core.pattern_miner import (
     constant_tokens,
     extract_pattern_text,
     matches_template,
-    template_to_drop_pattern,
+    routing_key,
     tokenize_message,
 )
-from app.services.drop_filter import CompiledDropRule
 
 
 def test_tokenize_masks_numbers_ips_urls_uuids_paths_and_key_values():
@@ -98,26 +97,6 @@ def test_matches_template_and_constant_tokens():
     assert "from" in consts
 
 
-def test_template_to_drop_pattern_matches_sample_message_in_drop_filter():
-    samples = [
-        ("Connection from 192.168.1.5 port=54321 closed", f"Connection from {WILD} port={WILD} closed"),
-        ("[homeassistant.components.mqtt] Publish failed for topic/123", f"[homeassistant.components.mqtt] Publish failed for {WILD}"),
-        ("Healthcheck OK", "Healthcheck OK"),
-    ]
-    for sample, tpl in samples:
-        drop_pat = template_to_drop_pattern(tpl)
-        rule = CompiledDropRule(
-            id=1,
-            source_pattern=None,
-            app_pattern=None,
-            message_pattern=drop_pat,
-            is_regex=False,
-            severity_threshold=None,
-            is_enabled=True,
-        )
-        assert rule.match_message(sample) is True, f"drop pattern {drop_pat!r} did not match {sample!r}"
-
-
 def test_drain_miner_wildcard_prefix_widening_and_hydration():
     # A pattern whose first token is already wildcarded (e.g. from a variable or hydration)
     # must match subsequent messages whose first token is a literal word.
@@ -132,3 +111,55 @@ def test_drain_miner_wildcard_prefix_widening_and_hydration():
     n2, created2, _ = hydrated.match_or_create("auth", "user=alice login succeeded")
     assert created2 is False
     assert n2.pattern_id == 8
+
+
+def _dnsmasq_lines(domains: int) -> list[str]:
+    lines = []
+    for i in range(domains):
+        name = f"host{chr(97 + i % 26)}{chr(97 + (i // 26) % 26)}{chr(97 + (i // 676) % 26)}.example.org"
+        ip = f"10.{i % 250}.{i % 7}.{i % 13}"
+        lines += [
+            f"query[A] {name} from 192.168.1.20",
+            f"forwarded {name} to 1.1.1.1",
+            f"reply {name} is {ip}",
+            f"cached {name} is NODATA",
+            f"query[AAAA] {name} from 192.168.1.20",
+        ]
+    return lines
+
+
+def test_variable_second_token_stays_under_cap():
+    """H2: a domain in the second token routes down the wildcard branch, so 5 templates stay 5."""
+    miner = DrainMiner()
+    for line in _dnsmasq_lines(3000):
+        miner.match_or_create("dnsmasq", line)
+    templates = sorted(n.template for n in miner.by_id.values())
+    assert templates == [
+        f"cached {WILD} is NODATA",
+        f"forwarded {WILD} to {WILD}",
+        f"query[AAAA] {WILD} from {WILD}",
+        f"query[A] {WILD} from {WILD}",
+        f"reply {WILD} is {WILD}",
+    ]
+
+
+def test_a_word_ending_in_a_colon_still_routes_by_itself():
+    assert routing_key("error:") == "error:"
+    assert routing_key("homeassistant.core") == WILD
+    assert routing_key("alice@example.org") == WILD
+
+
+def test_constant_tokens_unicode():
+    """H3: whole words in any script, as the full-text index splits them."""
+    words = constant_tokens("Ausführung fehlgeschlagen für Gerät")
+    assert set(words) == {"Ausführung", "fehlgeschlagen", "für", "Gerät"}
+    assert constant_tokens("snake_case_name ok") == ["snake", "case", "name"]
+
+
+def test_camel_case_exception_names_are_kept():
+    """L8: a long CamelCase name is a word, not an opaque token; a random mixed-case id is masked."""
+    toks = tokenize_message("ClientConnectorCertificateError raised during HTTPServerErrorHandlerFactory setup")
+    assert toks[0] == "ClientConnectorCertificateError"
+    assert toks[3] == "HTTPServerErrorHandlerFactory"
+    assert tokenize_message("token aZbYcXdWeVfUgThSiRjQkPlO used") == ["token", WILD, "used"]
+    assert tokenize_message("key QWxhZGRpbjpvcGVuIHNlc2FtZQ== used") == ["key", WILD, "used"]

@@ -37,9 +37,15 @@ _RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RE_PATH = re.compile(r"^(?:~|\.\.?|)/[^\s/]+(?:/[^\s]*)+$")
 _RE_IPV6 = re.compile(r"^[0-9a-fA-F:]{2,}:[0-9a-fA-F:]*:[0-9a-fA-F:]*$")
 _RE_OPAQUE_TOKEN = re.compile(r"^[A-Za-z0-9_+/\-]{24,}={0,2}$")
+# A CamelCase name (ClientConnectorCertificateError, HTTPServerError): kept, not masked as opaque
+_RE_CAMEL_CASE = re.compile(r"^[a-z]*(?:[A-Z]{1,6}[a-z]{2,})+[A-Z]{0,6}$")
+# Characters that make a token an identifier (a domain, address, path, user or logger name)
+_IDENTIFIER_CHARS = frozenset(".@:/")
 _RE_KEY_VALUE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]{0,40}=)(.+)$")
 _RE_QUOTED = re.compile(r'^(".*?"|\'.*?\')([,;:]?)$')
-_RE_FTS_WORD = re.compile(r"[A-Za-z0-9_]{3,}")
+# Whole words as the day files' full-text index (unicode61) splits them: letters and digits of any
+# script, so a German or French word is one term, not fragments between its accented letters
+_RE_FTS_WORD = re.compile(r"[^\W_]{3,}")
 
 # JSON keys commonly holding the primary human-readable message (matches frontend formatters.ts)
 _JSON_MSG_KEYS = ("msg", "message", "Message", "text", "error", "err")
@@ -86,15 +92,21 @@ def _is_variable_value(val: str) -> bool:
         return True
     if ":" in core and _RE_IPV6.match(core):
         return True
-    # Long opaque tokens (base64, JWTs, random IDs) with mixed case or punctuation
-    if len(core) >= 24 and _RE_OPAQUE_TOKEN.match(core) and not core.islower() and not core.isupper():
-        return True
+    # Long opaque tokens (base64, JWTs, random IDs): base64 punctuation, or mixed case that is not CamelCase
+    if len(core) >= 24 and _RE_OPAQUE_TOKEN.match(core):
+        if any(c in core for c in "+/="):
+            return True
+        if not core.islower() and not core.isupper() and not _RE_CAMEL_CASE.match(core.replace("-", "").replace("_", "")):
+            return True
     return False
 
 
 def _mask_token(tok: str) -> str:
     """Mask a single whitespace-delimited token, preserving ``key=`` prefixes."""
     if tok == WILD:
+        return WILD
+    # Base64 padding ("...ZQ==") is not a key=value pair
+    if tok.endswith("=") and _is_variable_value(tok):
         return WILD
     # Preserve key= prefix so key=123 becomes key=<*> (readable and drop-rule friendly)
     kv = _RE_KEY_VALUE.match(tok)
@@ -198,20 +210,20 @@ def constant_tokens(template: str, limit: int = 4) -> list[str]:
     return words[:limit]
 
 
-def template_to_drop_pattern(template: str) -> str:
+def routing_key(token: str) -> str:
     """
-    Convert a Drain template into a plain-text drop-rule wildcard pattern.
-    Replaces ``<*>`` with ``*``, collapses adjacent wildcards, and turns ``[`` / ``]``
-    into ``?`` when wildcards are present so fnmatch does not treat them as character classes.
+    The prefix-tree key of a masked token. Wildcards, and tokens that look like identifiers (a
+    domain, address, path or user: a ".", "@", ":" or "/" inside, not only at the end), share the
+    wildcard branch, so lines that differ only in such a word (dnsmasq's "query[A] <domain> from
+    <ip>") meet in one leaf and merge by similarity, rather than each value taking a branch of its
+    own until the app's cap is full. The template keeps the word until a merge widens it.
     """
-    if not template or template == WILD:
-        return "*"
-    out = template.replace(WILD, "*")
-    # Collapse runs like "* * *" or "**" into "*"
-    out = re.sub(r"\*(?:\s*\*)+", "*", out)
-    if "*" in out or "?" in out:
-        out = out.replace("[", "?").replace("]", "?")
-    return out.strip() or "*"
+    if WILD in token:
+        return WILD
+    core = token.rstrip(".,;:")
+    if any(c in _IDENTIFIER_CHARS for c in core):
+        return WILD
+    return token
 
 
 @dataclass(slots=True)
@@ -287,7 +299,7 @@ class DrainMiner:
             return []
         nodes: list[dict] = [root]
         for t in toks[: self.depth]:
-            key = WILD if WILD in t else t
+            key = routing_key(t)
             next_nodes: list[dict] = []
             for cur in nodes:
                 exact = cur.get(key)
@@ -307,7 +319,7 @@ class DrainMiner:
         app_tree = self.trees.setdefault(app_name, {})
         node = app_tree.setdefault(n, {})
         for t in toks[: self.depth]:
-            key = WILD if WILD in t else t
+            key = routing_key(t)
             nxt = node.get(key)
             if nxt is None:
                 if key != WILD and len(node) >= MAX_CHILDREN:
