@@ -37,8 +37,9 @@ const toList = (value: unknown): string[] => {
 };
 
 // Paging fields and the host and app fields (handled together with their aliases) are skipped
-// by the generic pass in canonicalViewParams.
-const SPECIAL_KEYS = new Set(['limit', 'offset', 'source', 'sources', 'app_name', 'apps']);
+// by the generic pass in canonicalViewParams. A pattern filter is never saved with a view
+// (savedViewParamsFromFilters), so it does not stop the view it narrows from showing as active.
+const SPECIAL_KEYS = new Set(['limit', 'offset', 'source', 'sources', 'app_name', 'apps', 'pattern_id']);
 
 /**
  * Filters in a comparable form: hosts and apps as one sorted list each (`sources` or `source`,

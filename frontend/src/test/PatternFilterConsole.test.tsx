@@ -6,6 +6,7 @@ import * as logsApi from '../api/logs.ts';
 import * as patternsApi from '../api/patterns.ts';
 import { renderWithContext, sampleLogs, setupConsoleMocks } from './liveLogStreamSetup.tsx';
 import { makeLogListResult } from './apiFixtures.ts';
+import { ApiError } from '../api/client.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -46,5 +47,13 @@ describe('Console with a pattern filter', () => {
     expect(fetchLogs.mock.calls[1][0]).toMatchObject({ pattern_id: 7, before_ts: '2026-12-10T09:00:00+00:00', before_id: 41 });
     expect(fetchLogs.mock.calls[1][0]).not.toHaveProperty('offset');
     await waitFor(() => expect(screen.queryByTestId('pattern-scan-note')).toBeNull());
+  });
+
+  it('says so when a linked pattern no longer exists', async () => {
+    vi.spyOn(patternsApi, 'fetchPatternDetail').mockRejectedValue(new ApiError(404, 'Pattern not found'));
+    window.history.replaceState(null, '', '/?pattern=123');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    expect(await screen.findByTestId('pattern-missing-note')).toHaveTextContent('no longer exists');
+    expect(screen.getByTestId('active-pattern-banner')).not.toHaveTextContent('#123');
   });
 });

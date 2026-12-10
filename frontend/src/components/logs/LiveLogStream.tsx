@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle, Layers, X } from 'lucide-react';
 import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary } from '../../types.ts';
 import { fetchPatternDetail, templateToDropRule } from '../../api/patterns.ts';
+import { ApiError } from '../../api/client.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
 import { useSavedViews, findActiveView } from './useSavedViews.ts';
 import { deleteLogs } from '../../api/logs.ts';
@@ -159,6 +160,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const [viewMode, setViewMode] = useState<'logs' | 'patterns'>('logs');
   // The banner's pattern: from the list when clicked, which has no 24-hour count
   const [activePattern, setActivePattern] = useState<Omit<PatternDetailResponse, 'last_24h_count'> | null>(null);
+  // The pattern id the server no longer has (a link to a pattern pruned or mined again)
+  const [missingPatternId, setMissingPatternId] = useState<number | null>(null);
   const hasPatternFilter = filters.pattern_id !== undefined && filters.pattern_id !== null;
   // The other dialogs the drawer opens on top of itself
   const [drawerDialog, setDrawerDialog] = useState<DrawerDialog | null>(null);
@@ -644,8 +647,10 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       .then((detail) => {
         if (!controller.signal.aborted) setActivePattern(detail);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setActivePattern(null);
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setActivePattern(null);
+        if (err instanceof ApiError && err.status === 404) setMissingPatternId(pid);
       });
     return () => controller.abort();
   }, [filters.pattern_id, activePattern]);
@@ -1103,16 +1108,23 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           {activePattern?.app_name && (
             <span className="font-mono text-accent-300 shrink-0">{activePattern.app_name}</span>
           )}
-          <span
-            className="font-mono text-fg truncate"
-            title={activePattern ? activePattern.template : `Pattern #${filters.pattern_id}`}
-          >
-            {activePattern
-              ? activePattern.is_overflow
-                ? 'Other (ungrouped)'
-                : activePattern.template
-              : `#${filters.pattern_id}`}
-          </span>
+          {!activePattern && missingPatternId === filters.pattern_id && (
+            <span data-testid="pattern-missing-note" className="text-warning-300 truncate">
+              This pattern no longer exists: it went with its logs at the cleanup, or was mined again after a rename.
+            </span>
+          )}
+          {(activePattern || missingPatternId !== filters.pattern_id) && (
+            <span
+              className="font-mono text-fg truncate"
+              title={activePattern ? activePattern.template : `Pattern #${filters.pattern_id}`}
+            >
+              {activePattern
+                ? activePattern.is_overflow
+                  ? 'Other (ungrouped)'
+                  : activePattern.template
+                : `#${filters.pattern_id}`}
+            </span>
+          )}
           {patternScanned !== null && hasMoreLogs && (
             <span data-testid="pattern-scan-note" className="ml-auto shrink-0 flex items-center gap-2 text-fg-muted">
               <span className="hidden sm:inline">Read {logs.length > 0 ? 'up to ' : ''}{patternScanned.toLocaleString()} logs at a time</span>

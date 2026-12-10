@@ -80,6 +80,28 @@ export const Button: React.FC<ButtonProps> = ({
   </Tooltip>
 );
 
+export interface RowButtonProps extends React.ComponentPropsWithRef<'button'> {
+  /** Shown in LogShed's tooltip (not the browser's), and read as the button's description. */
+  title?: string;
+}
+
+/**
+ * A row's own content made clickable (a pattern's template that opens its logs): it fills its
+ * cell, keeps the text's look and alignment, and shows the accent colour on hover and a focus ring.
+ * `className` is for layout only.
+ */
+export const RowButton: React.FC<RowButtonProps> = ({ type = 'button', title, className, children, ...rest }) => (
+  <Tooltip content={title}>
+    <button
+      type={type}
+      className={`block w-full text-left rounded-sm cursor-pointer transition-colors hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-500${className ? ` ${className}` : ''}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  </Tooltip>
+);
+
 export type IconButtonVariant = 'ghost' | 'secondary' | 'danger';
 
 const ICON_VARIANTS: Record<IconButtonVariant, string> = {

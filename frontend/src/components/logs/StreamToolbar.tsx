@@ -7,6 +7,7 @@ import { Button, buttonClass, IconButton } from '../common/Button.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { SegmentedControl } from '../common/SegmentedControl.tsx';
 
 /** The quick filter chips: pinned saved views, then the busiest hosts and apps */
 export interface QuickFilterChipsProps {
@@ -265,39 +266,16 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     {/* Right: View Toggle & Stream State Controls */}
     <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">
       {onChangeViewMode && (
-        <div
-          role="group"
-          aria-label="Console view"
+        <SegmentedControl
+          label="Console view"
           data-testid="console-view-toggle"
-          className="inline-flex items-center rounded-sm border border-line bg-canvas p-0.5 shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('logs')}
-            aria-pressed={viewMode === 'logs'}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 ${
-              viewMode === 'logs'
-                ? 'bg-accent-700 text-on-fill'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Logs</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('patterns')}
-            aria-pressed={viewMode === 'patterns'}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 ${
-              viewMode === 'patterns'
-                ? 'bg-accent-700 text-on-fill'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Patterns</span>
-          </button>
-        </div>
+          items={[
+            { value: 'logs', label: 'Logs', icon: <List className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { value: 'patterns', label: 'Patterns', icon: <Layers className="w-3.5 h-3.5" aria-hidden="true" /> },
+          ]}
+          active={viewMode}
+          onSelect={onChangeViewMode}
+        />
       )}
 
       {viewMode === 'logs' && (

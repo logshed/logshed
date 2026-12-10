@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { formatFullTimestamp, formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
-import { Button, IconButton } from '../common/Button.tsx';
+import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { TABLE_HEAD_ROW } from '../common/Table.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -55,6 +55,12 @@ const PatternSparkline: React.FC<{ values: number[]; width?: number; height?: nu
     </svg>
   );
 };
+
+/** A Drop rule button's name: the visible words, then the app and the start of the template it is for. */
+function dropRuleLabel(pat: PatternSummary): string {
+  const start = pat.template.length > 60 ? `${pat.template.slice(0, 60)}...` : pat.template;
+  return `Drop rule for ${pat.app_name || 'no app'}: ${start}`;
+}
 
 /** Render a Drain template with `<*>` variable placeholders styled as subtle tinted chips. */
 export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> = ({
@@ -158,8 +164,14 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
     ],
   );
 
+  // A Load more still running when the filters change would add the old filters' rows
+  const loadMoreRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     const controller = new AbortController();
+    loadMoreRef.current?.abort();
+    loadMoreRef.current = null;
+    setLoadingMore(false);
     setLoading(true);
     setError(null);
     fetchPatterns(
@@ -190,26 +202,39 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
 
   const handleLoadMore = useCallback(() => {
     if (!data || loadingMore || data.patterns.length >= data.total) return;
+    const controller = new AbortController();
+    loadMoreRef.current = controller;
     setLoadingMore(true);
-    fetchPatterns({
-      ...filters,
-      pattern_id: undefined,
-      sort: sortField,
-      order: sortOrder,
-      limit: PAGE_SIZE,
-      offset: data.patterns.length,
-    })
+    fetchPatterns(
+      {
+        ...filters,
+        pattern_id: undefined,
+        sort: sortField,
+        order: sortOrder,
+        limit: PAGE_SIZE,
+        offset: data.patterns.length,
+      },
+      { signal: controller.signal },
+    )
       .then((more) => {
-        setData((prev) =>
-          prev
-            ? { ...more, patterns: [...prev.patterns, ...more.patterns] }
-            : more,
-        );
+        if (controller.signal.aborted) return;
+        // Counts change while mining runs, so a page by offset can repeat a row of the one before
+        setData((prev) => {
+          if (!prev) return more;
+          const seen = new Set(prev.patterns.map((pat) => pat.id));
+          return { ...more, patterns: [...prev.patterns, ...more.patterns.filter((pat) => !seen.has(pat.id))] };
+        });
       })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Failed to load more patterns');
       })
-      .finally(() => setLoadingMore(false));
+      .finally(() => {
+        if (loadMoreRef.current === controller) {
+          loadMoreRef.current = null;
+          setLoadingMore(false);
+        }
+      });
   }, [data, loadingMore, filters, sortField, sortOrder]);
 
   const handleRefresh = useCallback(() => {
@@ -315,15 +340,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
                       <div className="min-w-0 pr-3">
-                        <button
-                          type="button"
-                          onClick={() => onSelectPattern(pat)}
-                          className="text-left w-full rounded-sm focus-visible:outline-2 focus-visible:outline-accent-500 cursor-pointer group"
-                        >
-                          <div className="line-clamp-2 group-hover:text-accent-300 transition-colors">
+                        <RowButton onClick={() => onSelectPattern(pat)}>
+                          <div className="line-clamp-2">
                             <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                           </div>
-                        </button>
+                        </RowButton>
                       </div>
                       <div className="flex justify-end pr-2">
                         <PatternSparkline values={pat.sparkline} />
@@ -332,11 +353,19 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         <div className="text-fg font-semibold">{pat.count.toLocaleString()}</div>
                         {share && <div className="text-[10px] text-fg-muted">{share}</div>}
                       </div>
-                      <div className="font-mono text-[11px] text-fg-muted truncate pr-2" title={formatFullTimestamp(pat.first_seen, tz)}>
-                        {formatLocalTimestamp(pat.first_seen, false, tz)}
+                      <div className="min-w-0 pr-2">
+                        <Tooltip content={formatFullTimestamp(pat.first_seen, tz)}>
+                          <span className="block font-mono text-[11px] text-fg-muted truncate">
+                            {formatLocalTimestamp(pat.first_seen, false, tz)}
+                          </span>
+                        </Tooltip>
                       </div>
-                      <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={formatFullTimestamp(pat.last_seen, tz)}>
-                        {formatLocalTimestamp(pat.last_seen, false, tz)}
+                      <div className="min-w-0 pr-2">
+                        <Tooltip content={formatFullTimestamp(pat.last_seen, tz)}>
+                          <span className="block font-mono text-[11px] text-fg-soft truncate">
+                            {formatLocalTimestamp(pat.last_seen, false, tz)}
+                          </span>
+                        </Tooltip>
                       </div>
                       <div className="flex items-center justify-end">
                         {!pat.is_overflow && (
@@ -345,6 +374,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                             size="sm"
                             onClick={() => onCreateDropRule(pat)}
                             title="Create a drop rule from this pattern"
+                            aria-label={dropRuleLabel(pat)}
                           >
                             <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Drop rule</span>
@@ -378,15 +408,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectPattern(pat)}
-                      className="text-left w-full block rounded-sm focus-visible:outline-2 focus-visible:outline-accent-500 cursor-pointer"
-                    >
+                    <RowButton onClick={() => onSelectPattern(pat)}>
                       <div className="line-clamp-3">
                         <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                       </div>
-                    </button>
+                    </RowButton>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
                       <span className="font-mono truncate">
                         Last {formatLocalTimestamp(pat.last_seen, false, tz)}
@@ -396,6 +422,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           variant="ghost"
                           size="sm"
                           onClick={() => onCreateDropRule(pat)}
+                          aria-label={dropRuleLabel(pat)}
                         >
                           <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Drop rule</span>

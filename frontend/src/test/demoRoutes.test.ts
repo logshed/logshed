@@ -108,6 +108,18 @@ describe('browser demo routes', () => {
     expect(daysBack).toBeCloseTo(7, 3);
   });
 
+  it('gives a pattern the same id in a filtered list as in its detail', () => {
+    type Pat = { id: number; app_name: string; template: string };
+    const all = (handle('GET', new URL('https://demo.test/api/patterns?limit=500'), null) as { patterns: Pat[] }).patterns;
+    const app = all.at(-1)!.app_name;
+    const filtered = (handle('GET', new URL(`https://demo.test/api/patterns?app_name=${encodeURIComponent(app)}&limit=500`), null) as { patterns: Pat[] }).patterns;
+    expect(filtered.length).toBeGreaterThan(0);
+    for (const pat of filtered) {
+      const detail = handle('GET', new URL(`https://demo.test/api/patterns/${pat.id}`), null) as Pat;
+      expect([detail.app_name, detail.template]).toEqual([pat.app_name, pat.template]);
+    }
+  });
+
   it('matches a route base literally, whatever characters it holds', () => {
     const base = '/api/a.b+c(d)[e]{f}|g*h?i^j$k\\l';
     const route = new RegExp(`^${escapeRegExp(base)}$`);

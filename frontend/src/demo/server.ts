@@ -343,6 +343,13 @@ function demoTemplateFor(message: string): string {
     .join(' ');
 }
 
+/** A pattern's id from its app and template, so it is the same whatever filters the list was read with. */
+function demoPatternId(key: string): number {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (Math.imul(hash, 31) + key.charCodeAt(i)) | 0;
+  return (hash >>> 0) % 2_000_000_000 + 1;
+}
+
 function demoPatterns(q: URLSearchParams): G.PatternListResponse {
   const match = logFilter(q);
   const limit = Number(q.get('limit') || 100);
@@ -351,7 +358,6 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
   const order = q.get('order') || 'desc';
   const map = new Map<string, G.PatternSummary>();
   let totalLogs = 0;
-  let nextId = 1;
   const nowMs = Date.now();
   const startMs = nowMs - 24 * 3600 * 1000;
   for (const log of logs) {
@@ -362,7 +368,7 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
     let entry = map.get(key);
     if (!entry) {
       entry = {
-        id: nextId++,
+        id: demoPatternId(key),
         app_name: log.app_name,
         template: tpl,
         sample_message: log.message.slice(0, 500),

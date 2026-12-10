@@ -156,4 +156,35 @@ describe('PatternsView', () => {
       expect(screen.getByText(/no patterns match the current filters/i)).toBeInTheDocument();
     });
   });
+
+  it('Load more drops a repeated row and a page that ends after the filters changed', async () => {
+    const pattern = (id: number): PatternSummary => ({ ...samplePattern, id, template: `Line ${id} <*>` });
+    const first: PatternListResponse = { ...mockResponse, patterns: [pattern(1), pattern(2)], total: 4 };
+    // Counts moved between the pages: row 2 comes again
+    const second: PatternListResponse = { ...mockResponse, patterns: [pattern(2), pattern(3)], total: 4, offset: 2 };
+    const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns')
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const { rerender } = render(<PatternsView filters={{}} {...props} />);
+    await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(3));
+
+    // A Load more still waiting when the filters change: its rows never reach the new list
+    let finishStale: (value: PatternListResponse) => void = () => {};
+    fetchSpy.mockReset();
+    fetchSpy
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishStale = resolve; }))
+      .mockResolvedValueOnce({ ...mockResponse, patterns: [pattern(7)], total: 1 });
+    rerender(<PatternsView filters={{ apps: ['a'] }} {...props} />);
+    await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }));
+    rerender(<PatternsView filters={{ apps: ['b'] }} {...props} />);
+    await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(1));
+    finishStale(second);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getAllByTestId('pattern-row')).toHaveLength(1);
+  });
 });

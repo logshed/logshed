@@ -615,7 +615,8 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             </div>
           </div>
 
-          {!ruleToEdit && messagePattern.trim() !== '' &&
+          {/* A rule made from a pattern starts with its values already masked */}
+          {!ruleToEdit && !initialIsRegex && messagePattern.trim() !== '' &&
             (messagePattern.trim() === sampleMessage.trim() || messagePattern.trim() === initialMessage.trim()) && (
             <div
               data-testid="whole-line-pattern-hint"

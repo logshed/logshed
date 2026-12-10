@@ -37,6 +37,8 @@ describe('saved view helpers', () => {
     expect(findActiveView(views, { query: '' })?.id).toBe(3);
     expect(findActiveView(views, { query: 'disk' })).toBeNull();
     expect(findActiveView(views, { query: 'disk', severity_max: 3, from: '1h' })).toBeNull();
+    // A pattern filter is never saved, so the view it narrows stays active
+    expect(findActiveView(views, { query: 'disk', severity_max: 3, pattern_id: 7 })?.id).toBe(1);
     expect(findActiveView([], {})).toBeNull();
   });
 

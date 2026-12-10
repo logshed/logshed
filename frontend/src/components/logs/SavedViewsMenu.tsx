@@ -583,6 +583,11 @@ export const SaveViewModal: React.FC<SaveViewModalProps> = ({
           ) : (
             <div className="italic text-[11px]">No active filters (will display all incoming logs).</div>
           )}
+          {currentFilters.pattern_id && (
+            <p data-testid="save-view-pattern-note" className="text-[11px]">
+              The pattern filter is not saved with the view: patterns are mined again after a rename or a restore, so the same pattern may not be there later.
+            </p>
+          )}
         </div>
 
         {error && (

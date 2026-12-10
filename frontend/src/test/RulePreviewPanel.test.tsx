@@ -184,6 +184,26 @@ describe('Check last 24h in the rule dialogs', () => {
     expect(await screen.findByText(/the threshold, cooldown and maintenance windows are not applied/)).toBeTruthy();
   });
 
+  it('the drop rule dialog made from a pattern checks its expression and shows the pattern count beside it', async () => {
+    const preview = vi.spyOn(dropRulesApi, 'previewDropRule').mockResolvedValue(result({ matched: 40 }));
+    render(
+      <CreateDropRuleModal
+        isOpen={true}
+        onClose={vi.fn()}
+        initialApp="nginx"
+        initialMessage={'^\\s*GET\\s+\\S+'}
+        initialSample="GET /a 200"
+        initialIsRegex={true}
+        patternCount24h={42}
+      />,
+    );
+    expect(screen.queryByTestId('whole-line-pattern-hint')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check last 24h' }));
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(preview.mock.calls[0][0]).toMatchObject({ message_pattern: '^\\s*GET\\s+\\S+', is_regex: true, app_pattern: 'nginx' });
+    expect(await screen.findByTestId('rule-preview-compare')).toHaveTextContent('The pattern counted 42 logs in the last 24 hours');
+  });
+
   it('the drop rule dialog needs a criterion and checks the rule as it would be saved', async () => {
     const preview = vi.spyOn(dropRulesApi, 'previewDropRule').mockResolvedValue(result());
     render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} />);

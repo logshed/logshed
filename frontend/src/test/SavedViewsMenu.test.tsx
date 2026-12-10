@@ -253,6 +253,17 @@ describe('SavedViewsMenu Component', () => {
     });
   });
 
+  describe('SaveViewModal with a pattern filter', () => {
+    it('says the pattern filter is not saved', () => {
+      const { rerender } = render(
+        <SaveViewModal isOpen={true} onClose={vi.fn()} currentFilters={{ query: 'error', pattern_id: 7 }} onSave={vi.fn()} />
+      );
+      expect(screen.getByTestId('save-view-pattern-note')).toHaveTextContent('not saved');
+      rerender(<SaveViewModal isOpen={true} onClose={vi.fn()} currentFilters={{ query: 'error' }} onSave={vi.fn()} />);
+      expect(screen.queryByTestId('save-view-pattern-note')).toBeNull();
+    });
+  });
+
   describe('LogSearchBar Integration', () => {
     it('fetches views on mount and allows applying from search bar', async () => {
       vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([...mockViews]);
