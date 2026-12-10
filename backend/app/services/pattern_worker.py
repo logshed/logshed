@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_BACKFILL_DAYS = 7
 
 _active_pattern_worker: Optional["PatternWorker"] = None
+# Serializes mining commits with prune/clear/relabel operations so stale pattern_ids cannot race FK deletes
+_pattern_write_lock = threading.Lock()
 
 
 def get_pattern_worker() -> Optional["PatternWorker"]:
@@ -249,58 +251,68 @@ def prune_patterns(conn: sqlite3.Connection, cutoff_iso: str) -> None:
         return
     cutoff_hour = hour_bucket(cutoff_iso)
     cutoff_day = cutoff_iso[:10]
-    try:
-        conn.execute("DELETE FROM log_pattern_buckets WHERE hour_utc < ?", (cutoff_hour,))
-        conn.execute("DELETE FROM pattern_miner_state WHERE day < ?", (cutoff_day,))
-        conn.execute(
-            """
-            DELETE FROM log_patterns
-            WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)
-            """
-        )
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-    reset_active_miner()
+    with _pattern_write_lock:
+        try:
+            conn.execute("DELETE FROM log_pattern_buckets WHERE hour_utc < ?", (cutoff_hour,))
+            conn.execute("DELETE FROM pattern_miner_state WHERE day < ?", (cutoff_day,))
+            conn.execute(
+                """
+                DELETE FROM log_patterns
+                WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)
+                """
+            )
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        reset_active_miner()
 
 
 def clear_all_patterns(conn: sqlite3.Connection) -> None:
     """Clear all mined patterns, buckets, and miner state (after delete_everything)."""
     if not _has_pattern_tables(conn):
         return
-    try:
-        conn.execute("DELETE FROM log_pattern_buckets")
-        conn.execute("DELETE FROM log_patterns")
-        conn.execute("DELETE FROM pattern_miner_state")
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-    reset_active_miner()
+    with _pattern_write_lock:
+        try:
+            conn.execute("DELETE FROM log_pattern_buckets")
+            conn.execute("DELETE FROM log_patterns")
+            conn.execute("DELETE FROM pattern_miner_state")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        reset_active_miner()
+
+
+def relabel_pattern_host_in_tx(conn: sqlite3.Connection, old_alias: str, new_alias: str) -> None:
+    """Merge pattern bucket counts from old_alias into new_alias inside the caller's transaction."""
+    if not old_alias or not new_alias or old_alias == new_alias or not _has_pattern_tables(conn):
+        return
+    conn.execute(
+        """
+        INSERT INTO log_pattern_buckets (pattern_id, hour_utc, source_alias, severity, count)
+        SELECT pattern_id, hour_utc, ?, severity, count
+        FROM log_pattern_buckets
+        WHERE source_alias = ?
+        ON CONFLICT(pattern_id, hour_utc, source_alias, severity)
+        DO UPDATE SET count = count + excluded.count
+        """,
+        (new_alias, old_alias),
+    )
+    conn.execute("DELETE FROM log_pattern_buckets WHERE source_alias = ?", (old_alias,))
 
 
 def relabel_pattern_host(conn: sqlite3.Connection, old_alias: str, new_alias: str) -> None:
     """Merge pattern bucket counts from old_alias into new_alias after a host rename."""
     if not old_alias or not new_alias or old_alias == new_alias or not _has_pattern_tables(conn):
         return
-    try:
-        conn.execute(
-            """
-            INSERT INTO log_pattern_buckets (pattern_id, hour_utc, source_alias, severity, count)
-            SELECT pattern_id, hour_utc, ?, severity, count
-            FROM log_pattern_buckets
-            WHERE source_alias = ?
-            ON CONFLICT(pattern_id, hour_utc, source_alias, severity)
-            DO UPDATE SET count = count + excluded.count
-            """,
-            (new_alias, old_alias),
-        )
-        conn.execute("DELETE FROM log_pattern_buckets WHERE source_alias = ?", (old_alias,))
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
+    with _pattern_write_lock:
+        try:
+            relabel_pattern_host_in_tx(conn, old_alias, new_alias)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
 
 
 class PatternWorker:
@@ -328,11 +340,32 @@ class PatternWorker:
         self._running = False
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
+        self._paused = False
+        self._pause_count = 0
+        self._resume_event = asyncio.Event()
+        self._resume_event.set()
         self._mine_lock = asyncio.Lock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._conn: Optional[sqlite3.Connection] = None
         self._conn_lock = threading.Lock()
         set_pattern_worker(self)
+
+    async def pause_mining(self) -> None:
+        """Pause background mining, wait for any in-flight pass, and close the persistent connection."""
+        self._pause_count += 1
+        self._paused = True
+        self._resume_event.clear()
+        async with self._mine_lock:
+            self.close()
+
+    def resume_mining(self) -> None:
+        """Resume background mining after a matching pause_mining() call."""
+        if self._pause_count > 0:
+            self._pause_count -= 1
+        if self._pause_count == 0:
+            self._paused = False
+            self._resume_event.set()
+            self.notify_new_logs()
 
     def _get_connection(self) -> sqlite3.Connection:
         with self._conn_lock:
@@ -364,25 +397,37 @@ class PatternWorker:
             self._wake_event.set()
 
     def _mine_once_sync(self) -> int:
-        conn = self._get_connection()
-        if not self._hydrated:
-            hydrate_miner(conn, self._miner)
-            self._hydrated = True
-        try:
-            return mine_pending_chunk(
-                conn,
-                self._miner,
-                batch_size=self._batch_size,
-                backfill_days=self._backfill_days,
-            )
-        except Exception:
-            # Discard potentially uncommitted in-memory nodes so next pass re-hydrates cleanly
-            self._hydrated = False
-            raise
+        with _pattern_write_lock:
+            conn = self._get_connection()
+            if not self._hydrated:
+                hydrate_miner(conn, self._miner)
+                self._hydrated = True
+            try:
+                return mine_pending_chunk(
+                    conn,
+                    self._miner,
+                    batch_size=self._batch_size,
+                    backfill_days=self._backfill_days,
+                )
+            except Exception:
+                # Discard potentially uncommitted in-memory nodes so next pass re-hydrates cleanly
+                self._hydrated = False
+                raise
 
     async def _mine_pass(self) -> int:
         async with self._mine_lock:
-            return await asyncio.to_thread(self._mine_once_sync)
+            if self._paused or self._stop_event.is_set():
+                return 0
+            task = asyncio.create_task(asyncio.to_thread(self._mine_once_sync))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                # Let the in-flight worker thread finish before releasing _mine_lock or closing _conn
+                try:
+                    await task
+                except Exception:
+                    pass
+                raise
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -390,10 +435,12 @@ class PatternWorker:
         logger.info("PatternWorker started")
         try:
             while not self._stop_event.is_set():
+                if self._paused:
+                    await self._resume_event.wait()
+                    continue
                 try:
                     mined = await self._mine_pass()
                     if mined >= self._batch_size:
-                        # More backlog waiting; yield briefly to the event loop and continue
                         await asyncio.sleep(0.01)
                         continue
                 except asyncio.CancelledError:
@@ -408,13 +455,15 @@ class PatternWorker:
                     pass
         finally:
             self._running = False
-            self.close()
+            async with self._mine_lock:
+                self.close()
             if get_pattern_worker() is self:
                 set_pattern_worker(None)
             logger.info("PatternWorker stopped")
 
     async def stop(self) -> None:
         self._stop_event.set()
+        self._resume_event.set()
         self._wake_event.set()
         async with self._mine_lock:
             self.close()

@@ -81,6 +81,7 @@ export function activeFilterControls(filters: LogFilterParams, timePreset: strin
     query: Boolean(filters.query && filters.query.trim()),
     severity: filters.severity_max !== undefined && filters.severity_max !== null,
     time: timePreset !== 'all' || Boolean(filters.from) || Boolean(filters.to),
+    pattern: filters.pattern_id !== undefined && filters.pattern_id !== null,
   };
 }
 
@@ -253,7 +254,12 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
 
   // Count active filters to conditionally show Reset button with badge
   const activeFilterCount =
-    Number(active.query) + Number(active.severity) + Number(active.time) + activeSources.length + activeApps.length;
+    Number(active.query) +
+    Number(active.severity) +
+    Number(active.time) +
+    Number(active.pattern) +
+    activeSources.length +
+    activeApps.length;
 
   const hasActiveFilters = activeFilterCount > 0;
 

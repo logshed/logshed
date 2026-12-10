@@ -582,12 +582,16 @@ async def execute_vacuum(
     if fts_worker is None:
         from app.services.fts_indexer import get_fts_worker
         fts_worker = get_fts_worker()
+    from app.services.pattern_worker import get_pattern_worker
+    pattern_worker = get_pattern_worker()
 
-    # 2. Pause Ingestion Writes & FTS Indexing
+    # 2. Pause Ingestion Writes, FTS Indexing & Pattern Mining
     if queue_consumer is not None:
         await queue_consumer.pause_writes()
     if fts_worker is not None:
         await fts_worker.pause_indexing()
+    if pattern_worker is not None:
+        await pattern_worker.pause_mining()
 
     try:
         # 3. Drain & Flush connections
@@ -610,6 +614,8 @@ async def execute_vacuum(
         await asyncio.to_thread(_vacuum_worker, db_path_obj)
     finally:
         # 5. Resume Ingestion
+        if pattern_worker is not None:
+            pattern_worker.resume_mining()
         if fts_worker is not None:
             fts_worker.resume_indexing()
         if queue_consumer is not None:

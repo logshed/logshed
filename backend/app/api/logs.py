@@ -169,23 +169,26 @@ def _query_logs_by_pattern(
 ) -> tuple[list[dict], int, bool]:
     """Filter stored logs matching a mined pattern, using FTS5 on constant tokens to narrow candidates."""
     prow = conn.execute(
-        "SELECT app_name, template, is_overflow FROM log_patterns WHERE id = ?",
+        "SELECT app_name, template, sample_message, is_overflow FROM log_patterns WHERE id = ?",
         (pattern_id,),
     ).fetchone()
     if not prow:
         return [], 0, False
     p_app = str(prow[0] or "")
     p_template = str(prow[1] or "")
-    is_overflow = bool(prow[2])
+    p_sample = str(prow[2] or "")
+    is_overflow = bool(prow[3])
 
     if log_filter.apps and p_app not in log_filter.apps:
         return [], 0, False
 
     fts_query = log_filter.query
-    if not fts_query and not is_overflow:
+    # Quote constant tokens so words like "not"/"and"/"or"/"near" are not parsed as FTS5 operators;
+    # skip FTS pre-filtering for JSON lines where unescaped msg tokens may differ from raw JSON text.
+    if not fts_query and not is_overflow and not p_sample.lstrip().startswith("{"):
         consts = constant_tokens(p_template)
         if consts:
-            fts_query = " ".join(consts)
+            fts_query = " ".join(f'"{w}"' for w in consts)
 
     narrowed = LogFilter(
         query=fts_query,

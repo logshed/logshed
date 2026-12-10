@@ -275,7 +275,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             type="button"
             onClick={() => onChangeViewMode('logs')}
             aria-pressed={viewMode === 'logs'}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 ${
               viewMode === 'logs'
                 ? 'bg-accent-700 text-on-fill'
                 : 'text-fg-muted hover:text-fg'
@@ -288,7 +288,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             type="button"
             onClick={() => onChangeViewMode('patterns')}
             aria-pressed={viewMode === 'patterns'}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 ${
               viewMode === 'patterns'
                 ? 'bg-accent-700 text-on-fill'
                 : 'text-fg-muted hover:text-fg'

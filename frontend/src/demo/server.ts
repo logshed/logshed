@@ -334,6 +334,87 @@ store.seedHistory(logs, () => {
 });
 const storage = store.storageHistory(logs.length * 40);
 
+function demoTemplateFor(message: string): string {
+  const first = (message || '').split('\n')[0].slice(0, 200);
+  return first
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((t) => (/\d|^[a-z]+:\/\/|\/[^/\s]+\//i.test(t) ? '<*>' : t))
+    .join(' ');
+}
+
+function demoPatterns(q: URLSearchParams): G.PatternListResponse {
+  const match = logFilter(q);
+  const limit = Number(q.get('limit') || 100);
+  const offset = Number(q.get('offset') || 0);
+  const sort = q.get('sort') || 'count';
+  const order = q.get('order') || 'desc';
+  const map = new Map<string, G.PatternSummary>();
+  let totalLogs = 0;
+  let nextId = 1;
+  const nowMs = Date.now();
+  const startMs = nowMs - 24 * 3600 * 1000;
+  for (const log of logs) {
+    if (!match(log)) continue;
+    totalLogs++;
+    const tpl = demoTemplateFor(log.message);
+    const key = `${log.app_name}\0${tpl}`;
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        id: nextId++,
+        app_name: log.app_name,
+        template: tpl,
+        sample_message: log.message.slice(0, 500),
+        is_overflow: false,
+        count: 0,
+        total_count: 0,
+        first_seen: log.timestamp,
+        last_seen: log.timestamp,
+        min_severity: log.severity,
+        host_count: 0,
+        hosts: [],
+        sparkline: Array(24).fill(0),
+      };
+      map.set(key, entry);
+    }
+    entry.count++;
+    entry.total_count++;
+    if (log.timestamp < entry.first_seen) entry.first_seen = log.timestamp;
+    if (log.timestamp > entry.last_seen) entry.last_seen = log.timestamp;
+    if (log.severity < entry.min_severity) entry.min_severity = log.severity;
+    const host = log.source_alias || log.source_ip;
+    if (host && !entry.hosts.includes(host)) {
+      entry.host_count++;
+      if (entry.hosts.length < 5) entry.hosts.push(host);
+    }
+    const ts = Date.parse(log.timestamp);
+    if (!Number.isNaN(ts)) {
+      const idx = Math.max(0, Math.min(23, Math.floor(((ts - startMs) / (24 * 3600 * 1000)) * 24)));
+      entry.sparkline[idx]++;
+    }
+  }
+  const items = [...map.values()];
+  items.sort((a, b) => {
+    let cmp: number;
+    if (sort === 'last_seen') cmp = a.last_seen.localeCompare(b.last_seen);
+    else if (sort === 'first_seen') cmp = a.first_seen.localeCompare(b.first_seen);
+    else if (sort === 'severity') cmp = a.min_severity - b.min_severity;
+    else cmp = a.count - b.count;
+    return order === 'asc' ? cmp : -cmp;
+  });
+  return {
+    patterns: items.slice(offset, offset + limit),
+    total: items.length,
+    total_logs: totalLogs,
+    limit,
+    offset,
+    sparkline_buckets: 24,
+    sparkline_start: new Date(startMs).toISOString(),
+    sparkline_end: new Date(nowMs).toISOString(),
+  };
+}
+
 const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/auth\/status$/, () => ({ setup_required: false, authenticated: true }) satisfies G.AuthStatusResponse],
   ['POST', /^\/api\/auth\/(login|logout|setup)$/, () => ({ status: 'ok' })],
@@ -342,15 +423,39 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/system\/version$/, () => ({ current_version: DEMO_VERSION, latest_version: DEMO_VERSION, update_available: false, check_enabled: false, checked_at: null, repo_deprecated: false }) satisfies G.VersionResponse],
   ['GET', /^\/api\/settings$/, () => settings],
   ['POST', /^\/api\/settings$/, (_m, _q, body) => { settings = { ...settings, ...(body || {}), ai_api_key: '********' }; return { status: 'ok' }; }],
+  ['GET', /^\/api\/patterns$/, (_m, q) => demoPatterns(q)],
+  ['GET', /^\/api\/patterns\/(\d+)$/, (m) => {
+    const id = Number(m[1]);
+    const list = demoPatterns(new URLSearchParams()).patterns;
+    const p = found(list.find((item) => item.id === id));
+    return {
+      id: p.id,
+      app_name: p.app_name,
+      template: p.template,
+      sample_message: p.sample_message,
+      is_overflow: p.is_overflow,
+      first_seen: p.first_seen,
+      last_seen: p.last_seen,
+      min_severity: p.min_severity,
+      total_count: p.total_count,
+    } satisfies G.PatternDetailResponse;
+  }],
   ['GET', /^\/api\/logs$/, (_m, q) => {
     const match = logFilter(q);
+    const patId = q.get('pattern_id') ? Number(q.get('pattern_id')) : null;
+    const pat = patId ? demoPatterns(new URLSearchParams()).patterns.find((p) => p.id === patId) : null;
     const limit = Number(q.get('limit') || 100);
     const offset = Number(q.get('offset') || 0);
-    const found: LogEntry[] = [];
-    for (let i = logs.length - 1; i >= 0; i--) if (match(logs[i])) found.push(logs[i]);
+    const foundLogs: LogEntry[] = [];
+    for (let i = logs.length - 1; i >= 0; i--) {
+      const l = logs[i];
+      if (!match(l)) continue;
+      if (patId && (!pat || l.app_name !== pat.app_name || demoTemplateFor(l.message) !== pat.template)) continue;
+      foundLogs.push(l);
+    }
     return {
-      logs: found.slice(offset, offset + limit),
-      total: found.length,
+      logs: foundLogs.slice(offset, offset + limit),
+      total: foundLogs.length,
       limit,
       offset,
       total_capped: false,

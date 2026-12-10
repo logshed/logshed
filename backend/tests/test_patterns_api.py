@@ -167,3 +167,99 @@ def test_live_stream_filter_with_pattern(env: Path):
     assert accept({"app_name": "nginx", "message": "GET /foo/1 status=200", "severity": 6}) is True
     assert accept({"app_name": "nginx", "message": "POST /foo/1 status=200", "severity": 6}) is False
     assert accept({"app_name": "other", "message": "GET /foo/1 status=200", "severity": 6}) is False
+
+
+@pytest.mark.asyncio
+async def test_pattern_filter_handles_fts_operators_and_json_and_alias_expansion(env: Path, client: AsyncClient):
+    t1 = _now_iso(hours_ago=1)
+    with open_db(env) as conn:
+        conn.execute(
+            "INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, ?, ?)",
+            ("10.0.0.50", "router", t1),
+        )
+        conn.commit()
+
+    _insert_logs(
+        env,
+        [
+            {"timestamp": t1, "source_ip": "10.0.0.50", "source_alias": "router", "app_name": "cfg", "severity": 4, "message": "Config key not set for item 1"},
+            {"timestamp": t1, "source_ip": "10.0.0.50", "source_alias": "router", "app_name": "cfg", "severity": 4, "message": "Config key not set for item 2"},
+            {"timestamp": t1, "source_ip": "10.0.0.50", "source_alias": "router", "app_name": "caddy", "severity": 6, "message": '{"level":"info","msg":"handled \\"ok\\" 42"}'},
+        ],
+    )
+    index_pending_logs(env)
+    assert mine_pending_logs(env, backfill_days=7) == 3
+
+    # Filtering by raw IP expands to the aliased host 'router'
+    res = await client.get("/api/patterns", params={"source": ["10.0.0.50"]})
+    assert res.status_code == 200
+    pats = res.json()["patterns"]
+    assert len(pats) == 2
+
+    cfg_pat = next(p for p in pats if p["app_name"] == "cfg")
+    caddy_pat = next(p for p in pats if p["app_name"] == "caddy")
+
+    # Word "not" in template must not break FTS5 pre-filter
+    cfg_logs = await client.get("/api/logs", params={"pattern_id": cfg_pat["id"]})
+    assert cfg_logs.status_code == 200
+    assert cfg_logs.json()["total"] == 2
+
+    # JSON message with escaped quotes must still match
+    caddy_logs = await client.get("/api/logs", params={"pattern_id": caddy_pat["id"]})
+    assert caddy_logs.status_code == 200
+    assert caddy_logs.json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_pattern_worker_async_lifecycle_and_pause_resume(env: Path):
+    import asyncio
+    from app.services.pattern_worker import PatternWorker
+    from tests.wait_helpers import wait_until
+
+    worker = PatternWorker(env, batch_size=50, poll_interval=0.05)
+    task = asyncio.create_task(worker.run())
+    try:
+        _insert_logs(
+            env,
+            [{"timestamp": _now_iso(hours_ago=1), "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "nginx", "severity": 6, "message": "Worker live test 1"}],
+        )
+        worker.notify_new_logs()
+
+        def _mined():
+            with open_db(env) as conn:
+                return conn.execute("SELECT COUNT(*) FROM log_patterns").fetchone()[0] == 1
+
+        await wait_until(_mined, timeout=3.0)
+
+        await worker.pause_mining()
+        assert worker._paused is True
+        worker.resume_mining()
+        assert worker._paused is False
+    finally:
+        await worker.stop()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+def test_migration_v5_to_v6_creates_pattern_tables(tmp_path: Path):
+    from app.core.migrations import get_connection, migrate_v1, migrate_v2, migrate_v3, migrate_v4, migrate_v5, run_migrations
+
+    db_file = tmp_path / "upgrade.db"
+    conn = get_connection(db_file)
+    try:
+        for fn, ver in [(migrate_v1, 1), (migrate_v2, 2), (migrate_v3, 3), (migrate_v4, 4), (migrate_v5, 5)]:
+            with conn:
+                fn(conn)
+                conn.execute(f"PRAGMA user_version = {ver}")
+    finally:
+        conn.close()
+
+    run_migrations.uncached(db_file)
+    with open_db(db_file) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        assert {"log_patterns", "log_pattern_buckets", "pattern_miner_state"}.issubset(tables)
+        indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()}
+        assert {"idx_log_patterns_app", "idx_log_patterns_last_seen", "idx_log_pattern_buckets_hour", "idx_log_pattern_buckets_host_hour"}.issubset(indexes)

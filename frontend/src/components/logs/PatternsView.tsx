@@ -65,7 +65,7 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> 
     return (
       <span className="inline-flex items-center gap-1.5 text-fg-muted italic font-sans">
         <span>Other (ungrouped)</span>
-        <Tooltip content="Lines from this app after it reached the 500-pattern cap.">
+        <Tooltip content="Lines from this app after it reached the 500-pattern cap." tapToOpen={false}>
           <span className="inline-flex">
             <Badge tone="neutral">cap</Badge>
           </span>
@@ -75,7 +75,7 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> 
   }
   const parts = template.split(/(<\*>)/g);
   return (
-    <span className="font-mono text-xs text-fg break-words">
+    <span className="font-mono text-xs text-fg group-hover:text-accent-300 transition-colors break-words">
       {parts.map((part, idx) =>
         part === '<*>' ? (
           <span
@@ -102,18 +102,23 @@ function formatShare(count: number, totalLogs: number): string {
 
 export interface PatternsViewProps {
   filters: LogFilterParams;
+  timeZone?: string;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;
 }
 
+const PAGE_SIZE = 100;
+
 export const PatternsView: React.FC<PatternsViewProps> = ({
   filters,
+  timeZone,
   onSelectPattern,
   onCreateDropRule,
 }) => {
   const [sortChoice, setSortChoice] = useState<string>('count:desc');
   const [data, setData] = useState<PatternListResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState<number>(0);
 
@@ -163,7 +168,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         pattern_id: undefined,
         sort: sortField,
         order: sortOrder,
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset: 0,
       },
       { signal: controller.signal },
     )
@@ -182,11 +188,35 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey captures the exact filter fields that trigger a fetch
   }, [queryKey]);
 
+  const handleLoadMore = useCallback(() => {
+    if (!data || loadingMore || data.patterns.length >= data.total) return;
+    setLoadingMore(true);
+    fetchPatterns({
+      ...filters,
+      pattern_id: undefined,
+      sort: sortField,
+      order: sortOrder,
+      limit: PAGE_SIZE,
+      offset: data.patterns.length,
+    })
+      .then((more) => {
+        setData((prev) =>
+          prev
+            ? { ...more, patterns: [...prev.patterns, ...more.patterns] }
+            : more,
+        );
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load more patterns');
+      })
+      .finally(() => setLoadingMore(false));
+  }, [data, loadingMore, filters, sortField, sortOrder]);
+
   const handleRefresh = useCallback(() => {
     setReloadTick((t) => t + 1);
   }, []);
 
-  const tz = getCachedServerTimezone();
+  const tz = timeZone ?? getCachedServerTimezone();
   const patterns = data?.patterns ?? [];
   const totalLogs = data?.total_logs ?? 0;
 
@@ -371,6 +401,27 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 );
               })}
             </div>
+            {data && patterns.length < data.total && (
+              <div className="flex items-center justify-center py-3 border-t border-line-subtle bg-surface/40">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleLoadMore}
+                  disabled={loadingMore}
+                >
+                  {loadingMore ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <span>Loading...</span>
+                    </>
+                  ) : (
+                    <span>
+                      Load more ({patterns.length.toLocaleString()} of {data.total.toLocaleString()})
+                    </span>
+                  )}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </div>

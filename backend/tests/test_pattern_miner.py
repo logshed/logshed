@@ -116,3 +116,19 @@ def test_template_to_drop_pattern_matches_sample_message_in_drop_filter():
             is_enabled=True,
         )
         assert rule.match_message(sample) is True, f"drop pattern {drop_pat!r} did not match {sample!r}"
+
+
+def test_drain_miner_wildcard_prefix_widening_and_hydration():
+    # A pattern whose first token is already wildcarded (e.g. from a variable or hydration)
+    # must match subsequent messages whose first token is a literal word.
+    hydrated = DrainMiner()
+    hydrated.load_existing(7, "auth", f"{WILD} logged in from {WILD}", False)
+    n1, created1, _ = hydrated.match_or_create("auth", "alice logged in from 10.0.0.1")
+    assert created1 is False
+    assert n1.pattern_id == 7
+
+    # Also verify a hydrated key=<*> prefix matches a literal key=value
+    hydrated.load_existing(8, "auth", f"user={WILD} login succeeded", False)
+    n2, created2, _ = hydrated.match_or_create("auth", "user=alice login succeeded")
+    assert created2 is False
+    assert n2.pattern_id == 8

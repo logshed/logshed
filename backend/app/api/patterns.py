@@ -17,6 +17,7 @@ from app.api.deps import (
     get_current_user,
     run_db_query,
 )
+from app.core.utils import AliasIndex
 from app.services.log_query import (
     InvalidTimeBound,
     LogFilter,
@@ -87,6 +88,7 @@ def _epoch_to_hour_iso(epoch_s: int) -> str:
 
 def _build_bucket_filters(
     log_filter: LogFilter,
+    expanded_sources: Optional[list[str]] = None,
 ) -> tuple[list[str], list[object]]:
     """Build WHERE clauses and params for log_pattern_buckets (alias b) joined with log_patterns (alias p)."""
     clauses: list[str] = []
@@ -98,10 +100,11 @@ def _build_bucket_filters(
     if log_filter.to_ts:
         clauses.append("b.hour_utc <= ?")
         params.append(hour_bucket(log_filter.to_ts))
-    if log_filter.sources:
-        placeholders = ",".join("?" * len(log_filter.sources))
+    sources = expanded_sources if expanded_sources is not None else list(log_filter.sources)
+    if sources:
+        placeholders = ",".join("?" * len(sources))
         clauses.append(f"b.source_alias IN ({placeholders})")
-        params.extend(log_filter.sources)
+        params.extend(sources)
     if log_filter.apps:
         placeholders = ",".join("?" * len(log_filter.apps))
         clauses.append(f"p.app_name IN ({placeholders})")
@@ -152,14 +155,17 @@ async def list_patterns(
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
-    where_clauses, params = _build_bucket_filters(log_filter)
-    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     sort_col = _SORT_SQL[sort]
     sort_dir = "ASC" if order == "asc" else "DESC"
-    # Always put overflow patterns after normal ones when sorting by count/severity tie-break
-    order_sql = f"ORDER BY {sort_col} {sort_dir}, cnt DESC, p.id ASC"
+    # Overflow patterns always sort after normal patterns
+    order_sql = f"ORDER BY p.is_overflow ASC, {sort_col} {sort_dir}, cnt DESC, p.id ASC"
 
     def _query_db(conn: sqlite3.Connection) -> PatternListResponse:
+        expanded_sources: Optional[list[str]] = None
+        if log_filter.sources:
+            expanded_sources = AliasIndex.load(conn).expand(list(log_filter.sources))
+        where_clauses, params = _build_bucket_filters(log_filter, expanded_sources=expanded_sources)
+        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         summary_row = conn.execute(
             f"""
             SELECT COUNT(DISTINCT p.id), COALESCE(SUM(b.count), 0), MIN(b.hour_utc), MAX(b.hour_utc)
@@ -243,21 +249,26 @@ async def list_patterns(
             if len(lst) < 5 and host:
                 lst.append(str(host))
 
-        # Sparkline bounds: use requested from/to when set, else observed range (at least 24 hours)
+        # Sparkline bounds: use requested from/to when set, else span at least 24 hours ending at now
         now_hour_epoch = int(
             datetime.datetime.now(datetime.timezone.utc)
             .replace(minute=0, second=0, microsecond=0)
             .timestamp()
         )
-        end_epoch = _parse_hour_epoch(hour_bucket(log_filter.to_ts)) if log_filter.to_ts else (
-            _parse_hour_epoch(max_hour) if max_hour else now_hour_epoch
+        end_epoch = _parse_hour_epoch(hour_bucket(log_filter.to_ts)) if log_filter.to_ts else max(
+            now_hour_epoch, _parse_hour_epoch(max_hour) if max_hour else now_hour_epoch
         )
-        start_epoch = _parse_hour_epoch(hour_bucket(log_filter.from_ts)) if log_filter.from_ts else (
-            _parse_hour_epoch(min_hour) if min_hour else end_epoch - 23 * 3600
-        )
+        if log_filter.from_ts:
+            start_epoch = _parse_hour_epoch(hour_bucket(log_filter.from_ts))
+        else:
+            observed_start = _parse_hour_epoch(min_hour) if min_hour else end_epoch - 23 * 3600
+            start_epoch = min(observed_start, end_epoch - 23 * 3600)
         if end_epoch < start_epoch:
             end_epoch = start_epoch
-        span_seconds = max(3600, (end_epoch - start_epoch) + 3600)
+        # Ensure at least 24 hourly slots so a single-hour window maps to the right edge rather than bucket 0
+        if end_epoch - start_epoch < 23 * 3600:
+            start_epoch = end_epoch - 23 * 3600
+        span_seconds = (end_epoch - start_epoch) + 3600
         bucket_width = span_seconds / SPARKLINE_BUCKETS
 
         spark_rows = conn.execute(

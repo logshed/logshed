@@ -211,6 +211,10 @@ def follow_alias_rename(conn: sqlite3.Connection, old_alias: str, new_alias: str
             view_updates.append((json.dumps(params), view_id))
     conn.executemany("UPDATE saved_views SET query_params = ? WHERE id = ?", view_updates)
     result.saved_views = len(view_updates)
+
+    from app.services.pattern_worker import relabel_pattern_host_in_tx
+
+    relabel_pattern_host_in_tx(conn, old_alias.strip(), new_alias)
     return result
 
 

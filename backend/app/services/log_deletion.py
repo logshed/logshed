@@ -151,10 +151,15 @@ async def execute_delete_logs_async(
     the FTS indexer meanwhile, which would otherwise index the old rows about to be deleted.
     """
     from app.services.fts_indexer import get_fts_worker
+    from app.services.pattern_worker import get_pattern_worker
 
-    fts_worker = get_fts_worker() if _deletes_everything(criteria) else None
+    deletes_all = _deletes_everything(criteria)
+    fts_worker = get_fts_worker() if deletes_all else None
+    pattern_worker = get_pattern_worker() if deletes_all else None
     if fts_worker is not None:
         await fts_worker.pause_indexing()
+    if pattern_worker is not None:
+        await pattern_worker.pause_mining()
     try:
         result = await asyncio.to_thread(
             execute_delete_logs,
@@ -164,6 +169,8 @@ async def execute_delete_logs_async(
             index_pending=index_pending,
         )
     finally:
+        if pattern_worker is not None:
+            pattern_worker.resume_mining()
         if fts_worker is not None:
             fts_worker.resume_indexing()
     if result["deleted_count"] > 0:

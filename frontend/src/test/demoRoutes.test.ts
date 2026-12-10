@@ -18,22 +18,22 @@ const EXTRA: Array<[string, string]> = [
 function calledPaths(): Array<[string, string]> {
   const found: Array<[string, string]> = [];
   for (const file of fs.readdirSync(apiDir).filter((f) => f.endsWith('.ts'))) {
-    const lines = fs.readFileSync(path.join(apiDir, file), 'utf8').split('\n');
-    lines.forEach((line, i) => {
-      for (const m of line.matchAll(/(apiFetch\w*|postStream)\s*(?:<[^(]*>)?\(\s*(['`])(\/api\/[^'`]*)\2(\s*\+)?/g)) {
-        // `/${id}` is a path segment; any other `${...}` starts a query string
-        let p = m[3].replace(/\/\$\{[^}]*\}/g, '/1').replace(/\$\{.*$/, '').split('?')[0];
-        if (m[4] || p.endsWith('/')) p = p.replace(/\/?$/, '/1');
-        // A path built after the literal (`... + '/install'`)
-        const tail = line.slice((m.index ?? 0) + m[0].length).match(/^\s*[\w.]+(?:\([^)]*\))?\s*\+\s*'([^']*)'/);
-        if (tail) p += tail[1];
-        // The call's options, up to the end of the function
-        const end = lines.findIndex((l, j) => j > i && /^}/.test(l));
-        const call = lines.slice(i, end < 0 ? undefined : end).join('\n');
-        const method = call.match(/method:\s*'(\w+)'/)?.[1] ?? (m[1] === 'postStream' ? 'POST' : 'GET');
-        found.push([method, p]);
-      }
-    });
+    const text = fs.readFileSync(path.join(apiDir, file), 'utf8');
+    const lines = text.split('\n');
+    for (const m of text.matchAll(/(apiFetch\w*|postStream)\s*(?:<[^(]*>)?\(\s*(['`])(\/api\/[^'`]*)\2(\s*\+)?/g)) {
+      // `/${id}` is a path segment; any other `${...}` starts a query string
+      let p = m[3].replace(/\/\$\{[^}]*\}/g, '/1').replace(/\$\{.*$/, '').split('?')[0];
+      if (m[4] || p.endsWith('/')) p = p.replace(/\/?$/, '/1');
+      // A path built after the literal (`... + '/install'`)
+      const tail = text.slice((m.index ?? 0) + m[0].length).match(/^\s*[\w.]+(?:\([^)]*\))?\s*\+\s*'([^']*)'/);
+      if (tail) p += tail[1];
+      // The call's options, up to the end of the function
+      const startLine = text.slice(0, m.index ?? 0).split('\n').length - 1;
+      const end = lines.findIndex((l, j) => j > startLine && /^}/.test(l));
+      const call = lines.slice(startLine, end < 0 ? undefined : end).join('\n');
+      const method = call.match(/method:\s*'(\w+)'/)?.[1] ?? (m[1] === 'postStream' ? 'POST' : 'GET');
+      found.push([method, p]);
+    }
   }
   return [...found, ...EXTRA];
 }

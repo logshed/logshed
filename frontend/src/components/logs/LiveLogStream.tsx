@@ -1087,15 +1087,16 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                 : activePattern.template
               : `#${filters.pattern_id}`}
           </span>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={handleClearPatternFilter}
             aria-label="Clear pattern filter"
-            className="ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-fg-muted hover:text-fg hover:bg-raised transition cursor-pointer shrink-0"
+            className="ml-auto shrink-0"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Clear</span>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1110,6 +1111,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         >
           <PatternsView
             filters={filters}
+            timeZone={serverTimezone || undefined}
             onSelectPattern={handleSelectPattern}
             onCreateDropRule={setDropRuleTargetPattern}
           />

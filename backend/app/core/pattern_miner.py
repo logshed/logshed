@@ -263,6 +263,31 @@ class DrainMiner:
         self.per_app_count[app_name] = self.per_app_count.get(app_name, 0) + 1
         return node
 
+    def _search_leaves(self, app_name: str, toks: list[str]) -> list[list[PatternNode]]:
+        """Return all candidate leaves matching exact or WILD prefix branches."""
+        app_tree = self.trees.get(app_name)
+        if not app_tree:
+            return []
+        root = app_tree.get(len(toks))
+        if not root:
+            return []
+        nodes: list[dict] = [root]
+        for t in toks[: self.depth]:
+            key = WILD if WILD in t else t
+            next_nodes: list[dict] = []
+            for cur in nodes:
+                exact = cur.get(key)
+                if exact is not None:
+                    next_nodes.append(exact)
+                if key != WILD:
+                    wild = cur.get(WILD)
+                    if wild is not None:
+                        next_nodes.append(wild)
+            if not next_nodes:
+                return []
+            nodes = next_nodes
+        return [cur[""] for cur in nodes if "" in cur]
+
     def _get_leaf(self, app_name: str, toks: list[str], create: bool) -> list[PatternNode]:
         n = len(toks)
         app_tree = self.trees.setdefault(app_name, {})
@@ -276,7 +301,6 @@ class DrainMiner:
                     nxt = node.get(key)
                 if nxt is None:
                     if not create:
-                        # Fall back to wildcard branch if present
                         nxt = node.get(WILD)
                         if nxt is None:
                             return []
@@ -286,6 +310,9 @@ class DrainMiner:
         if create:
             return node.setdefault("", [])
         return node.get("", [])
+
+    def _prefix_keys(self, toks: list[str]) -> tuple[str, ...]:
+        return tuple(WILD if WILD in t else t for t in toks[: self.depth])
 
     def match_or_create(
         self,
@@ -302,29 +329,39 @@ class DrainMiner:
         """
         toks = tokenize_message(message)
         n = len(toks)
-        leaf = self._get_leaf(app_name, toks, create=True)
+        candidate_leaves = self._search_leaves(app_name, toks)
 
         best: Optional[PatternNode] = None
+        best_leaf: Optional[list[PatternNode]] = None
         best_sim = -1.0
-        for candidate in leaf:
-            tpl = candidate.tokens
-            same = 0
-            for a, b in zip(tpl, toks):
-                if a == b or _token_matches(a, b):
-                    same += 1
-            sim = same / n if n else 1.0
-            if sim > best_sim:
-                best = candidate
-                best_sim = sim
+        for leaf in candidate_leaves:
+            for candidate in leaf:
+                tpl = candidate.tokens
+                same = 0
+                for a, b in zip(tpl, toks):
+                    if a == b or _token_matches(a, b):
+                        same += 1
+                sim = same / n if n else 1.0
+                if sim > best_sim:
+                    best = candidate
+                    best_leaf = leaf
+                    best_sim = sim
 
         if best is not None and (best_sim >= self.similarity or n == 0):
             changed = False
-            tpl = best.tokens
-            new_tpl = [_merge_token(a, b) for a, b in zip(tpl, toks)]
-            if new_tpl != tpl:
+            old_prefix = self._prefix_keys(best.tokens)
+            new_tpl = [_merge_token(a, b) for a, b in zip(best.tokens, toks)]
+            if new_tpl != best.tokens:
                 best.tokens = new_tpl
                 best.dirty = True
                 changed = True
+                # If a prefix token widened to a wildcard, relocate node to the matching branch
+                if self._prefix_keys(new_tpl) != old_prefix and best_leaf is not None:
+                    try:
+                        best_leaf.remove(best)
+                    except ValueError:
+                        pass
+                    self._get_leaf(app_name, new_tpl, create=True).append(best)
             return best, False, changed
 
         if self.per_app_count.get(app_name, 0) >= self.cap_per_app:
@@ -340,7 +377,7 @@ class DrainMiner:
         tpl_str = " ".join(toks)
         pid = allocate_id(app_name, tpl_str, False) if allocate_id else (len(self.by_id) + 1)
         node = PatternNode(pattern_id=pid, app_name=app_name, tokens=toks, is_overflow=False)
-        leaf.append(node)
+        self._get_leaf(app_name, toks, create=True).append(node)
         self.per_app_count[app_name] = self.per_app_count.get(app_name, 0) + 1
         self.by_id[pid] = node
         return node, True, False
