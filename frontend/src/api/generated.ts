@@ -1162,6 +1162,7 @@ export interface PatternDetailResponse {
   last_seen: string;
   min_severity: number;
   total_count: number;
+  last_24h_count: number;
 }
 
 export interface PatternListResponse {

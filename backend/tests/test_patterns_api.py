@@ -112,6 +112,8 @@ async def test_mine_pending_logs_and_list_patterns_api(env: Path, client: AsyncC
     assert det.status_code == 200
     assert det.json()["id"] == pid
     assert det.json()["template"] == top["template"]
+    # t1 and t2 are within the last 24 hours
+    assert det.json()["last_24h_count"] == 2
 
     # Clicking a pattern filters /api/logs by pattern_id
     logs_res = await client.get("/api/logs", params={"pattern_id": pid})
@@ -412,3 +414,38 @@ async def test_pattern_scan_limit_says_how_far_it_read(env: Path, client: AsyncC
     })).json()
     assert [row["message"] for row in body["logs"]] == ["something else"]
     assert body["next_before_id"] is None and body["pattern_scanned"] is None
+
+
+@pytest.mark.asyncio
+async def test_patterns_search_reads_the_search_bar_syntax(env: Path, client: AsyncClient):
+    """M5: column filters, phrases, NOT, OR and a trailing * work on patterns; % and _ are literal."""
+    ts = _now_iso(hours_ago=1)
+    row = {"timestamp": ts, "source_ip": "10.0.0.1", "source_alias": "nas", "severity": 6}
+    _insert_logs(
+        env,
+        [
+            {**row, "app_name": "nginx", "message": "Upstream timeout after 30s"},
+            {**row, "app_name": "sshd", "source_ip": "10.0.0.2", "source_alias": "pve", "message": "Failed password for user alice"},
+            {**row, "app_name": "backup", "message": "Disk usage % reached"},
+            {**row, "app_name": "backup", "message": "Copied file_list done"},
+        ],
+    )
+    mine_pending_logs(env)
+
+    async def apps(query: str) -> list[str]:
+        res = await client.get("/api/patterns", params={"query": query})
+        assert res.status_code == 200, res.text
+        return sorted(p["app_name"] for p in res.json()["patterns"])
+
+    assert await apps("app:sshd") == ["sshd"]
+    assert await apps("host:pve") == ["sshd"]
+    assert await apps("host:10.0.0.2") == ["sshd"]
+    assert await apps('"failed password"') == ["sshd"]
+    assert await apps("timeo*") == ["nginx"]
+    assert await apps("timeout OR password") == ["nginx", "sshd"]
+    assert await apps("NOT app:backup") == ["nginx", "sshd"]
+    assert await apps("(upstream) AND app:nginx") == ["nginx"]
+    assert await apps("msg:usage") == ["backup"]
+    assert await apps("%") == ["backup"]
+    assert await apps("file_list") == ["backup"]
+    assert await apps("d_ne") == []

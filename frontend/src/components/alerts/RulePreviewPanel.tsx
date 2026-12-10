@@ -52,6 +52,8 @@ interface RulePreviewPanelProps<T> {
   note: string;
   /** The logs the server reads, when not all of them (previewSummary's scope). */
   scope?: string;
+  /** A figure to set beside the count (a pattern's own count), shown with the result. */
+  compare?: string;
   disabled?: boolean;
 }
 
@@ -59,7 +61,7 @@ interface RulePreviewPanelProps<T> {
  * "Check last 24h": counts the stored logs of the last 24 hours the rule would have matched,
  * with the newest few, using the rule's own matcher on the server.
  */
-export function RulePreviewPanel<T>({ request, run, verb, note, scope, disabled = false }: RulePreviewPanelProps<T>) {
+export function RulePreviewPanel<T>({ request, run, verb, note, scope, compare, disabled = false }: RulePreviewPanelProps<T>) {
   const timeZone = useServerTimezone();
   const key = JSON.stringify(request);
   const [outcome, setOutcome] = useState<{ key: string; result?: RulePreviewResponse; error?: string; at: number } | null>(null);
@@ -112,6 +114,11 @@ export function RulePreviewPanel<T>({ request, run, verb, note, scope, disabled 
             <p className="text-xs text-fg" data-testid="rule-preview-summary">
               {previewSummary(result, verb, timeZone, shown!.at, scope)}
             </p>
+            {compare && (
+              <p className="text-xs text-fg" data-testid="rule-preview-compare">
+                {compare}
+              </p>
+            )}
             {result.pattern_timeouts > 0 && (
               <p className="text-[11px] text-warning-300">
                 The pattern timed out on {result.pattern_timeouts.toLocaleString()}{' '}

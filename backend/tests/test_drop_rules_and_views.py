@@ -1603,3 +1603,23 @@ class TestDropRulePatternLists:
         )
         assert res.status_code == 200, res.text
         assert res.json() == {"matched": matched, "error": None}
+
+
+def test_rule_from_a_pattern_matches_its_lines_only():
+    """M1: the regular expression the Console builds from a template (api/patterns.ts templateToDropRule)."""
+    import regex
+
+    from app.services.drop_filter import CompiledDropRule, compile_user_pattern
+
+    def rule(pattern: str) -> CompiledDropRule:
+        return CompiledDropRule(
+            id=1, source_pattern=None, app_pattern=None, message_pattern=pattern, is_regex=True, is_enabled=True,
+            compiled_regex=compile_user_pattern(pattern, regex.IGNORECASE),
+        )
+
+    ok = rule(r"^\s*\S+\s+ok")
+    assert ok.match_message("Request ok")
+    assert not ok.match_message("token invalid")
+    started = rule(r"^\s*INFO\s+\[main\]\s+Started\s+\S+")
+    assert started.match_message("info  [main]\tStarted server\nsecond line")
+    assert not started.match_message("first line\nINFO [main] Started server")

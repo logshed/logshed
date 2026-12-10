@@ -125,7 +125,7 @@ def figures(db_path: Union[str, Path]) -> Optional[LegacyFigures]:
         return None
     converted = min(int(_matching_progress(db_path, summary).get("done") or 0), summary.count)
     live = get_db_live_bytes(db_path)
-    rest = db_backup._size_without_logs(db_path)
+    rest = db_backup._size_without_logs(db_path, db_backup.LOG_TABLES)
     legacy_bytes = max(live - rest, 0)
     # Compaction copies what stays in logs.db to a temporary file, then writes it again in the WAL
     shrink = 2 * rest + SAFE_MARGIN_BYTES

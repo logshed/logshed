@@ -12,6 +12,7 @@ vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVir
 const detail = {
   id: 7, app_name: 'nginx', template: 'GET <*> 200', sample_message: 'GET /a 200', is_overflow: false,
   first_seen: '2026-12-10T10:00:00+00:00', last_seen: '2026-12-10T11:00:00+00:00', min_severity: 6, total_count: 3,
+  last_24h_count: 3,
 };
 
 describe('Console with a pattern filter', () => {

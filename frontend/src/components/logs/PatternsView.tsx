@@ -255,6 +255,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         </div>
       </div>
 
+      <p data-testid="patterns-note" className="px-3 py-1.5 text-xs text-fg-muted bg-surface border-b border-line shrink-0">
+        Counts go by 15-minute blocks, and by whole hours for logs over 2 days old, so a short time range can count a few more logs.
+        {filters.query?.trim() ? ' The search matches pattern text, where numbers, addresses and other values are hidden.' : ''}
+      </p>
+
       {/* Body */}
       <div id="console-log-list" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto focus:outline-none">
         {error ? (

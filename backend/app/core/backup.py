@@ -67,6 +67,18 @@ FLOOR_FRACTION = 0.10
 
 # Tables a backup without logs leaves empty (their schema is kept, so an older release still starts).
 LOG_TABLES = ("logs", "logs_fts")
+# The patterns mined from the logs: a backup without logs leaves them empty too. Their bucket table
+# grows with the log volume, and a restore of such a backup brings back no day files for them to
+# count. The worker mines whatever day files there are again.
+PATTERN_TABLES = (
+    "log_patterns",
+    "pattern_sources",
+    "log_pattern_buckets",
+    "log_pattern_sources",
+    "pattern_miner_state",
+    "pattern_miner_info",
+)
+WITHOUT_LOGS_TABLES = LOG_TABLES + PATTERN_TABLES
 
 # A LogShed version in an archive name (name_version): the shortest that fits, so a pre-release's
 # "-beta.1" is part of it but the "-settings" (a backup without the logs) and the time after it are not.
@@ -583,7 +595,7 @@ def _vacuum_into(db_path: Path, copy_path: Path, cancel: Optional[threading.Even
 
 
 def _copy_without_logs(
-    db_path: Path, copy_path: Path, omitted: tuple[str, ...] = LOG_TABLES, cancel: Optional[threading.Event] = None
+    db_path: Path, copy_path: Path, omitted: tuple[str, ...] = WITHOUT_LOGS_TABLES, cancel: Optional[threading.Event] = None
 ) -> None:
     """
     Write a new database with the source's full schema and every row except those of the omitted
@@ -721,7 +733,7 @@ def day_files_bytes(db_path: Path) -> tuple[int, int]:
     return total, largest
 
 
-def _size_without_logs(db_path: Path, omitted: tuple[str, ...] = LOG_TABLES) -> int:
+def _size_without_logs(db_path: Path, omitted: tuple[str, ...] = WITHOUT_LOGS_TABLES) -> int:
     """Bytes of every table and index outside the omitted tables, from dbstat (the database size if unavailable)."""
     with contextlib.closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         try:
@@ -861,7 +873,7 @@ def create_backup(
                     entry = {"name": db_path.name, "role": "main"}
                 else:
                     _copy_without_logs(db_path, copy, cancel=cancel)
-                    entry = {"name": db_path.name, "role": "main", "omitted_tables": list(LOG_TABLES)}
+                    entry = {"name": db_path.name, "role": "main", "omitted_tables": list(WITHOUT_LOGS_TABLES)}
             except sqlite3.OperationalError:
                 if cancel is not None and cancel.is_set():
                     raise BackupCancelled() from None

@@ -438,6 +438,10 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       last_seen: p.last_seen,
       min_severity: p.min_severity,
       total_count: p.total_count,
+      last_24h_count: logs.filter(
+        (log) => log.app_name === p.app_name && demoTemplateFor(log.message) === p.template
+          && Date.parse(log.timestamp) >= Date.now() - 24 * 3600 * 1000,
+      ).length,
     } satisfies G.PatternDetailResponse;
   }],
   ['GET', /^\/api\/logs$/, (_m, q) => {

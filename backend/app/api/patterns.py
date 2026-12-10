@@ -8,7 +8,9 @@ at least two days old, so a time range is counted by whole buckets.
 """
 
 import datetime
+import re
 import sqlite3
+import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -71,6 +73,9 @@ class PatternDetailResponse(BaseModel):
     last_seen: str
     min_severity: int
     total_count: int
+    # Logs counted in the last 24 hours by their own time, in whole 15-minute blocks: the figure a
+    # drop rule's "Check last 24h" is compared with
+    last_24h_count: int = 0
 
 
 def _hour_epoch(ts_iso: str) -> int:
@@ -127,13 +132,88 @@ def _build_bucket_filters(
         clauses.append("b.severity <= ?")
         params.append(log_filter.severity_max)
     if log_filter.query:
-        for term in log_filter.query.strip().split():
-            if not term:
-                continue
-            like = f"%{term.lower()}%"
-            clauses.append("(LOWER(p.template) LIKE ? OR LOWER(p.app_name) LIKE ?)")
-            params.extend([like, like])
+        search_clauses, search_params = search_query_clauses(log_filter.query)
+        clauses.extend(search_clauses)
+        params.extend(search_params)
 
+    return clauses, params
+
+
+# The search bar's column filters, by the part of a pattern they match (as in the Logs search)
+_SEARCH_COLUMNS = {
+    "app": "app", "app_name": "app",
+    "host": "host", "source": "host", "source_alias": "host",
+    "msg": "text", "message": "text",
+}
+_SEARCH_TOKEN = re.compile(r'"[^"]*"?|\'[^\']*\'?|[A-Za-z_]+:(?:"[^"]*"?|[^\s()]*)|[()]|[^\s()]+')
+
+
+def _like(value: str) -> str:
+    """A LIKE pattern for value anywhere in the text, its own % and _ taken literally (ESCAPE '\\')."""
+    escaped = value.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _term_clause(column: str, value: str) -> tuple[str, list[object]]:
+    like = _like(value)
+    if column == "app":
+        return "LOWER(p.app_name) LIKE ? ESCAPE '\\'", [like]
+    if column == "host":
+        return (
+            "b.source_id IN (SELECT id FROM pattern_sources WHERE LOWER(name) LIKE ? ESCAPE '\\'"
+            " OR source_ip LIKE ? ESCAPE '\\')",
+            [like, like],
+        )
+    if column == "text":
+        return "LOWER(p.template) LIKE ? ESCAPE '\\'", [like]
+    return "(LOWER(p.template) LIKE ? ESCAPE '\\' OR LOWER(p.app_name) LIKE ? ESCAPE '\\')", [like, like]
+
+
+def search_query_clauses(query: str) -> tuple[list[str], list[object]]:
+    """
+    WHERE clauses for the shared search bar's text, read against patterns rather than log lines.
+    A word or "phrase" matches the template text (or the app name), app: host: and msg: (and their
+    long forms) match the app, a host name or address seen with the pattern, or the template;
+    NOT before a term leaves its matches out, and OR joins the terms either side. A trailing * and
+    brackets are dropped: every term is already matched anywhere in the text. Variable parts
+    (numbers, addresses) are masked in templates, so a value there finds nothing.
+    """
+    groups: list[list[tuple[str, list[object]]]] = []
+    negate = join_next = False
+    for token in _SEARCH_TOKEN.findall(query):
+        upper = token.upper()
+        if token in ("(", ")") or upper in ("AND", "NEAR"):
+            continue
+        if upper == "NOT":
+            negate = True
+            continue
+        if upper == "OR":
+            join_next = bool(groups)
+            continue
+        column = ""
+        if ":" in token and not token.startswith(('"', "'")):
+            name, value = token.split(":", 1)
+            column = _SEARCH_COLUMNS.get(name.lower(), "")
+            if column:
+                token = value
+        value = token.strip("\"'").rstrip("*").strip()
+        if not value:
+            negate = join_next = False
+            continue
+        clause, clause_params = _term_clause(column, value)
+        if negate:
+            clause = f"NOT ({clause})"
+        if join_next:
+            groups[-1].append((clause, clause_params))
+        else:
+            groups.append([(clause, clause_params)])
+        negate = join_next = False
+    clauses: list[str] = []
+    params: list[object] = []
+    for group in groups:
+        clauses.append("(" + " OR ".join(c for c, _ in group) + ")" if len(group) > 1 else group[0][0])
+        for _, clause_params in group:
+            params.extend(clause_params)
     return clauses, params
 
 
@@ -147,7 +227,7 @@ _SORT_SQL = {
 
 @router.get("", response_model=PatternListResponse)
 async def list_patterns(
-    query: Optional[str] = Query(None, description="Substring search on pattern template or app name"),
+    query: Optional[str] = Query(None, description="Search bar text read against patterns: words and phrases match the template or app, app: host: msg: filters, NOT, OR"),
     source: Optional[list[str]] = Query(None, description="Filter by host name (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
@@ -370,6 +450,11 @@ async def get_pattern(
         ).fetchone()
         if not row:
             return None
+        since = slot_of(time.time_ns() // 1000 - 24 * 3600 * 1_000_000)
+        recent = conn.execute(
+            "SELECT COALESCE(SUM(count), 0) FROM log_pattern_buckets WHERE pattern_id = ? AND slot >= ?",
+            (pattern_id, since),
+        ).fetchone()[0]
         return PatternDetailResponse(
             id=int(row[0]),
             app_name=str(row[1] or ""),
@@ -380,6 +465,7 @@ async def get_pattern(
             last_seen=str(row[6]),
             min_severity=int(row[7]),
             total_count=int(row[8]),
+            last_24h_count=int(recent),
         )
 
     try:

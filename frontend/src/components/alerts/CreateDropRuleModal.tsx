@@ -42,6 +42,10 @@ interface CreateDropRuleModalProps {
   /** The tester's Sample Log Message, when it differs from the pattern (the whole stored line) */
   initialSample?: string;
   initialName?: string;
+  /** The initial message pattern is a regular expression (a rule made from a pattern) */
+  initialIsRegex?: boolean;
+  /** Logs the pattern the rule is made from counted in the last 24 hours, shown beside the stored-log check */
+  patternCount24h?: number | null;
   availableSources?: string[];
   availableApps?: string[];
   ruleToEdit?: DropRule | null;
@@ -65,6 +69,8 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   initialMessage = '',
   initialSample,
   initialName = '',
+  initialIsRegex = false,
+  patternCount24h = null,
   availableSources = [],
   availableApps = [],
   ruleToEdit = null,
@@ -138,7 +144,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
   const currentTargetKey = ruleToEdit
     ? `rule:${ruleToEdit.id}`
-    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}`;
+    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}:${initialIsRegex}`;
 
   // Initialize form state only on open or when target rule / initial values change. A layout effect,
   // so the form is filled before it is first shown and nothing typed at once is overwritten.
@@ -171,7 +177,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
       } else {
         setRuleName(initialName || (initialApp ? `Drop ${initialApp} Chatter` : (initialSource ? `Drop ${initialSource}` : '')));
         setMessagePattern(initialMessage);
-        setIsRegex(false);
+        setIsRegex(initialIsRegex);
         setSeverityThreshold(null);
         setIsEnabled(true);
         setCurrentCount(0);
@@ -219,7 +225,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
       return (
         ruleName !== defaultName ||
         messagePattern !== (initialMessage || '') ||
-        isRegex !== false ||
+        isRegex !== initialIsRegex ||
         sourcePattern !== joinPatternList(splitPatternList(initialSource)) ||
         appPattern !== joinPatternList(splitPatternList(initialApp)) ||
         severityThreshold !== null ||
@@ -233,6 +239,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
     initialApp,
     initialSource,
     initialMessage,
+    initialIsRegex,
     ruleName,
     messagePattern,
     isRegex,
@@ -659,6 +666,11 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           run={previewDropRule}
           verb="dropped"
           note="Only stored logs are counted: logs that drop rules already discarded (this one too, once saved) were never stored."
+          compare={
+            patternCount24h !== null
+              ? `The pattern counted ${patternCount24h.toLocaleString()} ${patternCount24h === 1 ? 'log' : 'logs'} in the last 24 hours (by the logs' own time, in 15-minute blocks).`
+              : undefined
+          }
           disabled={!hasFilterCriteria || sourceListTooLong || appListTooLong}
         />
 

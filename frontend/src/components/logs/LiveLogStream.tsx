@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle, Layers, X } from 'lucide-react';
 import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary } from '../../types.ts';
-import { fetchPatternDetail, templateToDropPattern } from '../../api/patterns.ts';
+import { fetchPatternDetail, templateToDropRule } from '../../api/patterns.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
 import { useSavedViews, findActiveView } from './useSavedViews.ts';
 import { deleteLogs } from '../../api/logs.ts';
@@ -139,8 +139,26 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const [activeLogDetail, setActiveLogDetail] = useState<LogEntry | null>(null);
   const [dropRuleTargetLog, setDropRuleTargetLog] = useState<LogEntry | null>(null);
   const [dropRuleTargetPattern, setDropRuleTargetPattern] = useState<PatternSummary | null>(null);
+  // The 24-hour count of the pattern a drop rule is being made from, beside the dialog's stored-log check
+  const [dropPatternCount, setDropPatternCount] = useState<{ id: number; count: number } | null>(null);
+  const dropPatternRule = useMemo(
+    () => (dropRuleTargetPattern ? templateToDropRule(dropRuleTargetPattern.template, dropRuleTargetPattern.sample_message) : null),
+    [dropRuleTargetPattern],
+  );
+  useEffect(() => {
+    if (!dropRuleTargetPattern) return;
+    const controller = new AbortController();
+    const id = dropRuleTargetPattern.id;
+    fetchPatternDetail(id, { signal: controller.signal })
+      .then((detail) => {
+        if (!controller.signal.aborted) setDropPatternCount({ id, count: detail.last_24h_count });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [dropRuleTargetPattern]);
   const [viewMode, setViewMode] = useState<'logs' | 'patterns'>('logs');
-  const [activePattern, setActivePattern] = useState<PatternDetailResponse | null>(null);
+  // The banner's pattern: from the list when clicked, which has no 24-hour count
+  const [activePattern, setActivePattern] = useState<Omit<PatternDetailResponse, 'last_24h_count'> | null>(null);
   const hasPatternFilter = filters.pattern_id !== undefined && filters.pattern_id !== null;
   // The other dialogs the drawer opens on top of itself
   const [drawerDialog, setDrawerDialog] = useState<DrawerDialog | null>(null);
@@ -645,11 +663,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         min_severity: pat.min_severity,
         total_count: pat.total_count,
       });
-      setFilters((prev) => {
-        const next: LogFilterParams = { ...prev, pattern_id: pat.id };
-        delete next.query;
-        return next;
-      });
+      // The search stays: it was read against templates, and in Logs it reads the pattern's lines
+      setFilters((prev) => ({ ...prev, pattern_id: pat.id }));
       setViewMode('logs');
     },
     [],
@@ -1504,12 +1519,16 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             initialMessage={
               dropRuleTargetLog
                 ? dropRuleMessage(dropRuleTargetLog.message)
-                : templateToDropPattern(dropRuleTargetPattern?.template ?? '')
+                : (dropPatternRule?.pattern ?? '')
             }
             initialSample={
               dropRuleTargetLog
                 ? stripAnsi(dropRuleTargetLog.message)
                 : (dropRuleTargetPattern?.sample_message ?? '')
+            }
+            initialIsRegex={dropRuleTargetLog ? false : (dropPatternRule?.isRegex ?? false)}
+            patternCount24h={
+              dropRuleTargetPattern && dropPatternCount?.id === dropRuleTargetPattern.id ? dropPatternCount.count : null
             }
             initialName={
               dropRuleTargetPattern

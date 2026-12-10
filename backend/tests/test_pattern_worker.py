@@ -303,3 +303,56 @@ def test_slot_of_is_quarter_hours_since_1970():
     assert slot_of(0) == 0
     assert slot_of(900 * 1_000_000) == 1
     assert slot_of(-1) == -1
+
+
+def _schema_tables(sql: str) -> set[str]:
+    import re
+    return set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql))
+
+
+def test_backup_without_logs_leaves_every_pattern_table_out():
+    """M8: the list of left-out tables follows the schema, so a new pattern table cannot slip into settings backups."""
+    from app.core import backup as db_backup
+    from app.core.migrations import LOG_PATTERNS_SCHEMA
+
+    assert _schema_tables(LOG_PATTERNS_SCHEMA) - {"severity_rules"} == set(db_backup.PATTERN_TABLES)
+
+
+def test_settings_backup_holds_no_patterns_and_a_restore_starts_them_again(env: Path, capsys):
+    """M8: a backup without logs leaves the patterns out; after its restore there is no baseline and nothing to mine."""
+    from app import cli
+    from app.core import backup as db_backup
+    from app.core.migrations import MIGRATIONS
+
+    store_logs(env, _row("Request 1 ok", _ago(hours=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert baseline_complete_at(conn) is not None
+    result = db_backup.create_backup(env, kind=db_backup.scheduled_kind(), schema_version=MIGRATIONS[-1][0],
+                                     method=db_backup.METHOD_WITHOUT_LOGS)
+    assert cli.restore_database(str(result.path), str(env)) == 0
+    with open_db(env) as conn:
+        for table in db_backup.PATTERN_TABLES:
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+        assert baseline_complete_at(conn) is None
+    assert mine_pending_logs(env) == 0
+
+
+def test_backup_with_logs_keeps_the_patterns_that_count_them(env: Path):
+    """M8: a backup with its day files keeps the patterns, and mining after its restore adds nothing."""
+    from app import cli
+    from app.core import backup as db_backup
+    from app.core.migrations import MIGRATIONS
+
+    ts = _ago(hours=1)
+    store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts), _row("Disk sda full", ts, app="kernel"))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        before = (_totals(conn), _bucket_sums(conn))
+    result = db_backup.create_backup(env, kind=db_backup.manual_kind(), schema_version=MIGRATIONS[-1][0],
+                                     method=db_backup.METHOD_VACUUM_INTO, day_files=True)
+    assert cli.restore_database(str(result.path), str(env)) == 0
+    assert mine_pending_logs(env) == 0
+    with open_db(env) as conn:
+        assert (_totals(conn), _bucket_sums(conn)) == before
+        assert baseline_complete_at(conn) is not None

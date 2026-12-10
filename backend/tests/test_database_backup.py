@@ -189,7 +189,7 @@ def test_step_that_keeps_log_rows_gets_a_backup_without_logs(db, monkeypatch, ca
     )
     assert [b.logs_included for b in db_backup.list_backups(db_backup.backups_dir(db))] == [False]
     manifest, restored = _extract(archive, db.parent / "x")
-    assert manifest["files"][0]["omitted_tables"] == ["logs", "logs_fts"]
+    assert manifest["files"][0]["omitted_tables"] == list(db_backup.WITHOUT_LOGS_TABLES)
     assert _integrity(restored) == "ok"
     after = _counts(restored)
     assert after["logs"] == 0

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { PatternsView } from '../components/logs/PatternsView.tsx';
 import * as patternsApi from '../api/patterns.ts';
-import { templateToDropPattern } from '../api/patterns.ts';
+import { templateToDropRule } from '../api/patterns.ts';
 import type { PatternListResponse, PatternSummary } from '../types.ts';
 
 const samplePattern: PatternSummary = {
@@ -48,16 +48,46 @@ const mockResponse: PatternListResponse = {
   sparkline_end: '2026-12-10T12:00:00Z',
 };
 
-describe('templateToDropPattern', () => {
-  it('converts Drain placeholders to drop-rule wildcards and neutralises brackets', () => {
-    expect(templateToDropPattern('Connection from <*> port=<*> closed')).toBe(
-      'Connection from * port=* closed',
+describe('templateToDropRule', () => {
+  // Drop rules' regular expressions are matched case-insensitively against the whole message
+  const drops = (template: string, message: string, sample = '') => {
+    const rule = templateToDropRule(template, sample);
+    expect(rule.isRegex).toBe(true);
+    return new RegExp(rule.pattern, 'i').test(message);
+  };
+
+  it('builds an anchored expression of the words, each <*> the rest of a word', () => {
+    expect(templateToDropRule('Connection from <*> port=<*> closed').pattern).toBe(
+      '^\\s*Connection\\s+from\\s+\\S+\\s+port=\\S+\\s+closed',
     );
-    expect(templateToDropPattern('[homeassistant.mqtt] Publish <*>')).toBe(
-      '?homeassistant.mqtt? Publish *',
+    expect(templateToDropRule('[homeassistant.mqtt] Publish <*>').pattern).toBe(
+      '^\\s*\\[homeassistant\\.mqtt\\]\\s+Publish\\s+\\S+',
     );
-    expect(templateToDropPattern('<*> <*>')).toBe('*');
-    expect(templateToDropPattern('Healthcheck OK')).toBe('Healthcheck OK');
+  });
+
+  it('does not match inside another word', () => {
+    expect(drops('<*> ok', 'token invalid')).toBe(false);
+    expect(drops('<*> ok', 'Request ok')).toBe(true);
+  });
+
+  it('matches lines with runs of spaces or tabs between words', () => {
+    expect(drops('INFO [main] Started <*>', 'INFO  [main]\tStarted server')).toBe(true);
+  });
+
+  it('matches the first line only, and a JSON line inside its message field', () => {
+    expect(drops('Disk full', 'Something else\nDisk full')).toBe(false);
+    expect(drops('Disk full on <*>', '{"level":"warn","msg":"Disk full on sda"}', '{"msg":"Disk full on sdb"}')).toBe(true);
+  });
+
+  it('gives the plain * for a template with no fixed word, so the dialog asks first', () => {
+    expect(templateToDropRule('<*> <*>')).toEqual({ pattern: '*', isRegex: false });
+  });
+
+  it('stays within the length a rule takes', () => {
+    const template = Array.from({ length: 80 }, (_, i) => `word${'x'.repeat(20)}${i}`).join(' ');
+    const { pattern } = templateToDropRule(template);
+    expect(pattern.length).toBeLessThanOrEqual(1000);
+    expect(new RegExp(pattern, 'i').test(template)).toBe(true);
   });
 });
 
