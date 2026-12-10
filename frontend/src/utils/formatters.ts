@@ -86,7 +86,69 @@ const PYTHON_DASH_LOG_REGEX = new RegExp(
   'i'
 );
 
-const LOGFMT_MSG_REGEX = /^(?:time|ts)=["']?[^"'\s]+["']?\s+(?:.*?\b)?msg=(?:"([^"]*)"|'([^']*)'|(\S+))/;
+const LOGFMT_START_REGEX = /^(?:time|ts)=/;
+// One logfmt token: key=value (value double-quoted with backslash escapes, single-quoted or bare),
+// or a word that is not key=value. Tried at each position (sticky), so quoted values hide their insides.
+// Whitespace is spelled out (not \s) so the backend's Python and this split lines alike.
+const LOGFMT_TOKEN_REGEX = /[ \t\n\r\f\v]*(?:([A-Za-z_][A-Za-z0-9_.-]*)=("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^ \t\n\r\f\v]*)|("[^"\\]*(?:\\.[^"\\]*)*"|[^ \t\n\r\f\v]+))/ys;
+const LOGFMT_EDGE_SPACE_REGEX = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+const LOGFMT_ESCAPE_REGEX = /\\(["\\])/g;
+// Fields shown elsewhere (the row's time and severity), left out of the message
+const LOGFMT_SHOWN_ELSEWHERE = new Set(['time', 'ts', 'level', 'lvl', 'severity', 'msg']);
+
+function readLogfmt(text: string): { msg: string | null; rest: string[] } {
+  let msg: string | null = null;
+  const rest: string[] = [];
+  let pos = 0;
+  while (pos < text.length) {
+    LOGFMT_TOKEN_REGEX.lastIndex = pos;
+    const m = LOGFMT_TOKEN_REGEX.exec(text);
+    if (!m || LOGFMT_TOKEN_REGEX.lastIndex === pos) break;
+    pos = LOGFMT_TOKEN_REGEX.lastIndex;
+    const [, key, value, word] = m;
+    if (key === undefined) {
+      rest.push(word);
+    } else if (key === 'msg' && msg === null) {
+      if (value.length >= 2 && value[0] === '"' && value[value.length - 1] === '"') {
+        msg = value.slice(1, -1).replace(LOGFMT_ESCAPE_REGEX, '$1');
+      } else if (value.length >= 2 && value[0] === "'" && value[value.length - 1] === "'") {
+        msg = value.slice(1, -1);
+      } else {
+        msg = value;
+      }
+    } else if (!LOGFMT_SHOWN_ELSEWHERE.has(key)) {
+      rest.push(`${key}=${value}`);
+    }
+  }
+  return { msg, rest };
+}
+
+/**
+ * The message for a logfmt line: the msg value first, then every other field as written,
+ * leaving out time, ts and level (shown in their own columns). Null when there is no msg= field
+ * or nothing is left. Must match logfmt_message in backend/app/collectors/syslog.py (shared
+ * cases: backend/tests/fixtures/message_formats.json).
+ */
+export function logfmtMessage(text: string): string | null {
+  const { msg, rest } = readLogfmt(text);
+  if (msg === null) return null;
+  return [msg.replace(LOGFMT_EDGE_SPACE_REGEX, ''), rest.join(' ')].filter((part) => part).join(' ') || null;
+}
+
+/**
+ * The text a new drop rule starts from: the tidied message when the stored message contains it,
+ * since plain-text rules match by containment. A logfmt line's tidied text moves its fields, so it
+ * falls back to the msg value, and failing that to the whole message.
+ */
+export function dropRuleMessage(message: string | null | undefined): string {
+  if (!message) return '';
+  const stored = stripAnsi(message);
+  const cleaned = cleanLogMessageForDisplay(message);
+  if (stored.includes(cleaned)) return cleaned;
+  const msg = readLogfmt(stored.trim()).msg?.replace(LOGFMT_EDGE_SPACE_REGEX, '');
+  if (msg && stored.includes(msg)) return msg;
+  return stored;
+}
 
 /**
  * Trims redundant leading timestamps and repeated severity prefixes from message text
@@ -98,12 +160,11 @@ export function cleanLogMessageForDisplay(text: string | null | undefined): stri
   const stripped = stripAnsi(text);
   let clean = stripped.trim();
 
-  // 1. Check for logfmt format with msg="..."
-  const logfmtMatch = clean.match(LOGFMT_MSG_REGEX);
-  if (logfmtMatch) {
-    const extractedMsg = logfmtMatch[1] ?? logfmtMatch[2] ?? logfmtMatch[3];
-    if (extractedMsg) {
-      return extractedMsg;
+  // 1. Logfmt (time=... level=... msg="..."): msg first, then the other fields
+  if (LOGFMT_START_REGEX.test(clean)) {
+    const logfmt = logfmtMessage(clean);
+    if (logfmt) {
+      return logfmt;
     }
   }
 

@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.collectors.syslog import RE_LOGFMT_LEVEL, RE_LOGFMT_MSG, VALKEY_SEVERITY, AliasCache
+from app.collectors.syslog import RE_LOGFMT_LEVEL, VALKEY_SEVERITY, AliasCache, logfmt_message
 from app.core.config import env_docker_disabled, get_db_path
 from app.core.day_files import KIND_DOCKER
 from app.core.migrations import get_connection
@@ -473,16 +473,15 @@ def _parse_docker_message_content(message: str, default_severity: int) -> tuple[
                 return m_level.group(2), SEVERITY_NAME_MAP[m_level.group(1).lower()]
             return rem, default_severity
 
-    # 3. Logfmt format (searched once: the match that decides is the one captured)
+    # 3. Logfmt format: msg first, then the other fields, so search finds them too
     if "msg=" in text:
-        m_msg = RE_LOGFMT_MSG.search(text)
-        if m_msg:
-            extracted_msg = m_msg.group(1) or m_msg.group(2) or m_msg.group(3) or ""
+        logfmt = logfmt_message(text)
+        if logfmt is not None:
             m_level = RE_LOGFMT_LEVEL.search(text)
             sev = default_severity
             if m_level and m_level.group(1).lower() in SEVERITY_NAME_MAP:
                 sev = SEVERITY_NAME_MAP[m_level.group(1).lower()]
-            return extracted_msg, sev
+            return logfmt, sev
 
     # 4. Leading container timestamp (keeps leading level words so search matches the drawer)
     if c0 == "[":

@@ -130,7 +130,7 @@ Start the container:
 docker compose up -d
 ```
 
-To pin a specific release instead of following `latest`, use a version tag such as `ghcr.io/logshed/logshed:1.5.0`.
+To pin a specific release instead of following `latest`, use a version tag such as `ghcr.io/logshed/logshed:1.5.1`.
 
 If you prefer not to mount `/var/run/docker.sock` directly, you can point `DOCKER_HOST` at a socket proxy such as `tecnativa/docker-socket-proxy` (with `CONTAINERS=1`). See [Docker Log Tailing](docs/CONFIGURATION.md#docker-log-tailing) for details. Additional Docker hosts can be added in the web UI under **Settings > Sources**.
 

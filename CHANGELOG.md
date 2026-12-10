@@ -35,6 +35,12 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **A planted log line can no longer make an AI answer carry your logs away through a link.** The prompt tells the model that log text is untrusted data, and LogShed checks each AI answer, follow-up replies included, before it is saved, shown or sent: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed, and images are removed. Alert notifications with an AI answer turn link previews off on Discord and Telegram.
 - **Stored secrets and session cookies use AES-256-GCM** in place of Fernet (AES-128-CBC with HMAC-SHA256), so everything LogShed encrypts itself now uses 256-bit keys, the current advice against future quantum computers. The upgrade re-encrypts the stored AI keys, notification URLs and Docker client keys; a value it cannot read is left as it is and named in a warning, never dropped. See Upgrade Notes.
 
+## [1.5.1] - 2026-12-10
+
+### Fixed
+
+- **Logfmt lines keep their details.** A line such as `time=... level=error msg="[resolver] failed to query external DNS server" dns-server="udp:192.168.0.1:53" error="... i/o timeout"`, as Docker's daemon sends over syslog, showed only its `msg` text in the Console, so the error and the server it was about could only be seen in the raw line. The Console now shows the `msg` text first, then the line's other fields as written, leaving out only the time and level, which have their own columns. Container logs in this format, and logfmt lines sent over syslog without a syslog header, are now stored the same way, so searching for a field's value (such as `i/o timeout`) finds them. Drop rules and regex alert rules match on this message too, so on these lines they now also see the fields: a pattern such as `healthcheck` can now match a field like `path=/healthcheck`. A `msg` holding escaped quotes is no longer cut off at the first one, and a new drop rule started from one of these lines begins with text the rule can match. Logs already stored keep the message they were given. ([#8](https://github.com/logshed/logshed/issues/8))
+
 ## [1.5.0] - 2026-12-09
 
 ### Upgrade Notes
@@ -426,6 +432,7 @@ Read these before updating from 1.2.x. The first start migrates the database to 
 - Unraid Community Applications template (`unraid-template.xml`) with cache-pool POSIX locking recommendations.
 
 [2.0.0]: https://github.com/logshed/logshed/compare/v1.5.0...HEAD
+[1.5.1]: https://github.com/logshed/logshed/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/logshed/logshed/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/logshed/logshed/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/logshed/logshed/compare/v1.3.1...v1.4.0

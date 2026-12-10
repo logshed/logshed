@@ -8,7 +8,7 @@ import { deleteLogs } from '../../api/logs.ts';
 import { getAuthStatus } from '../../api/auth.ts';
 import { fetchSettings, getCachedServerTimezone } from '../../api/settings.ts';
 import { useMediaQuery } from '../../utils/hooks.ts';
-import { cleanLogMessageForDisplay, stripAnsi } from '../../utils/formatters.ts';
+import { dropRuleMessage, stripAnsi } from '../../utils/formatters.ts';
 import { PullTouchHandlers } from '../../utils/usePullToRefresh.ts';
 import { ProcessedLogEntry } from '../../utils/logEntry.ts';
 import { CompiledSearchQuery, compileSearchQuery, matchesSearchQuery } from '../../utils/searchQuery.ts';
@@ -1357,7 +1357,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             onClose={() => setDropRuleTargetLog(null)}
             initialSource={dropRuleTargetLog.source_alias || dropRuleTargetLog.source_ip}
             initialApp={dropRuleTargetLog.app_name}
-            initialMessage={cleanLogMessageForDisplay(dropRuleTargetLog.message)}
+            initialMessage={dropRuleMessage(dropRuleTargetLog.message)}
             initialSample={stripAnsi(dropRuleTargetLog.message)}
             availableSources={facets.availableSourcesForSelectedApps}
             availableApps={facets.availableAppsForSelectedHosts}

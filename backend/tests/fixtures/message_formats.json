@@ -32,6 +32,24 @@
       "display": "Successfully refreshed custom fields cache with 0 fields."
     },
     {
+      "name": "logfmt with more fields than msg (dockerd, issue 8)",
+      "line": "time=\"2026-12-09T21:42:45.243658401+01:00\" level=error msg=\"[resolver] failed to query external DNS server\" client-addr=\"udp:192.168.0.227:50051\" dns-server=\"udp:192.168.0.1:53\" error=\"read udp 192.168.0.227:50051->192.168.0.1:53: i/o timeout\" question=\";haas-app.nic.cz.\\tIN\\t AAAA\"",
+      "stored": "[resolver] failed to query external DNS server client-addr=\"udp:192.168.0.227:50051\" dns-server=\"udp:192.168.0.1:53\" error=\"read udp 192.168.0.227:50051->192.168.0.1:53: i/o timeout\" question=\";haas-app.nic.cz.\\tIN\\t AAAA\"",
+      "display": "[resolver] failed to query external DNS server client-addr=\"udp:192.168.0.227:50051\" dns-server=\"udp:192.168.0.1:53\" error=\"read udp 192.168.0.227:50051->192.168.0.1:53: i/o timeout\" question=\";haas-app.nic.cz.\\tIN\\t AAAA\""
+    },
+    {
+      "name": "logfmt msg with escaped quotes and a field before it",
+      "line": "time=2026-12-09T21:42:45Z level=warning module=api msg=\"token \\\"abc\\\" expired\" user=ben",
+      "stored": "token \"abc\" expired module=api user=ben",
+      "display": "token \"abc\" expired module=api user=ben"
+    },
+    {
+      "name": "logfmt split only on ASCII whitespace, alike in both languages",
+      "line": "time=x level=info msg=a\u0085b\u00a0c port=1",
+      "stored": "a\u0085b\u00a0c port=1",
+      "display": "a\u0085b\u00a0c port=1"
+    },
+    {
       "name": "Maintainerr app pipe",
       "line": "[maintainerr] | 03/10/2026 16:00:33  [INFO] [RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done.",
       "stored": "[RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done.",
