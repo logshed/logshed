@@ -133,6 +133,9 @@ export interface LogFilterParams {
   pattern_id?: number;
   limit?: number;
   offset?: number;
+  /** With pattern_id: the position a page starts after (the last response's next_before_ts and next_before_id). */
+  before_ts?: string;
+  before_id?: number;
 }
 
 export type PatternSummary = G.PatternSummary;

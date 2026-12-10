@@ -35,6 +35,23 @@ _active_pattern_worker: Optional["PatternWorker"] = None
 _pattern_write_lock = threading.Lock()
 
 
+# Counted up after each commit that creates, widens or deletes patterns, so the matchers built from
+# stored templates (pattern_membership) know to rebuild
+_pattern_generation = 0
+_generation_lock = threading.Lock()
+
+
+def pattern_generation() -> int:
+    """The current pattern generation (see _pattern_generation)."""
+    return _pattern_generation
+
+
+def _bump_pattern_generation() -> None:
+    global _pattern_generation
+    with _generation_lock:
+        _pattern_generation += 1
+
+
 def get_pattern_worker() -> Optional["PatternWorker"]:
     """Returns the currently active PatternWorker instance, if registered."""
     return _active_pattern_worker
@@ -196,6 +213,7 @@ def mine_pending_chunk(
             # (pattern_id, source_id) -> first_seen
             host_first: dict[tuple[int, int], str] = {}
             max_id = after_id
+            templates_changed = False
 
             for row_id, ts_us, ts_iso, host, ip, app, sev, msg in rows:
                 if row_id > max_id:
@@ -214,9 +232,10 @@ def mine_pending_chunk(
                     )
                     return int(cur.lastrowid)
 
-                node, _created, tpl_changed = miner.match_or_create(
+                node, created, tpl_changed = miner.match_or_create(
                     app, msg, allocate_id=_allocate, seen_s=ts_us / 1_000_000
                 )
+                templates_changed = templates_changed or created or tpl_changed
                 pid = node.pattern_id
 
                 upd = pat_updates.get(pid)
@@ -282,6 +301,8 @@ def mine_pending_chunk(
                 (day, max_id),
             )
             conn.execute("COMMIT")
+            if templates_changed:
+                _bump_pattern_generation()
             return len(rows)
         except BaseException:
             try:
@@ -357,6 +378,7 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
             conn.rollback()
             raise
         reset_active_miner()
+        _bump_pattern_generation()
 
 
 def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
@@ -396,6 +418,7 @@ def clear_all_patterns(conn: sqlite3.Connection) -> None:
             conn.rollback()
             raise
         reset_active_miner()
+        _bump_pattern_generation()
 
 
 def _merge_sources(conn: sqlite3.Connection, old_ids: list[int], new_name: str) -> None:

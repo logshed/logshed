@@ -194,3 +194,23 @@ describe('Download in the Console', () => {
     }
   });
 });
+
+describe('Download with a pattern filter', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('does not download the whole search, which would not follow the pattern', () => {
+    const download = vi.spyOn(logsApi, 'downloadLogs');
+    render(<DownloadLogsDialog isOpen onClose={vi.fn()} filters={{ pattern_id: 5 }} selectedIds={[]} initialScope="search" />);
+    expect(screen.getByTestId('download-pattern-note')).toHaveTextContent('Tick the rows to download');
+    const button = screen.getByRole('button', { name: 'Download' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('downloads ticked rows while a pattern filter is on', () => {
+    render(<DownloadLogsDialog isOpen onClose={vi.fn()} filters={{ pattern_id: 5 }} selectedIds={[1, 2]} initialScope="selected" />);
+    expect(screen.queryByTestId('download-pattern-note')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+});

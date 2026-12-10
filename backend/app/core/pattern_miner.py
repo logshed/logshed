@@ -337,6 +337,29 @@ class DrainMiner:
             return node.setdefault("", [])
         return node.get("", [])
 
+    def best_match(self, app_name: str, toks: list[str]) -> Optional[PatternNode]:
+        """
+        The pattern a tokenized line belongs to: the most similar one in the leaves it routes to
+        (the first on a tie), when it reaches the similarity threshold; None when none does.
+        Reads the tree only.
+        """
+        n = len(toks)
+        best: Optional[PatternNode] = None
+        best_sim = -1.0
+        for leaf in self._search_leaves(app_name, toks):
+            for candidate in leaf:
+                same = 0
+                for a, b in zip(candidate.tokens, toks):
+                    if a == b or _token_matches(a, b):
+                        same += 1
+                sim = same / n if n else 1.0
+                if sim > best_sim:
+                    best = candidate
+                    best_sim = sim
+        if best is not None and (best_sim >= self.similarity or n == 0):
+            return best
+        return None
+
     def _below_cap_after_recount(self, app_name: str, seen_s: float) -> bool:
         """
         Count again the app's patterns seen in the CAP_RECENT_SECONDS before seen_s (at most once a
@@ -372,24 +395,9 @@ class DrainMiner:
         is called to obtain its persistent ID (or a sequential local ID if omitted).
         """
         toks = tokenize_message(message)
-        n = len(toks)
-        candidate_leaves = self._search_leaves(app_name, toks)
+        best = self.best_match(app_name, toks)
 
-        best: Optional[PatternNode] = None
-        best_sim = -1.0
-        for leaf in candidate_leaves:
-            for candidate in leaf:
-                tpl = candidate.tokens
-                same = 0
-                for a, b in zip(tpl, toks):
-                    if a == b or _token_matches(a, b):
-                        same += 1
-                sim = same / n if n else 1.0
-                if sim > best_sim:
-                    best = candidate
-                    best_sim = sim
-
-        if best is not None and (best_sim >= self.similarity or n == 0):
+        if best is not None:
             # A merge never changes the node's routing keys: reached by an exact key, the tokens
             # there are equal; reached by the wildcard key, the merged token still routes there
             changed = False

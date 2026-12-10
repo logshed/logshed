@@ -1,6 +1,7 @@
 import { MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LogEntry, LogFilterParams } from '../../types.ts';
 import { fetchLogs } from '../../api/logs.ts';
+import type { LogListResult } from '../../api/logs.ts';
 import { getTodayKey } from '../../utils/formatters.ts';
 import { useMediaQuery } from '../../utils/hooks.ts';
 import {
@@ -55,6 +56,12 @@ interface LogBufferOptions {
  * keeps the newest LIVE_BUFFER_SIZE rows with auto-scroll on and up to SCROLLBACK_BUFFER_SIZE while
  * scrolled back.
  */
+
+/** Where the next pattern-filtered page starts, or null when the server found no more. */
+function nextPatternCursor(res: LogListResult): { ts: string; id: number } | null {
+  return res.next_before_ts != null && res.next_before_id != null ? { ts: res.next_before_ts, id: res.next_before_id } : null;
+}
+
 export function useLogBuffer({
   filters,
   serverTimezone,
@@ -76,6 +83,10 @@ export function useLogBuffer({
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [totalCapped, setTotalCapped] = useState<boolean>(false);
   const [queryFallbackReason, setQueryFallbackReason] = useState<string | null>(null);
+  // Pattern filter: where the next page starts (the server reads logs newest first and keeps
+  // those of the pattern), and how many logs the last page read when it stopped at its scan limit
+  const patternCursorRef = useRef<{ ts: string; id: number } | null>(null);
+  const [patternScanned, setPatternScanned] = useState<number | null>(null);
   const historicalOffsetRef = useRef<number>(0);
   const isLoadingMoreRef = useRef<boolean>(false);
 
@@ -390,7 +401,11 @@ export function useLogBuffer({
       setTotalCount(res.total);
       setTotalCapped(Boolean(res.total_capped));
       setQueryFallbackReason(res.query_fallback_reason ?? null);
-      if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && res.logs.length >= res.total)) {
+      patternCursorRef.current = nextPatternCursor(res);
+      setPatternScanned(res.pattern_scanned ?? null);
+      if (filters.pattern_id != null) {
+        setHasMoreLogs(patternCursorRef.current !== null);
+      } else if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && res.logs.length >= res.total)) {
         setHasMoreLogs(false);
       }
       setMissedLogsCount(0);
@@ -505,11 +520,18 @@ export function useLogBuffer({
     const reqId = fetchRequestIdRef.current;
     try {
       const currentOffset = historicalOffsetRef.current;
-      const res = await fetchLogs({
-        ...filters,
-        limit: PAGE_SIZE,
-        offset: currentOffset,
-      }, { signal: fetchAbortRef.current?.signal });
+      const patternMode = filters.pattern_id != null;
+      const cursor = patternCursorRef.current;
+      if (patternMode && cursor === null) {
+        setHasMoreLogs(false);
+        return;
+      }
+      const res = await fetchLogs(
+        patternMode && cursor
+          ? { ...filters, limit: PAGE_SIZE, before_ts: cursor.ts, before_id: cursor.id }
+          : { ...filters, limit: PAGE_SIZE, offset: currentOffset },
+        { signal: fetchAbortRef.current?.signal },
+      );
 
       // Discard stale responses if filter changed while loading more
       if (reqId !== fetchRequestIdRef.current) {
@@ -517,12 +539,21 @@ export function useLogBuffer({
       }
 
       historicalOffsetRef.current = currentOffset + res.logs.length;
-      if (res.total !== undefined) {
-        setTotalCount(res.total);
+      if (patternMode) {
+        // A page from a cursor counts only its own matches: add the rows already listed
+        setTotalCount(currentOffset + res.total);
         setTotalCapped(Boolean(res.total_capped));
-      }
-      if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && historicalOffsetRef.current >= res.total)) {
-        setHasMoreLogs(false);
+        patternCursorRef.current = nextPatternCursor(res);
+        setPatternScanned(res.pattern_scanned ?? null);
+        setHasMoreLogs(patternCursorRef.current !== null);
+      } else {
+        if (res.total !== undefined) {
+          setTotalCount(res.total);
+          setTotalCapped(Boolean(res.total_capped));
+        }
+        if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && historicalOffsetRef.current >= res.total)) {
+          setHasMoreLogs(false);
+        }
       }
       if (res.logs.length > 0) {
         onLogsReceived(res.logs);
@@ -659,6 +690,8 @@ export function useLogBuffer({
     setTotalCount(0);
     setTotalCapped(false);
     setQueryFallbackReason(null);
+    patternCursorRef.current = null;
+    setPatternScanned(null);
   }, [dropPendingLiveLogs]);
 
   return {
@@ -674,6 +707,7 @@ export function useLogBuffer({
     totalCount,
     totalCapped,
     queryFallbackReason,
+    patternScanned,
     parentRef,
     isAutoScrollRef,
     isTouchingRef,

@@ -80,6 +80,12 @@ class LogListResponse(BaseModel):
     offset: int
     total_capped: bool = False
     query_fallback_reason: Optional[str] = None
+    # With pattern_id: where the next page starts (pass as before_ts and before_id), when there
+    # may be more; and how many logs this page scanned when it stopped at its scan limit with
+    # fewer matches than asked for
+    next_before_ts: Optional[str] = None
+    next_before_id: Optional[int] = None
+    pattern_scanned: Optional[int] = None
 
 
 class LogHistogramBucket(BaseModel):

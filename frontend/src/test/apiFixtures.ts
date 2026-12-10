@@ -200,6 +200,7 @@ export const makeHealthResponse = (fields: Partial<HealthResponse> = {}): Health
 
 export const makeLogListResult = (fields: Partial<LogListResult> = {}): LogListResult => ({
   logs: [], total: 0, limit: 100, offset: 0, total_capped: false, query_fallback_reason: null,
+  next_before_ts: null, next_before_id: null, pattern_scanned: null,
   ...fields,
 });
 

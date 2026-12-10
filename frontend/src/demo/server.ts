@@ -453,13 +453,21 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       if (patId && (!pat || l.app_name !== pat.app_name || demoTemplateFor(l.message) !== pat.template)) continue;
       foundLogs.push(l);
     }
+    // A pattern-filtered page starts after the before_id cursor, as the server's does
+    const beforeId = q.get('before_id');
+    const start = patId && beforeId ? foundLogs.findIndex((l) => l.id === Number(beforeId)) + 1 : offset;
+    const page = foundLogs.slice(start, start + limit);
+    const more = start + limit < foundLogs.length;
     return {
-      logs: foundLogs.slice(offset, offset + limit),
-      total: foundLogs.length,
+      logs: page,
+      total: patId ? page.length + (more ? 1 : 0) : foundLogs.length,
       limit,
       offset,
-      total_capped: false,
+      total_capped: Boolean(patId) && more,
       query_fallback_reason: null,
+      next_before_ts: patId && more ? page[page.length - 1].timestamp : null,
+      next_before_id: patId && more ? page[page.length - 1].id : null,
+      pattern_scanned: null,
     } satisfies G.LogListResponse;
   }],
   ['GET', /^\/api\/logs\/facets$/, () => facets()],

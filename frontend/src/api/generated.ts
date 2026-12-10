@@ -1005,6 +1005,9 @@ export interface LogListResponse {
   offset: number;
   total_capped: boolean;
   query_fallback_reason: string | null;
+  next_before_ts: string | null;
+  next_before_id: number | null;
+  pattern_scanned: number | null;
 }
 
 /** Payload for session login. */

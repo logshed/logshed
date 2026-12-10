@@ -97,6 +97,9 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
     }
   };
 
+  // The server's download takes no pattern filter: a whole-search download would hold logs outside the pattern
+  const patternBlocksSearch = scope === 'search' && filters.pattern_id !== undefined && filters.pattern_id !== null;
+
   const scopeOptions: SelectOption[] = [
     { value: 'search', label: 'Current search (newest first)' },
     { value: 'selected', label: `Ticked rows (${selectedIds.length.toLocaleString()})` },
@@ -146,6 +149,12 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
             help="Replaces passwords, tokens and keys in each message with [REDACTED], as LogShed does before sending logs to an AI provider. Off: the logs are exactly as stored."
           />
         </div>
+        {patternBlocksSearch && (
+          <p role="status" data-testid="download-pattern-note" className="flex items-start gap-2 rounded-sm border border-warning-800/70 bg-warning-950/50 p-2.5 text-warning-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>A pattern filter is on, and a download of the whole search does not follow it. Tick the rows to download, or clear the pattern filter.</span>
+          </p>
+        )}
         <p className="text-[11px] text-fg-muted">
           {scope === 'selected'
             ? 'The ticked rows, newest first, with every field and the raw text.'
@@ -178,7 +187,7 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
           <Button
             variant="primary"
             onClick={handleDownload}
-            disabled={busy}
+            disabled={busy || patternBlocksSearch}
             icon={busy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             {busy ? 'Preparing...' : 'Download'}

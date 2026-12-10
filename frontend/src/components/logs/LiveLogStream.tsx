@@ -141,6 +141,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const [dropRuleTargetPattern, setDropRuleTargetPattern] = useState<PatternSummary | null>(null);
   const [viewMode, setViewMode] = useState<'logs' | 'patterns'>('logs');
   const [activePattern, setActivePattern] = useState<PatternDetailResponse | null>(null);
+  const hasPatternFilter = filters.pattern_id !== undefined && filters.pattern_id !== null;
   // The other dialogs the drawer opens on top of itself
   const [drawerDialog, setDrawerDialog] = useState<DrawerDialog | null>(null);
   const drawerDialogKeyRef = useRef(0);
@@ -280,6 +281,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     isLoadingMore,
     hasMoreLogs,
     loadMoreLogs,
+    patternScanned,
     parentRef,
     isAutoScrollRef,
     isTouchingRef,
@@ -1040,7 +1042,16 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <HistogramBanner onShowChart={toggleHistogram} onDismiss={dismissHistogramCallout} />
         )}
 
-        {viewMode === 'logs' && histogramShown && (
+        {viewMode === 'logs' && histogramShown && hasPatternFilter && (
+          <p
+            data-testid="histogram-pattern-note"
+            className="shrink-0 bg-surface border-b border-line px-3 py-1 text-[11px] text-fg-muted"
+          >
+            The volume chart is off while a pattern filter is on: it would count every log of the search.
+          </p>
+        )}
+
+        {viewMode === 'logs' && histogramShown && !hasPatternFilter && (
           <React.Suspense
             fallback={
               <div
@@ -1087,12 +1098,20 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                 : activePattern.template
               : `#${filters.pattern_id}`}
           </span>
+          {patternScanned !== null && hasMoreLogs && (
+            <span data-testid="pattern-scan-note" className="ml-auto shrink-0 flex items-center gap-2 text-fg-muted">
+              <span className="hidden sm:inline">Read {logs.length > 0 ? 'up to ' : ''}{patternScanned.toLocaleString()} logs at a time</span>
+              <Button variant="ghost" size="sm" onClick={() => loadMoreLogs()} disabled={isLoadingMore}>
+                Look further
+              </Button>
+            </span>
+          )}
           <Button
             variant="ghost"
             size="sm"
             onClick={handleClearPatternFilter}
             aria-label="Clear pattern filter"
-            className="ml-auto shrink-0"
+            className={`${patternScanned !== null && hasMoreLogs ? '' : 'ml-auto '}shrink-0`}
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Clear</span>

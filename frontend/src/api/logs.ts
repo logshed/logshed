@@ -24,6 +24,10 @@ export async function fetchLogs(
   const searchParams = filterSearchParams(params);
   if (params.limit !== undefined) searchParams.set('limit', params.limit.toString());
   if (params.offset !== undefined) searchParams.set('offset', params.offset.toString());
+  if (params.before_ts !== undefined && params.before_id !== undefined) {
+    searchParams.set('before_ts', params.before_ts);
+    searchParams.set('before_id', params.before_id.toString());
+  }
 
   const qs = searchParams.toString();
   return apiFetch<LogListResult>(`/api/logs${qs ? `?${qs}` : ''}`, options.signal ? { signal: options.signal } : {});

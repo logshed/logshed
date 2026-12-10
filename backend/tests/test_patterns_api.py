@@ -14,6 +14,7 @@ from app.core.utils import AliasIndex
 from app.main import create_app
 from app.services import log_store
 from app.services.fts_indexer import index_pending_logs
+from app.services.pattern_membership import PatternMembership
 from app.services.pattern_worker import mine_pending_logs
 from tests.db_helpers import open_db, store_logs
 
@@ -160,18 +161,20 @@ def test_patterns_prune_relabel_and_delete_everything(env: Path):
 
 
 def test_live_stream_filter_with_pattern(env: Path):
+    t1 = _now_iso(hours_ago=1)
+    _insert_logs(env, [
+        {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "nginx", "severity": 6, "message": f"GET /foo/{i} status=200"}
+        for i in range(2)
+    ])
+    mine_pending_logs(env)
     with open_db(env) as conn:
         idx = AliasIndex.load(conn)
-    accept = live_stream_filter(
-        idx,
-        severity_max=None,
-        source=None,
-        app_name=None,
-        pattern=("nginx", "GET <*> status=<*>", False, ()),
-    )
+        pid = conn.execute("SELECT id FROM log_patterns").fetchone()[0]
+        membership = PatternMembership.load(conn, pid, live=True)
+    accept = live_stream_filter(idx, severity_max=None, source=None, app_name=None, pattern=membership)
     assert accept is not None
     assert accept({"app_name": "nginx", "message": "GET /foo/1 status=200", "severity": 6}) is True
-    assert accept({"app_name": "nginx", "message": "POST /foo/1 status=200", "severity": 6}) is False
+    assert accept({"app_name": "nginx", "message": "POST something else entirely here", "severity": 6}) is False
     assert accept({"app_name": "other", "message": "GET /foo/1 status=200", "severity": 6}) is False
 
 
@@ -296,3 +299,116 @@ async def test_pattern_with_non_ascii_words_finds_its_logs(env: Path, client: As
     res = await client.get("/api/logs", params={"pattern_id": pats[0]["id"]})
     assert res.status_code == 200
     assert res.json()["total"] == 2
+
+
+def _store_overflow_app(env: Path, templates: int, lines: int) -> int:
+    """An app with `templates` stored patterns and an overflow pattern, and `lines` stored logs none of them match."""
+    t1 = _now_iso(hours_ago=1)
+    with open_db(env) as conn:
+        conn.executemany(
+            "INSERT INTO log_patterns (app_name, template, sample_message, is_overflow, first_seen, last_seen, min_severity, total_count, created_at)"
+            " VALUES ('busy', ?, 'x', 0, ?, ?, 6, 1, ?)",
+            [(f"event{chr(97 + i % 26)}{chr(97 + i // 26 % 26)} alpha beta gamma <*>", t1, t1, t1) for i in range(templates)],
+        )
+        overflow_id = conn.execute(
+            "INSERT INTO log_patterns (app_name, template, sample_message, is_overflow, first_seen, last_seen, min_severity, total_count, created_at)"
+            " VALUES ('busy', '<*>', 'x', 1, ?, ?, 6, 1, ?)",
+            (t1, t1, t1),
+        ).lastrowid
+        conn.commit()
+    _insert_logs(env, [
+        {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "busy", "severity": 6,
+         "message": f"unrelated words here and {i}"}
+        for i in range(lines)
+    ])
+    return overflow_id
+
+
+@pytest.mark.asyncio
+async def test_overflow_pattern_filter_bounded(env: Path, client: AsyncClient):
+    """H1: the overflow pattern tokenizes each line once and compares it with the templates it routes to."""
+    import time
+
+    overflow_id = _store_overflow_app(env, templates=500, lines=3000)
+    started = time.monotonic()
+    res = await client.get("/api/logs", params={"pattern_id": overflow_id, "limit": 500})
+    rest_seconds = time.monotonic() - started
+    assert res.status_code == 200
+    assert len(res.json()["logs"]) == 500
+    # The old code took 2.6 s for this page on the dev VM (each of 501 lines tokenized again
+    # for each of the 500 templates); now under 0.1 s
+    assert rest_seconds < 1.0
+
+    with open_db(env) as conn:
+        idx = AliasIndex.load(conn)
+        membership = PatternMembership.load(conn, overflow_id, live=True)
+    accept = live_stream_filter(idx, severity_max=None, source=None, app_name=None, pattern=membership)
+    batch = [{"app_name": "busy", "message": f"unrelated words here and {i}", "severity": 6} for i in range(1000)]
+    started = time.monotonic()
+    assert all(accept(e) for e in batch)
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.asyncio
+async def test_each_line_belongs_to_one_pattern(env: Path, client: AsyncClient):
+    """M2: a broad template does not also list the lines counted under a more specific one."""
+    t1 = _now_iso(hours_ago=1)
+    messages = [f"worker {i} started" for i in range(3)] + [f"worker {i} started cleanly after a long wait" for i in range(2)]
+    _insert_logs(env, [
+        {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "svc", "severity": 6, "message": m}
+        for m in messages
+    ])
+    index_pending_logs(env)
+    mine_pending_logs(env)
+    pats = (await client.get("/api/patterns")).json()["patterns"]
+    listed: list[str] = []
+    for p in pats:
+        logs = (await client.get("/api/logs", params={"pattern_id": p["id"]})).json()["logs"]
+        assert len(logs) == p["count"]
+        listed += [row["message"] for row in logs]
+    assert sorted(listed) == sorted(messages)
+
+
+@pytest.mark.asyncio
+async def test_pattern_paging_with_before(env: Path, client: AsyncClient):
+    """M6: pages follow on from the cursor, with no repeats or gaps."""
+    base = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
+    _insert_logs(env, [
+        {"timestamp": (base + datetime.timedelta(seconds=i)).isoformat().replace("+00:00", "Z"), "source_ip": "10.0.0.1",
+         "source_alias": "nas", "app_name": "svc", "severity": 6, "message": f"Request {i} ok"}
+        for i in range(25)
+    ])
+    index_pending_logs(env)
+    mine_pending_logs(env)
+    pid = (await client.get("/api/patterns")).json()["patterns"][0]["id"]
+    seen: list[int] = []
+    params: dict = {"pattern_id": pid, "limit": 10}
+    for _ in range(5):
+        body = (await client.get("/api/logs", params=params)).json()
+        seen += [row["id"] for row in body["logs"]]
+        if body["next_before_id"] is None:
+            break
+        params = {**params, "before_ts": body["next_before_ts"], "before_id": body["next_before_id"]}
+    assert len(seen) == 25 and len(set(seen)) == 25
+
+
+@pytest.mark.asyncio
+async def test_pattern_scan_limit_says_how_far_it_read(env: Path, client: AsyncClient, monkeypatch):
+    """M6: a page that stops at the scan limit says how many logs it read and goes on from there."""
+    from app.api import logs as logs_api
+
+    monkeypatch.setattr(logs_api, "PATTERN_SCAN_CHUNK", 5)
+    monkeypatch.setattr(logs_api, "PATTERN_SCAN_LIMIT", 10)
+    overflow_id = _store_overflow_app(env, templates=3, lines=0)
+    t1 = _now_iso(hours_ago=1)
+    _insert_logs(env, [
+        {"timestamp": t1, "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "busy", "severity": 6, "message": f"eventba alpha beta gamma {i}"}
+        for i in range(12)
+    ] + [{"timestamp": _now_iso(hours_ago=3), "source_ip": "10.0.0.1", "source_alias": "nas", "app_name": "busy", "severity": 6, "message": "something else"}])
+    body = (await client.get("/api/logs", params={"pattern_id": overflow_id})).json()
+    assert body["logs"] == [] and body["pattern_scanned"] == 10 and body["next_before_id"] is not None
+    body = (await client.get("/api/logs", params={
+        "pattern_id": overflow_id, "before_ts": body["next_before_ts"], "before_id": body["next_before_id"],
+    })).json()
+    assert [row["message"] for row in body["logs"]] == ["something else"]
+    assert body["next_before_id"] is None and body["pattern_scanned"] is None
