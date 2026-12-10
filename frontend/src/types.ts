@@ -130,9 +130,14 @@ export interface LogFilterParams {
   apps?: string[];
   from?: string;
   to?: string;
+  pattern_id?: number;
   limit?: number;
   offset?: number;
 }
+
+export type PatternSummary = G.PatternSummary;
+export type PatternListResponse = G.PatternListResponse;
+export type PatternDetailResponse = G.PatternDetailResponse;
 
 export type LogFacetsResponse = G.LogFacetsResponse;
 

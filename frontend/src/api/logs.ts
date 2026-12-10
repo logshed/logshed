@@ -57,6 +57,9 @@ function filterSearchParams(params: LogFilterParams): URLSearchParams {
   }
   if (params.from) searchParams.set('from', params.from);
   if (params.to) searchParams.set('to', params.to);
+  if (params.pattern_id !== undefined && params.pattern_id !== null) {
+    searchParams.set('pattern_id', String(params.pattern_id));
+  }
   return searchParams;
 }
 

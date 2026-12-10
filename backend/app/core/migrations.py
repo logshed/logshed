@@ -948,12 +948,15 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       (AES-128-CBC) to AES-256-GCM under the new stored-secrets key.
     - severity_rules: rules that change the severity a line was sent with (by host, app, message
       text and, optionally, the severity sent), run before the drop rules in display order.
+    - log_patterns, log_pattern_buckets, pattern_miner_state: per-app Drain templates and hourly
+      counts per pattern, host and severity, populated by the background pattern worker.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
     _add_column(conn, "alert_history", "trigger_source_ip", "TEXT")
     _reencrypt_stored_secrets(conn)
     _run_script(conn, SEVERITY_RULES_SCHEMA)
+    _run_script(conn, LOG_PATTERNS_SCHEMA)
 
 
 SEVERITY_RULES_SCHEMA = """
@@ -972,6 +975,39 @@ CREATE TABLE IF NOT EXISTS severity_rules (
     created_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_severity_rules_order ON severity_rules(is_enabled, display_order ASC, id ASC);
+"""
+
+LOG_PATTERNS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS log_patterns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_name TEXT NOT NULL,
+    template TEXT NOT NULL,
+    sample_message TEXT NOT NULL,
+    is_overflow BOOLEAN NOT NULL DEFAULT 0,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    min_severity INTEGER NOT NULL DEFAULT 6,
+    total_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_log_patterns_app ON log_patterns(app_name);
+CREATE INDEX IF NOT EXISTS idx_log_patterns_last_seen ON log_patterns(last_seen DESC);
+
+CREATE TABLE IF NOT EXISTS log_pattern_buckets (
+    pattern_id INTEGER NOT NULL,
+    hour_utc TEXT NOT NULL,
+    source_alias TEXT NOT NULL,
+    severity INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (pattern_id, hour_utc, source_alias, severity),
+    FOREIGN KEY (pattern_id) REFERENCES log_patterns(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_log_pattern_buckets_hour ON log_pattern_buckets(hour_utc);
+CREATE INDEX IF NOT EXISTS idx_log_pattern_buckets_host_hour ON log_pattern_buckets(source_alias, hour_utc);
+
+CREATE TABLE IF NOT EXISTS pattern_miner_state (
+    day TEXT PRIMARY KEY,
+    last_mined_id INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

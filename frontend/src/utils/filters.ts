@@ -94,6 +94,12 @@ export function parseFiltersFromUrl(): LogFilterParams {
       initial.to = to;
     }
 
+    const pat = params.get('pattern');
+    if (pat && /^\d+$/.test(pat)) {
+      const parsedPat = parseInt(pat, 10);
+      if (parsedPat > 0) initial.pattern_id = parsedPat;
+    }
+
     return initial;
   } catch {
     return {};
@@ -171,6 +177,12 @@ export function syncFiltersToUrl(filters: LogFilterParams) {
       params.delete('to');
     }
 
+    if (filters.pattern_id !== undefined && filters.pattern_id !== null && filters.pattern_id > 0) {
+      params.set('pattern', String(filters.pattern_id));
+    } else {
+      params.delete('pattern');
+    }
+
     const newQuery = params.toString();
     const newUrl = newQuery ? `${window.location.pathname}?${newQuery}` : window.location.pathname;
     if (window.location.search !== (newQuery ? `?${newQuery}` : '')) {
@@ -189,6 +201,7 @@ export function hasActiveLogFilters(filters: LogFilterParams): boolean {
       hostFilterList(filters).length > 0 ||
       appFilterList(filters).length > 0 ||
       filters.from ||
-      filters.to
+      filters.to ||
+      (filters.pattern_id !== undefined && filters.pattern_id !== null)
   );
 }

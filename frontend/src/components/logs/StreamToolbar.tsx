@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, Box, ChartColumn, Clock, Download, Pause, Play, Server, Trash2, X } from 'lucide-react';
+import { Bookmark, Box, ChartColumn, Clock, Download, Layers, List, Pause, Play, Server, Trash2, X } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
 import { Button, buttonClass, IconButton } from '../common/Button.tsx';
@@ -46,6 +46,9 @@ interface StreamToolbarProps extends QuickFilterChipsProps {
   /** One-time first-load callout highlighting the chart button (on phones, HistogramBanner instead) */
   showHistogramCallout?: boolean;
   onDismissHistogramCallout?: () => void;
+  /** Console view mode: raw log list or grouped patterns */
+  viewMode?: 'logs' | 'patterns';
+  onChangeViewMode?: (mode: 'logs' | 'patterns') => void;
 }
 
 /** The quick filter chips in a strip that scrolls sideways, faded at its right edge */
@@ -204,6 +207,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   onToggleHistogram,
   showHistogramCallout = false,
   onDismissHistogramCallout,
+  viewMode = 'logs',
+  onChangeViewMode,
   ...chipProps
 }) => {
   const chartBtnRef = useRef<HTMLButtonElement>(null);
@@ -257,8 +262,46 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     {/* Left: the quick filters (on phones without their label, which Filters before them stands for) */}
     <QuickFilterChips showLabel={!isMobile} {...chipProps} />
 
-    {/* Right: Stream State Controls */}
+    {/* Right: View Toggle & Stream State Controls */}
     <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">
+      {onChangeViewMode && (
+        <div
+          role="group"
+          aria-label="Console view"
+          data-testid="console-view-toggle"
+          className="inline-flex items-center rounded-sm border border-line bg-canvas p-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeViewMode('logs')}
+            aria-pressed={viewMode === 'logs'}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer ${
+              viewMode === 'logs'
+                ? 'bg-accent-700 text-on-fill'
+                : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Logs</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeViewMode('patterns')}
+            aria-pressed={viewMode === 'patterns'}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-xs font-medium transition cursor-pointer ${
+              viewMode === 'patterns'
+                ? 'bg-accent-700 text-on-fill'
+                : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Patterns</span>
+          </button>
+        </div>
+      )}
+
+      {viewMode === 'logs' && (
+      <>
       {/* md, not sm: below 768px the table becomes cards, which have no multi-select */}
       <div data-testid="select-all-group" className="hidden md:flex items-center gap-1.5 border-r border-line pr-3 mr-1">
         <Tooltip content={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}>
@@ -393,6 +436,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             <Trash2 className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
+      )}
+      </>
       )}
     </div>
   </>

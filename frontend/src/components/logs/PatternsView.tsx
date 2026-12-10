@@ -1,0 +1,379 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
+import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
+import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
+import { getCachedServerTimezone } from '../../api/settings.ts';
+import { formatFullTimestamp, formatLocalTimestamp } from '../../utils/formatters.ts';
+import { SeverityBadge } from '../common/SeverityBadge.tsx';
+import { Button, IconButton } from '../common/Button.tsx';
+import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
+import { TABLE_HEAD_ROW } from '../common/Table.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
+import { Badge } from '../common/Badge.tsx';
+
+const SORT_OPTIONS: SelectOption[] = [
+  { value: 'count:desc', label: 'Most frequent' },
+  { value: 'last_seen:desc', label: 'Last seen' },
+  { value: 'first_seen:desc', label: 'Newest first' },
+  { value: 'severity:asc', label: 'Most severe' },
+];
+
+/** Inline SVG bar sparkline for a pattern's hourly activity across the active filter window. */
+const PatternSparkline: React.FC<{ values: number[]; width?: number; height?: number }> = ({
+  values,
+  width = 88,
+  height = 20,
+}) => {
+  const max = Math.max(1, ...values);
+  const n = Math.max(1, values.length);
+  const gap = 1;
+  const barW = Math.max(1, (width - gap * (n - 1)) / n);
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      aria-hidden="true"
+      className="shrink-0 overflow-visible"
+    >
+      {values.map((v, i) => {
+        const barH = v > 0 ? Math.max(2, Math.round((v / max) * height)) : 1;
+        const x = i * (barW + gap);
+        const y = height - barH;
+        return (
+          <rect
+            key={i}
+            x={x}
+            y={y}
+            width={barW}
+            height={barH}
+            rx={0.5}
+            fill={v > 0 ? 'var(--color-accent-400)' : 'var(--color-raised-strong)'}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Render a Drain template with `<*>` variable placeholders styled as subtle tinted chips. */
+export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> = ({
+  template,
+  isOverflow = false,
+}) => {
+  if (isOverflow) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-fg-muted italic font-sans">
+        <span>Other (ungrouped)</span>
+        <Tooltip content="Lines from this app after it reached the 500-pattern cap.">
+          <span className="inline-flex">
+            <Badge tone="neutral">cap</Badge>
+          </span>
+        </Tooltip>
+      </span>
+    );
+  }
+  const parts = template.split(/(<\*>)/g);
+  return (
+    <span className="font-mono text-xs text-fg break-words">
+      {parts.map((part, idx) =>
+        part === '<*>' ? (
+          <span
+            key={idx}
+            className="inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[11px] leading-tight align-baseline"
+          >
+            &lt;*&gt;
+          </span>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        ),
+      )}
+    </span>
+  );
+};
+
+function formatShare(count: number, totalLogs: number): string {
+  if (totalLogs <= 0) return '';
+  const pct = (count / totalLogs) * 100;
+  if (pct < 0.1) return '<0.1%';
+  if (pct >= 10) return `${Math.round(pct)}%`;
+  return `${pct.toFixed(1)}%`;
+}
+
+export interface PatternsViewProps {
+  filters: LogFilterParams;
+  onSelectPattern: (pattern: PatternSummary) => void;
+  onCreateDropRule: (pattern: PatternSummary) => void;
+}
+
+export const PatternsView: React.FC<PatternsViewProps> = ({
+  filters,
+  onSelectPattern,
+  onCreateDropRule,
+}) => {
+  const [sortChoice, setSortChoice] = useState<string>('count:desc');
+  const [data, setData] = useState<PatternListResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState<number>(0);
+
+  const [sortField, sortOrder] = useMemo(() => {
+    const [f, o] = sortChoice.split(':') as [PatternSortField, 'asc' | 'desc'];
+    return [f || 'count', o || 'desc'] as const;
+  }, [sortChoice]);
+
+  // Exclude pattern_id when querying the patterns list itself
+  const queryKey = useMemo(
+    () =>
+      JSON.stringify({
+        query: filters.query,
+        severity_max: filters.severity_max,
+        sources: filters.sources,
+        source: filters.source,
+        apps: filters.apps,
+        app_name: filters.app_name,
+        from: filters.from,
+        to: filters.to,
+        sortField,
+        sortOrder,
+        reloadTick,
+      }),
+    [
+      filters.query,
+      filters.severity_max,
+      filters.sources,
+      filters.source,
+      filters.apps,
+      filters.app_name,
+      filters.from,
+      filters.to,
+      sortField,
+      sortOrder,
+      reloadTick,
+    ],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchPatterns(
+      {
+        ...filters,
+        pattern_id: undefined,
+        sort: sortField,
+        order: sortOrder,
+        limit: 100,
+      },
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setData(res);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'Failed to load patterns');
+        setLoading(false);
+      });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey captures the exact filter fields that trigger a fetch
+  }, [queryKey]);
+
+  const handleRefresh = useCallback(() => {
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  const tz = getCachedServerTimezone();
+  const patterns = data?.patterns ?? [];
+  const totalLogs = data?.total_logs ?? 0;
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 bg-canvas" data-testid="patterns-view">
+      {/* Sub-header with summary and sort */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface border-b border-line shrink-0">
+        <div className="flex items-center gap-2 text-xs text-fg-muted">
+          <Layers className="w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
+          {loading && !data ? (
+            <span>Loading patterns...</span>
+          ) : (
+            <span>
+              <strong className="text-fg font-semibold">{(data?.total ?? 0).toLocaleString()}</strong>{' '}
+              {(data?.total ?? 0) === 1 ? 'pattern' : 'patterns'} across{' '}
+              <strong className="text-fg font-semibold">{totalLogs.toLocaleString()}</strong>{' '}
+              {totalLogs === 1 ? 'log' : 'logs'}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <SelectDropdown
+            variant="toolbar"
+            label="Sort"
+            value={sortChoice}
+            options={SORT_OPTIONS}
+            onChange={setSortChoice}
+          />
+          <IconButton
+            label="Refresh patterns"
+            onClick={handleRefresh}
+            disabled={loading}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div id="console-log-list" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto focus:outline-none">
+        {error ? (
+          <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+            <AlertCircle className="w-6 h-6 text-danger-400" aria-hidden="true" />
+            <p className="text-xs text-danger-400">{error}</p>
+            <Button variant="secondary" size="sm" onClick={handleRefresh}>
+              Retry
+            </Button>
+          </div>
+        ) : loading && patterns.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 p-10 text-xs text-fg-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
+            <span>Loading patterns...</span>
+          </div>
+        ) : patterns.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 p-10 text-center max-w-md mx-auto">
+            <Layers className="w-7 h-7 text-fg-subtle" aria-hidden="true" />
+            <p className="text-sm font-medium text-fg-soft">No patterns match the current filters</p>
+            <p className="text-xs text-fg-muted">
+              Patterns are mined in the background from recent logs. Try widening the time range or clearing filters.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden md:block">
+              <div
+                className={`grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
+              >
+                <div>Severity</div>
+                <div className="pr-2">App</div>
+                <div className="pr-3">Pattern</div>
+                <div className="text-right pr-2">Activity</div>
+                <div className="text-right pr-2">Count</div>
+                <div className="pr-2">First Seen</div>
+                <div className="pr-2">Last Seen</div>
+                <div className="text-right">Actions</div>
+              </div>
+              <div className="divide-y divide-line-subtle">
+                {patterns.map((pat) => {
+                  const share = formatShare(pat.count, totalLogs);
+                  return (
+                    <div
+                      key={pat.id}
+                      data-testid="pattern-row"
+                      className="grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors"
+                    >
+                      <div>
+                        <SeverityBadge severity={pat.min_severity} />
+                      </div>
+                      <div className="font-mono text-xs text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
+                        {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
+                      </div>
+                      <div className="min-w-0 pr-3">
+                        <button
+                          type="button"
+                          onClick={() => onSelectPattern(pat)}
+                          className="text-left w-full rounded-sm focus-visible:outline-2 focus-visible:outline-accent-500 cursor-pointer group"
+                        >
+                          <div className="line-clamp-2 group-hover:text-accent-300 transition-colors">
+                            <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
+                          </div>
+                        </button>
+                      </div>
+                      <div className="flex justify-end pr-2">
+                        <PatternSparkline values={pat.sparkline} />
+                      </div>
+                      <div className="text-right font-mono pr-2">
+                        <div className="text-fg font-semibold">{pat.count.toLocaleString()}</div>
+                        {share && <div className="text-[10px] text-fg-muted">{share}</div>}
+                      </div>
+                      <div className="font-mono text-[11px] text-fg-muted truncate pr-2" title={formatFullTimestamp(pat.first_seen, tz)}>
+                        {formatLocalTimestamp(pat.first_seen, false, tz)}
+                      </div>
+                      <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={formatFullTimestamp(pat.last_seen, tz)}>
+                        {formatLocalTimestamp(pat.last_seen, false, tz)}
+                      </div>
+                      <div className="flex items-center justify-end">
+                        {!pat.is_overflow && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onCreateDropRule(pat)}
+                            title="Create a drop rule from this pattern"
+                          >
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Drop rule</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="md:hidden divide-y divide-line-subtle">
+              {patterns.map((pat) => {
+                const share = formatShare(pat.count, totalLogs);
+                return (
+                  <div key={pat.id} data-testid="pattern-card" className="p-3 space-y-2 bg-canvas">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <SeverityBadge severity={pat.min_severity} />
+                        <span className="font-mono text-xs text-fg-soft truncate">
+                          {pat.app_name || '(no app)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <PatternSparkline values={pat.sparkline} width={64} height={16} />
+                        <span className="font-mono text-xs font-semibold text-fg">
+                          {pat.count.toLocaleString()}
+                          {share ? <span className="text-[10px] text-fg-muted font-normal ml-1">({share})</span> : null}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectPattern(pat)}
+                      className="text-left w-full block rounded-sm focus-visible:outline-2 focus-visible:outline-accent-500 cursor-pointer"
+                    >
+                      <div className="line-clamp-3">
+                        <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
+                      </div>
+                    </button>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
+                      <span className="font-mono truncate">
+                        Last {formatLocalTimestamp(pat.last_seen, false, tz)}
+                      </span>
+                      {!pat.is_overflow && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onCreateDropRule(pat)}
+                        >
+                          <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Drop rule</span>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

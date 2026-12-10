@@ -41,6 +41,7 @@ from app.api import (
     logs,
     mcp,
     notifications,
+    patterns,
     recovery,
     saved_views,
     settings,
@@ -81,6 +82,7 @@ from app.services.backup_scheduler import BackupScheduleWorker
 from app.services.daily_digest import DailyDigestWorker
 from app.services import legacy_logs
 from app.services.fts_indexer import FTSIndexWorker
+from app.services.pattern_worker import PatternWorker
 from app.services.retention import PruneWorker
 from app.services.storage_metrics import StorageMetricsWorker
 from app.services.system_settings import persist_retention_override
@@ -146,6 +148,7 @@ install_console_log_handler()
 # Module-level worker references for lifespan management
 _queue_consumer: Optional[QueueConsumer] = None
 _fts_worker: Optional[FTSIndexWorker] = None
+_pattern_worker: Optional[PatternWorker] = None
 _metrics_worker: Optional[StorageMetricsWorker] = None
 _top_sources_worker: Optional[TopSourcesWorker] = None
 _prune_worker: Optional[PruneWorker] = None
@@ -364,7 +367,7 @@ def _check_day_files(conn) -> None:
 
 async def _start_services(db_path) -> None:
     """Everything start-up does once the database is at the current schema: settings, workers and listeners."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
+    global _queue_consumer, _fts_worker, _pattern_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     await asyncio.to_thread(get_or_create_master_key)
 
     # Finish what a crash left of a day file's deletion, and name day files the catalogue does not list
@@ -459,9 +462,12 @@ async def _start_services(db_path) -> None:
     # 2. Shared KeyedMultilineAssembler for all collectors
     _assembler = KeyedMultilineAssembler()
 
-    # 3. Start FTSIndexWorker and QueueConsumer
+    # 3. Start FTSIndexWorker, PatternWorker and QueueConsumer
     _fts_worker = FTSIndexWorker(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_fts_worker.run, "FTSIndexWorker")))
+
+    _pattern_worker = PatternWorker(db_path)
+    _background_tasks.append(asyncio.create_task(_supervise_worker(_pattern_worker.run, "PatternWorker")))
 
     _queue_consumer = QueueConsumer(db_path, fts_indexer=_fts_worker, alert_evaluator=_alert_evaluator)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_queue_consumer.run, "QueueConsumer")))
@@ -555,7 +561,7 @@ async def _start_services(db_path) -> None:
 
 async def _stop_services(db_path) -> None:
     """Stop what _start_services started (anything not started is skipped)."""
-    global _queue_consumer, _fts_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
+    global _queue_consumer, _fts_worker, _pattern_worker, _metrics_worker, _top_sources_worker, _prune_worker, _backup_schedule_worker, _daily_digest_worker, _syslog_server, _docker_tailer, _docker_pool, _assembler, _alert_evaluator, _background_tasks, _internal_log_handler, _silence_watcher, _silence_task
     # Shutdown sequence
     logger.info("Shutting down background workers...")
     await backups.stop_backup_job()
@@ -601,6 +607,11 @@ async def _stop_services(db_path) -> None:
             await _fts_worker.stop()
         except Exception as e:
             logger.error(f"Error stopping FTSIndexWorker: {e}")
+    if _pattern_worker:
+        try:
+            await _pattern_worker.stop()
+        except Exception as e:
+            logger.error(f"Error stopping PatternWorker: {e}")
     if _prune_worker:
         try:
             await _prune_worker.stop()
@@ -692,6 +703,7 @@ async def _stop_services(db_path) -> None:
     _syslog_server = None
     _queue_consumer = None
     _fts_worker = None
+    _pattern_worker = None
     _prune_worker = None
     _backup_schedule_worker = None
     _metrics_worker = None
@@ -1328,6 +1340,7 @@ def create_app() -> FastAPI:
     api_router = APIRouter(prefix="/api")
     api_router.include_router(auth.router)
     api_router.include_router(logs.router)
+    api_router.include_router(patterns.router)
     api_router.include_router(settings.router)
     api_router.include_router(aliases.router)
     api_router.include_router(drop_rules.router)

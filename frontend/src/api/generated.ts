@@ -1149,6 +1149,45 @@ export interface PasswordChangeRequest {
   new_password: string;
 }
 
+export interface PatternDetailResponse {
+  id: number;
+  app_name: string;
+  template: string;
+  sample_message: string;
+  is_overflow: boolean;
+  first_seen: string;
+  last_seen: string;
+  min_severity: number;
+  total_count: number;
+}
+
+export interface PatternListResponse {
+  patterns: PatternSummary[];
+  total: number;
+  total_logs: number;
+  limit: number;
+  offset: number;
+  sparkline_buckets: number;
+  sparkline_start: string | null;
+  sparkline_end: string | null;
+}
+
+export interface PatternSummary {
+  id: number;
+  app_name: string;
+  template: string;
+  sample_message: string;
+  is_overflow: boolean;
+  count: number;
+  total_count: number;
+  first_seen: string;
+  last_seen: string;
+  min_severity: number;
+  host_count: number;
+  hosts: string[];
+  sparkline: number[];
+}
+
 export interface PlanItemResponse {
   label: string;
   action: string;

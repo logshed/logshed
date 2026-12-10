@@ -1317,6 +1317,9 @@ class QueueConsumer:
                 self._fts_indexer.notify_new_logs()
             except Exception as e:
                 logger.warning(f"Failed to notify FTS indexer: {e}")
+        from app.services.pattern_worker import notify_pattern_worker
+
+        notify_pattern_worker()
 
     @staticmethod
     def _normalize_timestamps(batch: list[dict]) -> None:

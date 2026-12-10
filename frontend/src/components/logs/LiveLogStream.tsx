@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle } from 'lucide-react';
-import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel } from '../../types.ts';
+import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle, Layers, X } from 'lucide-react';
+import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary } from '../../types.ts';
+import { fetchPatternDetail, templateToDropPattern } from '../../api/patterns.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
 import { useSavedViews, findActiveView } from './useSavedViews.ts';
 import { deleteLogs } from '../../api/logs.ts';
@@ -85,6 +86,9 @@ const LogDetailModal = React.lazy(() =>
 const DownloadLogsDialog = React.lazy(() =>
   import('./DownloadLogsDialog.tsx').then((m) => ({ default: m.DownloadLogsDialog }))
 );
+const PatternsView = React.lazy(() =>
+  import('./PatternsView.tsx').then((m) => ({ default: m.PatternsView }))
+);
 
 /**
  * A dialog the log drawer opened on top of itself (the drop rule dialog has its own state). A new
@@ -134,6 +138,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const focusPagesLoadedRef = useRef<number>(0);
   const [activeLogDetail, setActiveLogDetail] = useState<LogEntry | null>(null);
   const [dropRuleTargetLog, setDropRuleTargetLog] = useState<LogEntry | null>(null);
+  const [dropRuleTargetPattern, setDropRuleTargetPattern] = useState<PatternSummary | null>(null);
+  const [viewMode, setViewMode] = useState<'logs' | 'patterns'>('logs');
+  const [activePattern, setActivePattern] = useState<PatternDetailResponse | null>(null);
   // The other dialogs the drawer opens on top of itself
   const [drawerDialog, setDrawerDialog] = useState<DrawerDialog | null>(null);
   const drawerDialogKeyRef = useRef(0);
@@ -503,6 +510,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     if (filters.severity_max !== undefined) params.set('severity_max', filters.severity_max.toString());
     if (sourcesKey) params.set('source', sourcesKey);
     if (appsKey) params.set('app_name', appsKey);
+    if (filters.pattern_id !== undefined && filters.pattern_id !== null) {
+      params.set('pattern_id', String(filters.pattern_id));
+    }
 
     const streamUrl = `/api/logs/stream${params.toString() ? `?${params.toString()}` : ''}`;
     const es = new EventSource(streamUrl);
@@ -599,7 +609,58 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       eventSourceRef.current = null;
       dropQueuedLiveLogs();
     };
-  }, [filters.severity_max, filters.to, sourcesKey, appsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped]);
+  }, [filters.severity_max, filters.to, filters.pattern_id, sourcesKey, appsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped]);
+
+  // Keep activePattern metadata in sync when pattern_id comes from the URL or changes
+  useEffect(() => {
+    const pid = filters.pattern_id;
+    if (!pid) {
+      setActivePattern(null);
+      return;
+    }
+    if (activePattern && activePattern.id === pid) return;
+    const controller = new AbortController();
+    fetchPatternDetail(pid, { signal: controller.signal })
+      .then((detail) => {
+        if (!controller.signal.aborted) setActivePattern(detail);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setActivePattern(null);
+      });
+    return () => controller.abort();
+  }, [filters.pattern_id, activePattern]);
+
+  const handleSelectPattern = useCallback(
+    (pat: PatternSummary) => {
+      setActivePattern({
+        id: pat.id,
+        app_name: pat.app_name,
+        template: pat.template,
+        sample_message: pat.sample_message,
+        is_overflow: pat.is_overflow,
+        first_seen: pat.first_seen,
+        last_seen: pat.last_seen,
+        min_severity: pat.min_severity,
+        total_count: pat.total_count,
+      });
+      setFilters((prev) => {
+        const next: LogFilterParams = { ...prev, pattern_id: pat.id };
+        delete next.query;
+        return next;
+      });
+      setViewMode('logs');
+    },
+    [],
+  );
+
+  const handleClearPatternFilter = useCallback(() => {
+    setActivePattern(null);
+    setFilters((prev) => {
+      const next = { ...prev };
+      delete next.pattern_id;
+      return next;
+    });
+  }, []);
 
   const reconnectStream = () => {
     if (streamRetryTimerRef.current !== null) {
@@ -938,6 +999,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       onToggleHistogram={toggleHistogram}
       showHistogramCallout={showHistogramCallout}
       onDismissHistogramCallout={dismissHistogramCallout}
+      viewMode={viewMode}
+      onChangeViewMode={setViewMode}
     />
   );
 
@@ -973,11 +1036,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           </div>
         )}
 
-        {isMobile && showHistogramCallout && !histogramShown && (
+        {viewMode === 'logs' && isMobile && showHistogramCallout && !histogramShown && (
           <HistogramBanner onShowChart={toggleHistogram} onDismiss={dismissHistogramCallout} />
         )}
 
-        {histogramShown && (
+        {viewMode === 'logs' && histogramShown && (
           <React.Suspense
             fallback={
               <div
@@ -1004,7 +1067,55 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         )}
       </div>
 
-      {/* Virtualized Table View; its style holds the resizable column widths the header and rows share */}
+      {viewMode === 'logs' && filters.pattern_id && (
+        <div
+          data-testid="active-pattern-banner"
+          className="flex items-center gap-2 px-3 py-1.5 bg-accent-950/50 border-b border-accent-800/60 text-xs shrink-0"
+        >
+          <Layers className="w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
+          <span className="text-fg-muted shrink-0">Pattern:</span>
+          {activePattern?.app_name && (
+            <span className="font-mono text-accent-300 shrink-0">{activePattern.app_name}</span>
+          )}
+          <span
+            className="font-mono text-fg truncate"
+            title={activePattern ? activePattern.template : `Pattern #${filters.pattern_id}`}
+          >
+            {activePattern
+              ? activePattern.is_overflow
+                ? 'Other (ungrouped)'
+                : activePattern.template
+              : `#${filters.pattern_id}`}
+          </span>
+          <button
+            type="button"
+            onClick={handleClearPatternFilter}
+            aria-label="Clear pattern filter"
+            className="ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-fg-muted hover:text-fg hover:bg-raised transition cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Clear</span>
+          </button>
+        </div>
+      )}
+
+      {viewMode === 'patterns' ? (
+        <React.Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center gap-2 text-xs text-fg-muted bg-canvas">
+              <Loader2 className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
+              <span>Loading patterns...</span>
+            </div>
+          }
+        >
+          <PatternsView
+            filters={filters}
+            onSelectPattern={handleSelectPattern}
+            onCreateDropRule={setDropRuleTargetPattern}
+          />
+        </React.Suspense>
+      ) : (
+      /* Virtualized Table View; its style holds the resizable column widths the header and rows share */
       <div ref={tableRef} style={columns.styleVars} className="flex-1 relative overflow-hidden flex flex-col">
         {/* Table Header (Desktop only) */}
         {!isMobile && (
@@ -1209,9 +1320,10 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Floating Multi-Select Action Bar */}
-      {selectedLogs.length > 0 && (
+      {viewMode === 'logs' && selectedLogs.length > 0 && (
         <SelectionActionBar
           selectedLogs={selectedLogs}
           aiEnabled={aiEnabled}
@@ -1349,16 +1461,42 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         </React.Suspense>
       )}
 
-      {/* Create Drop Rule Modal */}
-      {dropRuleTargetLog && (
+      {/* Create Drop Rule Modal (from a log row or a pattern) */}
+      {(dropRuleTargetLog || dropRuleTargetPattern) && (
         <React.Suspense fallback={null}>
           <CreateDropRuleModal
-            isOpen={Boolean(dropRuleTargetLog)}
-            onClose={() => setDropRuleTargetLog(null)}
-            initialSource={dropRuleTargetLog.source_alias || dropRuleTargetLog.source_ip}
-            initialApp={dropRuleTargetLog.app_name}
-            initialMessage={dropRuleMessage(dropRuleTargetLog.message)}
-            initialSample={stripAnsi(dropRuleTargetLog.message)}
+            isOpen={Boolean(dropRuleTargetLog || dropRuleTargetPattern)}
+            onClose={() => {
+              setDropRuleTargetLog(null);
+              setDropRuleTargetPattern(null);
+            }}
+            initialSource={
+              dropRuleTargetLog
+                ? dropRuleTargetLog.source_alias || dropRuleTargetLog.source_ip
+                : dropRuleTargetPattern && dropRuleTargetPattern.hosts.length === 1
+                  ? dropRuleTargetPattern.hosts[0]
+                  : ''
+            }
+            initialApp={
+              dropRuleTargetLog ? dropRuleTargetLog.app_name : (dropRuleTargetPattern?.app_name ?? '')
+            }
+            initialMessage={
+              dropRuleTargetLog
+                ? dropRuleMessage(dropRuleTargetLog.message)
+                : templateToDropPattern(dropRuleTargetPattern?.template ?? '')
+            }
+            initialSample={
+              dropRuleTargetLog
+                ? stripAnsi(dropRuleTargetLog.message)
+                : (dropRuleTargetPattern?.sample_message ?? '')
+            }
+            initialName={
+              dropRuleTargetPattern
+                ? dropRuleTargetPattern.app_name
+                  ? `Drop noisy ${dropRuleTargetPattern.app_name} pattern`
+                  : 'Drop noisy pattern'
+                : ''
+            }
             availableSources={facets.availableSourcesForSelectedApps}
             availableApps={facets.availableAppsForSelectedHosts}
           />

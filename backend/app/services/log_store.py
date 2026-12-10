@@ -148,6 +148,11 @@ def relabel_host(
             total += day_store.set_names(day_conn, "host_id", day_sql, day_params, target_alias, batch_size, _pause)
         finally:
             day_store.refresh_figures(conn, day)
+    if total > 0:
+        from app.services.pattern_worker import relabel_pattern_host
+
+        old_name = only_alias if only_alias is not None else source_ip
+        relabel_pattern_host(conn, old_name, target_alias)
     return total
 
 
@@ -461,6 +466,9 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
                     day_store.refresh_figures(conn, part.day)
         for day in old_days:
             day_store.delete_file(conn, day)
+    from app.services.pattern_worker import clear_all_patterns
+
+    clear_all_patterns(conn)
     return deleted
 
 
@@ -507,7 +515,25 @@ def prune(
             between_batches()
         # A reported host name not seen since the cutoff has no stored log left to name
         day_store.forget_reported_hosts(conn, "last_seen_us < ?", (iso_to_us(cutoff_iso),))
+    from app.services.pattern_worker import prune_patterns
+
+    prune_patterns(conn, cutoff_iso)
     return total
+
+
+def minable_days(conn: sqlite3.Connection, min_day: str) -> list[str]:
+    """Day strings (oldest first) of open or sealed day files on or after min_day."""
+    return day_store.minable_days(conn, min_day)
+
+
+def read_unmined_batch(
+    conn: sqlite3.Connection,
+    day: str,
+    after_id: int,
+    limit: int,
+) -> list[tuple[int, str, str, str, int, str]]:
+    """Read up to ``limit`` rows from one day file with ``id > after_id`` for pattern mining."""
+    return day_store.read_unmined_batch(conn, day, after_id, limit)
 
 
 @_changes_logs

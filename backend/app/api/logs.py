@@ -31,6 +31,7 @@ from app.services.log_facets import get_facets
 from app.services.log_histogram import HISTOGRAM_TIME_LIMIT_DETAIL, HISTOGRAM_TIME_LIMIT_SECONDS, build_histogram
 from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
 from app.services.log_export import check_export_ids, export_logs
+from app.core.pattern_miner import constant_tokens, matches_template
 from app.services import log_store
 from app.services.severity_rules import add_sent_severity
 from app.services.log_query import (
@@ -60,6 +61,7 @@ async def list_logs(
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start filter or relative duration (e.g. '1h')"),
     to: Optional[str] = Query(None, description="ISO datetime end filter or relative duration"),
+    pattern_id: Optional[int] = Query(None, ge=1, description="Filter logs matching a mined pattern"),
     limit: int = Query(100, ge=1, le=1000, description="Max logs to return"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
     request: Request = None,  # type: ignore[assignment]
@@ -85,6 +87,8 @@ async def list_logs(
     runtime_fallback: list[str] = []
 
     def _query_db(conn):
+        if pattern_id is not None:
+            return _query_logs_by_pattern(conn, log_filter, pattern_id, limit, offset, runtime_fallback)
         total, rows = log_store.search(
             conn, log_filter, fetch=limit, offset=offset, count_limit=count_limit,
             on_fts_fallback=runtime_fallback.append,
@@ -155,11 +159,97 @@ async def log_histogram(
     )
 
 
+def _query_logs_by_pattern(
+    conn: sqlite3.Connection,
+    log_filter: LogFilter,
+    pattern_id: int,
+    limit: int,
+    offset: int,
+    runtime_fallback: list[str],
+) -> tuple[list[dict], int, bool]:
+    """Filter stored logs matching a mined pattern, using FTS5 on constant tokens to narrow candidates."""
+    prow = conn.execute(
+        "SELECT app_name, template, is_overflow FROM log_patterns WHERE id = ?",
+        (pattern_id,),
+    ).fetchone()
+    if not prow:
+        return [], 0, False
+    p_app = str(prow[0] or "")
+    p_template = str(prow[1] or "")
+    is_overflow = bool(prow[2])
+
+    if log_filter.apps and p_app not in log_filter.apps:
+        return [], 0, False
+
+    fts_query = log_filter.query
+    if not fts_query and not is_overflow:
+        consts = constant_tokens(p_template)
+        if consts:
+            fts_query = " ".join(consts)
+
+    narrowed = LogFilter(
+        query=fts_query,
+        sources=log_filter.sources,
+        apps=(p_app,),
+        severity_max=log_filter.severity_max,
+        from_ts=log_filter.from_ts,
+        to_ts=log_filter.to_ts,
+    )
+
+    other_templates: list[str] = []
+    if is_overflow:
+        other_templates = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT template FROM log_patterns WHERE app_name = ? AND is_overflow = 0",
+                (p_app,),
+            ).fetchall()
+        ]
+
+    matched: list[dict] = []
+    target = offset + limit + 1
+    scan_offset = 0
+    chunk_size = 1000
+    max_scan = 20_000
+    exhausted = False
+
+    while scan_offset < max_scan and len(matched) < target:
+        _tot, batch = log_store.search(
+            conn,
+            narrowed,
+            fetch=chunk_size,
+            offset=scan_offset,
+            count_limit=scan_offset + chunk_size + 1,
+            on_fts_fallback=runtime_fallback.append,
+        )
+        if not batch:
+            exhausted = True
+            break
+        for row in batch:
+            msg = row["message"] or ""
+            if is_overflow:
+                if not any(matches_template(msg, t) for t in other_templates):
+                    matched.append(row)
+            elif matches_template(msg, p_template):
+                matched.append(row)
+            if len(matched) >= target:
+                break
+        if len(batch) < chunk_size:
+            exhausted = True
+            break
+        scan_offset += chunk_size
+
+    page = matched[offset : offset + limit]
+    capped = not exhausted or len(matched) >= target
+    return add_sent_severity([row_to_log_entry(r) for r in page]), len(matched), capped
+
+
 def live_stream_filter(
     alias_index: AliasIndex,
     severity_max: Optional[int],
     source: Optional[list[str]],
     app_name: Optional[list[str]],
+    pattern: Optional[tuple[str, str, bool, tuple[str, ...]]] = None,
 ) -> Optional[Callable[[dict], bool]]:
     """
     The live stream's filter for these query values, or None when they filter nothing. It selects
@@ -182,9 +272,19 @@ def live_stream_filter(
                 return False
         if parsed_apps and entry.get("app_name") not in parsed_apps:
             return False
+        if pattern is not None:
+            p_app, p_template, is_overflow, other_templates = pattern
+            if (entry.get("app_name") or "") != p_app:
+                return False
+            msg = entry.get("message") or ""
+            if is_overflow:
+                if any(matches_template(msg, t) for t in other_templates):
+                    return False
+            elif not matches_template(msg, p_template):
+                return False
         return True
 
-    filtered = severity_max is not None or bool(parsed_sources) or bool(parsed_apps)
+    filtered = severity_max is not None or bool(parsed_sources) or bool(parsed_apps) or pattern is not None
     return accept if filtered else None
 
 
@@ -194,6 +294,7 @@ async def stream_logs(
     severity_max: Optional[int] = Query(None, ge=0, le=7),
     source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    pattern_id: Optional[int] = Query(None, ge=1, description="Filter live stream to a mined pattern"),
     max_events: Optional[int] = Query(None, description="Max events to stream before closing (useful for tests/bounded streams)"),
     user: dict = Depends(get_current_user),
 ):
@@ -202,7 +303,32 @@ async def stream_logs(
     """
     check_ui_filter_value_counts(source=source, app_name=app_name)
     alias_index = await run_db_query(AliasIndex.load)
-    accept = live_stream_filter(alias_index, severity_max, source, app_name)
+    pattern_spec: Optional[tuple[str, str, bool, tuple[str, ...]]] = None
+    if pattern_id is not None:
+        def _load_pattern(conn: sqlite3.Connection):
+            row = conn.execute(
+                "SELECT app_name, template, is_overflow FROM log_patterns WHERE id = ?",
+                (pattern_id,),
+            ).fetchone()
+            if not row:
+                return None
+            p_app, p_tpl, is_over = str(row[0] or ""), str(row[1] or ""), bool(row[2])
+            others: tuple[str, ...] = ()
+            if is_over:
+                others = tuple(
+                    str(r[0])
+                    for r in conn.execute(
+                        "SELECT template FROM log_patterns WHERE app_name = ? AND is_overflow = 0",
+                        (p_app,),
+                    ).fetchall()
+                )
+            return (p_app, p_tpl, is_over, others)
+
+        pattern_spec = await run_db_query(_load_pattern)
+        if pattern_spec is None:
+            # Unknown pattern_id: match nothing
+            pattern_spec = ("\x00__missing__", "\x00__missing__", False, ())
+    accept = live_stream_filter(alias_index, severity_max, source, app_name, pattern=pattern_spec)
     try:
         queue = await sse_manager.subscribe(accept=accept)
     except SSESubscriberLimitError as exc:
