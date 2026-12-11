@@ -120,7 +120,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
             <button
               type="button"
               onClick={() => setIsOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
+              className={`flex items-center gap-1.5 h-7.5 px-2.5 rounded-sm text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
                 activeView
                   ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
                   : isOpen

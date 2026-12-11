@@ -887,10 +887,35 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
     chooseOption(toolbarSelect('Time'), 'Custom...');
     const from = screen.getAllByLabelText('From:')[0].parentElement!;
     const to = screen.getAllByLabelText('To:')[0].parentElement!;
-    expect(from.className).toContain('h-[26px]');
-    expect(to.className).toContain('h-[26px]');
+    expect(from.className).toContain('h-7.5');
+    expect(to.className).toContain('h-7.5');
     // No box around them adding its own border and padding
     expect(from.parentElement!.className).not.toContain('border');
+  });
+
+  it('gives all desktop filter row controls the same 30 px height and symmetric row padding', async () => {
+    await renderSettled(
+      <LogSearchBar
+        filters={{}}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+        viewMode="logs"
+        onChangeViewMode={vi.fn()}
+      />
+    );
+    const hostTrigger = screen.getByRole('button', { name: /Host \/ IP:/i });
+    const appTrigger = screen.getByRole('button', { name: /App \/ Container:/i });
+    const severityTrigger = toolbarSelect('Severity');
+    const timeTrigger = toolbarSelect('Time');
+    const viewsTrigger = screen.getByRole('button', { name: 'Saved views menu' });
+    const viewToggle = screen.getByTestId('console-view-toggle');
+
+    for (const el of [hostTrigger, appTrigger, severityTrigger, timeTrigger, viewsTrigger, viewToggle]) {
+      expect(el.className).toContain('h-7.5');
+    }
+    const desktopRow = hostTrigger.closest('.border-t')!;
+    expect(desktopRow.className).toContain('pt-2.5');
   });
 
   it('shows the From and To fields when Custom Range... is chosen in the phone panel', async () => {

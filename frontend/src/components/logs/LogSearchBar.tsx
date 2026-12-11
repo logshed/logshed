@@ -361,7 +361,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   ) : null;
 
   return (
-    <div className="bg-canvas border-b border-line p-2.5 flex flex-col gap-2 select-none text-xs shrink-0">
+    <div className="bg-canvas border-b border-line p-2.5 flex flex-col gap-2 md:gap-2.5 select-none text-xs shrink-0">
       {/* Top Row: Search Input & Primary Search Actions. On phones the input and the search
           button get a line of their own, so the query stays readable while typing. */}
       <div className="flex flex-col md:flex-row md:items-center gap-2">
@@ -601,7 +601,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
       )}
 
       {/* Second Row: Desktop Cohesive Filter Dimension Row (hidden on mobile) */}
-      <div className="hidden md:flex flex-wrap items-center gap-2 pt-1 border-t border-line-subtle">
+      <div className="hidden md:flex flex-wrap items-center gap-2 pt-2.5 border-t border-line-subtle">
         {/* Host / IP Multi-Select */}
         <MultiSelectDropdown
           label="Host / IP"
@@ -657,7 +657,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
         {showCustomTime && (
           // From and To as two boxes of the dropdowns' height, so choosing Custom... does not make the row taller
           <div className="flex items-center gap-2 w-full max-w-full md:w-auto">
-            <div className={`flex items-center gap-1 min-w-0 flex-1 h-[26px] bg-surface border ${filters.from ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
+            <div className={`flex items-center gap-1 min-w-0 flex-1 h-7.5 bg-surface border ${filters.from ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
               <label htmlFor={`${fieldId}-from`} className="text-fg-muted text-[11px] shrink-0">From:</label>
               <input
                 id={`${fieldId}-from`}
@@ -673,7 +673,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 className="block w-full min-w-0 bg-transparent border-0 p-0 text-[11px] text-fg font-mono focus:outline-hidden"
               />
             </div>
-            <div className={`flex items-center gap-1 min-w-0 flex-1 h-[26px] bg-surface border ${filters.to ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
+            <div className={`flex items-center gap-1 min-w-0 flex-1 h-7.5 bg-surface border ${filters.to ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
               <label htmlFor={`${fieldId}-to`} className="text-fg-muted text-[11px] shrink-0">To:</label>
               <input
                 id={`${fieldId}-to`}
