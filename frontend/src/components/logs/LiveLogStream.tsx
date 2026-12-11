@@ -1225,7 +1225,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             </div>
             {resizableHeading('host', 'HOST / IP', 'Host')}
             {resizableHeading('app', 'APP / CONTAINER', 'App')}
-            <div className="flex min-w-0 items-center pl-2">
+            <div className="flex min-w-0 items-center">
               <span className="text-trim">MESSAGE</span>
             </div>
             {aiEnabled && (

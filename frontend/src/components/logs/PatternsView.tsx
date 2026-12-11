@@ -381,14 +381,14 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 </div>
                 {resizableHeading('host', 'HOST', 'Host')}
                 {resizableHeading('app', 'APP', 'App')}
-                <div className="flex min-w-0 items-center pl-2 pr-3">
+                <div className="flex min-w-0 items-center pr-3">
                   <span className="text-trim">PATTERN</span>
                 </div>
                 {resizableHeading('activity', 'ACTIVITY', 'Activity', { side: 'left' })}
                 {resizableHeading('count', 'COUNT', 'Count', { side: 'left' })}
                 {resizableHeading('firstSeen', 'FIRST SEEN', 'First Seen', { side: 'left' })}
                 {resizableHeading('lastSeen', 'LAST SEEN', 'Last Seen', { side: 'left', trailingDivider: true })}
-                <div className="pl-2">
+                <div>
                   <span className="text-trim">ACTIONS</span>
                 </div>
               </div>
@@ -412,7 +412,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
-                      <div className="min-w-0 pl-2 pr-3">
+                      <div className="min-w-0 pr-3">
                         <RowButton
                           onClick={(e) => {
                             e.stopPropagation();
@@ -433,15 +433,15 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       </div>
                       <div className="min-w-0 pl-3 pr-2">
                         <span className="block font-mono text-[11px] text-fg-muted truncate">
-                          {formatLocalTimestamp(pat.first_seen, false, tz)}
+                          {formatLocalTimestamp(pat.first_seen, true, tz)}
                         </span>
                       </div>
                       <div className="min-w-0 pl-3 pr-3">
                         <span className="block font-mono text-[11px] text-fg-soft truncate">
-                          {formatLocalTimestamp(pat.last_seen, false, tz)}
+                          {formatLocalTimestamp(pat.last_seen, true, tz)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-start pl-1">
+                      <div className="flex items-center justify-start">
                         {!pat.is_overflow && (
                           <Button
                             variant="ghost"
@@ -504,7 +504,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     </RowButton>
                     <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
                       <span className="font-mono truncate">
-                        Last {formatLocalTimestamp(pat.last_seen, false, tz)}
+                        Last {formatLocalTimestamp(pat.last_seen, true, tz)}
                       </span>
                       {!pat.is_overflow && (
                         <Button
