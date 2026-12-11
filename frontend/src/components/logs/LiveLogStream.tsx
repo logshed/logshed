@@ -1225,16 +1225,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             </div>
             {resizableHeading('host', 'HOST / IP', 'Host')}
             {resizableHeading('app', 'APP / CONTAINER', 'App')}
-            <div className="flex min-w-0 items-center justify-between gap-2 pl-2">
+            <div className="flex min-w-0 items-center pl-2">
               <span className="text-trim">MESSAGE</span>
-              {columns.changed && (
-                // The heading is monospace; the button keeps the interface font, as every button does
-                <span className="font-sans -my-1">
-                  <Button variant="ghost" size="sm" onClick={() => columns.reset()}>
-                    Reset widths
-                  </Button>
-                </span>
-              )}
             </div>
             {aiEnabled && (
               <div className="flex items-center justify-end pr-2">

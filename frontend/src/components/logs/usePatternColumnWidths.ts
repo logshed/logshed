@@ -3,22 +3,43 @@ import type React from 'react';
 import { readBrowserPref, removeBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 import { MAX_COLUMN_WIDTH } from './useColumnWidths.ts';
 
-/** The desktop Patterns columns that can be resized; the others keep their width. */
-export type PatternResizableColumn = 'host' | 'app';
-export const PATTERN_RESIZABLE_COLUMNS: PatternResizableColumn[] = ['host', 'app'];
+/** The desktop Patterns columns that can be resized; Severity, Pattern (1fr), and Actions keep their rules. */
+export type PatternResizableColumn = 'host' | 'app' | 'activity' | 'count' | 'firstSeen' | 'lastSeen';
+export const PATTERN_RESIZABLE_COLUMNS: PatternResizableColumn[] = [
+  'host',
+  'app',
+  'activity',
+  'count',
+  'firstSeen',
+  'lastSeen',
+];
 
 export type PatternColumnWidths = Record<PatternResizableColumn, number>;
 
-export const DEFAULT_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = { host: 120, app: 120 };
+export const DEFAULT_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = {
+  host: 120,
+  app: 120,
+  activity: 88,
+  count: 84,
+  firstSeen: 118,
+  lastSeen: 118,
+};
 
 /** Narrowest each column gets: room for its heading (11 px monospace) and the handle beside it. */
-export const MIN_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = { host: 72, app: 72 };
+export const MIN_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = {
+  host: 72,
+  app: 72,
+  activity: 76,
+  count: 64,
+  firstSeen: 92,
+  lastSeen: 92,
+};
 
 /** Narrowest the pattern template column is left by the resizable columns. */
 export const MIN_PATTERN_WIDTH = 160;
 
-// Severity 72, activity 88, count 84, first seen 118, last seen 118, actions 112, and 24 px side padding
-const FIXED_WIDTH = 72 + 88 + 84 + 118 + 118 + 112 + 24;
+// Severity 72, actions 112, and 24 px side padding
+const FIXED_WIDTH = 72 + 112 + 24;
 
 const STORAGE_KEY = 'patterns.columnWidths.v1';
 
@@ -26,11 +47,15 @@ const STORAGE_KEY = 'patterns.columnWidths.v1';
 export const PATTERN_COLUMN_VARS: Record<PatternResizableColumn, string> = {
   host: '--pat-col-host',
   app: '--pat-col-app',
+  activity: '--pat-col-activity',
+  count: '--pat-col-count',
+  firstSeen: '--pat-col-first-seen',
+  lastSeen: '--pat-col-last-seen',
 };
 
 /** Shared grid template for the desktop Patterns header and rows. */
 export const PATTERN_GRID_COLS =
-  'grid-cols-[72px_var(--pat-col-host,120px)_var(--pat-col-app,120px)_1fr_88px_84px_118px_118px_112px]';
+  'grid-cols-[72px_var(--pat-col-host,120px)_var(--pat-col-app,120px)_1fr_var(--pat-col-activity,88px)_var(--pat-col-count,84px)_var(--pat-col-first-seen,118px)_var(--pat-col-last-seen,118px)_112px]';
 
 /** Stored widths, each a whole number within its column's limits; null for anything else. */
 export function parseStoredPatternWidths(value: unknown): Partial<PatternColumnWidths> | null {

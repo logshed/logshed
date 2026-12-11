@@ -243,7 +243,7 @@ describe('PatternsView', () => {
     expect(screen.getAllByTestId('pattern-row')).toHaveLength(1);
   });
 
-  it('uses solid monospace Logs-style column headings and supports resizing Host and App columns', async () => {
+  it('uses solid monospace Logs-style column headings and supports resizing Host, App, Activity, Count, First Seen, and Last Seen columns', async () => {
     window.localStorage.clear();
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
     render(
@@ -259,19 +259,36 @@ describe('PatternsView', () => {
     expect(header.className).toContain('font-mono');
     expect(header.className).toContain('text-[11px]');
 
+    const actionsCell = header.lastElementChild as HTMLElement;
+    expect(actionsCell.textContent).toBe('ACTIONS');
+    expect(actionsCell.className).not.toContain('text-right');
+
     const hostHandle = screen.getByRole('separator', { name: 'Resize Host column' });
     const appHandle = screen.getByRole('separator', { name: 'Resize App column' });
+    const activityHandle = screen.getByRole('separator', { name: 'Resize Activity column' });
+    const countHandle = screen.getByRole('separator', { name: 'Resize Count column' });
+    const firstSeenHandle = screen.getByRole('separator', { name: 'Resize First Seen column' });
+    const lastSeenHandle = screen.getByRole('separator', { name: 'Resize Last Seen column' });
     expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
     expect(appHandle).toHaveAttribute('aria-valuenow', '120');
-    expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
+    expect(activityHandle).toHaveAttribute('aria-valuenow', '88');
+    expect(countHandle).toHaveAttribute('aria-valuenow', '84');
+    expect(firstSeenHandle).toHaveAttribute('aria-valuenow', '118');
+    expect(lastSeenHandle).toHaveAttribute('aria-valuenow', '118');
 
     fireEvent.keyDown(hostHandle, { key: 'ArrowRight' });
     expect(hostHandle).toHaveAttribute('aria-valuenow', '128');
     expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toContain('"host":128');
+    expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
 
-    const resetBtn = screen.getByRole('button', { name: 'Reset widths' });
-    fireEvent.click(resetBtn);
+    // Right-of-1fr columns widen when their left handle moves left
+    fireEvent.keyDown(countHandle, { key: 'ArrowLeft' });
+    expect(countHandle).toHaveAttribute('aria-valuenow', '92');
+
+    fireEvent.doubleClick(hostHandle);
+    fireEvent.doubleClick(countHandle);
     expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(countHandle).toHaveAttribute('aria-valuenow', '84');
     expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 // Resizable Console columns: the per-browser storage helper, the width limits and fitting, the
-// drag handle (pointer and keyboard), and the Console header with its Reset widths button.
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+// drag handle (pointer and keyboard), and the Console header with its column separators.
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readBrowserPref, removeBrowserPref, writeBrowserPref } from '../utils/browserPrefs.ts';
 import {
@@ -197,10 +197,10 @@ describe('Console column widths', () => {
     expect(tableBox().style.getPropertyValue('--col-time')).toBe('180px');
     expect(tableBox().style.getPropertyValue('--col-host')).toBe('130px');
     expect(tableBox().style.getPropertyValue('--col-app')).toBe('220px');
-    expect(screen.getByRole('button', { name: 'Reset widths' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
   });
 
-  it('a key press resizes the column for every row and remembers it; Reset widths forgets it', async () => {
+  it('a key press resizes the column for every row and remembers it; double-click forgets it', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     await screen.findByText('Nginx upstream connection timeout');
     const app = screen.getByRole('separator', { name: 'Resize App column' });
@@ -212,7 +212,7 @@ describe('Console column widths', () => {
     expect(row.className).toContain('var(--col-app,130px)');
     expect(screen.getByTestId('log-table-header').className).toContain('var(--col-app,130px)');
 
-    fireEvent.click(within(screen.getByTestId('log-table-header')).getByRole('button', { name: 'Reset widths' }));
+    fireEvent.doubleClick(app);
     await waitFor(() => expect(tableBox().style.getPropertyValue('--col-app')).toBe('130px'));
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();

@@ -269,20 +269,36 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   const tableRef = useRef<HTMLDivElement | null>(null);
   const columns = usePatternColumnWidths(tableRef);
 
-  const resizableHeading = (col: PatternResizableColumn, heading: string, name: string) => {
+  const resizableHeading = (
+    col: PatternResizableColumn,
+    heading: string,
+    name: string,
+    options?: { side?: 'left' | 'right'; align?: 'left' | 'right'; trailingDivider?: boolean },
+  ) => {
     const { min, max } = columns.bounds(col);
+    const side = options?.side ?? 'right';
+    const align = options?.align ?? 'left';
+    const pad = side === 'left'
+      ? (options?.trailingDivider ? 'pl-3 pr-3' : 'pl-3 pr-2')
+      : 'pr-3';
     return (
-      <div className="relative self-stretch flex items-center min-w-0 pr-3">
+      <div className={`relative self-stretch flex items-center min-w-0 ${pad} ${align === 'right' ? 'justify-end' : ''}`}>
         <span className="overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{heading}</span>
         <ColumnResizeHandle
           label={name}
           width={columns.widths[col]}
           min={min}
           max={max}
+          side={side}
           onPreview={(px) => columns.preview(col, px)}
           onCommit={(px) => columns.commit(col, px)}
           onReset={() => columns.reset(col)}
         />
+        {options?.trailingDivider && (
+          <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 flex w-3 justify-center">
+            <span className="w-px bg-line" />
+          </span>
+        )}
       </div>
     );
   };
@@ -366,29 +382,14 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 </div>
                 {resizableHeading('host', 'HOST', 'Host')}
                 {resizableHeading('app', 'APP', 'App')}
-                <div className="flex min-w-0 items-center justify-between gap-2 pl-2 pr-3">
+                <div className="flex min-w-0 items-center pl-2 pr-3">
                   <span className="text-trim">PATTERN</span>
-                  {columns.changed && (
-                    <span className="font-sans normal-case -my-1">
-                      <Button variant="ghost" size="sm" onClick={() => columns.reset()}>
-                        Reset widths
-                      </Button>
-                    </span>
-                  )}
                 </div>
-                <div className="text-right pr-2">
-                  <span className="text-trim">ACTIVITY</span>
-                </div>
-                <div className="text-right pr-2">
-                  <span className="text-trim">COUNT</span>
-                </div>
-                <div className="pr-2">
-                  <span className="text-trim">FIRST SEEN</span>
-                </div>
-                <div className="pr-2">
-                  <span className="text-trim">LAST SEEN</span>
-                </div>
-                <div className="text-right">
+                {resizableHeading('activity', 'ACTIVITY', 'Activity', { side: 'left', align: 'right' })}
+                {resizableHeading('count', 'COUNT', 'Count', { side: 'left', align: 'right' })}
+                {resizableHeading('firstSeen', 'FIRST SEEN', 'First Seen', { side: 'left' })}
+                {resizableHeading('lastSeen', 'LAST SEEN', 'Last Seen', { side: 'left', trailingDivider: true })}
+                <div className="pl-2">
                   <span className="text-trim">ACTIONS</span>
                 </div>
               </div>
@@ -424,28 +425,28 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           </div>
                         </RowButton>
                       </div>
-                      <div className="flex justify-end pr-2">
+                      <div className="flex justify-end pl-3 pr-2">
                         <PatternSparkline values={pat.sparkline} />
                       </div>
-                      <div className="text-right font-mono pr-2">
+                      <div className="text-right font-mono pl-3 pr-2">
                         <div className="text-fg font-semibold">{pat.count.toLocaleString()}</div>
                         {share && <div className="text-[10px] text-fg-muted">{share}</div>}
                       </div>
-                      <div className="min-w-0 pr-2">
+                      <div className="min-w-0 pl-3 pr-2">
                         <Tooltip content={formatFullTimestamp(pat.first_seen, tz)} tapToOpen={false}>
                           <span className="block font-mono text-[11px] text-fg-muted truncate">
                             {formatLocalTimestamp(pat.first_seen, false, tz)}
                           </span>
                         </Tooltip>
                       </div>
-                      <div className="min-w-0 pr-2">
+                      <div className="min-w-0 pl-3 pr-3">
                         <Tooltip content={formatFullTimestamp(pat.last_seen, tz)} tapToOpen={false}>
                           <span className="block font-mono text-[11px] text-fg-soft truncate">
                             {formatLocalTimestamp(pat.last_seen, false, tz)}
                           </span>
                         </Tooltip>
                       </div>
-                      <div className="flex items-center justify-end">
+                      <div className="flex items-center justify-start pl-1">
                         {!pat.is_overflow && (
                           <Button
                             variant="ghost"

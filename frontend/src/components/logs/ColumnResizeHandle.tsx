@@ -14,6 +14,8 @@ interface ColumnResizeHandleProps {
   onCommit: (px: number) => void;
   /** Double-click or Enter: back to the column's default width. */
   onReset: () => void;
+  /** Which edge of the heading the handle sits on. 'left' is for columns to the right of a flex track. */
+  side?: 'left' | 'right';
 }
 
 /**
@@ -22,8 +24,9 @@ interface ColumnResizeHandleProps {
  * (the WAI-ARIA window splitter pattern) whose value is the column's width in px. Drag it, or use
  * Left and Right (8 px a press), Home and End (narrowest and widest); Enter or a double-click resets it.
  */
-export const ColumnResizeHandle: React.FC<ColumnResizeHandleProps> = ({ label, width, min, max, onPreview, onCommit, onReset }) => {
+export const ColumnResizeHandle: React.FC<ColumnResizeHandleProps> = ({ label, width, min, max, onPreview, onCommit, onReset, side = 'right' }) => {
   const drag = useRef<{ startX: number; startWidth: number; last: number } | null>(null);
+  const sign = side === 'left' ? -1 : 1;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -50,14 +53,14 @@ export const ColumnResizeHandle: React.FC<ColumnResizeHandleProps> = ({ label, w
       endDrag(e);
       return;
     }
-    d.last = onPreview(d.startWidth + e.clientX - d.startX);
+    d.last = onPreview(d.startWidth + sign * (e.clientX - d.startX));
     e.currentTarget.setAttribute('aria-valuenow', String(d.last));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const next =
-      e.key === 'ArrowLeft' ? width - COLUMN_KEY_STEP
-      : e.key === 'ArrowRight' ? width + COLUMN_KEY_STEP
+      e.key === 'ArrowLeft' ? width - sign * COLUMN_KEY_STEP
+      : e.key === 'ArrowRight' ? width + sign * COLUMN_KEY_STEP
       : e.key === 'Home' ? min
       : e.key === 'End' ? max
       : null;
@@ -89,7 +92,7 @@ export const ColumnResizeHandle: React.FC<ColumnResizeHandleProps> = ({ label, w
         onLostPointerCapture={endDrag}
         onDoubleClick={onReset}
         onKeyDown={handleKeyDown}
-        className="group/handle absolute right-0 top-0 bottom-0 z-10 flex w-3 cursor-col-resize touch-none justify-center outline-hidden"
+        className={`group/handle absolute ${side === 'left' ? 'left-0' : 'right-0'} top-0 bottom-0 z-10 flex w-3 cursor-col-resize touch-none justify-center outline-hidden`}
       >
         <span className="w-px bg-line group-hover/handle:w-0.5 group-hover/handle:bg-accent-500 group-focus-visible/handle:w-0.5 group-focus-visible/handle:bg-accent-400" />
       </div>
