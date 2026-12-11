@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ScheduleEditorModal } from '../components/alerts/ScheduleEditorModal.tsx';
 import { HostAliasFormModal } from '../components/aliases/HostAliasFormModal.tsx';
@@ -255,7 +256,7 @@ describe('API token dialogs', () => {
   });
 
   const renderTab = async () => {
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
     await screen.findByText('Active Tokens (1)');
   };
 

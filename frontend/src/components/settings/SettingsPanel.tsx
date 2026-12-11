@@ -12,8 +12,9 @@ import { Key } from '../common/icons.ts';
 import { Tabs } from '../common/Tabs.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS } from '../common/Field.tsx';
-import { VersionInfo, SettingsSubTab } from '../../types.ts';
-import { fetchSettings, updateSettings, SettingsResponseData } from '../../api/settings.ts';
+import { useQueryClient } from '@tanstack/react-query';
+import { SettingsSubTab, SystemSettings } from '../../types.ts';
+import { SettingsResponseData } from '../../api/settings.ts';
 import { fetchVersion } from '../../api/system.ts';
 import { NotificationsCard } from './NotificationsCard.tsx';
 import { HostAliasManager } from '../aliases/HostAliasManager.tsx';
@@ -22,10 +23,11 @@ import { ApiTokensTab } from './ApiTokensTab.tsx';
 import { DockerHostsTab } from './DockerHostsTab.tsx';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
-import { useFlash } from '../../utils/hooks.ts';
 import { useAiProviderConfig } from './useAiProviderConfig.ts';
 import { AiProviderCard } from './AiProviderCard.tsx';
-import { StickySaveBar } from './StickySaveBar.tsx';
+import { CardSaveFooter } from './CardSaveFooter.tsx';
+import { useCardSave } from './useCardSave.ts';
+import { useRefreshSettings, useSettingsQuery, useVersionQuery, VERSION_QUERY_KEY } from './settingsQuery.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { ChangePasswordCard } from './ChangePasswordCard.tsx';
 import { ConfigTransferCard } from './ConfigTransferCard.tsx';
@@ -74,32 +76,40 @@ export const settingsSubTabToPath = (subTab: SettingsSubTab): string => {
   }
 };
 
-/** The Application tab's own fields (the AI provider has its own hook). */
-interface AppFormValues {
+// The Application tab's cards and their fields (the AI provider has its own hook)
+interface LoggingValues {
   internal_log_level: string;
-  check_for_updates: boolean;
+}
+const LOGGING_DEFAULTS: LoggingValues = { internal_log_level: 'WARNING' };
+const loggingValues = (s: SettingsResponseData): LoggingValues => ({
+  internal_log_level: s.internal_log_level || 'WARNING',
+});
+
+interface DigestValues {
   daily_digest_enabled: boolean;
   daily_digest_channel_id: number | null;
   daily_digest_schedule_time: string;
 }
-
-const APP_FORM_DEFAULTS: AppFormValues = {
-  internal_log_level: 'WARNING',
-  check_for_updates: true,
+const DIGEST_DEFAULTS: DigestValues = {
   daily_digest_enabled: false,
   daily_digest_channel_id: null,
   daily_digest_schedule_time: '09:00',
 };
-
-const appFormValues = (s: SettingsResponseData): AppFormValues => ({
-  internal_log_level: s.internal_log_level || 'WARNING',
-  check_for_updates: s.check_for_updates ?? true,
+const digestValues = (s: SettingsResponseData): DigestValues => ({
   daily_digest_enabled: Boolean(s.daily_digest_enabled),
   daily_digest_channel_id: s.daily_digest_channel_id ?? null,
   daily_digest_schedule_time: s.daily_digest_schedule_time || '09:00',
 });
 
-// Sub-tabs with a form of their own (the Save Changes bar). They unmount when another sub-tab is
+interface UpdatesValues {
+  check_for_updates: boolean;
+}
+const UPDATES_DEFAULTS: UpdatesValues = { check_for_updates: true };
+const updatesValues = (s: SettingsResponseData): UpdatesValues => ({
+  check_for_updates: s.check_for_updates ?? true,
+});
+
+// Sub-tabs with forms of their own. They unmount when another sub-tab is
 // shown, so their unsaved edits are asked about first.
 const OWN_FORM_SUBTABS: Partial<Record<SettingsSubTab, string>> = {
   tokens: 'You have an unsaved change to the MCP setting. Switching tabs now will discard it.',
@@ -126,9 +136,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onDirtyChange,
   saveTriggerRef,
 }) => {
-  const [settings, setSettings] = useState<SettingsResponseData | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const settingsQuery = useSettingsQuery();
+  const settings = settingsQuery.data ?? null;
+  const refreshSettings = useRefreshSettings();
+  const versionInfo = useVersionQuery().data ?? null;
+  const errorMsg = settingsQuery.isError
+    ? settingsQuery.error.message || (settings ? 'Failed to refresh system settings.' : 'Failed to load system settings.')
+    : null;
 
   // Sub-tab state
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>(() => {
@@ -171,103 +186,124 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setSubTabDirty(dirty);
   }, []);
 
-  // Form states
-  const ai = useAiProviderConfig(settings);
-  const savedAppValues = useMemo(() => (settings ? appFormValues(settings) : null), [settings]);
-  const appForm = useSavedForm<AppFormValues>(savedAppValues, APP_FORM_DEFAULTS, {
+  // The AI provider form is compared with the settings it was last filled from, and follows newer
+  // saved settings (a save on another card, or Settings opened again) only while it has no edits.
+  const [aiBaseline, setAiBaseline] = useState<SettingsResponseData | null>(null);
+  const ai = useAiProviderConfig(aiBaseline);
+  if (settings && settings !== aiBaseline && !ai.isDirty) {
+    setAiBaseline(settings);
+    ai.applySettings(settings);
+  }
+  const fillAiForm = (s: SettingsResponseData) => {
+    setAiBaseline(s);
+    ai.applySettings(s);
+  };
+
+  // Each of the Application tab's other cards has its own fields, sent by its own Save
+  const savedLogging = useMemo(() => (settings ? loggingValues(settings) : null), [settings]);
+  const loggingForm = useSavedForm<LoggingValues>(savedLogging, LOGGING_DEFAULTS);
+  const savedDigest = useMemo(() => (settings ? digestValues(settings) : null), [settings]);
+  const digestForm = useSavedForm<DigestValues>(savedDigest, DIGEST_DEFAULTS, {
     daily_digest_schedule_time: (v) => v.trim() || '09:00',
   });
+  const savedUpdates = useMemo(() => (settings ? updatesValues(settings) : null), [settings]);
+  const updatesForm = useSavedForm<UpdatesValues>(savedUpdates, UPDATES_DEFAULTS);
+  const internalLogLevel = loggingForm.values.internal_log_level;
   const {
-    internal_log_level: internalLogLevel,
-    check_for_updates: checkForUpdates,
     daily_digest_enabled: digestEnabled,
     daily_digest_channel_id: digestChannelId,
     daily_digest_schedule_time: digestScheduleTime,
-  } = appForm.values;
-  const setAppField = appForm.set;
+  } = digestForm.values;
+  const checkForUpdates = updatesForm.values.check_for_updates;
   const serverTimezone = settings?.server_timezone || undefined;
 
-  // Save feedback state
-  const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
-  // The "saved" mark, with a notice shown beside it when the save changed something else
-  const [savedFlash, flashSaved, setSavedFlash] = useFlash<{ notice: string | null }>(3000);
-  const saveInlineSuccess = savedFlash !== null;
-  const saveNotice = savedFlash?.notice ?? null;
-  const [saveInlineError, setSaveInlineError] = useState<string | null>(null);
+  const loggingSave = useCardSave('Failed to update settings.');
+  const aiSave = useCardSave('Failed to update settings.');
+  const digestSave = useCardSave('Failed to update settings.');
+  const updatesSave = useCardSave('Failed to update settings.');
 
-  const isDirty = Boolean(settings && (ai.isDirty || appForm.isDirty));
-  const isDirtyRef = useRef<boolean>(false);
-  isDirtyRef.current = isDirty;
+  const isDirty = Boolean(settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || updatesForm.isDirty));
 
-  // Application version & update state
-  const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
+  // The model list for the saved provider, once the settings have loaded
+  const settingsLoaded = settings !== null;
+  useEffect(() => {
+    if (settings?.ai_enabled) ai.loadModels(settings.ai_provider);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the settings first load; later saves reload the list themselves
+  }, [settingsLoaded]);
 
-  // The App tab's own fields follow the saved settings wherever they are not edited (useSavedForm);
-  // the AI provider form is replaced as a whole.
-  const applySettingsResponse = (settRes: SettingsResponseData) => {
-    setSettings(settRes);
-    ai.applySettings(settRes);
+  // For the cards and tabs that save settings themselves (notification targets, MCP, Advanced, import)
+  const reloadSettings = async () => {
+    await refreshSettings();
   };
 
-  // Child tabs (API & MCP, Advanced, notifications) save their own settings. They only refresh
-  // the baseline: an App tab field keeps an unsaved edit, and the AI provider form is replaced
-  // only when it has no edits of its own.
-  const aiDirtyRef = useRef<boolean>(false);
-  aiDirtyRef.current = ai.isDirty;
-  const refreshBaseline = async () => {
-    try {
-      const settRes = await fetchSettings(true);
-      if (aiDirtyRef.current) {
-        setSettings(settRes);
-      } else {
-        applySettingsResponse(settRes);
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to refresh system settings.');
-    }
-  };
+  const saveLogging = () => loggingSave.save(loggingForm.changes(), { onSaved: refreshSettings });
+
+  const saveAi = () =>
+    aiSave.save(ai.buildChangedPayload() as Partial<SystemSettings>, {
+      onSaved: async () => {
+        const fresh = await refreshSettings();
+        if (!fresh) return;
+        fillAiForm(fresh);
+        // The model list for the provider and key just saved
+        if (fresh.ai_enabled) ai.loadModels(fresh.ai_provider);
+      },
+      noticeFor: (res) =>
+        res?.ai_api_key_cleared
+          ? 'API key cleared because the endpoint changed. Enter the key again if the new endpoint needs one.'
+          : null,
+    });
+
+  const saveDigest = () =>
+    digestSave.save(digestForm.changes(), {
+      validate: () =>
+        digestEnabled && digestScheduleTime && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim())
+          ? 'Enter a valid 24-hour time for the daily digest schedule, e.g. 09:00 or 23:30.'
+          : null,
+      onSaved: refreshSettings,
+    });
+
+  const saveUpdates = () =>
+    updatesSave.save(updatesForm.changes(), {
+      onSaved: async () => {
+        await refreshSettings();
+        // The About card's latest release follows the new setting
+        queryClient
+          .fetchQuery({ queryKey: VERSION_QUERY_KEY, queryFn: () => fetchVersion(true), staleTime: 0 })
+          .catch(() => {});
+      },
+    });
 
   // Emptying the key field is a pending change like any other edit: it is sent as an empty
-  // key by the normal Save, so leaving the field never saves (or discards) anything by itself.
+  // key by the AI Provider card's Save, so leaving the field never saves (or discards) anything by itself.
   const handleApiKeyEnter = async () => {
-    await executeSave();
+    await saveAi();
   };
 
-  // Always read the server state on mount: the module-level cache would hide changes made elsewhere
-  // (digest last run, Docker host 1 sync) while this panel was unmounted.
-  const loadAllData = async () => {
-    try {
-      setIsLoading(true);
-      setErrorMsg(null);
+  const discardLogging = () => {
+    loggingForm.reset();
+    loggingSave.clear();
+  };
 
-      const settRes = await fetchSettings(true);
-      applySettingsResponse(settRes);
-
-      // Load models for provider if enabled
-      if (settRes.ai_enabled) {
-        ai.loadModels(settRes.ai_provider);
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load system settings.');
-    } finally {
-      setIsLoading(false);
+  const discardAi = () => {
+    aiSave.clear();
+    if (!settings) return;
+    const shownProvider = ai.aiProvider;
+    fillAiForm(settings);
+    ai.resetModelPickers();
+    if (settings.ai_enabled && shownProvider !== settings.ai_provider) {
+      ai.loadModels(settings.ai_provider);
     }
   };
 
-  const loadVersionData = async (refresh: boolean = false) => {
-    try {
-      const v = await fetchVersion(refresh);
-      setVersionInfo(v);
-    } catch {
-      // Graceful fallback
-    }
+  const discardDigest = () => {
+    digestForm.reset();
+    digestSave.clear();
   };
 
-  useEffect(() => {
-    loadAllData();
-    loadVersionData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once when Settings opens; the loaders are new functions each render
-  }, []);
+  const discardUpdates = () => {
+    updatesForm.reset();
+    updatesSave.clear();
+  };
 
   useEffect(() => {
     if (initialSubTab) {
@@ -326,87 +362,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const handleResetChanges = () => {
-    if (!settings) return;
-    applySettingsResponse(settings);
-    appForm.reset();
-    ai.resetModelPickers();
-
-    if (settings.ai_enabled && ai.aiProvider !== settings.ai_provider) {
-      ai.loadModels(settings.ai_provider);
-    }
-  };
-
-  const executeSave = async (): Promise<boolean> => {
-    if (!isDirty || isSavingSettings) return false;
-
-    try {
-      setIsSavingSettings(true);
-      setErrorMsg(null);
-      setSaveInlineError(null);
-      setSavedFlash(null);
-
-      if (digestEnabled && digestScheduleTime && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim())) {
-        const msg = 'Enter a valid 24-hour time for the daily digest schedule, e.g. 09:00 or 23:30.';
-        setErrorMsg(msg);
-        setSaveInlineError(msg);
-        return false;
-      }
-
-      // Only what changed is sent, so a save never writes back a value changed elsewhere since
-      // this page loaded (another tab, or another browser).
-      const appChanges = appForm.changes();
-      const saveRes = await updateSettings({
-        ...ai.buildChangedPayload(),
-        ...appChanges,
-      });
-
-      // Reload updated settings as baseline
-      const settRes = await fetchSettings();
-      applySettingsResponse(settRes);
-
-      // Refresh model list with newly saved configuration if AI is enabled
-      if (settRes.ai_enabled) {
-        ai.loadModels(settRes.ai_provider);
-      }
-
-      if (appChanges.check_for_updates !== undefined) {
-        loadVersionData(true);
-      }
-
-      const keyCleared = Boolean(saveRes && saveRes.ai_api_key_cleared);
-      flashSaved(
-        {
-          notice: keyCleared
-            ? 'API key cleared because the endpoint changed. Enter the key again if the new endpoint needs one.'
-            : null,
-        },
-        keyCleared ? 10000 : 3000
-      );
-      return true;
-    } catch (err: any) {
-      const msg = err.message || 'Failed to update settings.';
-      setErrorMsg(msg);
-      setSaveInlineError(msg);
-      return false;
-    } finally {
-      setIsSavingSettings(false);
-    }
-  };
-
-  const handleSaveSettings = async (e?: React.FormEvent) => {
-    if (e && e.preventDefault) {
-      e.preventDefault();
-    }
-    await executeSave();
-  };
-
-  // Saves every set of unsaved edits (Application tab form and the shown API & MCP or Advanced tab).
-  // Resolves false as soon as one save fails so the caller does not leave the page.
+  // Saves every card with unsaved edits (the Application tab's cards and the shown API & MCP or
+  // Advanced tab). Resolves false as soon as one save fails so the caller does not leave the page.
   const saveAllChanges = async (): Promise<boolean> => {
-    if (isDirtyRef.current) {
-      const appSaved = await executeSave();
-      if (!appSaved) return false;
+    if (settings) {
+      if (loggingForm.isDirty && !(await saveLogging())) return false;
+      if (ai.isDirty && !(await saveAi())) return false;
+      if (digestForm.isDirty && !(await saveDigest())) return false;
+      if (updatesForm.isDirty && !(await saveUpdates())) return false;
     }
     if (subTabDirtyRef.current && subTabSaveRef.current) {
       return subTabSaveRef.current();
@@ -426,7 +389,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     };
   });
 
-  if (isLoading && !settings) {
+  if (settingsQuery.isPending) {
     return (
       <div className="p-8 text-center text-fg-muted font-mono text-xs flex items-center justify-center gap-2">
         <RefreshCw className="w-4 h-4 animate-spin text-accent-500" />
@@ -467,85 +430,99 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {/* Sub-tab 1: Application */}
       {activeSubTab === 'app' && (
         <div className="space-y-6">
-          {/* Settings Form: Logging & AI */}
-          <form id="settings-form" onSubmit={handleSaveSettings} className="space-y-6">
-        {/* Application Self-Logging Section */}
-        <Card>
-          <CardHeader
-            icon={<FileText />}
-            title="Internal Application Logging"
-            help="LogShed's own logs, stored under the source logshed like any other."
-            actions={
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-canvas border border-line-subtle text-[11px] font-mono text-fg-muted">
-                <span>Source: <code className="text-accent-400">logshed</code></span>
+          {/* Each card is a form of its own, saved by the Save at its foot */}
+          <form onSubmit={(e) => { e.preventDefault(); void saveLogging(); }}>
+            <Card>
+              <CardHeader
+                icon={<FileText />}
+                title="Internal Application Logging"
+                help="LogShed's own logs, stored under the source logshed like any other."
+                actions={
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-canvas border border-line-subtle text-[11px] font-mono text-fg-muted">
+                    <span>Source: <code className="text-accent-400">logshed</code></span>
+                  </div>
+                }
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field
+                  label="Internal Log Severity Threshold"
+                  id="internal-log-level"
+                  help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
+                >
+                  {({ id, labelId }) => (
+                    <SelectDropdown
+                      variant="panel"
+                      fieldClassName={SELECT_FIELD_CLASS}
+                      id={id}
+                      labelledBy={labelId}
+                      label="Internal Log Severity Threshold"
+                      options={INTERNAL_LOG_LEVEL_OPTIONS}
+                      value={internalLogLevel}
+                      onChange={(v) => loggingForm.set('internal_log_level', v)}
+                    />
+                  )}
+                </Field>
               </div>
+
+              <CardSaveFooter
+                cardName="Internal Application Logging"
+                isDirty={loggingForm.isDirty}
+                state={loggingSave}
+                onDiscard={discardLogging}
+              />
+            </Card>
+          </form>
+
+          <form onSubmit={(e) => { e.preventDefault(); void saveAi(); }}>
+            <AiProviderCard
+              ai={ai}
+              onApiKeyEnter={handleApiKeyEnter}
+              serverTimezone={serverTimezone}
+              footer={<CardSaveFooter cardName="AI Provider" isDirty={ai.isDirty} state={aiSave} onDiscard={discardAi} />}
+            />
+          </form>
+
+          {/* Notification targets save through their dialog; the Daily Digest card below them has its own Save */}
+          <NotificationsCard
+            settings={settings}
+            onSettingsSaved={reloadSettings}
+            digestEnabled={digestEnabled}
+            onDigestEnabledChange={(v) => digestForm.set('daily_digest_enabled', v)}
+            digestChannelId={digestChannelId}
+            onDigestChannelIdChange={(v) => digestForm.set('daily_digest_channel_id', v)}
+            digestScheduleTime={digestScheduleTime}
+            onDigestScheduleTimeChange={(v) => digestForm.set('daily_digest_schedule_time', v)}
+            isSavingSettings={digestSave.isSaving}
+            onDigestSubmit={saveDigest}
+            digestFooter={
+              <CardSaveFooter cardName="Daily Digest" isDirty={digestForm.isDirty} state={digestSave} onDiscard={discardDigest} />
             }
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field
-              label="Internal Log Severity Threshold"
-              id="internal-log-level"
-              help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
-            >
-              {({ id, labelId }) => (
-                <SelectDropdown
-                  variant="panel"
-                  fieldClassName={SELECT_FIELD_CLASS}
-                  id={id}
-                  labelledBy={labelId}
-                  label="Internal Log Severity Threshold"
-                  options={INTERNAL_LOG_LEVEL_OPTIONS}
-                  value={internalLogLevel}
-                  onChange={(v) => setAppField('internal_log_level', v)}
+          <form onSubmit={(e) => { e.preventDefault(); void saveUpdates(); }}>
+            <Card>
+              <CardHeader
+                icon={<ArrowUpCircle />}
+                title="Version Updates"
+                help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
+              />
+
+              <div className="pt-1">
+                <Checkbox
+                  label="Check for new versions"
+                  checked={checkForUpdates}
+                  onChange={(e) => updatesForm.set('check_for_updates', e.target.checked)}
                 />
-              )}
-            </Field>
-          </div>
-        </Card>
+              </div>
 
-        {/* AI Provider Section */}
-        <AiProviderCard ai={ai} onApiKeyEnter={handleApiKeyEnter} serverTimezone={serverTimezone} />
-
-        {/* Notification Channels & Webhooks Section */}
-        <NotificationsCard
-          settings={settings}
-          onSettingsSaved={refreshBaseline}
-          digestEnabled={digestEnabled}
-          onDigestEnabledChange={(v) => setAppField('daily_digest_enabled', v)}
-          digestChannelId={digestChannelId}
-          onDigestChannelIdChange={(v) => setAppField('daily_digest_channel_id', v)}
-          digestScheduleTime={digestScheduleTime}
-          onDigestScheduleTimeChange={(v) => setAppField('daily_digest_schedule_time', v)}
-          isSavingSettings={isSavingSettings}
-        />
-
-        {/* Version Updates Section */}
-        <Card>
-          <CardHeader
-            icon={<ArrowUpCircle />}
-            title="Version Updates"
-            help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
-          />
-
-          <div className="pt-1">
-            <Checkbox
-              label="Check for new versions"
-              checked={checkForUpdates}
-              onChange={(e) => setAppField('check_for_updates', e.target.checked)}
-            />
-          </div>
-        </Card>
-
-        {/* Sticky Action Bar: floats while scrolling form, locks into place above password section */}
-        <StickySaveBar
-          isDirty={isDirty}
-          isSavingSettings={isSavingSettings}
-          saveInlineSuccess={saveInlineSuccess}
-          saveNotice={saveNotice}
-          saveInlineError={saveInlineError}
-          onDiscard={handleResetChanges}
-        />
+              <CardSaveFooter
+                cardName="Version Updates"
+                isDirty={updatesForm.isDirty}
+                state={updatesSave}
+                onDiscard={discardUpdates}
+              />
+            </Card>
           </form>
 
           {/* About LogShed Section */}
@@ -565,7 +542,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {activeSubTab === 'tokens' && (
         <ApiTokensTab
           settings={settings}
-          onSettingsSaved={refreshBaseline}
+          onSettingsSaved={reloadSettings}
           onDirtyChange={handleSubTabDirtyChange}
           saveTriggerRef={subTabSaveRef}
         />
@@ -577,13 +554,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           {/* Advanced System Settings */}
           <AdvancedSettingsCard
             settings={settings}
-            onSettingsSaved={refreshBaseline}
+            onSettingsSaved={reloadSettings}
             onDirtyChange={handleSubTabDirtyChange}
             saveTriggerRef={subTabSaveRef}
           />
 
           {/* The whole configuration to a file and back */}
-          <ConfigTransferCard serverTimezone={serverTimezone} onImported={refreshBaseline} />
+          <ConfigTransferCard serverTimezone={serverTimezone} onImported={reloadSettings} />
 
           {/* Admin Password Reset Section */}
           <ChangePasswordCard />

@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiTokensTab, getPresetName } from '../components/settings/ApiTokensTab.tsx';
 import * as tokensApi from '../api/tokens.ts';
@@ -40,7 +41,7 @@ describe('ApiTokensTab Component', () => {
   it('renders empty state when no tokens exist', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
 
     await waitFor(() => {
       expect(screen.getByText('No API tokens generated yet')).toBeInTheDocument();
@@ -53,7 +54,7 @@ describe('ApiTokensTab Component', () => {
   it('draws the key icons with the ring at the bottom left and the teeth at the top right', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    const { container } = render(<ApiTokensTab />);
+    const { container } = renderWithQuery(<ApiTokensTab />);
     await screen.findByText('No API tokens generated yet');
 
     const keys = container.querySelectorAll('svg.lucide-key');
@@ -68,7 +69,7 @@ describe('ApiTokensTab Component', () => {
   it('renders active token table with formatted items', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
@@ -97,7 +98,7 @@ describe('ApiTokensTab Component', () => {
       raw_token: 'ls_live_9999888877776666555544443333222211110000',
     });
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
@@ -159,7 +160,7 @@ describe('ApiTokensTab Component', () => {
       }),
       raw_token: 'ls_live_raw_secret',
     });
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
     });
@@ -209,7 +210,7 @@ describe('ApiTokensTab Component', () => {
       dispatchEvent: vi.fn(),
     }));
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
@@ -225,7 +226,7 @@ describe('ApiTokensTab Component', () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
     const revokeSpy = vi.spyOn(tokensApi, 'revokeApiToken').mockResolvedValue({ status: 'ok' });
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
@@ -280,7 +281,7 @@ describe('ApiTokensTab Component', () => {
       raw_token: 'ls_live_1111222233334444555566667777888899990000',
     });
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
     await waitFor(() => {
       expect(screen.getByText('No API tokens generated yet')).toBeInTheDocument();
     });
@@ -312,7 +313,7 @@ describe('ApiTokensTab Component', () => {
   it('explains MCP scopes in the help text', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(<ApiTokensTab settings={{ enable_mcp: true }} />);
+    renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} />);
     await waitFor(() => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
     });
@@ -326,7 +327,7 @@ describe('ApiTokensTab Component', () => {
   it('renders MCP section disabled by default and shows disabled message', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(<ApiTokensTab settings={{ enable_mcp: false }} />);
+    renderWithQuery(<ApiTokensTab settings={{ enable_mcp: false }} />);
 
     await waitFor(() => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
@@ -342,7 +343,7 @@ describe('ApiTokensTab Component', () => {
   it('renders MCP section with SSE endpoint and collapsible client configuration options when enabled', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(<ApiTokensTab settings={{ enable_mcp: true }} />);
+    renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} />);
 
     await waitFor(() => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
@@ -392,12 +393,12 @@ describe('ApiTokensTab Component', () => {
     expect(screen.queryByText((content) => content.includes('"command": "mcp-proxy"'))).not.toBeInTheDocument();
   });
 
-  it('the MCP switch waits for Save Changes, then calls updateSettings and onSettingsSaved', async () => {
+  it('the MCP switch waits for the card Save, then calls updateSettings and onSettingsSaved', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     const onSaved = vi.fn();
 
-    render(
+    renderWithQuery(
       <ApiTokensTab
         settings={{ enable_mcp: false }}
         onSettingsSaved={onSaved}
@@ -412,30 +413,31 @@ describe('ApiTokensTab Component', () => {
     expect(mcpToggle).not.toBeChecked();
 
     fireEvent.click(mcpToggle);
-    // Nothing is saved yet: the card waits for the Save Changes bar
+    // Nothing is saved yet: the card waits for its Save
     expect(mcpToggle).toBeChecked();
     expect(updateSpy).not.toHaveBeenCalled();
     expect(screen.getByText('Disabled')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save MCP' }));
     await waitFor(() => {
       expect(updateSpy).toHaveBeenCalledWith({ enable_mcp: true });
       expect(onSaved).toHaveBeenCalled();
     });
+    expect(screen.getByRole('status')).toHaveTextContent('Saved');
   });
 
   it('Discard puts the MCP switch back and saves nothing', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     const onDirtyChange = vi.fn();
-    render(<ApiTokensTab settings={{ enable_mcp: true }} onDirtyChange={onDirtyChange} />);
+    renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} onDirtyChange={onDirtyChange} />);
 
     const mcpToggle = await screen.findByLabelText(/Enable Model Context Protocol/i);
     fireEvent.click(mcpToggle);
     expect(mcpToggle).not.toBeChecked();
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Discard$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard MCP changes' }));
     expect(mcpToggle).toBeChecked();
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
     expect(updateSpy).not.toHaveBeenCalled();
@@ -444,7 +446,7 @@ describe('ApiTokensTab Component', () => {
   it('opens generate token modal when clicking Generate API Token in MCP helper', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(<ApiTokensTab settings={{ enable_mcp: true }} />);
+    renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} />);
 
     await waitFor(() => {
       expect(screen.getByText(/Model Context Protocol \(MCP\)/i)).toBeInTheDocument();
@@ -460,7 +462,7 @@ describe('ApiTokensTab Component', () => {
   it('uses configured app_url for MCP endpoint and client snippets when present', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
-    render(
+    renderWithQuery(
       <ApiTokensTab
         settings={{
           enable_mcp: true,
@@ -490,7 +492,7 @@ describe('ApiTokensTab Component', () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
     vi.spyOn(tokensApi, 'createApiToken').mockRejectedValue(new Error('Token name already exists'));
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
     });
@@ -510,7 +512,7 @@ describe('ApiTokensTab Component', () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue(mockTokens);
     vi.spyOn(tokensApi, 'revokeApiToken').mockRejectedValue(new Error('Revoke failed upstream'));
 
-    render(<ApiTokensTab />);
+    renderWithQuery(<ApiTokensTab />);
     await waitFor(() => {
       expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
     });
@@ -532,7 +534,7 @@ describe('ApiTokensTab Component', () => {
         token: { ...mockTokens[0], id: 3, name: 'New One' },
         raw_token: 'ls_live_raw',
       });
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('Active Tokens (2)')).toBeInTheDocument();
       });
@@ -573,7 +575,7 @@ describe('ApiTokensTab Component', () => {
     const openEmptyCustomPicker = async () => {
       vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
       const createSpy = vi.spyOn(tokensApi, 'createApiToken').mockResolvedValue(createdToken);
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('No API tokens generated yet')).toBeInTheDocument();
       });
@@ -607,7 +609,7 @@ describe('ApiTokensTab Component', () => {
 
     it('starts Custom as a copy of the selected preset', async () => {
       vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('No API tokens generated yet')).toBeInTheDocument();
       });
@@ -625,7 +627,7 @@ describe('ApiTokensTab Component', () => {
 
     it('never starts Custom as a copy of Full Access, which the arrow keys pass on the way to Custom', async () => {
       vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('No API tokens generated yet')).toBeInTheDocument();
       });
@@ -736,7 +738,7 @@ describe('ApiTokensTab Component', () => {
     const openEdit = async (token: ApiToken) => {
       const fetchSpy = vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([token]);
       const updateSpy = vi.spyOn(tokensApi, 'updateApiToken').mockResolvedValue(token);
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('Active Tokens (1)')).toBeInTheDocument();
       });
@@ -847,7 +849,7 @@ describe('ApiTokensTab Component', () => {
 
     it('lists a token that matches no preset as Custom without its scopes', async () => {
       vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([customToken]);
-      render(<ApiTokensTab />);
+      renderWithQuery(<ApiTokensTab />);
       await waitFor(() => {
         expect(screen.getByText('Active Tokens (1)')).toBeInTheDocument();
       });

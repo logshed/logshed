@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Sliders,
   Cpu,
@@ -8,10 +8,9 @@ import {
 } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
-import { StickySaveBar } from './StickySaveBar.tsx';
+import { CardSaveFooter } from './CardSaveFooter.tsx';
 import { SystemSettings } from '../../types.ts';
-import { updateSettings } from '../../api/settings.ts';
-import { useFlash } from '../../utils/hooks.ts';
+import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
 
 interface AdvancedValues {
@@ -77,11 +76,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
   } = form.values;
   const isDirty = form.isDirty;
 
-  // Status state
-  const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [saveInlineError, setSaveInlineError] = useState<string | null>(null);
-  const [savedFlash, flashSaved, setSavedFlash] = useFlash<true>(3000);
-  const saveInlineSuccess = savedFlash !== null;
+  const saveState = useCardSave('Failed to save advanced system settings.');
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -89,50 +84,22 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
 
   const handleReset = () => {
     form.reset();
-    setSaveInlineError(null);
-    setSavedFlash(null);
+    saveState.clear();
   };
 
   // Resolves true when the edits were saved (or there was nothing to save), false on a validation
   // or save failure, so a navigation guard knows whether it may continue.
   const performSave = async (): Promise<boolean> => {
     if (!settings) return true;
-    setSaveInlineError(null);
-    setSavedFlash(null);
-
-    // Validation
-    if (aiTimeout <= 0) {
-      setSaveInlineError('Request Timeout must be greater than 0 seconds.');
-      return false;
-    }
-    if (syslogMaxTcpConnections < 1) {
-      setSaveInlineError('Max Concurrent TCP Connections must be at least 1.');
-      return false;
-    }
-    if (syslogTcpInactivityTimeout < 0) {
-      setSaveInlineError('Client Inactivity Timeout cannot be negative.');
-      return false;
-    }
-
-    const updates: Partial<SystemSettings> = form.changes();
-    if (Object.keys(updates).length === 0) {
-      return true;
-    }
-
-    try {
-      setIsSaving(true);
-      await updateSettings(updates);
-
-      flashSaved(true);
-
-      await onSettingsSaved();
-      return true;
-    } catch (err: any) {
-      setSaveInlineError(err.message || 'Failed to save advanced system settings.');
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
+    return saveState.save(form.changes(), {
+      validate: () => {
+        if (aiTimeout <= 0) return 'Request Timeout must be greater than 0 seconds.';
+        if (syslogMaxTcpConnections < 1) return 'Max Concurrent TCP Connections must be at least 1.';
+        if (syslogTcpInactivityTimeout < 0) return 'Client Inactivity Timeout cannot be negative.';
+        return null;
+      },
+      onSaved: onSettingsSaved,
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -284,12 +251,10 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
           </div>
         </div>
 
-        <StickySaveBar
+        <CardSaveFooter
+          cardName="Advanced System Settings"
           isDirty={isDirty}
-          isSavingSettings={isSaving}
-          saveInlineSuccess={saveInlineSuccess}
-          saveNotice={null}
-          saveInlineError={saveInlineError}
+          state={saveState}
           onDiscard={handleReset}
         />
       </form>

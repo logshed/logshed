@@ -1,17 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Bot, Shield } from 'lucide-react';
 import { Key } from '../common/icons.ts';
 import { Badge } from '../common/Badge.tsx';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { CHECKBOX_CLASS, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
-import { updateSettings } from '../../api/settings.ts';
 import { SystemSettings } from '../../types.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { ConfigSnippet } from './ConfigSnippet.tsx';
-import { StickySaveBar } from './StickySaveBar.tsx';
+import { CardSaveFooter } from './CardSaveFooter.tsx';
+import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
-import { useFlash } from '../../utils/hooks.ts';
 import { HelpTip } from '../common/HelpTip.tsx';
 
 export interface McpAccessCardProps {
@@ -29,7 +28,7 @@ interface McpValues {
 }
 
 /**
- * Settings > API & MCP Access: turns the MCP server on or off (saved with the Save Changes bar)
+ * Settings > API & MCP Access: turns the MCP server on or off (saved with the Save button at the card's foot)
  * and shows how clients connect to it.
  */
 export const McpAccessCard: React.FC<McpAccessCardProps> = ({
@@ -45,33 +44,14 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
   const form = useSavedForm<McpValues>(saved, { enable_mcp: false });
   const enableMcp = form.values.enable_mcp;
   // The badge and the connection details (mcpRunning) show what the server runs, not an unsaved switch
-  const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [savedFlash, flashSaved, setSavedFlash] = useFlash<true>(3000);
+  const saveState = useCardSave('Failed to update MCP setting.');
 
   useEffect(() => {
     onDirtyChange?.(form.isDirty);
   }, [form.isDirty, onDirtyChange]);
 
   // Resolves true when saved (or nothing to save), false on a failure, for a navigation guard
-  const performSave = async (): Promise<boolean> => {
-    const changes = form.changes();
-    if (Object.keys(changes).length === 0) return true;
-    setIsSaving(true);
-    setSaveError(null);
-    setSavedFlash(null);
-    try {
-      await updateSettings(changes);
-      flashSaved(true);
-      await onSettingsSaved?.();
-      return true;
-    } catch (err: any) {
-      setSaveError(err.message || 'Failed to update MCP setting.');
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const performSave = (): Promise<boolean> => saveState.save(form.changes(), { onSaved: onSettingsSaved });
 
   useEffect(() => {
     if (saveTriggerRef) saveTriggerRef.current = performSave;
@@ -82,8 +62,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
 
   const handleDiscard = () => {
     form.reset();
-    setSaveError(null);
-    setSavedFlash(null);
+    saveState.clear();
   };
 
   const configuredAppUrl = settings?.app_url?.trim().replace(/\/+$/, '');
@@ -165,7 +144,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
                 id="enable-mcp"
                 type="checkbox"
                 checked={enableMcp}
-                disabled={isSaving}
+                disabled={saveState.isSaving}
                 onChange={(e) => form.set('enable_mcp', e.target.checked)}
                 className={CHECKBOX_CLASS}
               />
@@ -273,16 +252,9 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
             MCP is off. Tick Enable Model Context Protocol above and save.
           </div>
         )}
-      </Card>
 
-      <StickySaveBar
-        isDirty={form.isDirty}
-        isSavingSettings={isSaving}
-        saveInlineSuccess={savedFlash !== null}
-        saveNotice={null}
-        saveInlineError={saveError}
-        onDiscard={handleDiscard}
-      />
+        <CardSaveFooter cardName="MCP" isDirty={form.isDirty} state={saveState} onDiscard={handleDiscard} />
+      </Card>
     </form>
   );
 };

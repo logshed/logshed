@@ -19,11 +19,15 @@ export interface DailyDigestCardProps {
   digestScheduleTime: string;
   onDigestScheduleTimeChange: (time: string) => void;
   isSavingSettings: boolean;
+  /** Saves the card's fields (Enter in one of them, or the Save in the footer). */
+  onSubmit?: () => void;
+  /** Save and Discard, at the card's foot. */
+  footer?: React.ReactNode;
 }
 
 /**
  * The Daily Digest card, below Notification Targets: on or off, its target and time (saved with the
- * Save Changes bar), the last run, and Send Digest Now.
+ * card's own Save), the last run, and Send Digest Now.
  */
 export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
   settings,
@@ -35,6 +39,8 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
   digestScheduleTime,
   onDigestScheduleTimeChange,
   isSavingSettings,
+  onSubmit,
+  footer,
 }) => {
   const [feedback, onFeedback] = useState<Feedback | null>(null);
   const serverTimezone = settings?.server_timezone || undefined;
@@ -95,6 +101,12 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
   };
 
   return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit?.();
+      }}
+    >
     <Card>
       <CardHeader
         icon={<Calendar />}
@@ -205,6 +217,8 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
           </div>
         )}
       </div>
+      {footer}
     </Card>
+    </form>
   );
 };

@@ -424,10 +424,8 @@ describe('DockerHostsTab row enable toggle', () => {
     const reconnecting = { ...disabled, enabled: true };
     const connected = { ...disabled, enabled: true, is_connected: true, active_containers: 2 };
 
-    // A query's answer reaches React through a zero-delay timer, so let a few run
     const flush = () => act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
     });
 
     const enableMediaBox = async () => {
@@ -459,7 +457,6 @@ describe('DockerHostsTab row enable toggle', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
       });
-      await flush();
       expect(screen.getByText('Connected (2 active)')).toBeInTheDocument();
       expect(fetchSpy).toHaveBeenCalledTimes(3);
 

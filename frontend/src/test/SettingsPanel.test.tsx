@@ -84,7 +84,7 @@ describe('SettingsPanel Component', () => {
       target: { value: 'Custom instructions for homelab root-cause diagnosis.' },
     });
 
-    const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
+    const saveBtn = screen.getByRole('button', { name: 'Save AI Provider' });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -211,14 +211,14 @@ describe('SettingsPanel Component', () => {
       expect(screen.getByText(/On-Demand AI Provider Configuration/i)).toBeInTheDocument();
     });
 
-    // Initial state: not dirty, Save Changes button is not rendered
-    expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
+    // Initial state: not dirty, so the card shows no Save
+    expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
 
     // Edit Default Model Name via dropdown
     chooseOption(screen.getByLabelText('AI Model'), 'gemini-2.5-flash');
 
-    // Active state: dirty, button is rendered in the sticky action bar
-    const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
+    // Active state: dirty, Save is shown at the card's foot
+    const saveBtn = screen.getByRole('button', { name: 'Save AI Provider' });
     expect(saveBtn).toBeInTheDocument();
     expect(saveBtn).not.toBeDisabled();
 
@@ -232,7 +232,7 @@ describe('SettingsPanel Component', () => {
         })
       );
       // Real-time inline feedback displayed adjacent to button
-      expect(screen.getByText('Settings saved successfully!')).toBeInTheDocument();
+      expect(screen.getByText('Saved')).toBeInTheDocument();
     });
   });
 
@@ -308,7 +308,7 @@ describe('SettingsPanel Component', () => {
     expect(optionLabels(screen.getByLabelText('AI Model'))).toContain('google/gemini-3.7-flash');
     expect(screen.queryByText(/Cannot read properties/)).toBeNull();
     expect(screen.queryByText(/API Key Required/)).toBeNull();
-    expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
   });
 
   it('OpenRouter has no base URL field and marks a model it is retiring', async () => {
@@ -406,7 +406,7 @@ describe('SettingsPanel Component', () => {
     chooseOption(select, /^ERROR /);
     expect(shownValue(select)).toMatch(/^ERROR /);
 
-    const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
+    const saveBtn = screen.getByRole('button', { name: 'Save Internal Application Logging' });
     expect(saveBtn).not.toBeDisabled();
 
     fireEvent.click(saveBtn);
@@ -417,7 +417,7 @@ describe('SettingsPanel Component', () => {
     });
   });
 
-  it('renders sticky floating bar when dirty, and saves settings', async () => {
+  it('shows the card Save and Discard when dirty, and saves settings', async () => {
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
     renderWithQuery(<SettingsPanel />);
@@ -426,23 +426,23 @@ describe('SettingsPanel Component', () => {
       expect(screen.getByText('System Configuration')).toBeInTheDocument();
     });
 
-    // Floating bar should not be present initially
-    expect(screen.queryByText('You have unsaved changes')).toBeNull();
+    // No unsaved changes initially
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
 
     // Modify a field (internal log level)
     const select = screen.getByLabelText('Internal Log Severity Threshold');
     chooseOption(select, /^DEBUG /);
 
-    // Sticky floating bar should appear
+    // The card says it has unsaved changes
     await waitFor(() => {
-      expect(screen.getByText('You have unsaved changes')).toBeInTheDocument();
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     });
 
-    // Floating bar contains "Save Changes"
-    const saveChangesBtn = screen.getByRole('button', { name: /Save Changes/i });
+    // The card's foot has its Save
+    const saveChangesBtn = screen.getByRole('button', { name: 'Save Internal Application Logging' });
     expect(saveChangesBtn).toBeInTheDocument();
 
-    // Click Save Changes button
+    // Click Save
     fireEvent.click(saveChangesBtn);
 
     await waitFor(() => {
@@ -454,7 +454,7 @@ describe('SettingsPanel Component', () => {
     });
   });
 
-  it('resets form values back to baseline and hides dirty bar when Discard is clicked', async () => {
+  it('resets form values back to baseline and hides the card buttons when Discard is clicked', async () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
@@ -468,17 +468,17 @@ describe('SettingsPanel Component', () => {
     chooseOption(select, /^CRITICAL /);
     expect(shownValue(select)).toMatch(/^CRITICAL /);
 
-    // Discard button should appear in floating bar
-    const discardBtn = screen.getByRole('button', { name: /^Discard$/i });
+    // Discard appears at the card's foot
+    const discardBtn = screen.getByRole('button', { name: 'Discard Internal Application Logging changes' });
     expect(discardBtn).toBeInTheDocument();
 
     // Click Discard
     fireEvent.click(discardBtn);
 
-    // Value should revert to baseline WARNING and floating bar should be removed
+    // Value should revert to baseline WARNING and the buttons go
     expect(shownValue(select)).toMatch(/^WARNING /);
     await waitFor(() => {
-      expect(screen.queryByText('You have unsaved changes')).toBeNull();
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
     });
   });
 
@@ -506,7 +506,7 @@ describe('SettingsPanel Component', () => {
     expect(event.defaultPrevented).toBe(true);
 
     // Discard changes
-    const discardButton = screen.getByRole('button', { name: /^Discard$/i });
+    const discardButton = screen.getByRole('button', { name: 'Discard Internal Application Logging changes' });
     fireEvent.click(discardButton);
 
     await waitFor(() => {
@@ -699,7 +699,7 @@ describe('SettingsPanel Component', () => {
     expect(checkbox.checked).toBe(false);
 
     // Save changes
-    const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
+    const saveBtn = screen.getByRole('button', { name: 'Save Version Updates' });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -921,7 +921,7 @@ describe('SettingsPanel Component', () => {
       });
 
       // Save changes
-      const saveBtn = screen.getByRole('button', { name: /Save Changes/i });
+      const saveBtn = screen.getByRole('button', { name: 'Save AI Provider' });
       fireEvent.click(saveBtn);
 
       await waitFor(() => {
@@ -933,7 +933,7 @@ describe('SettingsPanel Component', () => {
       });
     });
 
-    it('allows editing daily digest settings and saving via the sticky Save Changes button', async () => {
+    it('allows editing daily digest settings and saving them with the Daily Digest card Save', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
         ai_enabled: true,
         ai_provider: 'gemini',
@@ -966,22 +966,22 @@ describe('SettingsPanel Component', () => {
       });
 
       // No unsaved changes initially
-      expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save Daily Digest' })).toBeNull();
 
       // Check daily digest checkbox
       const digestCheckbox = screen.getByLabelText(/Enable 24-hour daily digest rollup/i);
       fireEvent.click(digestCheckbox);
       expect(digestCheckbox).toBeChecked();
 
-      // Save button should now be visible in sticky action bar
-      const saveBtn = await screen.findByRole('button', { name: /Save Changes/i });
+      // Its Save is now shown at the card's foot
+      const saveBtn = await screen.findByRole('button', { name: 'Save Daily Digest' });
       expect(saveBtn).toBeInTheDocument();
 
       // Change schedule time
       const timeInput = screen.getByLabelText(/Schedule Time/i);
       fireEvent.change(timeInput, { target: { value: '18:30' } });
 
-      // Click Save Changes
+      // Click Save
       fireEvent.click(saveBtn);
 
       await waitFor(() => {
@@ -1107,7 +1107,7 @@ describe('SettingsPanel Component', () => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
         });
         chooseOption(screen.getByLabelText('AI Provider'), 'OpenAI');
-        fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Save AI Provider' }));
         await waitFor(() => {
           expect(updateSpy).toHaveBeenCalledWith({
             ai_provider: 'openai',
@@ -1130,7 +1130,7 @@ describe('SettingsPanel Component', () => {
         await waitFor(() => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
         });
-        fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save AI Provider' }));
         await waitFor(() => {
           expect(updateSpy).toHaveBeenCalledWith({ ai_providers_config: { openai: { ai_api_key: 'sk-new-key' } } });
         });
@@ -1164,7 +1164,7 @@ describe('SettingsPanel Component', () => {
       fireEvent.blur(keyInput);
       expect(updateSpy).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI Provider' }));
       await waitFor(() => {
         // Only the emptied key is sent: the provider did not change
         expect(updateSpy).toHaveBeenCalledWith({ ai_api_key: '' });
@@ -1275,8 +1275,8 @@ describe('SettingsPanel Component', () => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI-Compatible (Ollama, LM Studio, Groq, Mistral, ...)');
       });
 
-      expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
-      expect(screen.queryByText(/You have unsaved changes/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
       expect(onDirtyChange).not.toHaveBeenCalledWith(true);
       const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
       window.dispatchEvent(event);
@@ -1299,11 +1299,11 @@ describe('SettingsPanel Component', () => {
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI-Compatible (Ollama, LM Studio, Groq, Mistral, ...)');
       });
-      expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
 
       const keyInput = screen.getByDisplayValue('********');
       fireEvent.change(keyInput, { target: { value: 'new-secret' } });
-      expect(screen.getByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save AI Provider' })).toBeInTheDocument();
     });
 
     it('typing a key into a keyless OpenAI-compatible provider makes the form dirty', async () => {
@@ -1315,7 +1315,7 @@ describe('SettingsPanel Component', () => {
       });
       const keyInput = screen.getByPlaceholderText(/API key/i);
       fireEvent.change(keyInput, { target: { value: 'typed-key' } });
-      expect(screen.getByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save AI Provider' })).toBeInTheDocument();
     });
 
     it('a base URL preset fills in the base URL, and a typed preset URL selects it', async () => {
@@ -1329,7 +1329,7 @@ describe('SettingsPanel Component', () => {
       chooseOption(preset, 'Mistral');
       expect(baseUrl.value).toBe('https://api.mistral.ai/v1');
       expect(shownValue(preset)).toBe('Mistral');
-      expect(screen.getByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save AI Provider' })).toBeInTheDocument();
 
       fireEvent.change(baseUrl, { target: { value: 'https://api.groq.com/openai/v1/' } });
       expect(shownValue(preset)).toBe('Groq');
@@ -1363,7 +1363,7 @@ describe('SettingsPanel Component', () => {
         expect(screen.getByDisplayValue('http://ollama.lan:11434/v1')).toBeInTheDocument();
       });
       fireEvent.change(screen.getByDisplayValue('http://ollama.lan:11434/v1'), { target: { value: '' } });
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI Provider' }));
 
       await waitFor(() => {
         expect(updateSpy).toHaveBeenCalled();
@@ -1387,14 +1387,14 @@ describe('SettingsPanel Component', () => {
       fireEvent.change(screen.getByDisplayValue('http://ollama.lan:11434/v1'), {
         target: { value: 'http://other.lan:11434/v1' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI Provider' }));
 
       await waitFor(() => {
         expect(screen.getByText(/API key cleared because the endpoint changed/i)).toBeInTheDocument();
       });
     });
 
-    it('clearing the API key and leaving the field is a pending change that keeps other edits', async () => {
+    it('clearing the API key is a pending change of the AI card, saved apart from another card\'s edit', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       renderWithQuery(<SettingsPanel />);
@@ -1412,13 +1412,23 @@ describe('SettingsPanel Component', () => {
 
       expect(updateSpy).not.toHaveBeenCalled();
       expect(shownValue(screen.getByLabelText('Internal Log Severity Threshold'))).toMatch(/^ERROR /);
-      expect(screen.getByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save AI Provider' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save Internal Application Logging' })).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      // Each card sends only its own fields: the logging edit stays unsaved
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI Provider' }));
       await waitFor(() => {
-        expect(updateSpy).toHaveBeenCalledWith({ internal_log_level: 'ERROR', ai_api_key: '' });
+        expect(updateSpy).toHaveBeenCalledWith({ ai_api_key: '' });
       });
       expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(shownValue(screen.getByLabelText('Internal Log Severity Threshold'))).toMatch(/^ERROR /);
+      expect(screen.getByRole('button', { name: 'Save Internal Application Logging' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save Internal Application Logging' }));
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenLastCalledWith({ internal_log_level: 'ERROR' });
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(2);
     });
 
     it('editing a non-active provider counts as an unsaved change', async () => {
@@ -1447,7 +1457,7 @@ describe('SettingsPanel Component', () => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
       });
 
-      expect(screen.getByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save AI Provider' })).toBeInTheDocument();
     });
 
     it('switching providers and back without edits leaves the form clean', async () => {
@@ -1465,7 +1475,7 @@ describe('SettingsPanel Component', () => {
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
       });
-      expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
     });
 
     it('forces a fresh settings fetch when the panel mounts', async () => {
@@ -1475,6 +1485,61 @@ describe('SettingsPanel Component', () => {
         expect(screen.getByText('System Configuration')).toBeInTheDocument();
       });
       expect(fetchSpy).toHaveBeenCalledWith(true);
+    });
+  });
+
+  describe('each Application card saves on its own', () => {
+    const editLoggingAndUpdates = async () => {
+      await waitFor(() => {
+        expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
+      });
+      chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+      fireEvent.click(screen.getByLabelText('Check for new versions'));
+    };
+
+    it('Discard on one card puts back only that card', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings');
+      renderWithQuery(<SettingsPanel />);
+      await editLoggingAndUpdates();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard Version Updates changes' }));
+      expect(screen.getByLabelText('Check for new versions')).toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Save Version Updates' })).toBeNull();
+      expect(shownValue(screen.getByLabelText('Internal Log Severity Threshold'))).toMatch(/^ERROR /);
+      expect(screen.getByRole('button', { name: 'Save Internal Application Logging' })).toBeInTheDocument();
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    it('the leave prompt\'s Save saves every card with edits, one request per card', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+      renderWithQuery(<SettingsPanel saveTriggerRef={saveTriggerRef} />);
+      await editLoggingAndUpdates();
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await saveTriggerRef.current!();
+      });
+      expect(ok).toBe(true);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+      expect(updateSpy).toHaveBeenNthCalledWith(1, { internal_log_level: 'ERROR' });
+      expect(updateSpy).toHaveBeenNthCalledWith(2, { check_for_updates: false });
+    });
+
+    it('the leave prompt\'s Save stops at the first card that fails, with the error at that card', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockRejectedValueOnce(new Error('disk full'));
+      const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+      renderWithQuery(<SettingsPanel saveTriggerRef={saveTriggerRef} />);
+      await editLoggingAndUpdates();
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await saveTriggerRef.current!();
+      });
+      expect(ok).toBe(false);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('disk full')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save Version Updates' })).toBeInTheDocument();
     });
   });
 
@@ -1520,7 +1585,7 @@ describe('SettingsPanel Component', () => {
       // A save made on this tab must not wipe the App tab edit
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ ...mcpSettings, enable_mcp: true }));
       fireEvent.click(screen.getByLabelText('Enable Model Context Protocol'));
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save MCP' }));
       await waitFor(() => {
         expect(settingsApi.updateSettings).toHaveBeenCalledWith({ enable_mcp: true });
       });

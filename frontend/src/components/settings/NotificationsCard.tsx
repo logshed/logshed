@@ -34,8 +34,8 @@ import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 
 /**
- * Notification targets, and the daily digest fields of the settings form: the digest values are
- * held by the settings page and saved with its other changes.
+ * Notification targets, and the Daily Digest card below them: the digest values are held by the
+ * settings page, and the digest card's Save (digestFooter) sends them.
  */
 export interface NotificationsCardProps {
   settings: SystemSettings | null;
@@ -47,6 +47,10 @@ export interface NotificationsCardProps {
   digestScheduleTime: string;
   onDigestScheduleTimeChange: (time: string) => void;
   isSavingSettings?: boolean;
+  /** Saves the digest card (Enter in one of its fields, or its Save). */
+  onDigestSubmit?: () => void;
+  /** Save and Discard, at the digest card's foot. */
+  digestFooter?: React.ReactNode;
 }
 
 export const NotificationsCard: React.FC<NotificationsCardProps> = ({
@@ -59,6 +63,8 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
   digestScheduleTime,
   onDigestScheduleTimeChange,
   isSavingSettings = false,
+  onDigestSubmit,
+  digestFooter,
 }) => {
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -521,7 +527,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
       </ConfirmDialog>
     </Card>
 
-    {/* The daily digest: its own card, saved with the Save Changes bar */}
+    {/* The daily digest: its own card, with its own Save */}
     <DailyDigestCard
       settings={settings}
       channels={channels}
@@ -532,6 +538,8 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
       digestScheduleTime={digestScheduleTime}
       onDigestScheduleTimeChange={onDigestScheduleTimeChange}
       isSavingSettings={isSavingSettings}
+      onSubmit={onDigestSubmit}
+      footer={digestFooter}
     />
     </>
   );

@@ -258,7 +258,7 @@ To safeguard tokens and credentials, the following features are managed exclusiv
 | **Ingestion Drop Rules** | **Rules & History > Drop Rules** | Filter repetitive log noise in memory before database insertion and indexing. |
 | **Severity Rules** | **Rules & History > Severity Rules** | Store lines a sender marks too high or too low (an informational message sent as an error) with the severity they mean. |
 | **Maintenance Windows** | **Rules & History > Maintenance** | Set on-demand or recurring windows that silence notifications from every source or one host or app, during planned downtime (see [Maintenance Windows](RULES_GUIDE.md#maintenance-windows)). |
-| **API Tokens & MCP Access** | **Settings > API & MCP Access** | Generate scoped Bearer tokens, turn the Model Context Protocol (MCP) server on or off (with **Save Changes**), and inspect client configuration guides (Claude Desktop, Cursor, Antigravity). |
+| **API Tokens & MCP Access** | **Settings > API & MCP Access** | Generate scoped Bearer tokens, turn the Model Context Protocol (MCP) server on or off (with the card's **Save**), and inspect client configuration guides (Claude Desktop, Cursor, Antigravity). |
 | **Configuration Export & Import** | **Settings > Advanced** | Put every saved setting and every list in one JSON file, or bring one in from another LogShed server (see [Moving the Configuration to Another Server](#moving-the-configuration-to-another-server)). |
 
 ---

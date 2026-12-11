@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NotificationsCard } from '../components/settings/NotificationsCard.tsx';
 import * as notifApi from '../api/notifications.ts';
@@ -62,18 +63,18 @@ describe('NotificationsCard Component', () => {
   it('labels the digest schedule time with the server time zone it runs in', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValue([]);
     // The runner is in UTC, so a browser-time label could not pass for this one
-    const { unmount } = render(<DigestHarness settings={{ server_timezone: 'Asia/Kolkata' } as SystemSettings} />);
+    const { unmount } = renderWithQuery(<DigestHarness settings={{ server_timezone: 'Asia/Kolkata' } as SystemSettings} />);
     expect(await screen.findByLabelText('Schedule Time (Asia/Kolkata)')).toBeInTheDocument();
     unmount();
 
-    render(<DigestHarness settings={{ server_timezone: null } as SystemSettings} />);
+    renderWithQuery(<DigestHarness settings={{ server_timezone: null } as SystemSettings} />);
     expect(await screen.findByLabelText('Schedule Time (server time)')).toBeInTheDocument();
   });
 
   it('renders empty state when no channels are configured', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValueOnce([]);
 
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
 
     await waitFor(() => {
       expect(
@@ -103,7 +104,7 @@ describe('NotificationsCard Component', () => {
       updated_at: '2026-09-18T12:05:00Z',
     });
 
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
 
     await waitFor(() => {
       expect(screen.getByText('Homelab Discord')).toBeInTheDocument();
@@ -136,7 +137,7 @@ describe('NotificationsCard Component', () => {
       updated_at: '2026-09-18T12:00:00Z',
     });
 
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
 
     await waitFor(() => {
       expect(screen.getByText('New Target')).toBeInTheDocument();
@@ -178,7 +179,7 @@ describe('NotificationsCard Component', () => {
   it('renders Apprise documentation links pointing to services and url-builder', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValueOnce([]);
 
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
 
     await waitFor(() => {
       expect(screen.getByText('New Target')).toBeInTheDocument();
@@ -208,7 +209,7 @@ describe('NotificationsCard Component', () => {
         updated_at: '2026-09-18T12:00:00Z',
       },
     ]);
-    render(<DigestHarness settings={{ daily_digest_enabled: false, daily_digest_channel_id: null } as SystemSettings} />);
+    renderWithQuery(<DigestHarness settings={{ daily_digest_enabled: false, daily_digest_channel_id: null } as SystemSettings} />);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Daily Digest' })).toBeInTheDocument();
@@ -246,7 +247,7 @@ describe('NotificationsCard Component', () => {
     }));
     const onDigestChange = vi.fn();
 
-    render(
+    renderWithQuery(
       <DigestHarness
         settings={{ daily_digest_enabled: false, daily_digest_channel_id: null } as SystemSettings}
         onDigestChange={onDigestChange}
@@ -310,7 +311,7 @@ describe('NotificationsCard Component', () => {
       triggered_at: '2026-09-28T12:00:00Z',
     }));
 
-    render(<DigestHarness settings={{ daily_digest_enabled: true, daily_digest_channel_id: 1 } as SystemSettings} />);
+    renderWithQuery(<DigestHarness settings={{ daily_digest_enabled: true, daily_digest_channel_id: 1 } as SystemSettings} />);
     // Wait for the channels: the message names the channel only once the list has loaded
     await waitFor(() => {
       expect(shownValue(screen.getByLabelText(/Target Channel/i))).toBe('Channel: Homelab Discord');
@@ -330,7 +331,7 @@ describe('NotificationsCard Component', () => {
     vi.mocked(notifApi.deleteNotificationChannel).mockResolvedValue({ status: 'ok' });
     const onSettingsSaved = vi.fn();
 
-    render(
+    renderWithQuery(
       <DigestHarness
         settings={{ daily_digest_enabled: true, daily_digest_channel_id: 1 } as SystemSettings}
         onSettingsSaved={onSettingsSaved}
@@ -356,7 +357,7 @@ describe('NotificationsCard Component', () => {
       () => new Promise((resolve) => { resolveDelete = resolve; })
     );
 
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
     await waitFor(() => {
       expect(screen.getByLabelText('Delete Homelab Discord')).toBeInTheDocument();
     });
@@ -388,7 +389,7 @@ describe('NotificationsCard action buttons', () => {
         updated_at: '2026-09-18T12:00:00Z',
       },
     ]);
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
     const edit = await screen.findByRole('button', { name: 'Edit Homelab Discord' });
     for (const name of ['Test Homelab Discord', 'Edit Homelab Discord', 'Delete Homelab Discord']) {
       const btn = screen.getByRole('button', { name });
@@ -414,7 +415,7 @@ describe('NotificationsCard layout', () => {
 
   it('fits the table to its card on a computer: the URL takes the width left and is cut short with the full text on hover', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValueOnce([channel]);
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
     const url = await screen.findByText(channel.url);
     expect(url.tagName).toBe('TD');
     expect(url.className).toContain('max-w-0 w-full truncate');
@@ -434,7 +435,7 @@ describe('NotificationsCard layout', () => {
     }));
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValueOnce([channel]);
     vi.mocked(notifApi.updateNotificationChannel).mockResolvedValueOnce({ ...channel, is_enabled: false });
-    render(<DigestHarness />);
+    renderWithQuery(<DigestHarness />);
     const list = await screen.findByRole('list', { name: 'Notification targets' });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     const item = within(list).getByRole('listitem');

@@ -37,13 +37,15 @@ function matchBaseUrlPreset(baseUrl: string): string {
 
 export interface AiProviderCardProps {
   ai: AiProviderConfig;
-  /** Enter in the API key field saves the whole form. */
+  /** Enter in the API key field saves this card. */
   onApiKeyEnter: () => void;
   serverTimezone?: string;
+  /** Save and Discard, at the card's foot. */
+  footer?: React.ReactNode;
 }
 
 /** Settings > Application: AI on or off, the provider, its key and base URL, models and system instructions. */
-export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnter, serverTimezone }) => {
+export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnter, serverTimezone, footer }) => {
   const {
     aiEnabled,
     setAiEnabled,
@@ -354,6 +356,7 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
         </div>
       </div>
       )}
+      {footer}
     </Card>
   );
 };

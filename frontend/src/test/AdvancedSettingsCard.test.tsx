@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdvancedSettingsCard } from '../components/settings/AdvancedSettingsCard.tsx';
 import * as settingsApi from '../api/settings.ts';
@@ -38,7 +39,7 @@ describe('AdvancedSettingsCard Component', () => {
   });
 
   it('renders with populated setting values', () => {
-    render(
+    renderWithQuery(
       <AdvancedSettingsCard
         settings={mockBaseSettings}
         onSettingsSaved={vi.fn()}
@@ -51,14 +52,14 @@ describe('AdvancedSettingsCard Component', () => {
     expect(screen.getByDisplayValue('250')).toBeInTheDocument();
   });
 
-  it('detects dirty state when an input is edited, displaying floating save bar', async () => {
+  it('shows Save and Discard at the card foot once a field is edited, and saves it', async () => {
     const onSaved = vi.fn();
     const onDirty = vi.fn();
     vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({
       status: 'ok',
     }));
 
-    render(
+    renderWithQuery(
       <AdvancedSettingsCard
         settings={mockBaseSettings}
         onSettingsSaved={onSaved}
@@ -66,24 +67,21 @@ describe('AdvancedSettingsCard Component', () => {
       />
     );
 
-    // Initial state: not dirty, floating bar is not visible
-    expect(screen.queryByLabelText(/Unsaved changes bar/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Save Changes/i })).not.toBeInTheDocument();
+    // Initial state: not dirty, so the card shows no Save or Discard
+    expect(screen.queryByRole('button', { name: 'Save Advanced System Settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Discard/i })).not.toBeInTheDocument();
 
     // Edit AI timeout
     const timeoutInput = screen.getByDisplayValue('45');
     fireEvent.change(timeoutInput, { target: { value: '60' } });
 
-    // Now dirty: floating bar appears with Discard and Save Changes
-    expect(screen.getByLabelText(/Unsaved changes bar/i)).toBeInTheDocument();
-    expect(screen.getByText(/You have unsaved changes/i)).toBeInTheDocument();
-    const saveButton = screen.getByRole('button', { name: /Save Changes/i });
-    const discardButton = screen.getByRole('button', { name: /Discard/i });
+    // Now dirty: Discard and Save appear at the card's foot
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    const saveButton = screen.getByRole('button', { name: 'Save Advanced System Settings' });
+    const discardButton = screen.getByRole('button', { name: 'Discard Advanced System Settings changes' });
     expect(saveButton).toBeInTheDocument();
     expect(discardButton).toBeInTheDocument();
 
-    // Click Save Changes
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -93,26 +91,26 @@ describe('AdvancedSettingsCard Component', () => {
         })
       );
       expect(onSaved).toHaveBeenCalled();
-      expect(screen.getByText(/Settings saved successfully!/i)).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Saved');
     });
   });
 
   it('has no thinking level field', () => {
-    render(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
+    renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
     expect(screen.queryByLabelText('Thinking Level')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Request Timeout (seconds)')).toBeInTheDocument();
   });
 
   it('discards changes when Discard button is clicked', () => {
-    render(
+    renderWithQuery(
       <AdvancedSettingsCard
         settings={mockBaseSettings}
         onSettingsSaved={vi.fn()}
       />
     );
 
-    // Initial state: no floating bar
-    expect(screen.queryByLabelText(/Unsaved changes bar/i)).not.toBeInTheDocument();
+    // Initial state: no Discard
+    expect(screen.queryByRole('button', { name: /Discard/i })).not.toBeInTheDocument();
 
     const timeoutInput = screen.getByDisplayValue('45');
     fireEvent.change(timeoutInput, { target: { value: '99' } });
@@ -122,9 +120,10 @@ describe('AdvancedSettingsCard Component', () => {
     expect(discardButton).toBeInTheDocument();
     fireEvent.click(discardButton);
 
-    // Reverts back to initial 45 and floating bar is dismissed
+    // Reverts back to initial 45, and the buttons go
     expect(screen.getByDisplayValue('45')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Unsaved changes bar/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Discard/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
   });
 
   it('only sends modified fields when toggling proxy trust', async () => {
@@ -133,7 +132,7 @@ describe('AdvancedSettingsCard Component', () => {
       status: 'ok',
     }));
 
-    render(
+    renderWithQuery(
       <AdvancedSettingsCard
         settings={mockBaseSettings}
         onSettingsSaved={onSaved}
@@ -143,8 +142,7 @@ describe('AdvancedSettingsCard Component', () => {
     const trustCheckbox = screen.getByLabelText(/^Trust Docker Bridge Networks/i);
     fireEvent.click(trustCheckbox);
 
-    const saveButton = screen.getByRole('button', { name: /Save Changes/i });
-    fireEvent.click(saveButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Advanced System Settings' }));
 
     await waitFor(() => {
       expect(settingsApi.updateSettings).toHaveBeenCalledWith({
@@ -159,7 +157,7 @@ describe('AdvancedSettingsCard Component', () => {
     const onSaved = vi.fn();
     vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
 
-    render(
+    renderWithQuery(
       <AdvancedSettingsCard
         settings={mockBaseSettings}
         onSettingsSaved={onSaved}
