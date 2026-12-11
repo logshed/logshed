@@ -383,7 +383,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               aria-label="Search logs"
               enterKeyHint="search"
               data-active={active.query}
-              className={`w-full bg-surface border ${active.query ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-3 py-1.5 pl-8 ${filters.query ? 'pr-15' : 'pr-8'} text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono`}
+              className={`w-full h-7.5 bg-surface border ${active.query ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-3 pl-8 ${filters.query ? 'pr-15' : 'pr-8'} text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono`}
             />
             {/* The icon and the two buttons are centred on the input; each button's hit area spans its full height */}
             <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -458,7 +458,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 type="button"
                 onClick={() => onSearch()}
                 aria-label="Search now"
-                className="flex items-center px-2.5 py-1.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
+                className="flex items-center justify-center h-7.5 px-2.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5" />
               </button>
