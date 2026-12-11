@@ -1,21 +1,30 @@
 import React from 'react';
 import { AlertCircle, Check, RefreshCw, Save } from 'lucide-react';
-import { Button } from '../common/Button.tsx';
-import { CardSave } from './useCardSave.ts';
+import { Button } from './Button.tsx';
+
+/** Where a card's save stands: shown beside its buttons. */
+export interface CardSaveState {
+  isSaving: boolean;
+  /** Set for a moment after a save, with a notice to show beside "Saved" (null for none). */
+  saved: { notice: string | null } | null;
+  error: string | null;
+}
 
 export interface CardSaveFooterProps {
   /** The card's title, so each card's buttons have a name of their own ("Save AI Provider"). */
   cardName: string;
   isDirty: boolean;
-  state: CardSave;
+  state: CardSaveState;
   onDiscard: () => void;
+  /** Runs on Save. Without it, Save submits the form the card is in. */
+  onSave?: () => void;
 }
 
 /**
- * Save and Discard at the foot of a Settings card, shown only while the card has edits, with the
- * result of its last save beside them. Save submits the form the card is in.
+ * Save and Discard at the foot of a card of settings, shown only while the card has edits, with the
+ * result of its last save beside them.
  */
-export const CardSaveFooter: React.FC<CardSaveFooterProps> = ({ cardName, isDirty, state, onDiscard }) => {
+export const CardSaveFooter: React.FC<CardSaveFooterProps> = ({ cardName, isDirty, state, onDiscard, onSave }) => {
   const { isSaving, saved, error } = state;
   if (!(isDirty || saved || error)) return null;
   return (
@@ -47,7 +56,8 @@ export const CardSaveFooter: React.FC<CardSaveFooterProps> = ({ cardName, isDirt
             Discard
           </Button>
           <Button
-            type="submit"
+            type={onSave ? 'button' : 'submit'}
+            onClick={onSave}
             variant="primary"
             disabled={isSaving}
             aria-label={`Save ${cardName}`}

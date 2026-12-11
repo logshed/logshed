@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
-import { CardSaveFooter } from './CardSaveFooter.tsx';
+import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { SystemSettings } from '../../types.ts';
 import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';

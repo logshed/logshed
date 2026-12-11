@@ -8,7 +8,7 @@ import { CHECKBOX_CLASS, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx
 import { SystemSettings } from '../../types.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { ConfigSnippet } from './ConfigSnippet.tsx';
-import { CardSaveFooter } from './CardSaveFooter.tsx';
+import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
 import { HelpTip } from '../common/HelpTip.tsx';

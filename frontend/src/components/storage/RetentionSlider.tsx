@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Clock, Check, RefreshCw, AlertCircle, Lock } from 'lucide-react';
+import { Clock, AlertCircle, Lock } from 'lucide-react';
 import { fetchPrunePreview, triggerManualPrune } from '../../api/system.ts';
 import { formatBytes } from '../../utils/formatters.ts';
 import { PrunePreview, PruneResponse } from '../../types.ts';
-import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
+import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -40,7 +40,9 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
 
   const [days, setDays] = useState<number>(() => clampDays(retentionDays));
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [saveSuccess, flashSaveSuccess] = useFlash<true>(2500);
+  const [saveSuccess, flashSaveSuccess, setSaveSuccess] = useFlash<true>(2500);
+  // A failed save, shown beside Save; errorMsg (above the slider) is for a purge after a save
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [isPruning, setIsPruning] = useState<boolean>(false);
   const [pruneResult, setPruneResult] = useState<PruneResponse | null>(null);
@@ -72,13 +74,15 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
     try {
       setIsSaving(true);
       setErrorMsg(null);
+      setSaveError(null);
+      setSaveSuccess(null);
       if (days < retentionDays) {
         // Lowering retention can delete data: show what would go before saving
         let result: PrunePreview;
         try {
           result = await fetchPrunePreview(days);
         } catch (err: any) {
-          setErrorMsg(err.message || 'Could not check what a lower retention period would delete. Nothing was saved.');
+          setSaveError(err.message || 'Could not check what a lower retention period would delete. Nothing was saved.');
           return;
         }
         // Old metric samples are removed at every cleanup regardless of retention, so
@@ -90,7 +94,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       }
       await saveRetention();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update retention period.');
+      setSaveError(err.message || 'Failed to update retention period.');
     } finally {
       setIsSaving(false);
     }
@@ -103,7 +107,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       setErrorMsg(null);
       await saveRetention();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update retention period.');
+      setSaveError(err.message || 'Failed to update retention period.');
     } finally {
       setIsSaving(false);
     }
@@ -116,7 +120,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       try {
         await saveRetention();
       } catch (err: any) {
-        setErrorMsg(err.message || 'Failed to update retention period.');
+        setSaveError(err.message || 'Failed to update retention period.');
         return;
       }
       try {
@@ -133,6 +137,12 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       setIsSaving(false);
       closePreview();
     }
+  };
+
+  const handleDiscard = () => {
+    setDays(clampDays(retentionDays));
+    setSaveError(null);
+    setSaveSuccess(null);
   };
 
   const handleCancelPreview = () => {
@@ -280,25 +290,14 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
         </div>
       </div>
 
-      {/* Action Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line-subtle">
-        <Button
-          variant="primary"
-          onClick={handleSave}
-          disabled={isSaving || days === retentionDays || retentionOverridden}
-          icon={
-            saveSuccess ? (
-              <Check className="w-3.5 h-3.5 text-success-400" />
-            ) : isSaving ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Clock className="w-3.5 h-3.5" />
-            )
-          }
-        >
-          {saveSuccess ? 'Saved!' : 'Save Retention Policy'}
-        </Button>
-      </div>
+      {/* Save and Discard, shown while the slider differs from the saved retention */}
+      <CardSaveFooter
+        cardName="Log Retention Policy"
+        isDirty={days !== retentionDays && !retentionOverridden}
+        state={{ isSaving, saved: saveSuccess ? { notice: null } : null, error: saveError }}
+        onDiscard={handleDiscard}
+        onSave={handleSave}
+      />
 
       {/* Prune Result Banner */}
       {pruneResult && (

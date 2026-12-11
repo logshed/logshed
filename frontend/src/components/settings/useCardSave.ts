@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { updateSettings, UpdateSettingsResponse } from '../../api/settings.ts';
 import { SystemSettings } from '../../types.ts';
 import { useFlash } from '../../utils/hooks.ts';
+import { CardSaveState } from '../common/CardSaveFooter.tsx';
 
 export interface CardSaveOptions {
   /** A message for an invalid value, checked before anything is sent; null when every value is valid. */
@@ -13,11 +14,7 @@ export interface CardSaveOptions {
   noticeFor?: (res: UpdateSettingsResponse) => string | null;
 }
 
-export interface CardSave {
-  isSaving: boolean;
-  /** Set for a moment after a save, with its notice (null for none). */
-  saved: { notice: string | null } | null;
-  error: string | null;
+export interface CardSave extends CardSaveState {
   /**
    * Sends the card's changed fields. Resolves true when they were saved (or there was nothing to
    * save), false on an invalid value or a failed save, so a navigation guard knows whether to go on.

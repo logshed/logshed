@@ -83,7 +83,7 @@ describe('RetentionSlider Component', () => {
     expect(slider.value).toBe('30');
   });
 
-  it('disables save button when unchanged and enables it when modified', async () => {
+  it('shows Save and Discard only once the slider differs from the saved retention', async () => {
     vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue(makePrunePreview({
       retention_days: 7, cutoff: '2026-09-20T12:00:00+00:00', logs: 0, history_alerts: 0, history_on_demand: 0,
       history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 0,
@@ -91,16 +91,16 @@ describe('RetentionSlider Component', () => {
     const onSaveMock = vi.fn().mockResolvedValue(undefined);
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
-    const saveBtn = screen.getByRole('button', { name: /Save Retention Policy/i });
-    expect(saveBtn).toBeDisabled();
-    expect(saveBtn.className).toContain('disabled:opacity-50');
+    expect(screen.queryByRole('button', { name: 'Save Log Retention Policy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Discard Log Retention Policy changes' })).toBeNull();
 
     // Change to 7 days
     const preset7Btn = screen.getByRole('button', { name: '7 Days' });
     fireEvent.click(preset7Btn);
 
-    expect(saveBtn).not.toBeDisabled();
+    const saveBtn = screen.getByRole('button', { name: 'Save Log Retention Policy' });
     expect(saveBtn.className).toContain('bg-accent-700');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
 
     fireEvent.click(saveBtn);
     await waitFor(() => {
@@ -108,8 +108,21 @@ describe('RetentionSlider Component', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Saved!')).toBeInTheDocument();
+      expect(screen.getByText('Saved')).toBeInTheDocument();
     });
+  });
+
+  it('Discard puts the slider back to the saved retention and saves nothing', () => {
+    const onSaveMock = vi.fn().mockResolvedValue(undefined);
+    render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+    expect(screen.getByRole('slider')).toHaveValue('7');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Log Retention Policy changes' }));
+
+    expect(screen.getByRole('slider')).toHaveValue('14');
+    expect(screen.queryByRole('button', { name: 'Save Log Retention Policy' })).toBeNull();
+    expect(onSaveMock).not.toHaveBeenCalled();
   });
 
   const emptyPreview = {
@@ -169,7 +182,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(previewSpy).toHaveBeenCalledWith(7);
@@ -195,7 +208,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
     await waitFor(() => {
       expect(screen.getByText(/The next daily cleanup runs in about 5 hours/i)).toBeInTheDocument();
     });
@@ -204,7 +217,7 @@ describe('RetentionSlider Component', () => {
 
     await waitFor(() => {
       expect(onSaveMock).toHaveBeenCalledWith(7);
-      expect(screen.getByText('Saved!')).toBeInTheDocument();
+      expect(screen.getByText('Saved')).toBeInTheDocument();
     });
     expect(pruneSpy).not.toHaveBeenCalled();
   });
@@ -222,7 +235,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Save and Delete Now/i })).toBeInTheDocument();
     });
@@ -242,7 +255,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(onSaveMock).toHaveBeenCalledWith(7);
@@ -256,7 +269,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(onSaveMock).toHaveBeenCalledWith(7);
@@ -270,7 +283,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(screen.getByTestId('prune-preview-list')).toBeInTheDocument();
@@ -284,7 +297,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '30 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(onSaveMock).toHaveBeenCalledWith(30);
@@ -298,7 +311,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
 
     await waitFor(() => {
       expect(screen.getByText(/Preview unavailable/i)).toBeInTheDocument();
@@ -408,9 +421,8 @@ describe('RetentionSlider Component', () => {
     const preset30Btn = screen.getByRole('button', { name: '30 Days' });
     expect(preset30Btn).toBeDisabled();
 
-    // Save button is disabled
-    const saveBtn = screen.getByRole('button', { name: /Save Retention Policy/i });
-    expect(saveBtn).toBeDisabled();
+    // No Save button
+    expect(screen.queryByRole('button', { name: 'Save Log Retention Policy' })).toBeNull();
 
     // Clicking tick marker does not change days
     const tick14 = getByTooltip(document.body, 'Set retention to 14 days');
@@ -440,7 +452,7 @@ describe('RetentionSlider Component', () => {
     render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} />);
 
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Retention Policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Log Retention Policy' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Save and Delete Now/i })).toBeInTheDocument();
     });

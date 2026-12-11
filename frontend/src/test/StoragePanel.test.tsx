@@ -113,7 +113,7 @@ describe('StoragePanel Component', () => {
     fireEvent.change(slider, { target: { value: '21' } });
     expect(slider).toHaveValue('21');
 
-    const saveBtn = screen.getByRole('button', { name: /Save Retention/i });
+    const saveBtn = screen.getByRole('button', { name: 'Save Log Retention Policy' });
     await waitFor(() => {
       expect(saveBtn).not.toBeDisabled();
     });

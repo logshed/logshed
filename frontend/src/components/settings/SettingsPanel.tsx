@@ -25,7 +25,7 @@ import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { useAiProviderConfig } from './useAiProviderConfig.ts';
 import { AiProviderCard } from './AiProviderCard.tsx';
-import { CardSaveFooter } from './CardSaveFooter.tsx';
+import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { useCardSave } from './useCardSave.ts';
 import { useRefreshSettings, useSettingsQuery, useVersionQuery, VERSION_QUERY_KEY } from './settingsQuery.ts';
 import { AboutCard } from './AboutCard.tsx';
