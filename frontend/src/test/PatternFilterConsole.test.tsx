@@ -1,5 +1,5 @@
 // The Console with a pattern filter on: the volume chart's note, and pages read from the server's cursor.
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
 import * as logsApi from '../api/logs.ts';
@@ -55,5 +55,56 @@ describe('Console with a pattern filter', () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     expect(await screen.findByTestId('pattern-missing-note')).toHaveTextContent('no longer exists');
     expect(screen.getByTestId('active-pattern-banner')).not.toHaveTextContent('#123');
+  });
+
+  it('pushes browser history on pattern click so browser Back returns to Patterns view', async () => {
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [
+        {
+          id: 7,
+          app_name: 'nginx',
+          template: 'GET <*> 200',
+          sample_message: 'GET /a 200',
+          is_overflow: false,
+          count: 3,
+          total_count: 3,
+          first_seen: '2026-12-10T10:00:00+00:00',
+          last_seen: '2026-12-10T11:00:00+00:00',
+          min_severity: 6,
+          host_count: 1,
+          hosts: ['homelab-host'],
+          sparkline: Array(24).fill(0),
+        },
+      ],
+      total: 1,
+      total_logs: 3,
+      limit: 100,
+      offset: 0,
+      sparkline_buckets: 24,
+      sparkline_start: null,
+      sparkline_end: null,
+    });
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    window.history.replaceState(null, '', '/');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+
+    const toggle = await screen.findByTestId('console-view-toggle');
+    fireEvent.click(within(toggle).getByRole('button', { name: 'Patterns' }));
+    const rows = await screen.findAllByTestId('pattern-row');
+    await waitFor(() => expect(window.location.search).toBe('?view=patterns'));
+
+    fireEvent.click(rows[0]);
+    expect(pushSpy).toHaveBeenCalledWith(null, '', '/?view=patterns');
+    expect(await screen.findByTestId('active-pattern-banner')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe('?pattern=7'));
+
+    // Browser Back restores the ?view=patterns URL and dispatches popstate
+    window.history.replaceState(null, '', '/?view=patterns');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('active-pattern-banner')).toBeNull();
+    pushSpy.mockRestore();
   });
 });

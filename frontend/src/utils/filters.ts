@@ -134,7 +134,17 @@ export function removeFocusFromUrl() {
   }
 }
 
-export function syncFiltersToUrl(filters: LogFilterParams) {
+export function parseViewModeFromUrl(): 'logs' | 'patterns' {
+  if (typeof window === 'undefined') return 'logs';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('view') === 'patterns' ? 'patterns' : 'logs';
+  } catch {
+    return 'logs';
+  }
+}
+
+export function syncFiltersToUrl(filters: LogFilterParams, viewMode?: 'logs' | 'patterns') {
   if (typeof window === 'undefined') return;
   try {
     const params = new URLSearchParams(window.location.search);
@@ -181,6 +191,12 @@ export function syncFiltersToUrl(filters: LogFilterParams) {
       params.set('pattern', String(filters.pattern_id));
     } else {
       params.delete('pattern');
+    }
+
+    if (viewMode === 'patterns') {
+      params.set('view', 'patterns');
+    } else if (viewMode === 'logs') {
+      params.delete('view');
     }
 
     const newQuery = params.toString();

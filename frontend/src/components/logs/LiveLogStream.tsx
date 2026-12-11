@@ -20,6 +20,7 @@ import {
   hostFilterList,
   parseFiltersFromUrl,
   parseFocusLogIdFromUrl,
+  parseViewModeFromUrl,
   removeFocusFromUrl,
   renameFilterHosts,
   syncFiltersToUrl,
@@ -157,7 +158,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       .catch(() => {});
     return () => controller.abort();
   }, [dropRuleTargetPattern]);
-  const [viewMode, setViewMode] = useState<'logs' | 'patterns'>('logs');
+  const [viewMode, setViewMode] = useState<'logs' | 'patterns'>(() => parseViewModeFromUrl());
   // The banner's pattern: from the list when clicked, which has no 24-hour count
   const [activePattern, setActivePattern] = useState<Omit<PatternDetailResponse, 'last_24h_count'> | null>(null);
   // The pattern id the server no longer has (a link to a pattern pruned or mined again)
@@ -219,8 +220,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   }, []);
 
   useEffect(() => {
-    syncFiltersToUrl(filters);
-  }, [filters]);
+    syncFiltersToUrl(filters, viewMode);
+  }, [filters, viewMode]);
 
   useEffect(() => {
     if (focusLogId === null || JSON.stringify(filters) === initialFiltersKeyRef.current) return;
@@ -403,6 +404,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       const curFrom = filtersRef.current.from;
       const curTo = filtersRef.current.to;
       setFilters(parsed);
+      setViewMode(parseViewModeFromUrl());
+      if (!parsed.pattern_id) {
+        setActivePattern(null);
+        setMissingPatternId(null);
+      }
       setZoomHistory((prev) => {
         if (parsed.from === curFrom && parsed.to === curTo) return prev;
         for (let i = prev.length - 1; i >= 0; i -= 1) {
@@ -657,6 +663,13 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
 
   const handleSelectPattern = useCallback(
     (pat: PatternSummary) => {
+      // Push the current Patterns URL into browser history before switching to Logs so Back
+      // returns to the Patterns view instead of leaving the Console.
+      try {
+        window.history.pushState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        // Ignore URL manipulation failures in restricted environments
+      }
       setActivePattern({
         id: pat.id,
         app_name: pat.app_name,
