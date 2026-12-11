@@ -3,7 +3,7 @@ import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
-import { formatFullTimestamp, formatLocalTimestamp } from '../../utils/formatters.ts';
+import { formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
@@ -432,18 +432,14 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         {share && <div className="text-[10px] text-fg-muted">{share}</div>}
                       </div>
                       <div className="min-w-0 pl-3 pr-2">
-                        <Tooltip content={formatFullTimestamp(pat.first_seen, tz)} tapToOpen={false}>
-                          <span className="block font-mono text-[11px] text-fg-muted truncate">
-                            {formatLocalTimestamp(pat.first_seen, false, tz)}
-                          </span>
-                        </Tooltip>
+                        <span className="block font-mono text-[11px] text-fg-muted truncate">
+                          {formatLocalTimestamp(pat.first_seen, false, tz)}
+                        </span>
                       </div>
                       <div className="min-w-0 pl-3 pr-3">
-                        <Tooltip content={formatFullTimestamp(pat.last_seen, tz)} tapToOpen={false}>
-                          <span className="block font-mono text-[11px] text-fg-soft truncate">
-                            {formatLocalTimestamp(pat.last_seen, false, tz)}
-                          </span>
-                        </Tooltip>
+                        <span className="block font-mono text-[11px] text-fg-soft truncate">
+                          {formatLocalTimestamp(pat.last_seen, false, tz)}
+                        </span>
                       </div>
                       <div className="flex items-center justify-start pl-1">
                         {!pat.is_overflow && (

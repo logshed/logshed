@@ -635,11 +635,6 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           active={active.severity}
           onClear={handleClearSeverity}
           clearLabel="Clear severity filter"
-          title={
-            filters.severity_max !== undefined && filters.severity_max !== null
-              ? moreSevereLabel(filters.severity_max)
-              : 'Choose a level to show it and everything more severe'
-          }
         />
 
         {/* Time Preset Selector */}

@@ -402,13 +402,13 @@ describe('LogSearchBar severity wording', () => {
     vi.spyOn(savedViewsApi, 'fetchSavedViews').mockResolvedValue([]);
   });
 
-  it('desktop select uses compact labels and a long title', async () => {
+  it('desktop select uses compact labels with no tooltip', async () => {
     await renderSettled(
       <LogSearchBar filters={{ severity_max: 4 }} onFilterChange={vi.fn()} onSearch={vi.fn()} onReset={vi.fn()} />
     );
     const trigger = toolbarSelect('Severity');
     expect(shownValue(trigger)).toBe('Warn or worse');
-    expect(tooltipOf(trigger)).toBe('Warning (4) and more severe');
+    expect(tooltipOf(trigger)).toBeNull();
     fireEvent.click(trigger);
     expect(screen.getByRole('option', { name: 'Debug (7): every level' })).toBeInTheDocument();
   });

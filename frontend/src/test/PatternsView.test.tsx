@@ -274,8 +274,8 @@ describe('PatternsView', () => {
     expect(activityHandle).toHaveAttribute('aria-valuenow', '108');
     expect(activityHandle).toHaveAttribute('aria-valuemin', '108');
     expect(countHandle).toHaveAttribute('aria-valuenow', '84');
-    expect(firstSeenHandle).toHaveAttribute('aria-valuenow', '118');
-    expect(lastSeenHandle).toHaveAttribute('aria-valuenow', '118');
+    expect(firstSeenHandle).toHaveAttribute('aria-valuenow', '156');
+    expect(lastSeenHandle).toHaveAttribute('aria-valuenow', '156');
 
     // Activity and Count headers are left-aligned
     expect(activityHandle.parentElement?.className).not.toContain('justify-end');

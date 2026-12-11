@@ -116,38 +116,36 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
       <div className="flex items-center" ref={dropdownRef}>
         {/* Dropdown Trigger Button */}
         <div className="relative">
-          <Tooltip content={activeView ? `Saved views menu (active view: ${activeView.name})` : 'Saved views menu'}>
-            <button
-              type="button"
-              onClick={() => setIsOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 h-7.5 px-2.5 rounded-sm text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
-                activeView
-                  ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
-                  : isOpen
-                    ? 'bg-raised text-fg-max border-line-strong'
-                    : 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger'
+          <button
+            type="button"
+            onClick={() => setIsOpen((prev) => !prev)}
+            className={`flex items-center gap-1.5 h-7.5 px-2.5 rounded-sm text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
+              activeView
+                ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
+                : isOpen
+                  ? 'bg-raised text-fg-max border-line-strong'
+                  : 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger'
+            }`}
+            aria-label={activeView ? `Saved views menu, active view ${activeView.name}` : 'Saved views menu'}
+            aria-expanded={isOpen}
+          >
+            <Bookmark className={`w-3 h-3 text-accent-400 shrink-0 ${activeView ? 'fill-accent-400' : ''}`} />
+            {activeView ? (
+              <span data-testid="views-button-label" className="truncate">View: {activeView.name}</span>
+            ) : (
+              <span data-testid="views-button-label">Views</span>
+            )}
+            {!activeView && views.length > 0 && (
+              <span className="bg-raised text-fg-muted text-[10px] font-mono px-1 rounded-full">
+                {views.length}
+              </span>
+            )}
+            <ChevronDown
+              className={`w-3 h-3 text-fg-muted transition-transform duration-150 ${
+                isOpen ? 'rotate-180' : ''
               }`}
-              aria-label={activeView ? `Saved views menu, active view ${activeView.name}` : 'Saved views menu'}
-              aria-expanded={isOpen}
-            >
-              <Bookmark className={`w-3 h-3 text-accent-400 shrink-0 ${activeView ? 'fill-accent-400' : ''}`} />
-              {activeView ? (
-                <span data-testid="views-button-label" className="truncate">View: {activeView.name}</span>
-              ) : (
-                <span data-testid="views-button-label">Views</span>
-              )}
-              {!activeView && views.length > 0 && (
-                <span className="bg-raised text-fg-muted text-[10px] font-mono px-1 rounded-full">
-                  {views.length}
-                </span>
-              )}
-              <ChevronDown
-                className={`w-3 h-3 text-fg-muted transition-transform duration-150 ${
-                  isOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-          </Tooltip>
+            />
+          </button>
 
           {/* Floating Dropdown Panel & Transparent Click-Away Backdrop */}
           {isOpen && (
