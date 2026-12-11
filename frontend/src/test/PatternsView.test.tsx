@@ -129,8 +129,14 @@ describe('PatternsView', () => {
       expect.anything(),
     );
 
-    // Click the first pattern template button (desktop row) fires once
+    // Desktop row shows host and app; mobile card shows app (host)
     const firstRow = screen.getAllByTestId('pattern-row')[0];
+    expect(firstRow).toHaveTextContent('nas');
+    expect(firstRow).toHaveTextContent('nginx');
+    const firstCardCheck = screen.getAllByTestId('pattern-card')[0];
+    expect(firstCardCheck).toHaveTextContent('nginx (nas)');
+
+    // Click the first pattern template button (desktop row) fires once
     const templateBtn = firstRow.querySelector('button');
     expect(templateBtn).not.toBeNull();
     fireEvent.click(templateBtn!);

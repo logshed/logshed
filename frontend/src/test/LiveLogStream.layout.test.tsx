@@ -103,9 +103,11 @@ describe('Console layout and time display', () => {
     expect(screen.queryByText('Auto-Scroll ON')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Search now' })).toBeNull();
 
-    // Logs/Patterns toggle sits beside the search input on mobile
+    // Logs/Patterns toggle sits beside the search input on mobile, and placeholder is compact
+    const searchInput = screen.getByLabelText('Search logs');
+    expect(searchInput).toHaveAttribute('placeholder', 'Search logs');
     const toggle = screen.getByTestId('console-view-toggle');
-    expect(toggle.parentElement).toContainElement(screen.getByLabelText('Search logs'));
+    expect(toggle.parentElement).toContainElement(searchInput);
 
     // Compact icon-only Pause/Play toggle
     const pauseBtn = screen.getByRole('button', { name: 'Pause auto-scroll' });
@@ -117,8 +119,17 @@ describe('Console layout and time display', () => {
     // Inline Screen Buffer is absent on mobile (only lives inside the overflow menu)
     expect(screen.queryByText(/Screen Buffer:/)).toBeNull();
 
-    // Overflow menu focuses first item, supports Arrow/Tab navigation, and guards pull-to-refresh
+    // Overflow menu focuses first item, closes cleanly on backdrop click without click-through, and supports Arrow/Tab navigation
     const overflowBtn = screen.getByTestId('mobile-stream-overflow');
+    fireEvent.click(overflowBtn);
+    const backdrop = screen.getByTestId('mobile-stream-overflow-backdrop');
+    // pointerdown on backdrop must not unmount it before click (prevents click-through and reopen)
+    fireEvent.pointerDown(backdrop);
+    expect(screen.getByTestId('mobile-stream-overflow-menu')).toBeInTheDocument();
+    fireEvent.click(backdrop);
+    expect(screen.queryByTestId('mobile-stream-overflow-menu')).toBeNull();
+    expect(document.activeElement).toBe(overflowBtn);
+
     fireEvent.click(overflowBtn);
     const menu = screen.getByTestId('mobile-stream-overflow-menu');
     expect(menu).toHaveAttribute('data-no-pull-refresh');

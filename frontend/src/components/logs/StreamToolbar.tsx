@@ -254,11 +254,6 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
 
   useEffect(() => {
     if (!overflowOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (overflowBtnRef.current?.contains(target) || overflowMenuRef.current?.contains(target)) return;
-      setOverflowOpen(false);
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -267,10 +262,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         overflowBtnRef.current?.focus();
       }
     };
-    document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [overflowOpen]);
@@ -514,9 +507,11 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         <>
           <div
             aria-hidden="true"
+            data-testid="mobile-stream-overflow-backdrop"
             data-no-pull-refresh
-            className="fixed inset-0 z-40"
-            onClick={() => {
+            className="fixed inset-0 z-40 bg-transparent"
+            onClick={(e) => {
+              e.stopPropagation();
               setOverflowOpen(false);
               overflowBtnRef.current?.focus();
             }}

@@ -107,6 +107,16 @@ function formatShare(count: number, totalLogs: number): string {
   return `${pct.toFixed(1)}%`;
 }
 
+function formatPatternHost(hosts: string[], hostCount: number): { label: string; title: string } {
+  if (!hosts || hosts.length === 0) return { label: '', title: '' };
+  const totalHosts = Math.max(hostCount || 0, hosts.length);
+  if (totalHosts <= 1) return { label: hosts[0], title: hosts[0] };
+  const extra = totalHosts - 1;
+  const remaining = totalHosts - hosts.length;
+  const title = remaining > 0 ? `${hosts.join(', ')} (+${remaining} more)` : hosts.join(', ');
+  return { label: `${hosts[0]} (+${extra})`, title };
+}
+
 export interface PatternsViewProps {
   filters: LogFilterParams;
   timeZone?: string;
@@ -323,9 +333,10 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
             {/* Desktop table */}
             <div className="hidden md:block">
               <div
-                className={`grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
+                className={`grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-2 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
               >
                 <div>Severity</div>
+                <div className="pr-2">Host</div>
                 <div className="pr-2">App</div>
                 <div className="pr-3">Pattern</div>
                 <div className="text-right pr-2">Activity</div>
@@ -337,15 +348,19 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
               <div className="divide-y divide-line-subtle">
                 {patterns.map((pat) => {
                   const share = formatShare(pat.count, totalLogs);
+                  const host = formatPatternHost(pat.hosts, pat.host_count);
                   return (
                     <div
                       key={pat.id}
                       data-testid="pattern-row"
                       onClick={handleRowClick(pat)}
-                      className="grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors cursor-pointer"
+                      className="grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors cursor-pointer"
                     >
                       <div>
                         <SeverityBadge severity={pat.min_severity} />
+                      </div>
+                      <div className="font-mono text-xs text-fg-soft truncate pr-2" title={host.title || '(no host)'}>
+                        {host.label || <span className="text-fg-muted italic font-sans">(no host)</span>}
                       </div>
                       <div className="font-mono text-xs text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
@@ -410,6 +425,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
             <div className="md:hidden divide-y divide-line-subtle">
               {patterns.map((pat) => {
                 const share = formatShare(pat.count, totalLogs);
+                const host = formatPatternHost(pat.hosts, pat.host_count);
                 return (
                   <div
                     key={pat.id}
@@ -420,8 +436,9 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <SeverityBadge severity={pat.min_severity} />
-                        <span className="font-mono text-xs text-fg-soft truncate">
+                        <span className="font-mono text-xs text-fg-soft truncate" title={host.title ? `${pat.app_name || '(no app)'} (${host.title})` : (pat.app_name || '(no app)')}>
                           {pat.app_name || '(no app)'}
+                          {host.label && <span className="text-fg-muted"> ({host.label})</span>}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

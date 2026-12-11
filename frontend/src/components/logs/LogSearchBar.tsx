@@ -379,7 +379,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               value={filters.query || ''}
               onChange={(e) => onFilterChange({ ...filters, query: e.target.value })}
               onKeyDown={(e) => e.key === 'Enter' && onSearch()}
-              placeholder={SEARCH_PLACEHOLDER}
+              placeholder={isMobile ? 'Search logs' : SEARCH_PLACEHOLDER}
               aria-label="Search logs"
               enterKeyHint="search"
               data-active={active.query}
