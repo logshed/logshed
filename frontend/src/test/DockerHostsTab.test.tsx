@@ -1,5 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { DockerHostsTab } from '../components/settings/DockerHostsTab.tsx';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DockerEndpoint } from '../types.ts';
@@ -51,7 +52,7 @@ describe('DockerHostsTab Component', () => {
   it('renders empty state when no Docker endpoints exist', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('No Docker hosts configured')).toBeInTheDocument();
@@ -64,7 +65,7 @@ describe('DockerHostsTab Component', () => {
   it('renders configured Docker endpoints with status and primary badge', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(mockEndpoints);
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Configured Docker Hosts (2)')).toBeInTheDocument();
@@ -79,7 +80,7 @@ describe('DockerHostsTab Component', () => {
 
   it('automatically derives source alias from host name when adding', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('No Docker hosts configured')).toBeInTheDocument();
@@ -108,7 +109,7 @@ describe('DockerHostsTab Component', () => {
       updated_at: '2026-10-11T12:00:00Z',
     }));
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Configured Docker Hosts (2)')).toBeInTheDocument();
@@ -149,7 +150,7 @@ describe('DockerHostsTab Component', () => {
       latency_ms: 12.4,
     }));
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('No Docker hosts configured')).toBeInTheDocument();
@@ -179,7 +180,7 @@ describe('DockerHostsTab Component', () => {
       status: 'ok',
     });
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('Remote Worker')).toBeInTheDocument();
@@ -242,7 +243,7 @@ describe('DockerHostsTab TLS credential handling', () => {
       .spyOn(dockerHostsApi, 'updateDockerEndpoint')
       .mockResolvedValue({ ...tlsEndpoint, ca_cert: null, client_cert: null });
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await openEditFor('TLS Worker');
 
     fireEvent.change(screen.getByLabelText('CA Certificate'), { target: { value: '' } });
@@ -264,7 +265,7 @@ describe('DockerHostsTab TLS credential handling', () => {
       error: 'TLS error',
     }));
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await openEditFor('TLS Worker');
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove stored key' }));
@@ -284,7 +285,7 @@ describe('DockerHostsTab TLS credential handling', () => {
       error: 'TLS error',
     }));
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await openEditFor('TLS Worker');
 
     fireEvent.change(screen.getByLabelText('Client Certificate'), { target: { value: '' } });
@@ -303,7 +304,7 @@ describe('DockerHostsTab TLS credential handling', () => {
       latency_ms: 3,
     }));
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await openEditFor('TLS Worker');
 
     fireEvent.click(screen.getAllByRole('button', { name: /Test Connection/i }).at(-1) as HTMLElement);
@@ -332,7 +333,7 @@ describe('DockerHostsTab TLS host name verification', () => {
       verify_hostname: false,
     });
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await waitFor(() => {
       expect(screen.getByText('No Docker hosts configured')).toBeInTheDocument();
     });
@@ -369,7 +370,7 @@ describe('DockerHostsTab TLS host name verification', () => {
       .spyOn(dockerHostsApi, 'updateDockerEndpoint')
       .mockResolvedValue({ ...tlsEndpoint, verify_hostname: false });
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await openEditFor('TLS Worker');
 
     expect((screen.getByLabelText('Verify TLS host name') as HTMLInputElement).checked).toBe(false);
@@ -395,7 +396,7 @@ describe('DockerHostsTab row enable toggle', () => {
         })
     );
 
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await waitFor(() => {
       expect(screen.getByText('Remote Worker')).toBeInTheDocument();
     });
@@ -414,6 +415,82 @@ describe('DockerHostsTab row enable toggle', () => {
       expect(toggle).not.toBeDisabled();
     });
   });
+
+  describe('after enabling a host', () => {
+    const disabled = makeDockerEndpoint({
+      id: 3, name: 'Media Box', url: 'tcp://10.0.0.30:2375', source_alias: 'media',
+      enabled: false, is_connected: false, active_containers: 0, last_error: null,
+    });
+    const reconnecting = { ...disabled, enabled: true };
+    const connected = { ...disabled, enabled: true, is_connected: true, active_containers: 2 };
+
+    // A query's answer reaches React through a zero-delay timer, so let a few run
+    const flush = () => act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    const enableMediaBox = async () => {
+      renderWithQuery(<DockerHostsTab />);
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Enable host Media Box' }));
+      await flush();
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      vi.spyOn(dockerHostsApi, 'updateDockerEndpoint').mockResolvedValue(reconnecting);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('loads the list again until the host connects, then stops the fast reloads', async () => {
+      const fetchSpy = vi
+        .spyOn(dockerHostsApi, 'fetchDockerEndpoints')
+        .mockResolvedValueOnce([disabled])
+        .mockResolvedValueOnce([reconnecting])
+        .mockResolvedValue([connected]);
+      await enableMediaBox();
+      expect(screen.getByText('Reconnecting')).toBeInTheDocument();
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      await flush();
+      expect(screen.getByText('Connected (2 active)')).toBeInTheDocument();
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+      // Connected: back to the half-minute Last Seen pace, so no reloads in the next 25 s
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_000);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    });
+
+    it('stops the fast reloads after about a minute when the host never connects', async () => {
+      const fetchSpy = vi
+        .spyOn(dockerHostsApi, 'fetchDockerEndpoints')
+        .mockResolvedValueOnce([disabled])
+        .mockResolvedValue([reconnecting]);
+      await enableMediaBox();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(63_000);
+      });
+      const afterMinute = fetchSpy.mock.calls.length;
+      expect(afterMinute).toBeGreaterThanOrEqual(20);
+      expect(afterMinute).toBeLessThanOrEqual(23);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(fetchSpy.mock.calls.length - afterMinute).toBeLessThanOrEqual(1);
+      expect(screen.getByText('Reconnecting')).toBeInTheDocument();
+    });
+  });
 });
 
 describe('DockerHostsTab row controls', () => {
@@ -424,7 +501,7 @@ describe('DockerHostsTab row controls', () => {
   it('uses a Power button whose label names the host and the action', async () => {
     const disabledHost = { ...mockEndpoints[1], enabled: false };
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([mockEndpoints[0], disabledHost]);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
 
     const disable = screen.getByRole('button', { name: 'Disable host Primary Docker' });
@@ -438,7 +515,7 @@ describe('DockerHostsTab row controls', () => {
 
   it('shows a visible Test label on the row test button', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(mockEndpoints);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
 
     const row = screen.getByText('Remote Worker').closest('tr') as HTMLElement;
@@ -448,7 +525,7 @@ describe('DockerHostsTab row controls', () => {
 
   it('gives the icon actions the touch-target pattern with a gap between them', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(mockEndpoints);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
 
     const row = screen.getByText('Remote Worker').closest('tr') as HTMLElement;

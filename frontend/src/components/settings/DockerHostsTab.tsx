@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Box,
   Plus,
@@ -23,7 +24,7 @@ import {
   deleteDockerEndpoint,
   testDockerEndpoint,
 } from '../../api/dockerHosts.ts';
-import { useMediaQuery, useNow, usePolling, useServerTimezone } from '../../utils/hooks.ts';
+import { useMediaQuery, useNow, useServerTimezone } from '../../utils/hooks.ts';
 import { LastSeen } from '../common/LastSeen.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { DockerHostFormModal } from './DockerHostFormModal.tsx';
@@ -57,20 +58,46 @@ const HostStatusBadge: React.FC<{ host: DockerEndpoint }> = ({ host }) => {
   return <Badge tone="warning">Reconnecting</Badge>;
 };
 
-function lastSeenById(list: DockerEndpoint[]): Record<number, string | null | undefined> {
-  return Object.fromEntries(list.map((h) => [h.id, h.last_seen]));
-}
+const isReconnecting = (host: DockerEndpoint) => host.enabled && !host.is_connected && !host.last_error;
+
+/** Shared with any screen that shows the Docker host list, so a save there reloads it here too. */
+export const DOCKER_HOSTS_QUERY_KEY = ['dockerHosts'] as const;
+
+// While a host is reconnecting the list is loaded every few seconds, so its badge moves to Connected
+// or Error on its own; after a minute of that it falls back to the usual pace (for Last Seen).
+const RECONNECT_POLL_MS = 3_000;
+const RECONNECT_POLL_LIMIT_MS = 60_000;
+const LAST_SEEN_POLL_MS = 30_000;
 
 export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }) => {
   const isMobile = useMediaQuery('(max-width: 767px)');
   const { bumpAliasVersion } = useAlias();
-  const [hosts, setHosts] = useState<DockerEndpoint[]>([]);
-  // Kept apart from hosts, so a refresh cannot reopen or reset an open dialog
-  const [lastSeen, setLastSeen] = useState<Record<number, string | null | undefined>>({});
   const now = useNow(5000);
   const serverTimezone = useServerTimezone();
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // When the current run of fast reloads began (null while no host is reconnecting)
+  const reconnectSinceRef = useRef<number | null>(null);
+  const hostsQuery = useQuery({
+    queryKey: DOCKER_HOSTS_QUERY_KEY,
+    queryFn: fetchDockerEndpoints,
+    refetchInterval: (query) => {
+      if (!query.state.data?.some(isReconnecting)) {
+        reconnectSinceRef.current = null;
+        return LAST_SEEN_POLL_MS;
+      }
+      reconnectSinceRef.current ??= Date.now();
+      return Date.now() - reconnectSinceRef.current < RECONNECT_POLL_LIMIT_MS ? RECONNECT_POLL_MS : LAST_SEEN_POLL_MS;
+    },
+    // As the Last Seen poll did: a tab coming back into view loads the list at once
+    refetchOnWindowFocus: true,
+  });
+  const hosts = hostsQuery.data ?? [];
+  const isLoading = hostsQuery.isPending;
+  const isRefreshing = hostsQuery.isFetching;
+  const loadError = hostsQuery.isError && !hostsQuery.data
+    ? hostsQuery.error.message || 'Failed to load Docker endpoints.'
+    : null;
 
   // Row testing feedback
   const [testingRowId, setTestingRowId] = useState<number | null>(null);
@@ -91,29 +118,16 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
   const [hostToDelete, setHostToDelete] = useState<DockerEndpoint | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
+  // A reload asked for by the user or after a change: clears the last error, reports a failed load,
+  // and starts a new run of fast reloads if a host is still reconnecting
   const loadHosts = async () => {
-    try {
-      setIsLoading(true);
-      setErrorMsg(null);
-      const list = await fetchDockerEndpoints();
-      setHosts(list);
-      setLastSeen(lastSeenById(list));
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load Docker endpoints.');
-    } finally {
-      setIsLoading(false);
+    setErrorMsg(null);
+    reconnectSinceRef.current = null;
+    const result = await hostsQuery.refetch();
+    if (result.isError && hostsQuery.data) {
+      setErrorMsg(result.error.message || 'Failed to load Docker endpoints.');
     }
   };
-
-  useEffect(() => {
-    loadHosts();
-  }, []);
-
-  usePolling(() => {
-    fetchDockerEndpoints()
-      .then((list) => setLastSeen(lastSeenById(list)))
-      .catch(() => {});
-  }, 30_000);
 
   const openAddModal = (initial?: { name?: string; url?: string; source_alias?: string } | null) => {
     setFormModal((prev) => ({ key: (prev?.key ?? 0) + 1, host: null, initialAddHost: initial }));
@@ -200,8 +214,8 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
               <>
                 <Button
                   onClick={loadHosts}
-                  disabled={isLoading}
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+                  disabled={isRefreshing}
+                  icon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />}
                 >
                   Refresh
                 </Button>
@@ -212,10 +226,10 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
             }
           />
 
-          {errorMsg && (
+          {(errorMsg ?? loadError) && (
             <div className="p-3 rounded-lg border bg-danger-950/60 border-danger-800 text-danger-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-danger-400 shrink-0" />
-              <span>{errorMsg}</span>
+              <span>{errorMsg ?? loadError}</span>
             </div>
           )}
         </div>
@@ -291,7 +305,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                     <span className="ml-2 whitespace-nowrap">
                       <span className="text-fg-muted">Last seen: </span>
                       <span className="text-fg-soft">
-                        <LastSeen at={lastSeen[host.id]} now={now} timeZone={serverTimezone} />
+                        <LastSeen at={host.last_seen} now={now} timeZone={serverTimezone} />
                       </span>
                     </span>
                   </div>
@@ -393,7 +407,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                         </div>
                       </td>
                       <td className="py-3 px-4 w-28 text-fg-soft">
-                        <LastSeen at={lastSeen[host.id]} now={now} timeZone={serverTimezone} />
+                        <LastSeen at={host.last_seen} now={now} timeZone={serverTimezone} />
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">

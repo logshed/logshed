@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DockerHostsTab } from '../components/settings/DockerHostsTab.tsx';
 import { DockerHostFormModal } from '../components/settings/DockerHostFormModal.tsx';
@@ -67,7 +68,7 @@ describe('DockerHostsTab on a phone', () => {
 
   it('shows each host as a card with its badges, URL, alias and status', async () => {
     stubApi();
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
 
     await screen.findByText('Configured Docker Hosts (4)');
     expect(within(cardOf('Primary Docker')).getByText('Primary')).toBeInTheDocument();
@@ -83,7 +84,7 @@ describe('DockerHostsTab on a phone', () => {
 
   it('enables, disables, edits and deletes from the card', async () => {
     const api = stubApi();
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 
     fireEvent.click(within(cardOf('Old Box')).getByRole('button', { name: /Enable/ }));
@@ -106,7 +107,7 @@ describe('DockerHostsTab on a phone', () => {
     api.test
       .mockResolvedValueOnce(makeDockerEndpointTestResult({ success: true, version: '27.3.1', latency_ms: 12.4 }))
       .mockRejectedValueOnce(new Error('timed out'));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 
     fireEvent.click(within(cardOf('Pi')).getByRole('button', { name: /Test Connection/ }));
@@ -125,7 +126,7 @@ describe('DockerHostsTab desktop rows', () => {
   it('shows Reconnecting and Disabled states and the row test result', async () => {
     const api = stubApi();
     api.test.mockResolvedValueOnce(makeDockerEndpointTestResult({ success: true, latency_ms: 7.6 })).mockResolvedValueOnce(makeDockerEndpointTestResult({ success: false, error: 'refused' }));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 
     const piRow = screen.getByText('Pi').closest('tr') as HTMLElement;
@@ -143,14 +144,14 @@ describe('DockerHostsTab desktop rows', () => {
 describe('DockerHostsTab errors', () => {
   it('shows a load failure', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockRejectedValue(new Error('Database is locked'));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     expect(await screen.findByText('Database is locked')).toBeInTheDocument();
   });
 
   it('shows a failed enable or disable', async () => {
     const api = stubApi();
     api.update.mockRejectedValue(new Error('Host is busy'));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
     fireEvent.click(screen.getByRole('button', { name: 'Disable host Pi' }));
     expect(await screen.findByText('Host is busy')).toBeInTheDocument();
@@ -159,7 +160,7 @@ describe('DockerHostsTab errors', () => {
   it('shows a failed delete and closes the confirmation', async () => {
     const api = stubApi();
     api.remove.mockRejectedValue(new Error('Host is in use'));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
     fireEvent.click(getByTooltip(screen.getByText('Pi').closest('tr') as HTMLElement, 'Delete Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Host' }));
@@ -171,7 +172,7 @@ describe('DockerHostsTab errors', () => {
     const api = stubApi([]);
     api.test.mockRejectedValue(new Error('Name or service not known'));
     api.create.mockRejectedValue(new Error('A Docker host with this name already exists.'));
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('No Docker hosts configured');
 
     fireEvent.click(screen.getByRole('button', { name: /Add Docker Host/i }));
@@ -190,7 +191,7 @@ describe('DockerHostsTab errors', () => {
 
   it('refuses to save without a name and URL', async () => {
     const api = stubApi([]);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('No Docker hosts configured');
     fireEvent.click(screen.getByRole('button', { name: /Add Docker Host/i }));
     fireEvent.submit(screen.getByRole('button', { name: 'Add Host' }).closest('form')!);
@@ -202,7 +203,7 @@ describe('DockerHostsTab errors', () => {
 describe('DockerHostsTab saving a stored client key', () => {
   it('sends an empty key when the stored key is removed, and a new key when one is typed', async () => {
     const api = stubApi();
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await screen.findByText('Configured Docker Hosts (4)');
 
     fireEvent.click(getByTooltip(screen.getByText('NAS').closest('tr') as HTMLElement, 'Edit Host'));
@@ -234,7 +235,7 @@ describe('Docker host dialogs opened from elsewhere (the log drawer)', () => {
 
   it('opens the add dialog filled in from the request', async () => {
     stubApi([]);
-    render(<DockerHostsTab initialAddHost={{ name: 'Media Box', url: 'tcp://10.0.0.30:2375', source_alias: 'media' }} />);
+    renderWithQuery(<DockerHostsTab initialAddHost={{ name: 'Media Box', url: 'tcp://10.0.0.30:2375', source_alias: 'media' }} />);
     expect(await screen.findByRole('heading', { name: 'Add Docker Host' })).toBeInTheDocument();
     expect((screen.getByLabelText(/Host Name/i) as HTMLInputElement).value).toBe('Media Box');
     expect((screen.getByLabelText(/^Host Alias/i) as HTMLInputElement).value).toBe('media');

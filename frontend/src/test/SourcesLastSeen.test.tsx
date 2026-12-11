@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostAliasManager } from '../components/aliases/HostAliasManager.tsx';
 import { DockerHostsTab } from '../components/settings/DockerHostsTab.tsx';
@@ -101,7 +102,7 @@ describe('Last seen on Settings -> Sources', () => {
       }),
     ];
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue(hosts);
-    render(<DockerHostsTab />);
+    renderWithQuery(<DockerHostsTab />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

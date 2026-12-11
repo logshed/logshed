@@ -14,6 +14,7 @@
     "dev:demo": "vite --config vite.demo.config.ts --open /demo.html"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-virtual": "^3.13.2",
     "lucide-react": "^1.72.0",
     "react": "^19.0.0",

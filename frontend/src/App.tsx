@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from './context/AuthContext.tsx';
 import { AliasProvider } from './context/AliasContext.tsx';
+import { QueryProvider } from './api/queryClient.tsx';
 import { Navbar } from './components/common/Navbar.tsx';
 import { UnsavedChangesModal } from './components/common/UnsavedChangesModal.tsx';
 import { LoginForm } from './components/auth/LoginForm.tsx';
@@ -191,6 +192,7 @@ export const App: React.FC = () => {
   };
 
   return (
+    <QueryProvider>
     <AliasProvider>
       <div className="h-dvh max-h-dvh w-full max-w-full bg-canvas text-fg flex flex-col overflow-hidden select-text">
       {activeTab === 'stream' && (
@@ -313,5 +315,6 @@ export const App: React.FC = () => {
       />
       </div>
     </AliasProvider>
+    </QueryProvider>
   );
 };

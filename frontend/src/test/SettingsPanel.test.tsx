@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SettingsPanel, pathToSettingsSubTab, settingsSubTabToPath } from '../components/settings/SettingsPanel.tsx';
 import * as settingsApi from '../api/settings.ts';
@@ -66,7 +67,7 @@ describe('SettingsPanel Component', () => {
   it('renders AI System Instructions card, allows editing and saving ai_system_prompt', async () => {
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
@@ -96,7 +97,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('only displays Reset to Default button when AI System Instructions are modified from default', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
@@ -150,7 +151,7 @@ describe('SettingsPanel Component', () => {
       has_ai_api_key: true,
     }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
@@ -171,7 +172,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('does not display Reset to Default when text matches default with Windows CRLF line endings', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/AI System Instructions/i)).toBeInTheDocument();
@@ -204,7 +205,7 @@ describe('SettingsPanel Component', () => {
       has_ai_api_key: true,
     }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/On-Demand AI Provider Configuration/i)).toBeInTheDocument();
@@ -236,7 +237,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders model discovery dropdown and allows selecting discovered models', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText(/On-Demand AI Provider Configuration/i)).toBeInTheDocument();
@@ -259,7 +260,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('gives the model picker a search box for every provider, short list or long', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
     await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toMatch(/gemini-3.7-flash/i));
 
     fireEvent.click(screen.getByLabelText('AI Model'));
@@ -300,7 +301,7 @@ describe('SettingsPanel Component', () => {
       cached_at: null,
       is_live: true,
     }));
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toBe('openai/gpt-6-luna'));
     expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenRouter');
@@ -324,7 +325,7 @@ describe('SettingsPanel Component', () => {
       cached_at: null,
       is_live: true,
     })));
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
     await waitFor(() => expect(shownValue(screen.getByLabelText('AI Model'))).toMatch(/gemini-3.7-flash/i));
 
     chooseOption(screen.getByLabelText('AI Provider'), 'OpenRouter');
@@ -355,7 +356,7 @@ describe('SettingsPanel Component', () => {
       provider: 'openrouter', models: [], has_api_key: false, cached_at: null, is_live: false,
       error: 'No API key configured for OpenRouter.',
     });
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     const notice = await screen.findByText(/API Key Required to Discover Models/);
     expect(notice.closest('.font-mono')).toBeNull();
@@ -367,14 +368,14 @@ describe('SettingsPanel Component', () => {
       provider: 'gemini', models: [], has_api_key: true, cached_at: null, is_live: false,
       error: 'The provider did not answer.',
     });
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     const error = await screen.findByText('The provider did not answer.');
     expect(error.closest('.font-mono')).toBeNull();
   });
 
   it('renders "Keys encrypted at rest" badge, card title, and explanatory encryption help', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText('On-Demand AI Provider Configuration')).toBeInTheDocument();
@@ -392,7 +393,7 @@ describe('SettingsPanel Component', () => {
   it('renders internal log severity dropdown, marks form dirty on change, and saves internal_log_level', async () => {
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText('Internal Application Logging')).toBeInTheDocument();
@@ -419,7 +420,7 @@ describe('SettingsPanel Component', () => {
   it('renders sticky floating bar when dirty, and saves settings', async () => {
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText('System Configuration')).toBeInTheDocument();
@@ -454,7 +455,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('resets form values back to baseline and hides dirty bar when Discard is clicked', async () => {
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByText('System Configuration')).toBeInTheDocument();
@@ -483,7 +484,7 @@ describe('SettingsPanel Component', () => {
 
   it('reports dirty state through onDirtyChange callback and triggers beforeunload guard', async () => {
     const onDirtyChange = vi.fn();
-    render(<SettingsPanel onDirtyChange={onDirtyChange} />);
+    renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
     await waitFor(() => {
       expect(screen.getByText('System Configuration')).toBeInTheDocument();
@@ -514,7 +515,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('validates password fields and shows error when passwords do not match', async () => {
-    render(<SettingsPanel initialSubTab="advanced" />);
+    renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
 
     await waitFor(() => {
       expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
@@ -542,7 +543,7 @@ describe('SettingsPanel Component', () => {
   it('handles successful admin password change with login notice and logout redirect', async () => {
     const changePwdSpy = vi.spyOn(authApi, 'changePassword').mockResolvedValue({ status: 'ok' });
 
-    render(<SettingsPanel initialSubTab="advanced" />);
+    renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
 
     await waitFor(() => {
       expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
@@ -586,7 +587,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('renders About LogShed section on application tab with installed version and up to date status', async () => {
-    render(<SettingsPanel initialSubTab="app" />);
+    renderWithQuery(<SettingsPanel initialSubTab="app" />);
 
     await waitFor(() => {
       expect(screen.getByText('About LogShed')).toBeInTheDocument();
@@ -611,7 +612,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('does not render About LogShed section on advanced tab', async () => {
-    render(<SettingsPanel initialSubTab="advanced" />);
+    renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
 
     await waitFor(() => {
       expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
@@ -629,7 +630,7 @@ describe('SettingsPanel Component', () => {
       checked_at: 1700000000.0,
     }));
 
-    render(<SettingsPanel initialSubTab="app" />);
+    renderWithQuery(<SettingsPanel initialSubTab="app" />);
 
     await waitFor(() => {
       expect(screen.getByText('About LogShed')).toBeInTheDocument();
@@ -652,7 +653,7 @@ describe('SettingsPanel Component', () => {
       repo_deprecated: true,
     });
 
-    render(<SettingsPanel initialSubTab="app" />);
+    renderWithQuery(<SettingsPanel initialSubTab="app" />);
 
     await waitFor(() => {
       expect(screen.getByText('Container Repository Moved')).toBeInTheDocument();
@@ -671,7 +672,7 @@ describe('SettingsPanel Component', () => {
       checked_at: 1700000000.0,
     }));
 
-    render(<SettingsPanel initialSubTab="app" />);
+    renderWithQuery(<SettingsPanel initialSubTab="app" />);
 
     await waitFor(() => {
       expect(screen.getByText('About LogShed')).toBeInTheDocument();
@@ -684,7 +685,7 @@ describe('SettingsPanel Component', () => {
   it('allows toggling check_for_updates setting and saving it', async () => {
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-    render(<SettingsPanel />);
+    renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
       expect(screen.getByLabelText('Check for new versions')).toBeInTheDocument();
@@ -727,7 +728,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('switches between sub-tabs when tab buttons are clicked', async () => {
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByText('Internal Application Logging')).toBeInTheDocument();
@@ -785,7 +786,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('shows Daily Digest as its own card, apart from Notification Targets', async () => {
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
       const digest = (await screen.findByRole('heading', { name: 'Daily Digest' })).closest('section');
       const targets = screen.getByRole('heading', { name: /^Notification Targets/ }).closest('section');
       expect(digest).not.toBeNull();
@@ -797,7 +798,7 @@ describe('SettingsPanel Component', () => {
     it('asks before leaving the API & MCP tab with an unsaved MCP switch', async () => {
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
-      render(<SettingsPanel initialSubTab="tokens" onDirtyChange={onDirtyChange} />);
+      renderWithQuery(<SettingsPanel initialSubTab="tokens" onDirtyChange={onDirtyChange} />);
       fireEvent.click(await screen.findByLabelText('Enable Model Context Protocol'));
       await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
 
@@ -812,7 +813,7 @@ describe('SettingsPanel Component', () => {
     });
 
     it('initializes on given initialSubTab prop', async () => {
-      render(<SettingsPanel initialSubTab="sources" />);
+      renderWithQuery(<SettingsPanel initialSubTab="sources" />);
 
       await waitFor(() => {
         expect(screen.getByText('Syslog Host Aliases')).toBeInTheDocument();
@@ -823,7 +824,7 @@ describe('SettingsPanel Component', () => {
 
     it('keeps reporting App tab edits as dirty while another sub-tab is shown', async () => {
       const onDirtyChange = vi.fn();
-      render(<SettingsPanel onDirtyChange={onDirtyChange} />);
+      renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
         expect(screen.getByText('Internal Application Logging')).toBeInTheDocument();
@@ -870,7 +871,7 @@ describe('SettingsPanel Component', () => {
         has_ai_api_key: false,
       }));
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByText(/Enable AI Features/i)).toBeInTheDocument();
@@ -900,7 +901,7 @@ describe('SettingsPanel Component', () => {
       }));
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByRole('checkbox', { name: /Enable AI Features/i })).toBeInTheDocument();
@@ -958,7 +959,7 @@ describe('SettingsPanel Component', () => {
       ]);
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Daily Digest' })).toBeInTheDocument();
@@ -1039,7 +1040,7 @@ describe('SettingsPanel Component', () => {
         });
       });
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1101,7 +1102,7 @@ describe('SettingsPanel Component', () => {
 
       it('a provider switch sends the new provider with its fields, so the single stored values follow it', async () => {
         const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-        render(<SettingsPanel />);
+        renderWithQuery(<SettingsPanel />);
         await waitFor(() => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
         });
@@ -1119,7 +1120,7 @@ describe('SettingsPanel Component', () => {
 
       it('an edit to a provider that is not selected goes in its own entry, with that field only', async () => {
         const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-        render(<SettingsPanel />);
+        renderWithQuery(<SettingsPanel />);
         await waitFor(() => {
           expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
         });
@@ -1149,7 +1150,7 @@ describe('SettingsPanel Component', () => {
         has_ai_api_key: true,
       }));
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1190,7 +1191,7 @@ describe('SettingsPanel Component', () => {
         is_live: true,
       }));
 
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI');
@@ -1268,7 +1269,7 @@ describe('SettingsPanel Component', () => {
     it('a keyless OpenAI-compatible provider loads clean (no save bar, no unload prompt)', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
       const onDirtyChange = vi.fn();
-      render(<SettingsPanel onDirtyChange={onDirtyChange} />);
+      renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI-Compatible (Ollama, LM Studio, Groq, Mistral, ...)');
@@ -1293,7 +1294,7 @@ describe('SettingsPanel Component', () => {
           },
         },
       }));
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI-Compatible (Ollama, LM Studio, Groq, Mistral, ...)');
@@ -1307,7 +1308,7 @@ describe('SettingsPanel Component', () => {
 
     it('typing a key into a keyless OpenAI-compatible provider makes the form dirty', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('OpenAI-Compatible (Ollama, LM Studio, Groq, Mistral, ...)');
@@ -1319,7 +1320,7 @@ describe('SettingsPanel Component', () => {
 
     it('a base URL preset fills in the base URL, and a typed preset URL selects it', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       const preset = await screen.findByRole('button', { name: /^Base URL preset / });
       const baseUrl = screen.getByLabelText(/^Custom Base URL/i) as HTMLInputElement;
@@ -1339,7 +1340,7 @@ describe('SettingsPanel Component', () => {
 
     it('an OpenRouter base URL on OpenAI-Compatible keeps working and points to the OpenRouter provider', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       const preset = await screen.findByRole('button', { name: /^Base URL preset / });
       const baseUrl = screen.getByLabelText(/^Custom Base URL/i) as HTMLInputElement;
@@ -1356,7 +1357,7 @@ describe('SettingsPanel Component', () => {
     it('emptying the base URL saves an empty string instead of null', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(keylessCompatSettings);
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByDisplayValue('http://ollama.lan:11434/v1')).toBeInTheDocument();
@@ -1378,7 +1379,7 @@ describe('SettingsPanel Component', () => {
         ai_api_key_cleared: true,
         ai_api_key_cleared_providers: ['openai_compatible'],
       }));
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(screen.getByDisplayValue('http://ollama.lan:11434/v1')).toBeInTheDocument();
@@ -1396,7 +1397,7 @@ describe('SettingsPanel Component', () => {
     it('clearing the API key and leaving the field is a pending change that keeps other edits', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1429,7 +1430,7 @@ describe('SettingsPanel Component', () => {
         cached_at: null,
         is_live: true,
       }));
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1451,7 +1452,7 @@ describe('SettingsPanel Component', () => {
 
     it('switching providers and back without edits leaves the form clean', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
         expect(shownValue(screen.getByLabelText('AI Provider'))).toBe('Google Gemini');
@@ -1469,7 +1470,7 @@ describe('SettingsPanel Component', () => {
 
     it('forces a fresh settings fetch when the panel mounts', async () => {
       const fetchSpy = vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
-      render(<SettingsPanel />);
+      renderWithQuery(<SettingsPanel />);
       await waitFor(() => {
         expect(screen.getByText('System Configuration')).toBeInTheDocument();
       });
@@ -1495,7 +1496,7 @@ describe('SettingsPanel Component', () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(mcpSettings);
       vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
-      render(<SettingsPanel onDirtyChange={onDirtyChange} />);
+      renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
         expect(screen.getByText('System Configuration')).toBeInTheDocument();
@@ -1545,7 +1546,7 @@ describe('SettingsPanel Component', () => {
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       const saveTriggerRef = { current: null } as React.MutableRefObject<(() => Promise<boolean>) | null>;
-      render(<SettingsPanel onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />);
+      renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />);
 
       await waitFor(() => {
         expect(screen.getByText('System Configuration')).toBeInTheDocument();
