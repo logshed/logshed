@@ -269,8 +269,8 @@ describe('PatternsView', () => {
     const countHandle = screen.getByRole('separator', { name: 'Resize Count column' });
     const firstSeenHandle = screen.getByRole('separator', { name: 'Resize First Seen column' });
     const lastSeenHandle = screen.getByRole('separator', { name: 'Resize Last Seen column' });
-    expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
-    expect(appHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '130');
+    expect(appHandle).toHaveAttribute('aria-valuenow', '130');
     expect(activityHandle).toHaveAttribute('aria-valuenow', '108');
     expect(activityHandle).toHaveAttribute('aria-valuemin', '108');
     expect(countHandle).toHaveAttribute('aria-valuenow', '84');
@@ -282,8 +282,8 @@ describe('PatternsView', () => {
     expect(countHandle.parentElement?.className).not.toContain('justify-end');
 
     fireEvent.keyDown(hostHandle, { key: 'ArrowRight' });
-    expect(hostHandle).toHaveAttribute('aria-valuenow', '128');
-    expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toContain('"host":128');
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '138');
+    expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toContain('"host":138');
     expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
 
     // Right-of-1fr columns widen when their left handle moves left
@@ -292,7 +292,7 @@ describe('PatternsView', () => {
 
     fireEvent.doubleClick(hostHandle);
     fireEvent.doubleClick(countHandle);
-    expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '130');
     expect(countHandle).toHaveAttribute('aria-valuenow', '84');
     expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toBeNull();
   });

@@ -379,8 +379,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     <span className="w-px bg-line" />
                   </span>
                 </div>
-                {resizableHeading('host', 'HOST', 'Host')}
-                {resizableHeading('app', 'APP', 'App')}
+                {resizableHeading('host', 'HOST / IP', 'Host')}
+                {resizableHeading('app', 'APP / CONTAINER', 'App')}
                 <div className="flex min-w-0 items-center pr-3">
                   <span className="text-trim">PATTERN</span>
                 </div>
