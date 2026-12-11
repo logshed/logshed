@@ -361,7 +361,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   ) : null;
 
   return (
-    <div className="bg-canvas border-b border-line p-2.5 flex flex-col gap-2 md:gap-2.5 select-none text-xs shrink-0">
+    <div className="bg-canvas border-b border-line p-2.5 md:px-3 md:py-1.5 flex flex-col gap-2 md:gap-1.5 select-none text-xs shrink-0">
       {/* Top Row: Search Input & Primary Search Actions. On phones the input and the search
           button get a line of their own, so the query stays readable while typing. */}
       <div className="flex flex-col md:flex-row md:items-center gap-2">
@@ -601,7 +601,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
       )}
 
       {/* Second Row: Desktop Cohesive Filter Dimension Row (hidden on mobile) */}
-      <div className="hidden md:flex flex-wrap items-center gap-2 pt-2.5 border-t border-line-subtle">
+      <div className="hidden md:flex flex-wrap items-center gap-2 pt-1.5 border-t border-line-subtle">
         {/* Host / IP Multi-Select */}
         <MultiSelectDropdown
           label="Host / IP"

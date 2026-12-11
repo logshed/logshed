@@ -7,10 +7,11 @@ import { formatFullTimestamp, formatLocalTimestamp } from '../../utils/formatter
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
-import { TABLE_HEAD_ROW } from '../common/Table.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { Badge } from '../common/Badge.tsx';
+import { ColumnResizeHandle } from './ColumnResizeHandle.tsx';
+import { PATTERN_GRID_COLS, PatternResizableColumn, usePatternColumnWidths } from './usePatternColumnWidths.ts';
 
 const SORT_OPTIONS: SelectOption[] = [
   { value: 'count:desc', label: 'Most frequent' },
@@ -265,11 +266,31 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   const tz = timeZone ?? getCachedServerTimezone();
   const patterns = data?.patterns ?? [];
   const totalLogs = data?.total_logs ?? 0;
+  const tableRef = useRef<HTMLDivElement | null>(null);
+  const columns = usePatternColumnWidths(tableRef);
+
+  const resizableHeading = (col: PatternResizableColumn, heading: string, name: string) => {
+    const { min, max } = columns.bounds(col);
+    return (
+      <div className="relative self-stretch flex items-center min-w-0 pr-3">
+        <span className="overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{heading}</span>
+        <ColumnResizeHandle
+          label={name}
+          width={columns.widths[col]}
+          min={min}
+          max={max}
+          onPreview={(px) => columns.preview(col, px)}
+          onCommit={(px) => columns.commit(col, px)}
+          onReset={() => columns.reset(col)}
+        />
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-canvas" data-testid="patterns-view">
       {/* Sub-header with summary and sort */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface border-b border-line shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-surface border-b border-line shrink-0">
         <div className="flex items-center gap-2 text-xs text-fg-muted">
           <Layers className="w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
           {loading && !data ? (
@@ -331,19 +352,45 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         ) : (
           <>
             {/* Desktop table (lg+ so the 9-column grid always has room for the Pattern track) */}
-            <div className="hidden lg:block">
+            <div ref={tableRef} style={columns.styleVars} className="hidden lg:block">
               <div
-                className={`grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-1.5 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
+                ref={columns.headerRef}
+                data-testid="patterns-table-header"
+                className={`grid ${PATTERN_GRID_COLS} items-center px-3 py-1.5 bg-canvas border-b border-line text-fg-muted text-[11px] font-mono font-semibold uppercase select-none sticky top-0 z-10`}
               >
-                <div>Severity</div>
-                <div className="pr-2">Host</div>
-                <div className="pr-2">App</div>
-                <div className="pr-3">Pattern</div>
-                <div className="text-right pr-2">Activity</div>
-                <div className="text-right pr-2">Count</div>
-                <div className="pr-2">First Seen</div>
-                <div className="pr-2">Last Seen</div>
-                <div className="text-right">Actions</div>
+                <div className="relative self-stretch flex items-center min-w-0 pr-3">
+                  <span className="text-trim">SEV</span>
+                  <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 flex w-3 justify-center">
+                    <span className="w-px bg-line" />
+                  </span>
+                </div>
+                {resizableHeading('host', 'HOST', 'Host')}
+                {resizableHeading('app', 'APP', 'App')}
+                <div className="flex min-w-0 items-center justify-between gap-2 pl-2 pr-3">
+                  <span className="text-trim">PATTERN</span>
+                  {columns.changed && (
+                    <span className="font-sans normal-case -my-1">
+                      <Button variant="ghost" size="sm" onClick={() => columns.reset()}>
+                        Reset widths
+                      </Button>
+                    </span>
+                  )}
+                </div>
+                <div className="text-right pr-2">
+                  <span className="text-trim">ACTIVITY</span>
+                </div>
+                <div className="text-right pr-2">
+                  <span className="text-trim">COUNT</span>
+                </div>
+                <div className="pr-2">
+                  <span className="text-trim">FIRST SEEN</span>
+                </div>
+                <div className="pr-2">
+                  <span className="text-trim">LAST SEEN</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-trim">ACTIONS</span>
+                </div>
               </div>
               <div className="divide-y divide-line-subtle">
                 {patterns.map((pat) => {
@@ -354,7 +401,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       key={pat.id}
                       data-testid="pattern-row"
                       onClick={handleRowClick(pat)}
-                      className="grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-1 text-[11px] leading-tight hover:bg-surface-hover transition-colors cursor-pointer"
+                      className={`grid ${PATTERN_GRID_COLS} items-center px-3 py-1 text-[11px] leading-tight hover:bg-surface-hover transition-colors cursor-pointer`}
                     >
                       <div>
                         <SeverityBadge severity={pat.min_severity} />
@@ -365,7 +412,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
-                      <div className="min-w-0 pr-3">
+                      <div className="min-w-0 pl-2 pr-3">
                         <RowButton
                           onClick={(e) => {
                             e.stopPropagation();

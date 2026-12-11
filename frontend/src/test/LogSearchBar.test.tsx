@@ -915,7 +915,7 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
       expect(el.className).toContain('h-7.5');
     }
     const desktopRow = hostTrigger.closest('.border-t')!;
-    expect(desktopRow.className).toContain('pt-2.5');
+    expect(desktopRow.className).toContain('pt-1.5');
   });
 
   it('shows the From and To fields when Custom Range... is chosen in the phone panel', async () => {

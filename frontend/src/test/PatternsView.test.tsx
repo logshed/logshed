@@ -242,4 +242,36 @@ describe('PatternsView', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getAllByTestId('pattern-row')).toHaveLength(1);
   });
+
+  it('uses solid monospace Logs-style column headings and supports resizing Host and App columns', async () => {
+    window.localStorage.clear();
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
+    render(
+      <PatternsView
+        filters={{}}
+        onSelectPattern={vi.fn()}
+        onCreateDropRule={vi.fn()}
+      />,
+    );
+    const header = await screen.findByTestId('patterns-table-header');
+    expect(header.className).toContain('bg-canvas');
+    expect(header.className).not.toContain('bg-canvas/40');
+    expect(header.className).toContain('font-mono');
+    expect(header.className).toContain('text-[11px]');
+
+    const hostHandle = screen.getByRole('separator', { name: 'Resize Host column' });
+    const appHandle = screen.getByRole('separator', { name: 'Resize App column' });
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(appHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
+
+    fireEvent.keyDown(hostHandle, { key: 'ArrowRight' });
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '128');
+    expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toContain('"host":128');
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset widths' });
+    fireEvent.click(resetBtn);
+    expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
+    expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toBeNull();
+  });
 });
