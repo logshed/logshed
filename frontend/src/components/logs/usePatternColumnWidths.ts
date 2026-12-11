@@ -19,17 +19,17 @@ export type PatternColumnWidths = Record<PatternResizableColumn, number>;
 export const DEFAULT_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = {
   host: 120,
   app: 120,
-  activity: 88,
+  activity: 108,
   count: 84,
   firstSeen: 118,
   lastSeen: 118,
 };
 
-/** Narrowest each column gets: room for its heading (11 px monospace) and the handle beside it. */
+/** Narrowest each column gets: room for its heading (11 px monospace), sparkline, and the handle beside it. */
 export const MIN_PATTERN_COLUMN_WIDTHS: PatternColumnWidths = {
   host: 72,
   app: 72,
-  activity: 76,
+  activity: 108,
   count: 64,
   firstSeen: 92,
   lastSeen: 92,
@@ -55,7 +55,7 @@ export const PATTERN_COLUMN_VARS: Record<PatternResizableColumn, string> = {
 
 /** Shared grid template for the desktop Patterns header and rows. */
 export const PATTERN_GRID_COLS =
-  'grid-cols-[72px_var(--pat-col-host,120px)_var(--pat-col-app,120px)_1fr_var(--pat-col-activity,88px)_var(--pat-col-count,84px)_var(--pat-col-first-seen,118px)_var(--pat-col-last-seen,118px)_112px]';
+  'grid-cols-[72px_var(--pat-col-host,120px)_var(--pat-col-app,120px)_1fr_var(--pat-col-activity,108px)_var(--pat-col-count,84px)_var(--pat-col-first-seen,118px)_var(--pat-col-last-seen,118px)_112px]';
 
 /** Stored widths, each a whole number within its column's limits; null for anything else. */
 export function parseStoredPatternWidths(value: unknown): Partial<PatternColumnWidths> | null {

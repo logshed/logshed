@@ -271,10 +271,15 @@ describe('PatternsView', () => {
     const lastSeenHandle = screen.getByRole('separator', { name: 'Resize Last Seen column' });
     expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
     expect(appHandle).toHaveAttribute('aria-valuenow', '120');
-    expect(activityHandle).toHaveAttribute('aria-valuenow', '88');
+    expect(activityHandle).toHaveAttribute('aria-valuenow', '108');
+    expect(activityHandle).toHaveAttribute('aria-valuemin', '108');
     expect(countHandle).toHaveAttribute('aria-valuenow', '84');
     expect(firstSeenHandle).toHaveAttribute('aria-valuenow', '118');
     expect(lastSeenHandle).toHaveAttribute('aria-valuenow', '118');
+
+    // Activity and Count headers are left-aligned
+    expect(activityHandle.parentElement?.className).not.toContain('justify-end');
+    expect(countHandle.parentElement?.className).not.toContain('justify-end');
 
     fireEvent.keyDown(hostHandle, { key: 'ArrowRight' });
     expect(hostHandle).toHaveAttribute('aria-valuenow', '128');
@@ -290,5 +295,27 @@ describe('PatternsView', () => {
     expect(hostHandle).toHaveAttribute('aria-valuenow', '120');
     expect(countHandle).toHaveAttribute('aria-valuenow', '84');
     expect(window.localStorage.getItem('logshed.patterns.columnWidths.v1')).toBeNull();
+  });
+
+  it('rounds pattern share to whole percent at or above 1% and keeps one decimal below 1%', async () => {
+    const makeRow = (id: number, count: number): PatternSummary => ({
+      ...mockResponse.patterns[0],
+      id,
+      template: `row ${id}`,
+      count,
+    });
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      ...mockResponse,
+      total: 3,
+      total_logs: 1000,
+      patterns: [makeRow(1, 56), makeRow(2, 5), makeRow(3, 10)],
+    });
+    render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    const rows = await screen.findAllByTestId('pattern-row');
+    expect(rows[0]).toHaveTextContent('6%');
+    expect(rows[0]).not.toHaveTextContent('5.6%');
+    expect(rows[1]).toHaveTextContent('0.5%');
+    expect(rows[2]).toHaveTextContent('1%');
+    expect(rows[2]).not.toHaveTextContent('1.0%');
   });
 });

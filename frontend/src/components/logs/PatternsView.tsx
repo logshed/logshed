@@ -104,7 +104,7 @@ function formatShare(count: number, totalLogs: number): string {
   if (totalLogs <= 0) return '';
   const pct = (count / totalLogs) * 100;
   if (pct < 0.1) return '<0.1%';
-  if (pct >= 10) return `${Math.round(pct)}%`;
+  if (pct >= 0.95) return `${Math.round(pct)}%`;
   return `${pct.toFixed(1)}%`;
 }
 
@@ -273,16 +273,15 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
     col: PatternResizableColumn,
     heading: string,
     name: string,
-    options?: { side?: 'left' | 'right'; align?: 'left' | 'right'; trailingDivider?: boolean },
+    options?: { side?: 'left' | 'right'; trailingDivider?: boolean },
   ) => {
     const { min, max } = columns.bounds(col);
     const side = options?.side ?? 'right';
-    const align = options?.align ?? 'left';
     const pad = side === 'left'
       ? (options?.trailingDivider ? 'pl-3 pr-3' : 'pl-3 pr-2')
       : 'pr-3';
     return (
-      <div className={`relative self-stretch flex items-center min-w-0 ${pad} ${align === 'right' ? 'justify-end' : ''}`}>
+      <div className={`relative self-stretch flex items-center min-w-0 ${pad}`}>
         <span className="overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{heading}</span>
         <ColumnResizeHandle
           label={name}
@@ -385,8 +384,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 <div className="flex min-w-0 items-center pl-2 pr-3">
                   <span className="text-trim">PATTERN</span>
                 </div>
-                {resizableHeading('activity', 'ACTIVITY', 'Activity', { side: 'left', align: 'right' })}
-                {resizableHeading('count', 'COUNT', 'Count', { side: 'left', align: 'right' })}
+                {resizableHeading('activity', 'ACTIVITY', 'Activity', { side: 'left' })}
+                {resizableHeading('count', 'COUNT', 'Count', { side: 'left' })}
                 {resizableHeading('firstSeen', 'FIRST SEEN', 'First Seen', { side: 'left' })}
                 {resizableHeading('lastSeen', 'LAST SEEN', 'Last Seen', { side: 'left', trailingDivider: true })}
                 <div className="pl-2">
@@ -425,10 +424,10 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           </div>
                         </RowButton>
                       </div>
-                      <div className="flex justify-end pl-3 pr-2">
+                      <div className="flex items-center pl-3 pr-2">
                         <PatternSparkline values={pat.sparkline} />
                       </div>
-                      <div className="text-right font-mono pl-3 pr-2">
+                      <div className="text-left font-mono pl-3 pr-2">
                         <div className="text-fg font-semibold">{pat.count.toLocaleString()}</div>
                         {share && <div className="text-[10px] text-fg-muted">{share}</div>}
                       </div>
@@ -503,7 +502,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         onSelectPattern(pat);
                       }}
                     >
-                      <div className="line-clamp-2">
+                      <div className="line-clamp-2 text-[11px] leading-tight">
                         <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                       </div>
                     </RowButton>
