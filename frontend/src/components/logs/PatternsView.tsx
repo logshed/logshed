@@ -82,12 +82,12 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> 
   }
   const parts = template.split(/(<\*>)/g);
   return (
-    <span className="font-mono text-xs text-fg group-hover:text-accent-300 transition-colors break-words">
+    <span className="font-mono text-[11px] leading-snug text-fg group-hover:text-accent-300 transition-colors break-words">
       {parts.map((part, idx) =>
         part === '<*>' ? (
           <span
             key={idx}
-            className="inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[11px] leading-tight align-baseline"
+            className="inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[10px] leading-tight align-baseline"
           >
             &lt;*&gt;
           </span>
@@ -333,7 +333,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
             {/* Desktop table */}
             <div className="hidden md:block">
               <div
-                className={`grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-2 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
+                className={`grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-1.5 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
               >
                 <div>Severity</div>
                 <div className="pr-2">Host</div>
@@ -354,15 +354,15 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       key={pat.id}
                       data-testid="pattern-row"
                       onClick={handleRowClick(pat)}
-                      className="grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors cursor-pointer"
+                      className="grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-1 text-[11px] leading-tight hover:bg-surface-hover transition-colors cursor-pointer"
                     >
                       <div>
                         <SeverityBadge severity={pat.min_severity} />
                       </div>
-                      <div className="font-mono text-xs text-fg-soft truncate pr-2" title={host.title || '(no host)'}>
+                      <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={host.title || '(no host)'}>
                         {host.label || <span className="text-fg-muted italic font-sans">(no host)</span>}
                       </div>
-                      <div className="font-mono text-xs text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
+                      <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
                       <div className="min-w-0 pr-3">
@@ -431,19 +431,19 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     key={pat.id}
                     data-testid="pattern-card"
                     onClick={handleRowClick(pat)}
-                    className="p-3 space-y-2 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer"
+                    className="px-3 py-1.5 space-y-1 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <SeverityBadge severity={pat.min_severity} />
-                        <span className="font-mono text-xs text-fg-soft truncate" title={host.title ? `${pat.app_name || '(no app)'} (${host.title})` : (pat.app_name || '(no app)')}>
+                        <span className="font-mono text-[11px] text-fg-soft truncate" title={host.title ? `${pat.app_name || '(no app)'} (${host.title})` : (pat.app_name || '(no app)')}>
                           {pat.app_name || '(no app)'}
                           {host.label && <span className="text-fg-muted"> ({host.label})</span>}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <PatternSparkline values={pat.sparkline} width={64} height={16} />
-                        <span className="font-mono text-xs font-semibold text-fg">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <PatternSparkline values={pat.sparkline} width={56} height={14} />
+                        <span className="font-mono text-[11px] font-semibold text-fg">
                           {pat.count.toLocaleString()}
                           {share ? <span className="text-[10px] text-fg-muted font-normal ml-1">({share})</span> : null}
                         </span>
@@ -455,11 +455,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         onSelectPattern(pat);
                       }}
                     >
-                      <div className="line-clamp-3">
+                      <div className="line-clamp-2">
                         <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                       </div>
                     </RowButton>
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
                       <span className="font-mono truncate">
                         Last {formatLocalTimestamp(pat.last_seen, false, tz)}
                       </span>

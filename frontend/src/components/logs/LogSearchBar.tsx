@@ -249,19 +249,14 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   }, []);
   useEffect(() => {
     if (!isHelpOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      if (helpRef.current && !helpRef.current.contains(event.target as Node)) setIsHelpOpen(false);
-    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsHelpOpen(false);
         helpButtonRef.current?.focus();
       }
     };
-    document.addEventListener('mousedown', handleMouseDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isHelpOpen]);
@@ -403,6 +398,18 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   <CircleHelp className="w-3.5 h-3.5" />
                 </button>
               </Tooltip>
+              {isHelpOpen && (
+                <div
+                  aria-hidden="true"
+                  data-testid="search-syntax-help-backdrop"
+                  data-no-pull-refresh
+                  className="fixed inset-0 z-40 bg-transparent"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsHelpOpen(false);
+                  }}
+                />
+              )}
               {isHelpOpen && (
                 <div
                   id="search-syntax-help"

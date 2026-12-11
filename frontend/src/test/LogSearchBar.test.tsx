@@ -493,7 +493,11 @@ describe('LogSearchBar search button, drawer and syntax help', () => {
     expect(document.activeElement).toBe(help);
 
     fireEvent.click(help);
-    fireEvent.mouseDown(document.body);
+    const backdrop = screen.getByTestId('search-syntax-help-backdrop');
+    // mouseDown on backdrop does not unmount prematurely (prevents click-through to log rows)
+    fireEvent.mouseDown(backdrop);
+    expect(screen.getByRole('dialog', { name: 'Search syntax' })).toBeInTheDocument();
+    fireEvent.click(backdrop);
     expect(screen.queryByRole('dialog', { name: 'Search syntax' })).toBeNull();
 
     fireEvent.click(help);
