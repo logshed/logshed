@@ -242,6 +242,16 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
     setReloadTick((t) => t + 1);
   }, []);
 
+  const handleRowClick = useCallback(
+    (pat: PatternSummary) => (e: React.MouseEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button, a')) return;
+      const selection = window.getSelection?.();
+      if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
+      onSelectPattern(pat);
+    },
+    [onSelectPattern],
+  );
+
   const tz = timeZone ?? getCachedServerTimezone();
   const patterns = data?.patterns ?? [];
   const totalLogs = data?.total_logs ?? 0;
@@ -331,7 +341,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     <div
                       key={pat.id}
                       data-testid="pattern-row"
-                      className="grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors"
+                      onClick={handleRowClick(pat)}
+                      className="grid grid-cols-[72px_130px_1fr_96px_90px_125px_125px_124px] items-center px-3 py-2 text-xs hover:bg-surface-hover transition-colors cursor-pointer"
                     >
                       <div>
                         <SeverityBadge severity={pat.min_severity} />
@@ -340,7 +351,12 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
                       <div className="min-w-0 pr-3">
-                        <RowButton onClick={() => onSelectPattern(pat)}>
+                        <RowButton
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectPattern(pat);
+                          }}
+                        >
                           <div className="line-clamp-2">
                             <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                           </div>
@@ -372,7 +388,10 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => onCreateDropRule(pat)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCreateDropRule(pat);
+                            }}
                             title="Create a drop rule from this pattern"
                             aria-label={dropRuleLabel(pat)}
                           >
@@ -392,7 +411,12 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
               {patterns.map((pat) => {
                 const share = formatShare(pat.count, totalLogs);
                 return (
-                  <div key={pat.id} data-testid="pattern-card" className="p-3 space-y-2 bg-canvas">
+                  <div
+                    key={pat.id}
+                    data-testid="pattern-card"
+                    onClick={handleRowClick(pat)}
+                    className="p-3 space-y-2 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <SeverityBadge severity={pat.min_severity} />
@@ -408,7 +432,12 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         </span>
                       </div>
                     </div>
-                    <RowButton onClick={() => onSelectPattern(pat)}>
+                    <RowButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectPattern(pat);
+                      }}
+                    >
                       <div className="line-clamp-3">
                         <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                       </div>
@@ -421,7 +450,10 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => onCreateDropRule(pat)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCreateDropRule(pat);
+                          }}
                           aria-label={dropRuleLabel(pat)}
                         >
                           <Ban className="w-3.5 h-3.5" aria-hidden="true" />

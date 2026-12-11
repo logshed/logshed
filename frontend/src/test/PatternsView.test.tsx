@@ -129,18 +129,47 @@ describe('PatternsView', () => {
       expect.anything(),
     );
 
-    // Click the first pattern template button (desktop row)
+    // Click the first pattern template button (desktop row) fires once
     const firstRow = screen.getAllByTestId('pattern-row')[0];
     const templateBtn = firstRow.querySelector('button');
     expect(templateBtn).not.toBeNull();
     fireEvent.click(templateBtn!);
+    expect(onSelectPattern).toHaveBeenCalledTimes(1);
     expect(onSelectPattern).toHaveBeenCalledWith(samplePattern);
 
-    // Click "Drop rule" button on the first pattern (overflow row hides it)
+    // Click the app/count cell on the desktop row selects the pattern
+    onSelectPattern.mockClear();
+    fireEvent.click(firstRow.querySelector('[title="nginx"]')!);
+    expect(onSelectPattern).toHaveBeenCalledTimes(1);
+    expect(onSelectPattern).toHaveBeenCalledWith(samplePattern);
+
+    // Click the card header on the mobile card selects the pattern
+    onSelectPattern.mockClear();
+    const firstCard = screen.getAllByTestId('pattern-card')[0];
+    fireEvent.click(firstCard.firstElementChild!);
+    expect(onSelectPattern).toHaveBeenCalledTimes(1);
+    expect(onSelectPattern).toHaveBeenCalledWith(samplePattern);
+
+    // Click "Drop rule" button on the first pattern (overflow row hides it) does not select the pattern
+    onSelectPattern.mockClear();
     const dropBtns = screen.getAllByRole('button', { name: /drop rule/i });
     expect(dropBtns.length).toBeGreaterThanOrEqual(1);
     fireEvent.click(dropBtns[0]);
     expect(onCreateDropRule).toHaveBeenCalledWith(samplePattern);
+    expect(onSelectPattern).not.toHaveBeenCalled();
+
+    // Selecting text on a row does not navigate
+    onSelectPattern.mockClear();
+    const selSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      toString: () => 'nginx',
+    } as unknown as Selection);
+    try {
+      fireEvent.click(firstRow.querySelector('[title="nginx"]')!);
+      expect(onSelectPattern).not.toHaveBeenCalled();
+    } finally {
+      selSpy.mockRestore();
+    }
     expect(screen.queryByTestId('patterns-note')).toBeNull();
     const helpBtn = screen.getByRole('button', { name: 'About pattern counts' });
     expect(helpBtn).toBeInTheDocument();
