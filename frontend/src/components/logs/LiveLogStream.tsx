@@ -697,6 +697,19 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     });
   }, []);
 
+  const handleChangeViewMode = useCallback((next: 'logs' | 'patterns') => {
+    if (next === 'patterns') {
+      setActivePattern(null);
+      setFilters((prev) => {
+        if (prev.pattern_id === undefined) return prev;
+        const cleaned = { ...prev };
+        delete cleaned.pattern_id;
+        return cleaned;
+      });
+    }
+    setViewMode(next);
+  }, []);
+
   const reconnectStream = () => {
     if (streamRetryTimerRef.current !== null) {
       clearTimeout(streamRetryTimerRef.current);
@@ -1047,7 +1060,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           timeZone={serverTimezone || undefined}
           isMobile={isMobile}
           viewMode={viewMode}
-          onChangeViewMode={setViewMode}
+          onChangeViewMode={handleChangeViewMode}
           filters={filters}
           onFilterChange={handleFilterChange}
           onSearch={() => buffer.loadInitialLogs()}

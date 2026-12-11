@@ -232,10 +232,13 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       const btn = overflowBtnRef.current;
       if (!btn) return;
       const rect = btn.getBoundingClientRect();
-      setOverflowPos({
-        top: rect.bottom + 6,
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
+      const nextTop = rect.bottom + 6;
+      const nextRight = Math.max(8, window.innerWidth - rect.right);
+      setOverflowPos((prev) =>
+        prev && prev.top === nextTop && prev.right === nextRight
+          ? prev
+          : { top: nextTop, right: nextRight }
+      );
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
@@ -246,11 +249,12 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     };
   }, [overflowOpen]);
 
+  const overflowMounted = overflowOpen && overflowPos !== null;
   useEffect(() => {
-    if (!overflowOpen || !overflowPos) return;
+    if (!overflowMounted) return;
     const firstItem = overflowMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
     firstItem?.focus();
-  }, [overflowOpen, overflowPos]);
+  }, [overflowMounted]);
 
   useEffect(() => {
     if (!overflowOpen) return;

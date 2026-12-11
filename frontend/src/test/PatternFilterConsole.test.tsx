@@ -107,4 +107,25 @@ describe('Console with a pattern filter', () => {
     expect(screen.queryByTestId('active-pattern-banner')).toBeNull();
     pushSpy.mockRestore();
   });
+
+  it('clears the active pattern filter when toggling back to Patterns view', async () => {
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [],
+      total: 0,
+      total_logs: 0,
+      limit: 100,
+      offset: 0,
+      sparkline_buckets: 24,
+      sparkline_start: null,
+      sparkline_end: null,
+    });
+    window.history.replaceState(null, '', '/?pattern=7');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    expect(await screen.findByTestId('active-pattern-banner')).toBeInTheDocument();
+
+    const toggle = screen.getByTestId('console-view-toggle');
+    fireEvent.click(within(toggle).getByRole('button', { name: 'Patterns' }));
+    expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe('?view=patterns'));
+  });
 });

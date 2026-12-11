@@ -330,8 +330,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           </div>
         ) : (
           <>
-            {/* Desktop table */}
-            <div className="hidden md:block">
+            {/* Desktop table (lg+ so the 9-column grid always has room for the Pattern track) */}
+            <div className="hidden lg:block">
               <div
                 className={`grid grid-cols-[72px_120px_120px_1fr_88px_84px_118px_118px_112px] items-center px-3 py-1.5 ${TABLE_HEAD_ROW} sticky top-0 z-10`}
               >
@@ -422,7 +422,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
             </div>
 
             {/* Mobile cards */}
-            <div className="md:hidden divide-y divide-line-subtle">
+            <div className="lg:hidden divide-y divide-line-subtle">
               {patterns.map((pat) => {
                 const share = formatShare(pat.count, totalLogs);
                 const host = formatPatternHost(pat.hosts, pat.host_count);
