@@ -114,15 +114,40 @@ describe('Console layout and time display', () => {
     fireEvent.click(pauseBtn);
     expect(screen.getByRole('button', { name: 'Resume auto-scroll' })).toHaveAttribute('aria-pressed', 'false');
 
-    // Overflow menu exposes buffer count, Download logs, and Clear screen buffer
+    // Inline Screen Buffer is absent on mobile (only lives inside the overflow menu)
+    expect(screen.queryByText(/Screen Buffer:/)).toBeNull();
+
+    // Overflow menu focuses first item, supports Arrow/Tab navigation, and guards pull-to-refresh
     const overflowBtn = screen.getByTestId('mobile-stream-overflow');
     fireEvent.click(overflowBtn);
     const menu = screen.getByTestId('mobile-stream-overflow-menu');
+    expect(menu).toHaveAttribute('data-no-pull-refresh');
     expect(within(menu).getByTestId('mobile-overflow-buffer')).toHaveTextContent(/Screen Buffer:/);
-    expect(within(menu).getByRole('menuitem', { name: 'Download logs' })).toBeInTheDocument();
+    const downloadItem = within(menu).getByRole('menuitem', { name: 'Download logs' });
     const clearItem = within(menu).getByRole('menuitem', { name: 'Clear screen buffer' });
-    fireEvent.click(clearItem);
+    expect(document.activeElement).toBe(downloadItem);
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(clearItem);
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(downloadItem);
+    fireEvent.keyDown(menu, { key: 'Tab' });
     expect(screen.queryByTestId('mobile-stream-overflow-menu')).toBeNull();
+    expect(document.activeElement).toBe(overflowBtn);
+
+    // Reopen with ArrowDown and clear screen buffer
+    fireEvent.keyDown(overflowBtn, { key: 'ArrowDown' });
+    const reopenedMenu = screen.getByTestId('mobile-stream-overflow-menu');
+    fireEvent.click(within(reopenedMenu).getByRole('menuitem', { name: 'Clear screen buffer' }));
+    expect(screen.queryByTestId('mobile-stream-overflow-menu')).toBeNull();
+    expect(document.activeElement).toBe(overflowBtn);
+
+    // Download logs from overflow menu opens dialog and returns focus to overflow button on Escape
+    fireEvent.click(overflowBtn);
+    fireEvent.click(within(screen.getByTestId('mobile-stream-overflow-menu')).getByRole('menuitem', { name: 'Download logs' }));
+    expect(await screen.findByRole('dialog', { name: 'Download Logs' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Download Logs' })).toBeNull());
+    expect(document.activeElement).toBe(overflowBtn);
 
     // Filters drawer no longer duplicates Download logs
     fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));

@@ -694,28 +694,28 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           </span>
         )}
 
-        {/* Desktop Saved Views Dropdown */}
-        <SavedViewsMenu
-          variant="desktop"
-          views={savedViews}
-          isLoading={isViewsLoading}
-          activeViewId={activeView?.id ?? null}
-          onRenameView={handleRenameView}
-          onApplyView={(params) => {
-            if (onApplySavedView) onApplySavedView(params);
-            else {
-              onFilterChange(params);
-              onSearch();
-            }
-          }}
-          onTogglePin={handleTogglePin}
-          onDeleteView={handleDeleteSavedView}
-          onOpenSaveModal={() => setIsSaveModalOpen(true)}
-        />
+        {/* Desktop Saved Views Dropdown & Logs/Patterns Toggle grouped at the right */}
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+          <SavedViewsMenu
+            variant="desktop"
+            views={savedViews}
+            isLoading={isViewsLoading}
+            activeViewId={activeView?.id ?? null}
+            onRenameView={handleRenameView}
+            onApplyView={(params) => {
+              if (onApplySavedView) onApplySavedView(params);
+              else {
+                onFilterChange(params);
+                onSearch();
+              }
+            }}
+            onTogglePin={handleTogglePin}
+            onDeleteView={handleDeleteSavedView}
+            onOpenSaveModal={() => setIsSaveModalOpen(true)}
+          />
 
-        {!isMobile && viewToggle && (
-          <div className="ml-auto shrink-0">{viewToggle}</div>
-        )}
+          {!isMobile && viewToggle}
+        </div>
       </div>
 
       {/* Mobile Filter SlideOver Drawer */}

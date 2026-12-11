@@ -247,8 +247,14 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   }, [overflowOpen]);
 
   useEffect(() => {
+    if (!overflowOpen || !overflowPos) return;
+    const firstItem = overflowMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    firstItem?.focus();
+  }, [overflowOpen, overflowPos]);
+
+  useEffect(() => {
     if (!overflowOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (overflowBtnRef.current?.contains(target) || overflowMenuRef.current?.contains(target)) return;
       setOverflowOpen(false);
@@ -261,15 +267,21 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         overflowBtnRef.current?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [overflowOpen]);
 
   const handleOverflowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      setOverflowOpen(false);
+      overflowBtnRef.current?.focus();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const items = overflowMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
     if (!items || items.length === 0) return;
@@ -353,9 +365,11 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         )}
       </div>
 
-      <span className="hidden sm:inline font-mono text-fg-muted text-[11px]">
-        Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> lines
-      </span>
+      {!isMobile && (
+        <span className="font-mono text-fg-muted text-[11px]">
+          Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> lines
+        </span>
+      )}
 
       {historicalRange ? (
         <Tooltip content="A historical end-time (To) is set. Live stream is paused to preserve historical boundaries.">
@@ -474,6 +488,12 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             type="button"
             data-testid="mobile-stream-overflow"
             onClick={() => setOverflowOpen((open) => !open)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && !overflowOpen) {
+                e.preventDefault();
+                setOverflowOpen(true);
+              }
+            }}
             aria-haspopup="menu"
             aria-expanded={overflowOpen}
             aria-label="More stream actions"
@@ -491,46 +511,60 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       )}
 
       {isMobile && overflowOpen && overflowPos && createPortal(
-        <div
-          ref={overflowMenuRef}
-          role="menu"
-          aria-label="Stream actions"
-          data-testid="mobile-stream-overflow-menu"
-          onKeyDown={handleOverflowKeyDown}
-          style={{ top: overflowPos.top, right: overflowPos.right }}
-          className="fixed z-50 min-w-48 rounded-md border border-line bg-surface shadow-xl py-1 text-xs font-sans select-none"
-        >
+        <>
           <div
-            data-testid="mobile-overflow-buffer"
-            className="px-3 py-1.5 font-mono text-[11px] text-fg-muted border-b border-line-subtle"
+            aria-hidden="true"
+            data-no-pull-refresh
+            className="fixed inset-0 z-40"
+            onClick={() => {
+              setOverflowOpen(false);
+              overflowBtnRef.current?.focus();
+            }}
+          />
+          <div
+            ref={overflowMenuRef}
+            role="menu"
+            aria-label="Stream actions"
+            data-testid="mobile-stream-overflow-menu"
+            data-no-pull-refresh
+            onKeyDown={handleOverflowKeyDown}
+            style={{ top: overflowPos.top, right: overflowPos.right }}
+            className="fixed z-50 min-w-48 rounded-md border border-line bg-surface shadow-xl py-1 text-xs font-sans select-none"
           >
-            Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> {bufferSize === 1 ? 'line' : 'lines'}
+            <div
+              data-testid="mobile-overflow-buffer"
+              className="px-3 py-1.5 font-mono text-[11px] text-fg-muted border-b border-line-subtle"
+            >
+              Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> {bufferSize === 1 ? 'line' : 'lines'}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOverflowOpen(false);
+                overflowBtnRef.current?.focus();
+                onDownload();
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-fg-max cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
+            >
+              <Download className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+              <span>Download logs</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOverflowOpen(false);
+                overflowBtnRef.current?.focus();
+                onClearBuffer();
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-danger-400 cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+              <span>Clear screen buffer</span>
+            </button>
           </div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOverflowOpen(false);
-              onDownload();
-            }}
-            className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-fg-max cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
-          >
-            <Download className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
-            <span>Download logs</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOverflowOpen(false);
-              onClearBuffer();
-            }}
-            className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-danger-400 cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
-            <span>Clear screen buffer</span>
-          </button>
-        </div>,
+        </>,
         document.body,
       )}
 

@@ -370,14 +370,14 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         {share && <div className="text-[10px] text-fg-muted">{share}</div>}
                       </div>
                       <div className="min-w-0 pr-2">
-                        <Tooltip content={formatFullTimestamp(pat.first_seen, tz)}>
+                        <Tooltip content={formatFullTimestamp(pat.first_seen, tz)} tapToOpen={false}>
                           <span className="block font-mono text-[11px] text-fg-muted truncate">
                             {formatLocalTimestamp(pat.first_seen, false, tz)}
                           </span>
                         </Tooltip>
                       </div>
                       <div className="min-w-0 pr-2">
-                        <Tooltip content={formatFullTimestamp(pat.last_seen, tz)}>
+                        <Tooltip content={formatFullTimestamp(pat.last_seen, tz)} tapToOpen={false}>
                           <span className="block font-mono text-[11px] text-fg-soft truncate">
                             {formatLocalTimestamp(pat.last_seen, false, tz)}
                           </span>

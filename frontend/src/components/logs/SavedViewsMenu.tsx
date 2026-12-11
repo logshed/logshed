@@ -113,7 +113,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
   // Desktop Dropdown Variant
   if (variant === 'desktop') {
     return (
-      <div className="ml-auto flex items-center" ref={dropdownRef}>
+      <div className="flex items-center" ref={dropdownRef}>
         {/* Dropdown Trigger Button */}
         <div className="relative">
           <Tooltip content={activeView ? `Saved views menu (active view: ${activeView.name})` : 'Saved views menu'}>
