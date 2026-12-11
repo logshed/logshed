@@ -141,6 +141,15 @@ describe('PatternsView', () => {
     expect(dropBtns.length).toBeGreaterThanOrEqual(1);
     fireEvent.click(dropBtns[0]);
     expect(onCreateDropRule).toHaveBeenCalledWith(samplePattern);
+    expect(screen.queryByTestId('patterns-note')).toBeNull();
+    const helpBtn = screen.getByRole('button', { name: 'About pattern counts' });
+    expect(helpBtn).toBeInTheDocument();
+    const descId = helpBtn.getAttribute('aria-describedby');
+    expect(descId).toBeTruthy();
+    const helpText = document.getElementById(descId!)?.textContent ?? '';
+    expect(helpText).toContain('15-minute blocks');
+    expect(helpText).toContain('whole hours for logs over 2 days old');
+    expect(helpText).toContain('Search matches pattern text');
   });
 
   it('shows empty state when no patterns match', async () => {

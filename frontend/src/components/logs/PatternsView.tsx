@@ -9,6 +9,7 @@ import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { TABLE_HEAD_ROW } from '../common/Table.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { HelpTip } from '../common/HelpTip.tsx';
 import { Badge } from '../common/Badge.tsx';
 
 const SORT_OPTIONS: SelectOption[] = [
@@ -261,6 +262,10 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
               {totalLogs === 1 ? 'log' : 'logs'}
             </span>
           )}
+          <HelpTip topic="pattern counts">
+            Counts go by 15-minute blocks, and by whole hours for logs over 2 days old, so a short time range can count a few more logs.
+            {' '}Search matches pattern text, where numbers, addresses and other values are hidden.
+          </HelpTip>
         </div>
         <div className="flex items-center gap-2">
           <SelectDropdown
@@ -279,11 +284,6 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           </IconButton>
         </div>
       </div>
-
-      <p data-testid="patterns-note" className="px-3 py-1.5 text-xs text-fg-muted bg-surface border-b border-line shrink-0">
-        Counts go by 15-minute blocks, and by whole hours for logs over 2 days old, so a short time range can count a few more logs.
-        {filters.query?.trim() ? ' The search matches pattern text, where numbers, addresses and other values are hidden.' : ''}
-      </p>
 
       {/* Body */}
       <div id="console-log-list" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto focus:outline-none">
