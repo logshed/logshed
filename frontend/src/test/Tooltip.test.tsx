@@ -210,7 +210,11 @@ describe('HelpTip', () => {
     expect(box()).toBeNull();
 
     fireEvent.click(button);
-    fireEvent.pointerDown(document.body);
+    const backdrop = screen.getByTestId('helptip-backdrop');
+    // pointerDown on backdrop does not unmount prematurely (prevents click-through to rows underneath)
+    fireEvent.pointerDown(backdrop);
+    expect(box()).not.toBeNull();
+    fireEvent.click(backdrop);
     expect(box()).toBeNull();
 
     fireEvent.click(button);

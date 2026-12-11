@@ -59,10 +59,12 @@ export const HelpTip: React.FC<HelpTipProps> = ({ topic, children }) => {
       setHovered(false);
     };
     window.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onPress, true);
+    // When pinned (tap or Enter), a transparent backdrop absorbs the dismissing click so it does
+    // not click through to rows or buttons underneath; when hovered only, pointerdown dismisses.
+    if (!pinned) document.addEventListener('pointerdown', onPress, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('pointerdown', onPress, true);
+      if (!pinned) document.removeEventListener('pointerdown', onPress, true);
     };
   }, [open, pinned, button]);
 
@@ -98,6 +100,20 @@ export const HelpTip: React.FC<HelpTipProps> = ({ topic, children }) => {
         <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
       {createPortal(<span id={id} hidden data-tooltip-text>{children}</span>, document.body)}
+      {pinned && createPortal(
+        <div
+          aria-hidden="true"
+          data-testid="helptip-backdrop"
+          data-no-pull-refresh
+          className="fixed inset-0 z-9999 bg-transparent"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPinned(false);
+            setHovered(false);
+          }}
+        />,
+        document.body,
+      )}
       {open && button && (
         <TooltipBox anchor={button} wide>
           {children}
