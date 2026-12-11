@@ -1,13 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, Box, ChartColumn, Clock, Download, Layers, List, Pause, Play, Server, Trash2, X } from 'lucide-react';
+import { Bookmark, Box, ChartColumn, Clock, Download, MoreHorizontal, Pause, Play, Server, Trash2, X } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
 import { Button, buttonClass, IconButton } from '../common/Button.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
-import { SegmentedControl } from '../common/SegmentedControl.tsx';
 
 /** The quick filter chips: pinned saved views, then the busiest hosts and apps */
 export interface QuickFilterChipsProps {
@@ -39,7 +38,7 @@ interface StreamToolbarProps extends QuickFilterChipsProps {
   autoScroll: boolean;
   onToggleAutoScroll: () => void;
   onClearBuffer: () => void;
-  /** Opens the Download Logs dialog for the current search (phones have it in the filter drawer). */
+  /** Opens the Download Logs dialog for the current search (phones have it in the overflow menu). */
   onDownload: () => void;
   /** Whether the volume histogram shows above the list */
   histogramShown: boolean;
@@ -49,7 +48,6 @@ interface StreamToolbarProps extends QuickFilterChipsProps {
   onDismissHistogramCallout?: () => void;
   /** Console view mode: raw log list or grouped patterns */
   viewMode?: 'logs' | 'patterns';
-  onChangeViewMode?: (mode: 'logs' | 'patterns') => void;
 }
 
 /** The quick filter chips in a strip that scrolls sideways, faded at its right edge */
@@ -209,14 +207,80 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   showHistogramCallout = false,
   onDismissHistogramCallout,
   viewMode = 'logs',
-  onChangeViewMode,
   ...chipProps
 }) => {
   const chartBtnRef = useRef<HTMLButtonElement>(null);
+  const overflowBtnRef = useRef<HTMLButtonElement>(null);
+  const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const [overflowPos, setOverflowPos] = useState<{ top: number; right: number } | null>(null);
   const [calloutPos, setCalloutPos] = useState<{ top: number; right: number; arrowRight: number } | null>(null);
   const calloutVisible = showHistogramCallout && !histogramShown;
   // Phones show the notice as a band above the list (HistogramBanner), not floating over it
   const floatingCallout = calloutVisible && !isMobile;
+
+  useEffect(() => {
+    if (!isMobile || viewMode !== 'logs') setOverflowOpen(false);
+  }, [isMobile, viewMode]);
+
+  useLayoutEffect(() => {
+    if (!overflowOpen) {
+      setOverflowPos(null);
+      return;
+    }
+    const updatePosition = () => {
+      const btn = overflowBtnRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      setOverflowPos({
+        top: rect.bottom + 6,
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [overflowOpen]);
+
+  useEffect(() => {
+    if (!overflowOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (overflowBtnRef.current?.contains(target) || overflowMenuRef.current?.contains(target)) return;
+      setOverflowOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOverflowOpen(false);
+        overflowBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [overflowOpen]);
+
+  const handleOverflowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = overflowMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    if (!items || items.length === 0) return;
+    e.preventDefault();
+    const list = Array.from(items);
+    const currentIndex = list.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex = e.key === 'ArrowDown'
+      ? (currentIndex + 1) % list.length
+      : (currentIndex - 1 + list.length) % list.length;
+    list[nextIndex].focus();
+  };
 
   useLayoutEffect(() => {
     if (!floatingCallout) {
@@ -263,23 +327,9 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     {/* Left: the quick filters (on phones without their label, which Filters before them stands for) */}
     <QuickFilterChips showLabel={!isMobile} {...chipProps} />
 
-    {/* Right: View Toggle & Stream State Controls */}
-    <div className="flex items-center gap-2.5 shrink-0 ml-auto bg-surface relative z-20 pl-1">
-      {onChangeViewMode && (
-        <SegmentedControl
-          label="Console view"
-          data-testid="console-view-toggle"
-          items={[
-            { value: 'logs', label: 'Logs', icon: <List className="w-3.5 h-3.5" aria-hidden="true" /> },
-            { value: 'patterns', label: 'Patterns', icon: <Layers className="w-3.5 h-3.5" aria-hidden="true" /> },
-          ]}
-          active={viewMode}
-          onSelect={onChangeViewMode}
-        />
-      )}
-
-      {viewMode === 'logs' && (
-      <>
+    {/* Right: Stream State Controls (Logs view only) */}
+    {viewMode === 'logs' && (
+    <div className={`flex items-center ${isMobile ? 'gap-1.5' : 'gap-2.5'} shrink-0 ml-auto bg-surface relative z-20 pl-1`}>
       {/* md, not sm: below 768px the table becomes cards, which have no multi-select */}
       <div data-testid="select-all-group" className="hidden md:flex items-center gap-1.5 border-r border-line pr-3 mr-1">
         <Tooltip content={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}>
@@ -310,25 +360,43 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       {historicalRange ? (
         <Tooltip content="A historical end-time (To) is set. Live stream is paused to preserve historical boundaries.">
           <span
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs font-medium bg-warning-950/50 text-warning-300 border border-warning-800/70 font-mono select-none"
+            className={`flex items-center ${isMobile ? 'gap-1 px-1.5 py-1' : 'gap-1.5 px-2.5 py-1'} rounded-sm text-xs font-medium bg-warning-950/50 text-warning-300 border border-warning-800/70 font-mono select-none`}
           >
-            <Clock className="w-3.5 h-3.5 text-warning-400" />
+            <Clock className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
             <span>{isMobile ? 'History' : 'Historical Range (Stream Paused)'}</span>
           </span>
         </Tooltip>
-      ) : (
+      ) : isMobile ? (
         <Tooltip content={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}>
           <button
+            type="button"
             onClick={onToggleAutoScroll}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
+            aria-pressed={autoScroll}
+            aria-label={autoScroll ? 'Pause auto-scroll' : 'Resume auto-scroll'}
+            className={`flex items-center px-1.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               autoScroll
                 ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
                 : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
             }`}
           >
-            {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {/* Short label on phones, where the bar is narrow */}
-            <span>{autoScroll ? (isMobile ? 'Scroll' : 'Auto-Scroll ON') : 'Paused'}</span>
+            <span className="flex items-center h-4">
+              {autoScroll ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
+            </span>
+          </button>
+        </Tooltip>
+      ) : (
+        <Tooltip content={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}>
+          <button
+            type="button"
+            onClick={onToggleAutoScroll}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
+              autoScroll
+                ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
+                : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
+            }`}
+          >
+            {autoScroll ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>{autoScroll ? 'Auto-Scroll ON' : 'Paused'}</span>
           </button>
         </Tooltip>
       )}
@@ -398,7 +466,75 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         document.body,
       )}
 
-      {/* Left out on phones, where the controls share the line with Filters and Reset */}
+      {/* Phones: secondary stream actions live in a compact overflow menu */}
+      {isMobile && (
+        <Tooltip content="More stream actions">
+          <button
+            ref={overflowBtnRef}
+            type="button"
+            data-testid="mobile-stream-overflow"
+            onClick={() => setOverflowOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={overflowOpen}
+            aria-label="More stream actions"
+            className={`flex items-center px-1.5 py-1 rounded text-xs border transition cursor-pointer ${
+              overflowOpen
+                ? 'bg-raised text-accent-400 border-accent-800'
+                : 'text-fg-muted border-line hover:text-fg hover:bg-raised'
+            }`}
+          >
+            <span className="flex items-center h-4">
+              <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+          </button>
+        </Tooltip>
+      )}
+
+      {isMobile && overflowOpen && overflowPos && createPortal(
+        <div
+          ref={overflowMenuRef}
+          role="menu"
+          aria-label="Stream actions"
+          data-testid="mobile-stream-overflow-menu"
+          onKeyDown={handleOverflowKeyDown}
+          style={{ top: overflowPos.top, right: overflowPos.right }}
+          className="fixed z-50 min-w-48 rounded-md border border-line bg-surface shadow-xl py-1 text-xs font-sans select-none"
+        >
+          <div
+            data-testid="mobile-overflow-buffer"
+            className="px-3 py-1.5 font-mono text-[11px] text-fg-muted border-b border-line-subtle"
+          >
+            Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> {bufferSize === 1 ? 'line' : 'lines'}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOverflowOpen(false);
+              onDownload();
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-fg-max cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
+          >
+            <Download className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+            <span>Download logs</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOverflowOpen(false);
+              onClearBuffer();
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-danger-400 cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+            <span>Clear screen buffer</span>
+          </button>
+        </div>,
+        document.body,
+      )}
+
+      {/* Desktop: Download and Clear screen buffer buttons */}
       {!isMobile && (
         <IconButton label="Download logs of this search" size="sm" onClick={onDownload}>
           <Download className="w-3.5 h-3.5" />
@@ -415,9 +551,8 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
           </button>
         </Tooltip>
       )}
-      </>
-      )}
     </div>
+    )}
   </>
   );
 };

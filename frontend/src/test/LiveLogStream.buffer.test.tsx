@@ -205,7 +205,7 @@ describe('Console buffer and live rows', () => {
     let top = 200;
     Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v; }, configurable: true });
     fireEvent.scroll(scroller);
-    expect(screen.getByText('Paused')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resume auto-scroll' })).toBeInTheDocument();
 
     const es = MockEventSource.instances[MockEventSource.instances.length - 1];
     act(() => {
@@ -243,7 +243,7 @@ describe('Console buffer and live rows', () => {
         configurable: true,
       });
       fireEvent.scroll(scroller);
-      expect(screen.getByText('Paused')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^(Paused|Resume auto-scroll)$/ })).toBeInTheDocument();
       return { scroller, state };
     };
 
@@ -344,10 +344,10 @@ describe('Console buffer and live rows', () => {
       fireEvent.touchStart(scroller);
       state.top = 0;
       fireEvent.scroll(scroller);
-      expect(screen.getByText('Paused')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Resume auto-scroll' })).toBeInTheDocument();
       fireEvent.touchEnd(scroller);
       await waitFor(() => expect(shownLiveRows()).toEqual(['Held live 932', 'Held live 931']));
-      expect(screen.queryByText('Paused')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Resume auto-scroll' })).toBeNull();
     });
 
     it('on a touch screen, keeps held rows when the live stream reconnects', async () => {
@@ -496,7 +496,7 @@ describe('Console buffer and live rows', () => {
       Object.defineProperty(scroller, 'scrollHeight', { get: () => 10000, configurable: true });
       Object.defineProperty(scroller, 'clientHeight', { get: () => 500, configurable: true });
       fireEvent.scroll(scroller);
-      expect(screen.getByText('Paused')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^(Paused|Resume auto-scroll)$/ })).toBeInTheDocument();
       if (afterPause) await afterPause();
 
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });

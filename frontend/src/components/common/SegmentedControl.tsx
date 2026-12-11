@@ -12,6 +12,7 @@ export interface SegmentedControlProps<T extends string> {
   items: SegmentItem<T>[];
   active: T;
   onSelect: (value: T) => void;
+  className?: string;
   'data-testid'?: string;
 }
 
@@ -20,13 +21,13 @@ export interface SegmentedControlProps<T extends string> {
  * toggle buttons, the chosen one filled. For sub-pages of a screen use `Tabs`, and for a choice in
  * a form `SelectDropdown`.
  */
-export function SegmentedControl<T extends string>({ label, items, active, onSelect, ...rest }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ label, items, active, onSelect, className, ...rest }: SegmentedControlProps<T>) {
   return (
     <div
       role="group"
       aria-label={label}
       data-testid={rest['data-testid']}
-      className="inline-flex items-center rounded-sm border border-line bg-canvas p-0.5 shrink-0"
+      className={`inline-flex items-center rounded-sm border border-line bg-canvas p-0.5 shrink-0 ${className ?? ''}`}
     >
       {items.map((item) => (
         <button

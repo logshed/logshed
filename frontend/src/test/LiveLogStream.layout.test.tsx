@@ -82,7 +82,7 @@ describe('Console layout and time display', () => {
     expect(message).not.toHaveClass('break-all');
   });
 
-  it('on a phone, labels the auto-scroll button "Scroll" and leaves out the clear buffer button', async () => {
+  it('on a phone, uses an icon-only auto-scroll toggle, omits the Search button, and puts secondary actions in the overflow menu', async () => {
     window.matchMedia = vi.fn().mockImplementation((query) => ({
       matches: query.includes('767px'),
       media: query,
@@ -99,10 +99,56 @@ describe('Console layout and time display', () => {
     await waitFor(() => {
       expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument();
     });
-    expect(screen.getByText('Scroll')).toBeInTheDocument();
+    expect(screen.queryByText('Scroll')).toBeNull();
     expect(screen.queryByText('Auto-Scroll ON')).toBeNull();
-    expect(getByTooltip(document.body, 'Auto-scroll is on: click to pause')).toBeInTheDocument();
-    expect(queryByTooltip(document.body, /Clear screen buffer/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search now' })).toBeNull();
+
+    // Logs/Patterns toggle sits beside the search input on mobile
+    const toggle = screen.getByTestId('console-view-toggle');
+    expect(toggle.parentElement).toContainElement(screen.getByLabelText('Search logs'));
+
+    // Compact icon-only Pause/Play toggle
+    const pauseBtn = screen.getByRole('button', { name: 'Pause auto-scroll' });
+    expect(pauseBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(getByTooltip(document.body, 'Auto-scroll is on: click to pause')).toBe(pauseBtn);
+    fireEvent.click(pauseBtn);
+    expect(screen.getByRole('button', { name: 'Resume auto-scroll' })).toHaveAttribute('aria-pressed', 'false');
+
+    // Overflow menu exposes buffer count, Download logs, and Clear screen buffer
+    const overflowBtn = screen.getByTestId('mobile-stream-overflow');
+    fireEvent.click(overflowBtn);
+    const menu = screen.getByTestId('mobile-stream-overflow-menu');
+    expect(within(menu).getByTestId('mobile-overflow-buffer')).toHaveTextContent(/Screen Buffer:/);
+    expect(within(menu).getByRole('menuitem', { name: 'Download logs' })).toBeInTheDocument();
+    const clearItem = within(menu).getByRole('menuitem', { name: 'Clear screen buffer' });
+    fireEvent.click(clearItem);
+    expect(screen.queryByTestId('mobile-stream-overflow-menu')).toBeNull();
+
+    // Filters drawer no longer duplicates Download logs
+    fireEvent.click(getByTooltip(document.body, 'Open filters drawer'));
+    const drawer = await screen.findByRole('dialog', { name: 'Filter Logs' });
+    expect(within(drawer).queryByRole('button', { name: 'Download logs' })).toBeNull();
+  });
+
+  it('keeps the Logs/Patterns toggle mounted in the filter row on desktop when switching views', async () => {
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument();
+    });
+    const toggle = screen.getByTestId('console-view-toggle');
+    expect(screen.getByRole('button', { name: 'Search now' })).toBeInTheDocument();
+    expect(toggle).toBeInTheDocument();
+
+    fireEvent.click(within(toggle).getByRole('button', { name: 'Patterns' }));
+    expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
+    // Same toggle element stays mounted; Logs-only stream controls unmount
+    expect(screen.getByTestId('console-view-toggle')).toBe(toggle);
+    expect(screen.queryByText(/Screen Buffer:/)).toBeNull();
+
+    fireEvent.click(within(toggle).getByRole('button', { name: 'Logs' }));
+    expect(screen.getByTestId('console-view-toggle')).toBe(toggle);
+    expect(screen.getByText(/Screen Buffer:/)).toBeInTheDocument();
   });
 
   it('on a phone, puts the quick filters and stream controls on the Filters line, with no filter row while nothing filters', async () => {

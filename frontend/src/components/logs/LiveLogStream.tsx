@@ -1022,7 +1022,6 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       showHistogramCallout={showHistogramCallout}
       onDismissHistogramCallout={dismissHistogramCallout}
       viewMode={viewMode}
-      onChangeViewMode={setViewMode}
     />
   );
 
@@ -1033,11 +1032,13 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         {/* Search & Filter Bar with Integrated Saved Views */}
         <LogSearchBar
           timeZone={serverTimezone || undefined}
+          isMobile={isMobile}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
           filters={filters}
           onFilterChange={handleFilterChange}
           onSearch={() => buffer.loadInitialLogs()}
           onReset={handleResetFilters}
-          onDownload={isMobile ? () => openDownloadDialog('search') : undefined}
           availableSources={facets.availableSourcesForSelectedApps}
           availableApps={facets.availableAppsForSelectedHosts}
           onApplySavedView={handleApplySavedView}

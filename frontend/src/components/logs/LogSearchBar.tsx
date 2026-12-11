@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef, useId } from 'react';
-import { Search, RotateCcw, X, SlidersHorizontal, CircleHelp, Download } from 'lucide-react';
+import { Search, RotateCcw, X, SlidersHorizontal, CircleHelp, Layers, List } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
@@ -15,7 +15,8 @@ import {
 import { hostFilterList, appFilterList, withHosts, withApps } from '../../utils/filters.ts';
 import { SavedViewsMenu, SaveViewModal } from './SavedViewsMenu.tsx';
 import { SavedViewsState, useSavedViews, findActiveView } from './useSavedViews.ts';
-import { Button, buttonClass } from '../common/Button.tsx';
+import { buttonClass } from '../common/Button.tsx';
+import { SegmentedControl } from '../common/SegmentedControl.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
 
@@ -137,8 +138,6 @@ interface LogSearchBarProps {
   onFilterChange: (filters: LogFilterParams) => void;
   onSearch: () => void;
   onReset: () => void;
-  /** Phones: a Download logs button in the filter drawer, which closes it and opens the dialog. */
-  onDownload?: () => void;
   availableSources?: string[];
   availableApps?: string[];
   onApplySavedView?: (filters: LogFilterParams) => void;
@@ -163,6 +162,11 @@ interface LogSearchBarProps {
   mobileToolbar?: React.ReactNode;
   /** The server time zone: custom From and To times are read and shown on its clock, as every log time is. */
   timeZone?: string;
+  /** True on phones (< 768 px): moves the Logs/Patterns toggle onto the search row and drops the Search button. */
+  isMobile?: boolean;
+  /** Console view mode: raw log list or grouped patterns. */
+  viewMode?: 'logs' | 'patterns';
+  onChangeViewMode?: (mode: 'logs' | 'patterns') => void;
 }
 
 export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
@@ -170,7 +174,6 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   onFilterChange,
   onSearch,
   onReset,
-  onDownload,
   availableSources = [],
   availableApps = [],
   onApplySavedView,
@@ -182,6 +185,9 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   facetsLimit,
   mobileToolbar,
   timeZone,
+  isMobile = false,
+  viewMode = 'logs',
+  onChangeViewMode,
 }) => {
   const fieldId = useId();
   // The selected preset follows the filters (saved views, links, Reset); "Custom" chosen before any
@@ -346,6 +352,19 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     onReset();
   }, [onReset]);
 
+  const viewToggle = onChangeViewMode ? (
+    <SegmentedControl
+      label="Console view"
+      data-testid="console-view-toggle"
+      items={[
+        { value: 'logs', label: 'Logs', icon: <List className="w-3.5 h-3.5" aria-hidden="true" /> },
+        { value: 'patterns', label: 'Patterns', icon: <Layers className="w-3.5 h-3.5" aria-hidden="true" /> },
+      ]}
+      active={viewMode}
+      onSelect={onChangeViewMode}
+    />
+  ) : null;
+
   return (
     <div className="bg-canvas border-b border-line p-2.5 flex flex-col gap-2 select-none text-xs shrink-0">
       {/* Top Row: Search Input & Primary Search Actions. On phones the input and the search
@@ -429,17 +448,22 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             )}
           </div>
 
-          {/* Search now (filters already apply as they change; Enter does the same) */}
-          <Tooltip content="Search now (Enter)">
-            <button
-              type="button"
-              onClick={() => onSearch()}
-              aria-label="Search now"
-              className="flex items-center px-2.5 py-1.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
+          {/* Desktop: Search now button (filters already apply as they change; Enter does the same).
+              Phones omit the button and place the Logs/Patterns toggle here instead. */}
+          {isMobile ? (
+            viewToggle
+          ) : (
+            <Tooltip content="Search now (Enter)">
+              <button
+                type="button"
+                onClick={() => onSearch()}
+                aria-label="Search now"
+                className="flex items-center px-2.5 py-1.5 rounded-sm bg-surface border border-line text-fg-soft hover:text-fg-max hover:border-line-stronger transition shrink-0 cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            </Tooltip>
+          )}
         </div>
 
         {/* Second line on phones: the filters drawer, then the match count and Reset, or with a toolbar
@@ -688,6 +712,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           onDeleteView={handleDeleteSavedView}
           onOpenSaveModal={() => setIsSaveModalOpen(true)}
         />
+
+        {!isMobile && viewToggle && (
+          <div className="ml-auto shrink-0">{viewToggle}</div>
+        )}
       </div>
 
       {/* Mobile Filter SlideOver Drawer */}
@@ -830,20 +858,6 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 Times in <span className="font-mono">{timeInputZoneLabel(timeZone)}</span>
               </p>
             </div>
-          )}
-
-          {onDownload && (
-            <Button
-              variant="secondary"
-              className="w-full"
-              icon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
-              onClick={() => {
-                setIsMobileDrawerOpen(false);
-                onDownload();
-              }}
-            >
-              Download logs
-            </Button>
           )}
 
           {/* Actions */}
