@@ -495,12 +495,14 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
           </>
         ) : (
           <>
-            <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
-            <span
-              id={valueId}
-              className={`font-mono text-[11px] whitespace-nowrap ${active ? 'text-accent-300 font-medium' : 'text-fg-muted'}`}
-            >
-              {selectedLabel}
+            <span className="inline-flex items-baseline gap-1.5">
+              <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
+              <span
+                id={valueId}
+                className={`font-mono text-[11px] whitespace-nowrap ${active ? 'text-accent-300 font-medium' : 'text-fg-muted'}`}
+              >
+                {selectedLabel}
+              </span>
             </span>
             {showClear && <span className={FILTER_CLEAR_ROOM} aria-hidden="true" />}
             {chevron}

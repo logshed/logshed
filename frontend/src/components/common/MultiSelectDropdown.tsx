@@ -435,15 +435,17 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
         ) : (
           <>
             {icon}
-            <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
-            <span
-              id={valueId}
-              className={`font-mono text-[11px] truncate max-w-[130px] ${
-                selected.length > 0 ? 'text-accent-300 font-medium' : 'text-fg-muted'
-              }`}
-              title={selected.length > 0 ? selected.join(', ') : placeholder}
-            >
-              {getSummaryText()}
+            <span className="inline-flex items-baseline gap-1.5 min-w-0">
+              <span id={labelId} className="text-fg-muted font-medium text-[11px] shrink-0">{label}:</span>
+              <span
+                id={valueId}
+                className={`font-mono text-[11px] overflow-clip text-ellipsis whitespace-nowrap max-w-[130px] ${
+                  selected.length > 0 ? 'text-accent-300 font-medium' : 'text-fg-muted'
+                }`}
+                title={selected.length > 0 ? selected.join(', ') : placeholder}
+              >
+                {getSummaryText()}
+              </span>
             </span>
 
             {/* Room for the clear button, which sits over the trigger rather than inside it */}
