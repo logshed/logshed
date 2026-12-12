@@ -16,6 +16,7 @@ import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
 import { fromLocalDatetimeInputString, timeInputZoneLabel } from '../../utils/formatters.ts';
 import { useServerTimezone } from '../../utils/hooks.ts';
 import { Button } from '../common/Button.tsx';
+import { ToggleChip } from '../common/ToggleChip.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { TextField } from '../common/Field.tsx';
 import { SEVERITIES } from '../common/SeverityBadge.tsx';
@@ -290,19 +291,14 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
             {SEVERITIES.map((sev) => {
               const isSelected = selectedSeverities.includes(sev.value);
               return (
-                <button
+                <ToggleChip
                   key={sev.value}
-                  type="button"
-                  aria-pressed={isSelected}
+                  selected={isSelected}
+                  mono
                   onClick={() => toggleSeverity(sev.value)}
-                  className={`px-2.5 py-0.5 rounded text-[11px] font-mono transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-accent-700 text-on-fill font-semibold shadow-xs'
-                      : 'bg-canvas text-fg-muted hover:text-fg hover:bg-raised border border-line'
-                  }`}
                 >
                   {sev.name}
-                </button>
+                </ToggleChip>
               );
             })}
           </div>
@@ -323,18 +319,14 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
               { id: 'all', label: 'All Time' },
               { id: 'custom', label: 'Custom Range' },
             ].map((preset) => (
-              <button
+              <ToggleChip
                 key={preset.id}
-                type="button"
+                selected={timePreset === preset.id}
+                mono
                 onClick={() => setTimePreset((prev) => (prev === preset.id ? '' : preset.id))}
-                className={`px-2.5 py-0.5 rounded text-[11px] font-mono transition cursor-pointer ${
-                  timePreset === preset.id
-                    ? 'bg-accent-700 text-on-fill font-semibold shadow-xs'
-                    : 'bg-canvas text-fg-muted hover:text-fg hover:bg-raised border border-line'
-                }`}
               >
                 {preset.label}
-              </button>
+              </ToggleChip>
             ))}
           </div>
 

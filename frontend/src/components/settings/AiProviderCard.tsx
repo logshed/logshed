@@ -9,7 +9,6 @@ import type { AiProviderConfig } from './useAiProviderConfig.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, Field, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
-import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 
 // Base URLs of common servers that accept OpenAI-style requests. Ollama and LM Studio run on the
@@ -198,14 +197,15 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
                 </p>
               </div>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="link"
+              linkTone="warning"
               onClick={handleRefreshModels}
               disabled={isLoadingModels}
-              className="shrink-0 text-xs text-warning-200 hover:text-warning-100 underline cursor-pointer disabled:opacity-50 mt-0.5"
+              className="shrink-0 mt-0.5"
             >
               Retry
-            </button>
+            </Button>
           </div>
         )}
 
@@ -216,14 +216,14 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               <AlertCircle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
               <span className="text-[11px] text-warning-300/90">{modelsError}</span>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="link"
+              size="sm"
               onClick={handleRefreshModels}
               disabled={isLoadingModels}
-              className="text-[10px] text-accent-400 hover:text-accent-300 underline cursor-pointer disabled:opacity-50"
             >
               Retry
-            </button>
+            </Button>
           </div>
         )}
 
@@ -268,18 +268,18 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               </HelpTip>
             </div>
             {isCustomModel && (
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="sm"
                 onClick={() => {
                   setIsCustomModel(false);
                   if (availableModels.length > 0) {
                     handlePrimaryModelChange(availableModels[0].id);
                   }
                 }}
-                className="text-[10px] text-accent-400 hover:text-accent-300 underline cursor-pointer"
               >
                 Use dropdown instead
-              </button>
+              </Button>
             )}
           </div>
 
@@ -331,16 +331,17 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               </HelpTip>
             </div>
             {isAiSystemPromptModified && (
-              <Tooltip content="Reset instructions to system default">
-                <button
-                  type="button"
-                  onClick={() => setAiSystemPrompt(DEFAULT_SYSTEM_PROMPT)}
-                  className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset to Default</span>
-                </button>
-              </Tooltip>
+              <Button
+                variant="link"
+                size="sm"
+                linkTone="warning"
+                underline={false}
+                onClick={() => setAiSystemPrompt(DEFAULT_SYSTEM_PROMPT)}
+                title="Reset instructions to system default"
+                icon={<RotateCcw className="w-3 h-3" />}
+              >
+                <span>Reset to Default</span>
+              </Button>
             )}
           </div>
           <TextArea

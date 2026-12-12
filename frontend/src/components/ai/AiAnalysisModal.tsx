@@ -21,7 +21,8 @@ import { AI_USER_CONTEXT_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { usePromptPreview } from './usePromptPreview.ts';
 import { TokenUsage } from './TokenUsage.tsx';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
+import { SegmentedControl } from '../common/SegmentedControl.tsx';
 import { splitStreamedDiagnosis } from '../../utils/aiDiagnosis.ts';
 import { TextArea } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -415,14 +416,14 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="warning-soft"
                   onClick={handleGoToSettings}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface hover:bg-surface-hover border border-warning-800/60 rounded-lg text-xs font-medium text-warning-200 hover:text-fg-max transition cursor-pointer shrink-0 self-start sm:self-auto"
+                  className="shrink-0 self-start sm:self-auto"
                 >
                   <span>Configure in Settings</span>
                   <ExternalLink className="w-3.5 h-3.5 text-accent-400" />
-                </button>
+                </Button>
               </div>
             )}
 
@@ -460,43 +461,31 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
                 <div className="flex items-center gap-2.5">
                   {/* View mode toggle pill */}
-                  <div className="flex items-center bg-canvas border border-line rounded-sm p-0.5 text-[10px] font-mono">
-                    <button
-                      type="button"
-                      onClick={prompt.showAnalysisView}
-                      className={`px-2 py-0.5 rounded transition cursor-pointer ${
-                        promptViewMode === 'analysis'
-                          ? 'bg-accent-700 text-on-fill font-medium shadow-xs'
-                          : 'text-fg-muted hover:text-fg'
-                      }`}
-                    >
-                      Analysis Prompt
-                    </button>
-                    <button
-                      type="button"
-                      onClick={prompt.showFullView}
-                      className={`px-2 py-0.5 rounded transition cursor-pointer ${
-                        promptViewMode === 'full'
-                          ? 'bg-accent-700 text-on-fill font-medium shadow-xs'
-                          : 'text-fg-muted hover:text-fg'
-                      }`}
-                    >
-                      Full LLM Prompt
-                    </button>
-                  </div>
+                  <SegmentedControl
+                    size="sm"
+                    label="Prompt view"
+                    items={[
+                      { value: 'analysis', label: 'Analysis Prompt' },
+                      { value: 'full', label: 'Full LLM Prompt' },
+                    ]}
+                    active={promptViewMode}
+                    onSelect={(mode) => (mode === 'analysis' ? prompt.showAnalysisView() : prompt.showFullView())}
+                    className="font-mono"
+                  />
 
                   {isModified && (
-                    <Tooltip content="Reset prompt to original generated text">
-                      <button
-                        type="button"
-                        onClick={handleResetPrompt}
-                        className="flex items-center gap-1 text-[11px] text-warning-400 hover:text-warning-300 transition cursor-pointer"
-                        aria-label="Reset prompt to default"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Reset Prompt</span>
-                      </button>
-                    </Tooltip>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      linkTone="warning"
+                      underline={false}
+                      onClick={handleResetPrompt}
+                      title="Reset prompt to original generated text"
+                      aria-label="Reset prompt to default"
+                      icon={<RotateCcw className="w-3 h-3" />}
+                    >
+                      <span>Reset Prompt</span>
+                    </Button>
                   )}
                   <CopyButton
                     text={promptToCopy}
@@ -583,10 +572,10 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
             {/* Run Analysis Action */}
             <div className="pt-2 flex justify-end">
-              <button
+              <Button
+                variant="primary"
                 onClick={handleRunAnalysis}
                 disabled={isDiagnosing || isAiUnavailable}
-                className={buttonClass('primary', 'md')}
               >
                 {isDiagnosing ? (
                   <>
@@ -599,7 +588,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     <span>Run AI Analysis</span>
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -686,24 +675,22 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
                 {/* Action Buttons */}
                 <div className="flex items-center justify-between pt-2">
-                  <Tooltip content={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => setAnalysisResult(null)}
-                      disabled={isFollowUpSending}
-                      className="text-xs text-fg-muted hover:text-fg underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-fg-muted"
-                    >
-                      Back to Preview & Edit
-                    </button>
-                  </Tooltip>
+                  <Button
+                    variant="link"
+                    linkTone="muted"
+                    onClick={() => setAnalysisResult(null)}
+                    disabled={isFollowUpSending}
+                    title={isFollowUpSending ? 'Wait for the follow-up reply to finish' : undefined}
+                  >
+                    Back to Preview & Edit
+                  </Button>
 
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
                     onClick={onClose}
-                    className="px-3.5 py-2 text-xs bg-raised-strong hover:bg-raised-max text-fg rounded-lg transition cursor-pointer"
                   >
                     Close
-                  </button>
+                  </Button>
                 </div>
               </>
             )}

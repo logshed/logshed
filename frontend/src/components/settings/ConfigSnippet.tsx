@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { CollapsibleHeader } from '../common/CollapsibleHeader.tsx';
 import { CopyButton } from '../common/CopyButton.tsx';
 
 export interface ConfigSnippetProps {
@@ -17,11 +18,10 @@ export const ConfigSnippet: React.FC<ConfigSnippetProps> = ({ title, subtitle, i
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   return (
     <div className="bg-canvas border border-line-subtle rounded-lg overflow-hidden">
-      <button
-        type="button"
+      <CollapsibleHeader
+        open={isExpanded}
+        tone="canvas"
         onClick={() => setIsExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between p-3 bg-canvas hover:bg-surface/60 transition text-left cursor-pointer"
-        aria-expanded={isExpanded}
       >
         <div className="flex items-center gap-2.5">
           {isExpanded ? (
@@ -41,7 +41,7 @@ export const ConfigSnippet: React.FC<ConfigSnippetProps> = ({ title, subtitle, i
         <span className="text-[11px] text-fg-muted font-mono">
           {isExpanded ? 'Collapse' : 'Expand'}
         </span>
-      </button>
+      </CollapsibleHeader>
 
       {isExpanded && (
         <div className="p-3.5 border-t border-line-subtle bg-surface/30 space-y-2.5">

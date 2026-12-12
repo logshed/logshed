@@ -5,9 +5,9 @@ import { Modal } from '../common/Modal.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { isSavedViewNameTaken } from './useSavedViews.ts';
 import { NAME_MAX_LENGTH } from '../../utils/fieldLimits.ts';
-import { buttonClass } from '../common/Button.tsx';
+import { Button, IconButton } from '../common/Button.tsx';
+import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
 import { Checkbox, REQUIRED_MARK, TextField } from '../common/Field.tsx';
-import { Tooltip } from '../common/Tooltip.tsx';
 
 export const DUPLICATE_VIEW_NAME_MESSAGE = 'A saved view with this name already exists.';
 
@@ -116,16 +116,15 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
       <div className="flex items-center" ref={dropdownRef}>
         {/* Dropdown Trigger Button */}
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => setIsOpen((prev) => !prev)}
-            className={`flex items-center gap-1.5 h-7.5 px-2.5 rounded-sm text-[11px] font-medium transition cursor-pointer border max-w-[16rem] ${
+          <ToolbarToggle
+            density="bar"
+            tone={
               activeView
-                ? `border-accent-500 ${isOpen ? 'bg-raised text-fg-max' : 'bg-surface text-accent-200 hover:text-fg-max'}`
-                : isOpen
-                  ? 'bg-raised text-fg-max border-line-strong'
-                  : 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger'
-            }`}
+                ? (isOpen ? 'open' : 'accent-surface')
+                : (isOpen ? 'open' : 'surface')
+            }
+            onClick={() => setIsOpen((prev) => !prev)}
+            className="max-w-[16rem]"
             aria-label={activeView ? `Saved views menu, active view ${activeView.name}` : 'Saved views menu'}
             aria-expanded={isOpen}
           >
@@ -145,7 +144,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                 isOpen ? 'rotate-180' : ''
               }`}
             />
-          </button>
+          </ToolbarToggle>
 
           {/* Floating Dropdown Panel & Transparent Click-Away Backdrop */}
           {isOpen && (
@@ -171,17 +170,18 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                     <Bookmark className="w-3 h-3 text-accent-400" />
                     <span>Saved Views</span>
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="link"
+                    size="sm"
+                    underline={false}
                     onClick={() => {
                       setIsOpen(false);
                       onOpenSaveModal();
                     }}
-                    className="flex items-center gap-1 text-accent-400 hover:text-accent-300 transition cursor-pointer"
+                    icon={<Plus className="w-3 h-3" />}
                   >
-                    <Plus className="w-3 h-3" />
                     <span>Save View</span>
-                  </button>
+                  </Button>
                 </div>
 
                 {/* View List */}
@@ -211,44 +211,39 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                           <span className="truncate">{view.name}</span>
                         </div>
                         <div className="flex items-center ml-2 gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Tooltip content={view.is_pinned ? 'Unpin view' : 'Pin view'}>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onTogglePin(e, view);
-                              }}
-                              className="p-1 hover:text-accent-300 text-fg-muted rounded-sm transition cursor-pointer"
-                              aria-label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
-                            >
-                              <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
-                            </button>
-                          </Tooltip>
+                          <IconButton
+                            size="sm"
+                            label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
+                            title={view.is_pinned ? 'Unpin view' : 'Pin view'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTogglePin(e, view);
+                            }}
+                          >
+                            <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
+                          </IconButton>
                           {onRenameView && (
-                            <Tooltip content="Rename view">
-                              <button
-                                type="button"
-                                onClick={(e) => openRename(e, view)}
-                                className="p-1 hover:text-accent-300 text-fg-muted rounded-sm transition cursor-pointer"
-                                aria-label={`Rename view ${view.name}`}
-                              >
-                                <Pencil className="w-2.5 h-2.5" />
-                              </button>
-                            </Tooltip>
-                          )}
-                          <Tooltip content="Delete view">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setViewToDelete(view);
-                              }}
-                              className="p-1 hover:text-danger-400 text-fg-muted rounded-sm transition cursor-pointer"
-                              aria-label={`Delete view ${view.name}`}
+                            <IconButton
+                              size="sm"
+                              label={`Rename view ${view.name}`}
+                              title="Rename view"
+                              onClick={(e) => openRename(e, view)}
                             >
-                              <Trash2 className="w-2.5 h-2.5" />
-                            </button>
-                          </Tooltip>
+                              <Pencil className="w-2.5 h-2.5" />
+                            </IconButton>
+                          )}
+                          <IconButton
+                            variant="danger"
+                            size="sm"
+                            label={`Delete view ${view.name}`}
+                            title="Delete view"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewToDelete(view);
+                            }}
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </IconButton>
                         </div>
                       </div>
                     ))
@@ -277,14 +272,14 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
             </span>
           )}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="soft"
+          size="sm"
           onClick={onOpenSaveModal}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-sm text-[11px] font-medium bg-surface hover:bg-raised text-accent-400 border border-line transition cursor-pointer"
+          icon={<Plus className="w-3 h-3" />}
         >
-          <Plus className="w-3 h-3" />
           <span>Save Current</span>
-        </button>
+        </Button>
       </div>
 
       {views.length === 0 ? (
@@ -310,40 +305,42 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
               {view.is_pinned && <Pin className="w-3 h-3 text-accent-400 fill-accent-400 shrink-0" />}
               <span className="truncate max-w-[130px]">{view.name}</span>
               <div className="flex items-center ml-1 gap-0.5 opacity-60 group-hover:opacity-100">
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
+                  label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
+                  title={view.is_pinned ? 'Unpin view' : 'Pin view'}
                   onClick={(e) => {
                     e.stopPropagation();
                     onTogglePin(e, view);
                   }}
-                  className="p-0.5 hover:text-accent-300 text-fg-muted"
-                  aria-label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
+                  className="p-0.5 max-md:min-w-0 max-md:min-h-0"
                 >
                   <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
-                </button>
+                </IconButton>
                 {onRenameView && (
-                  <Tooltip content="Rename view">
-                    <button
-                      type="button"
-                      onClick={(e) => openRename(e, view)}
-                      className="p-0.5 hover:text-accent-300 text-fg-muted cursor-pointer"
-                      aria-label={`Rename view ${view.name}`}
-                    >
-                      <Pencil className="w-2.5 h-2.5" />
-                    </button>
-                  </Tooltip>
+                  <IconButton
+                    size="sm"
+                    label={`Rename view ${view.name}`}
+                    title="Rename view"
+                    onClick={(e) => openRename(e, view)}
+                    className="p-0.5 max-md:min-w-0 max-md:min-h-0"
+                  >
+                    <Pencil className="w-2.5 h-2.5" />
+                  </IconButton>
                 )}
-                <button
-                  type="button"
+                <IconButton
+                  variant="danger"
+                  size="sm"
+                  label={`Delete view ${view.name}`}
+                  title="Delete view"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewToDelete(view);
                   }}
-                  className="p-0.5 hover:text-danger-400 text-fg-muted cursor-pointer"
-                  aria-label={`Delete view ${view.name}`}
+                  className="p-0.5 max-md:min-w-0 max-md:min-h-0"
                 >
                   <Trash2 className="w-2.5 h-2.5" />
-                </button>
+                </IconButton>
               </div>
             </div>
           ))}
@@ -420,21 +417,20 @@ const RenameViewDialog: React.FC<RenameViewModalProps & { view: SavedView }> = (
         )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={onClose}
             disabled={isSaving}
-            className={buttonClass('ghost', 'md')}
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
             disabled={!canSave}
-            className={buttonClass('primary', 'md')}
           >
             {isSaving ? 'Saving...' : 'Save'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -567,20 +563,19 @@ export const SaveViewModal: React.FC<SaveViewModalProps> = ({
         )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={onClose}
-            className={buttonClass('ghost', 'md')}
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
             disabled={isSaving || !name.trim() || isTaken}
-            className={buttonClass('primary', 'md')}
           >
             {isSaving ? 'Saving...' : 'Save View'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

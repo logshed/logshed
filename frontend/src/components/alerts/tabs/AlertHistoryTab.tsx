@@ -21,7 +21,7 @@ import {
   maintenanceTypeLabel,
   MAINTENANCE_RULE_NAME,
 } from '../../../utils/maintenanceHistory.ts';
-import { buttonClass } from '../../common/Button.tsx';
+import { Button, IconButton } from '../../common/Button.tsx';
 import { Card } from '../../common/Card.tsx';
 import { isFailedAiSummary } from '../IncidentStatusBadge.tsx';
 import { SilenceEventBadge, silenceCountLabel } from '../SilenceEventBadge.tsx';
@@ -80,14 +80,13 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
           </HelpTip>
         </div>
         {historyItems.length > 0 && (
-          <button
-            type="button"
+          <Button
+            variant="danger-soft"
             onClick={onClearAllHistory}
-            className={buttonClass('danger-soft', 'md')}
+            icon={<Trash2 className="w-3 h-3" />}
           >
-            <Trash2 className="w-3 h-3" />
             <span>Clear All</span>
-          </button>
+          </Button>
         )}
       </div>
 
@@ -203,23 +202,22 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-sans shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
+                    <Button
+                      variant="soft"
+                      size="sm"
                       onClick={() => onSelectHistoryItem(item)}
-                      className={buttonClass('soft', 'sm')}
                     >
                       View
-                    </button>
-                    <Tooltip content="Delete history record">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteHistoryItem(item)}
-                        className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm transition cursor-pointer"
-                        aria-label={`Delete record ${item.id}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </Tooltip>
+                    </Button>
+                    <IconButton
+                      variant="danger"
+                      size="sm"
+                      label={`Delete record ${item.id}`}
+                      title="Delete history record"
+                      onClick={() => onDeleteHistoryItem(item)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </IconButton>
                   </div>
                 </div>
               </div>
@@ -316,25 +314,23 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                   {summaryText || '-'}
                 </div>
                 <div className="flex items-center justify-end gap-1.5 font-sans" onClick={(e) => e.stopPropagation()}>
-                  <Tooltip content="View details">
-                    <button
-                      type="button"
-                      onClick={() => onSelectHistoryItem(item)}
-                      className={buttonClass('soft', 'sm')}
-                    >
-                      View
-                    </button>
-                  </Tooltip>
-                  <Tooltip content="Delete history record">
-                    <button
-                      type="button"
-                      onClick={() => onDeleteHistoryItem(item)}
-                      className="p-1 text-fg-muted hover:text-danger-400 hover:bg-danger-950/50 rounded-sm border border-transparent hover:border-danger-900/50 transition cursor-pointer"
-                      aria-label={`Delete record ${item.id}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    title="View details"
+                    onClick={() => onSelectHistoryItem(item)}
+                  >
+                    View
+                  </Button>
+                  <IconButton
+                    variant="danger"
+                    size="sm"
+                    label={`Delete record ${item.id}`}
+                    title="Delete history record"
+                    onClick={() => onDeleteHistoryItem(item)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </IconButton>
                 </div>
               </div>
             );
@@ -349,31 +345,25 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
             Showing {startItem} to {endItem} of {historyTotal} records
           </div>
           <div className="flex items-center gap-2">
-            <Tooltip content="Previous page">
-              <button
-                type="button"
-                disabled={offset <= 0}
-                onClick={() => onPageChange(Math.max(0, offset - limit))}
-                className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="secondary"
+              label="Previous page"
+              disabled={offset <= 0}
+              onClick={() => onPageChange(Math.max(0, offset - limit))}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </IconButton>
             <span>
               Page {currentPage} of {totalPages}
             </span>
-            <Tooltip content="Next page">
-              <button
-                type="button"
-                disabled={offset + limit >= historyTotal}
-                onClick={() => onPageChange(offset + limit)}
-                className="p-1.5 rounded-sm bg-raised hover:bg-raised-hover text-fg-soft disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                aria-label="Next page"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="secondary"
+              label="Next page"
+              disabled={offset + limit >= historyTotal}
+              onClick={() => onPageChange(offset + limit)}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </IconButton>
           </div>
         </div>
       )}

@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom';
 import { Bookmark, Box, ChartColumn, Clock, Download, MoreHorizontal, Pause, Play, Server, Trash2, X } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
-import { Button, buttonClass, IconButton } from '../common/Button.tsx';
+import { Button, IconButton } from '../common/Button.tsx';
+import { FilterPill } from '../common/FilterPill.tsx';
+import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
+import { MenuItem } from '../common/MenuItem.tsx';
 import { HostName, selfReportedTitle } from './HostName.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -79,22 +82,18 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
       {pinnedViews.map((view) => {
         const isActive = activeSavedView?.id === view.id;
         return (
-          <Tooltip key={`view-${view.id}`} content={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}>
-            <button
-              type="button"
-              data-testid="quick-filter-view"
-              onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
-              aria-pressed={isActive}
-              className={`flex items-center gap-1 px-2 h-6.5 md:h-5.5 rounded text-[11px] border transition cursor-pointer shrink-0 ${
-                isActive
-                  ? 'bg-accent-950 text-accent-300 border-accent-500 font-semibold'
-                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
-              }`}
-            >
-              <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
-              <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
-            </button>
-          </Tooltip>
+          <FilterPill
+            key={`view-${view.id}`}
+            active={isActive}
+            activeTone="strong"
+            data-testid="quick-filter-view"
+            onClick={() => (isActive ? onResetFilters() : onApplySavedView(view.query_params))}
+            aria-pressed={isActive}
+            title={isActive ? `Clear saved view ${view.name}` : `Apply saved view ${view.name}`}
+          >
+            <Bookmark className={`w-3 h-3 text-accent-400 ${isActive ? 'fill-accent-400' : ''}`} aria-hidden="true" />
+            <span className="max-w-40 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{view.name}</span>
+          </FilterPill>
         );
       })}
       {hostChips.length > 0 && (
@@ -108,28 +107,23 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
         const isDisabled = !isSelected && !selectableHosts.has(src);
         const reportedBy = selfReportedHosts[src];
         return (
-          <Tooltip key={src} content={
+          <FilterPill
+            key={src}
+            active={isSelected}
+            mono
+            data-testid="quick-filter-host"
+            onClick={() => onToggleHost(src)}
+            disabled={isDisabled}
+            title={
               isDisabled
                 ? `No logs from ${src} for the selected app${activeApps.length > 1 ? 's' : ''}`
                 : reportedBy
                 ? selfReportedTitle(src, reportedBy)
                 : undefined
-            }>
-            <button
-              data-testid="quick-filter-host"
-              onClick={() => onToggleHost(src)}
-              disabled={isDisabled}
-              className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition shrink-0 ${
-                isSelected
-                  ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold cursor-pointer'
-                  : isDisabled
-                  ? 'bg-raised text-fg-soft border-line opacity-40 cursor-not-allowed'
-                  : 'bg-raised text-fg-soft border-line hover:border-line-stronger cursor-pointer'
-              }`}
-            >
-              <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
-            </button>
-          </Tooltip>
+            }
+          >
+            <HostName name={src} selfReported={Boolean(reportedBy)} trimText />
+          </FilterPill>
         );
       })}
       {appChips.length > 0 && (
@@ -141,18 +135,15 @@ export const QuickFilterChips: React.FC<QuickFilterChipsProps & { showLabel?: bo
       {appChips.map((app) => {
         const isSelected = activeApps.includes(app);
         return (
-          <button
+          <FilterPill
             key={app}
+            active={isSelected}
+            mono
             data-testid="quick-filter-app"
             onClick={() => onToggleApp(app)}
-            className={`inline-flex items-center px-2 h-6.5 md:h-5.5 rounded text-[11px] font-mono border transition cursor-pointer shrink-0 ${
-              isSelected
-                ? 'bg-accent-950 text-accent-300 border-accent-700 font-semibold'
-                : 'bg-raised text-fg-soft border-line hover:border-line-stronger'
-            }`}
           >
             <span className="text-trim">{app}</span>
-          </button>
+          </FilterPill>
         );
       })}
     </div>
@@ -341,24 +332,24 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     <div className={`flex items-center ${isMobile ? 'gap-1.5' : 'gap-2.5'} shrink-0 ml-auto bg-surface relative z-20 pl-1`}>
       {/* md, not sm: below 768px the table becomes cards, which have no multi-select */}
       <div data-testid="select-all-group" className="hidden md:flex items-center gap-1.5 border-r border-line pr-3 mr-1">
-        <Tooltip content={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}>
-          <button
-            onClick={onSelectAll}
-            disabled={bufferSize === 0}
-            className={buttonClass('secondary', 'sm')}
-          >
-            Select All
-          </button>
-        </Tooltip>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onSelectAll}
+          disabled={bufferSize === 0}
+          title={bufferSize > SELECT_ALL_LIMIT ? `Select all logs in buffer (capped at ${SELECT_ALL_LIMIT})` : 'Select all logs in buffer'}
+        >
+          Select All
+        </Button>
         {hasSelection && (
-          <Tooltip content="Deselect all selected logs">
-            <button
-              onClick={onDeselectAll}
-              className={buttonClass('secondary', 'sm')}
-            >
-              Deselect All
-            </button>
-          </Tooltip>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onDeselectAll}
+            title="Deselect all selected logs"
+          >
+            Deselect All
+          </Button>
         )}
       </div>
 
@@ -378,62 +369,46 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
           </span>
         </Tooltip>
       ) : isMobile ? (
-        <Tooltip content={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}>
-          <button
-            type="button"
-            onClick={onToggleAutoScroll}
-            aria-pressed={autoScroll}
-            aria-label={autoScroll ? 'Pause auto-scroll' : 'Resume auto-scroll'}
-            className={`flex items-center px-1.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
-              autoScroll
-                ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
-                : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
-            }`}
-          >
-            <span className="flex items-center h-4">
-              {autoScroll ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
-            </span>
-          </button>
-        </Tooltip>
-      ) : (
-        <Tooltip content={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}>
-          <button
-            type="button"
-            onClick={onToggleAutoScroll}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
-              autoScroll
-                ? 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong'
-                : 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60'
-            }`}
-          >
+        <ToolbarToggle
+          density="compact-icon"
+          tone={autoScroll ? 'success' : 'warning'}
+          onClick={onToggleAutoScroll}
+          aria-pressed={autoScroll}
+          aria-label={autoScroll ? 'Pause auto-scroll' : 'Resume auto-scroll'}
+          title={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}
+        >
+          <span className="flex items-center h-4">
             {autoScroll ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span>{autoScroll ? 'Auto-Scroll ON' : 'Paused'}</span>
-          </button>
-        </Tooltip>
+          </span>
+        </ToolbarToggle>
+      ) : (
+        <ToolbarToggle
+          density="compact"
+          tone={autoScroll ? 'success' : 'warning'}
+          onClick={onToggleAutoScroll}
+          title={autoScroll ? 'Auto-scroll is on: click to pause' : 'Paused: click to resume auto-scroll'}
+        >
+          {autoScroll ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
+          <span>{autoScroll ? 'Auto-Scroll ON' : 'Paused'}</span>
+        </ToolbarToggle>
       )}
 
       {/* Sized as the auto-scroll button beside it (not IconButton, whose phone tap size is taller) */}
-      <Tooltip content={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}>
-        <button
-          ref={chartBtnRef}
-          type="button"
-          onClick={onToggleHistogram}
-          aria-pressed={histogramShown}
-          aria-label={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
-          className={`relative flex items-center px-1.5 py-1 rounded text-xs border transition cursor-pointer ${
-            histogramShown
-              ? 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong'
-              : calloutVisible
-                ? 'bg-accent-950/70 text-accent-300 border-accent-500 hover:bg-accent-950'
-                : 'text-fg-muted border-line hover:text-fg hover:bg-raised'
-          }`}
-        >
-          {/* A line box as tall as the auto-scroll button's text, around the icon */}
-          <span className="flex items-center h-4">
-            <ChartColumn className="w-3.5 h-3.5" />
-          </span>
-        </button>
-      </Tooltip>
+      <ToolbarToggle
+        ref={chartBtnRef}
+        density="compact-icon"
+        tone={histogramShown ? 'accent' : calloutVisible ? 'accent-callout' : 'default'}
+        onClick={onToggleHistogram}
+        aria-pressed={histogramShown}
+        aria-label={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
+        title={histogramShown ? 'Hide the log volume chart' : 'Show the log volume chart'}
+        className="relative"
+      >
+        {/* A line box as tall as the auto-scroll button's text, around the icon */}
+        <span className="flex items-center h-4">
+          <ChartColumn className="w-3.5 h-3.5" />
+        </span>
+      </ToolbarToggle>
 
       {floatingCallout && calloutPos && createPortal(
         <div
@@ -454,23 +429,23 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
               <p className="text-[11px] leading-snug text-fg-muted">
                 See log counts by severity over time and click any bar to zoom in.
               </p>
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="sm"
                 onClick={onToggleHistogram}
-                className="text-[11px] font-medium text-accent-300 hover:text-accent-200 underline cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500"
               >
                 Show chart
-              </button>
+              </Button>
             </div>
             {onDismissHistogramCallout && (
-              <button
-                type="button"
+              <IconButton
+                size="sm"
+                label="Dismiss new chart notice"
                 onClick={onDismissHistogramCallout}
-                aria-label="Dismiss new chart notice"
-                className="shrink-0 rounded-sm p-0.5 text-fg-muted hover:text-fg hover:bg-raised cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500"
+                className="p-0.5 max-md:min-w-0 max-md:min-h-0"
               >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             )}
           </div>
         </div>,
@@ -479,32 +454,27 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
 
       {/* Phones: secondary stream actions live in a compact overflow menu */}
       {isMobile && (
-        <Tooltip content="More stream actions">
-          <button
-            ref={overflowBtnRef}
-            type="button"
-            data-testid="mobile-stream-overflow"
-            onClick={() => setOverflowOpen((open) => !open)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && !overflowOpen) {
-                e.preventDefault();
-                setOverflowOpen(true);
-              }
-            }}
-            aria-haspopup="menu"
-            aria-expanded={overflowOpen}
-            aria-label="More stream actions"
-            className={`flex items-center px-1.5 py-1 rounded text-xs border transition cursor-pointer ${
-              overflowOpen
-                ? 'bg-raised text-accent-400 border-accent-800'
-                : 'text-fg-muted border-line hover:text-fg hover:bg-raised'
-            }`}
-          >
-            <span className="flex items-center h-4">
-              <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-            </span>
-          </button>
-        </Tooltip>
+        <ToolbarToggle
+          ref={overflowBtnRef}
+          density="compact-icon"
+          tone={overflowOpen ? 'accent' : 'default'}
+          data-testid="mobile-stream-overflow"
+          onClick={() => setOverflowOpen((open) => !open)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && !overflowOpen) {
+              e.preventDefault();
+              setOverflowOpen(true);
+            }
+          }}
+          aria-haspopup="menu"
+          aria-expanded={overflowOpen}
+          aria-label="More stream actions"
+          title="More stream actions"
+        >
+          <span className="flex items-center h-4">
+            <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+          </span>
+        </ToolbarToggle>
       )}
 
       {isMobile && overflowOpen && overflowPos && createPortal(
@@ -536,32 +506,27 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             >
               Screen Buffer: <span className="text-fg">{bufferSize.toLocaleString()}</span> {bufferSize === 1 ? 'line' : 'lines'}
             </div>
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
+              icon={<Download className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />}
               onClick={() => {
                 setOverflowOpen(false);
                 overflowBtnRef.current?.focus();
                 onDownload();
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-fg-max cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
             >
-              <Download className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
               <span>Download logs</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
+            </MenuItem>
+            <MenuItem
+              tone="danger"
+              icon={<Trash2 className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />}
               onClick={() => {
                 setOverflowOpen(false);
                 overflowBtnRef.current?.focus();
                 onClearBuffer();
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-soft hover:bg-raised hover:text-danger-400 cursor-pointer focus-visible:outline-hidden focus-visible:bg-raised"
             >
-              <Trash2 className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
               <span>Clear screen buffer</span>
-            </button>
+            </MenuItem>
           </div>
         </>,
         document.body,
@@ -574,15 +539,14 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         </IconButton>
       )}
       {!isMobile && (
-        <Tooltip content="Clear screen buffer (clears browser view only; does not delete logs from disk)">
-          <button
-            onClick={onClearBuffer}
-            aria-label="Clear screen buffer (clears browser view only; does not delete logs from disk)"
-            className="p-1 text-fg-muted hover:text-danger-400 hover:bg-raised rounded-sm transition cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
+        <IconButton
+          variant="danger"
+          size="sm"
+          label="Clear screen buffer (clears browser view only; does not delete logs from disk)"
+          onClick={onClearBuffer}
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </IconButton>
       )}
     </div>
     )}

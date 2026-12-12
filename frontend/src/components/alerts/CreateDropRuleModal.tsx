@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { lessSevereLabel } from '../../utils/severityLabels.ts';
 import { MESSAGE_PATTERN_MAX_LENGTH, NAME_MAX_LENGTH, RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
-import { Button, buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
@@ -523,15 +523,15 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         <div className="bg-canvas border border-line-subtle rounded-lg p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-fg text-xs">Test Pattern Match</span>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={handleTestPattern}
               disabled={isTesting || !hasFilterCriteria || !sampleMessage.trim()}
-              className={buttonClass('secondary', 'sm')}
+              icon={<Play className="w-3 h-3 text-accent-400" />}
             >
-              <Play className="w-3 h-3 text-accent-400" />
               <span>{isTesting ? 'Testing...' : 'Dry-Run Test'}</span>
-            </button>
+            </Button>
           </div>
 
           <div>
@@ -664,33 +664,31 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-line-subtle">
           {ruleToEdit ? (
-            <Tooltip content="Reset dropped counter to 0">
-              <button
-                type="button"
-                onClick={handleResetInModal}
-                disabled={isResetting || currentCount === 0}
-                aria-label="Reset counter to 0"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs text-fg-muted hover:text-fg bg-surface hover:bg-raised border border-line transition disabled:opacity-50 cursor-pointer"
-              >
-                <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-                <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
-              </button>
-            </Tooltip>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleResetInModal}
+              disabled={isResetting || currentCount === 0}
+              aria-label="Reset counter to 0"
+              title="Reset dropped counter to 0"
+              icon={<RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />}
+            >
+              <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
+            </Button>
           ) : (
             <div />
           )}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               onClick={handleCloseAttempt}
-              className={buttonClass('ghost', 'md')}
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
               disabled={isSubmitting || !hasFilterCriteria || sourceListTooLong || appListTooLong}
-              className={buttonClass('primary', 'md')}
             >
               {isSubmitting
                 ? ruleToEdit
@@ -699,7 +697,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
                 : ruleToEdit
                 ? 'Save Changes'
                 : 'Create Rule'}
-            </button>
+            </Button>
           </div>
         </div>
       </form>

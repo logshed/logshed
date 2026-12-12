@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertCircle, Download, Sparkles, Trash2 } from 'lucide-react';
 import { LogEntry } from '../../types.ts';
 import { SELECT_ALL_LIMIT } from './useLogSelection.ts';
-import { Button, buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 
 interface SelectionActionBarProps {
   selectedLogs: LogEntry[];
@@ -54,35 +54,34 @@ export const SelectionActionBar: React.FC<SelectionActionBarProps> = ({
           </span>
         )}
 
-        <button
+        <Button
+          variant="secondary"
           onClick={onDeselectAll}
-          className={buttonClass('secondary', 'md')}
         >
           Deselect All
-        </button>
+        </Button>
 
         <Button onClick={onDownload} icon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}>
           Download ({selectedLogs.length})
         </Button>
 
-        <button
+        <Button
+          variant="danger"
           onClick={onDelete}
-          className={buttonClass('danger', 'md')}
+          icon={<Trash2 className="w-3.5 h-3.5" />}
         >
-          <Trash2 className="w-3.5 h-3.5" />
           <span>Delete ({selectedLogs.length})</span>
-        </button>
+        </Button>
 
         {aiEnabled && (
-          <button
+          <Button
+            variant={overAiLimit ? 'warning' : 'primary'}
             onClick={onAnalyze}
-            className={`text-on-fill text-xs font-medium px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition shadow-md cursor-pointer ${
-              overAiLimit ? 'bg-warning-600 hover:bg-warning-500' : 'bg-accent-700 hover:bg-accent-600'
-            }`}
+            className="shadow-md"
+            icon={<Sparkles className="w-3.5 h-3.5" />}
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>Run Analysis ({selectedLogs.length})</span>
-          </button>
+          </Button>
         )}
       </div>
     </div>

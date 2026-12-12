@@ -5,6 +5,7 @@ import { formatBytes } from '../../utils/formatters.ts';
 import { PrunePreview, PruneResponse } from '../../types.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
+import { ToggleChip } from '../common/ToggleChip.tsx';
 import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -240,21 +241,15 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] text-fg-muted font-medium mr-1">Presets:</span>
         {presets.map((preset) => (
-          <button
+          <ToggleChip
             key={preset}
-            type="button"
+            selected={days === preset}
+            mono
             disabled={retentionOverridden}
             onClick={() => !retentionOverridden && setDays(preset)}
-            className={`px-2.5 py-0.5 rounded text-[11px] font-mono transition ${
-              retentionOverridden
-                ? 'opacity-40 cursor-not-allowed bg-canvas text-fg-subtle border border-line-subtle'
-                : days === preset
-                ? 'bg-accent-700 text-on-fill font-semibold shadow-xs cursor-pointer'
-                : 'bg-canvas text-fg-muted hover:text-fg hover:bg-raised border border-line cursor-pointer'
-            }`}
           >
             {preset} Day{preset === 1 ? '' : 's'}
-          </button>
+          </ToggleChip>
         ))}
       </div>
 

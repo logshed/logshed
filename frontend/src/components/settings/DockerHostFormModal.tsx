@@ -289,18 +289,18 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
                   Client Private Key
                 </label>
                 {editingHost?.has_client_key && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="link"
+                    size="sm"
+                    linkTone={clearClientKey ? 'warning' : 'muted'}
+                    underline={false}
                     onClick={() => {
                       setClearClientKey((prev) => !prev);
                       if (!clearClientKey) setClientKey('');
                     }}
-                    className={`text-[11px] transition cursor-pointer ${
-                      clearClientKey ? 'text-warning-400 font-semibold' : 'text-fg-muted hover:text-fg'
-                    }`}
                   >
                     {clearClientKey ? 'Key marked for removal (Undo)' : 'Remove stored key'}
-                  </button>
+                  </Button>
                 )}
               </div>
               <TextArea

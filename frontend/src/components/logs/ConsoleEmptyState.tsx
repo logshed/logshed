@@ -1,7 +1,7 @@
 import React from 'react';
 import { FilterX, Inbox, Info } from 'lucide-react';
 import { CopyButton } from '../common/CopyButton.tsx';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 
 /** The syslog port LogShed uses when SYSLOG_PORT is not set. */
 export const DEFAULT_SYSLOG_PORT = 1514;
@@ -53,13 +53,12 @@ const FirstRunCard: React.FC<Pick<ConsoleEmptyStateProps, 'syslogPort' | 'onOpen
           />
         </div>
         {onOpenSourcesSettings && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={onOpenSourcesSettings}
-            className={buttonClass('primary', 'md')}
           >
             Set up Docker hosts
-          </button>
+          </Button>
         )}
         <p className="text-fg-muted">See Sending Logs in the documentation for device guides.</p>
       </div>
@@ -86,13 +85,12 @@ export const ConsoleEmptyState: React.FC<ConsoleEmptyStateProps> = ({
         <div className="flex flex-col items-center justify-center h-full text-fg-muted font-mono space-y-3 px-4 text-center">
           <FilterX className="w-8 h-8 text-neutral-700" />
           <span>No logs match the current filters.</span>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={onResetFilters}
-            className={buttonClass('secondary', 'md')}
           >
             Clear filters
-          </button>
+          </Button>
         </div>
       );
     case 'first-run':

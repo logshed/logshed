@@ -10,7 +10,7 @@ import { Modal } from '../common/Modal.tsx';
 import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { moreSevereLabel } from '../../utils/severityLabels.ts';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
-import { Button, buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { Checkbox, FieldLabel, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
@@ -502,37 +502,25 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             ) : channels.length === 0 ? (
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-channels-warning">
                 No notification targets yet: add one in{' '}
-                <button
-                  type="button"
-                  onClick={handleGoToSettings}
-                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
-                >
+                <Button variant="link" size="sm" onClick={handleGoToSettings}>
                   Settings &gt; Notifications
-                </button>
+                </Button>
                 .
               </p>
             ) : !channels.some((ch) => ch.is_enabled) ? (
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-enabled-channels-warning">
                 All notification targets are disabled: enable one in{' '}
-                <button
-                  type="button"
-                  onClick={handleGoToSettings}
-                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
-                >
+                <Button variant="link" size="sm" onClick={handleGoToSettings}>
                   Settings &gt; Notifications
-                </button>
+                </Button>
                 .
               </p>
             ) : formChannelId !== null && channels.find((ch) => ch.id === formChannelId)?.is_enabled === false ? (
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-disabled-channel-warning">
                 This notification target is disabled: enable it in{' '}
-                <button
-                  type="button"
-                  onClick={handleGoToSettings}
-                  className="text-accent-400 hover:text-accent-300 underline font-medium cursor-pointer"
-                >
+                <Button variant="link" size="sm" onClick={handleGoToSettings}>
                   Settings &gt; Notifications
-                </button>
+                </Button>
                 .
               </p>
             ) : null}
@@ -812,13 +800,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           {!formIsRegex && LOOKS_LIKE_REGEX.test(formMatchPattern) && (
             <p className="text-[11px] text-fg-muted" data-testid="alert-rule-regex-hint">
               This looks like a regular expression.{' '}
-              <button
-                type="button"
-                onClick={() => changeIsRegex(true)}
-                className="text-accent-400 hover:text-accent-300 underline cursor-pointer"
-              >
+              <Button variant="link" size="sm" onClick={() => changeIsRegex(true)}>
                 Match as a regular expression
-              </button>
+              </Button>
             </p>
           )}
           {referenceMessage && (
@@ -919,28 +903,30 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           {isEnrichmentDisabled && (
             <div className="ml-6 p-2.5 bg-warning-950/40 border border-warning-800/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-warning-300">
               <span>Needs an AI provider, set in Settings.</span>
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="sm"
                 onClick={handleGoToSettings}
-                className="text-accent-400 hover:text-accent-300 underline font-medium shrink-0 cursor-pointer inline-flex items-center gap-1 text-[11px] self-start sm:self-auto"
+                className="shrink-0 self-start sm:self-auto"
               >
                 <span>Configure in Settings</span>
                 <ExternalLink className="w-3 h-3" />
-              </button>
+              </Button>
             </div>
           )}
 
           {!isAiConfigured && ruleToEdit?.ai_enrichment && (
             <div className="ml-6 p-2.5 bg-warning-950/40 border border-warning-800/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-warning-300">
               <span>AI provider is disabled or not configured. This rule will not be enriched until an AI provider is enabled in Settings.</span>
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="sm"
                 onClick={handleGoToSettings}
-                className="text-accent-400 hover:text-accent-300 underline font-medium shrink-0 cursor-pointer inline-flex items-center gap-1 text-[11px] self-start sm:self-auto"
+                className="shrink-0 self-start sm:self-auto"
               >
                 <span>Configure in Settings</span>
                 <ExternalLink className="w-3 h-3" />
-              </button>
+              </Button>
             </div>
           )}
 
@@ -973,21 +959,20 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               {resetError}
             </p>
           )}
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={handleCloseAttempt}
-            className={buttonClass('secondary', 'md')}
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
             disabled={isSubmitting || hostListTooLong}
-            className={buttonClass('primary', 'md')}
           >
             {isSubmitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
             <span>{ruleToEdit ? 'Update Rule' : 'Create Rule'}</span>
-          </button>
+          </Button>
         </div>
       </form>
 

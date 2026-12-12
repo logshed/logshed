@@ -10,28 +10,54 @@ import { Tooltip } from './Tooltip.tsx';
  * - secondary: other actions, and Cancel.
  * - danger: an action that deletes or revokes something.
  * - danger-soft: a red-tinted action that throws work away but is not the main one (Discard Changes).
+ * - warning: a prominent caution action (dark text on warning-500).
+ * - warning-soft: a muted amber-tinted action (Reset active filters, extend a maintenance window).
  * - soft: an accent-tinted action that sits beside content rather than ending a form (install a preset,
  *   save the current view).
  * - ghost: a quiet action in a toolbar or row, with no fill until hovered.
+ * - link: an inline text-link action with no box or padding.
  *
- * Every variant has a 1 px border (transparent where it shows none), so buttons of different variants
- * side by side are the same height.
+ * Every boxed variant has a 1 px border (transparent where it shows none), so buttons of different
+ * variants side by side are the same height.
  */
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-soft' | 'soft' | 'ghost';
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'danger'
+  | 'danger-soft'
+  | 'warning'
+  | 'warning-soft'
+  | 'soft'
+  | 'ghost'
+  | 'link';
 export type ButtonSize = 'sm' | 'md' | 'lg';
+export type LinkTone = 'accent' | 'muted' | 'warning' | 'danger' | 'inherit';
 
 // No white-space here: a class added after the look cannot override one in it (Tailwind orders
 // utilities by stylesheet, not by class order), so each button chooses nowrap or wrapping itself.
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-sm border font-medium transition cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed';
 
-const VARIANTS: Record<ButtonVariant, string> = {
+const LINK_BASE =
+  'inline-flex items-center gap-1 rounded-xs font-medium transition cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-accent-500';
+
+const VARIANTS: Record<Exclude<ButtonVariant, 'link'>, string> = {
   primary: 'border-transparent bg-accent-700 hover:bg-accent-600 text-on-fill shadow-xs',
   secondary: 'border-line bg-raised hover:bg-raised-hover text-fg-soft hover:text-fg-max',
   danger: 'border-transparent bg-danger-600 hover:bg-danger-500 text-on-fill shadow-xs',
   'danger-soft': 'border-danger-800/60 bg-danger-950/40 hover:bg-danger-900/40 text-danger-400 hover:text-danger-300',
+  warning: 'border-transparent bg-warning-500 hover:bg-warning-400 text-on-warning shadow-xs',
+  'warning-soft': 'border-warning-600/70 bg-warning-950/70 hover:bg-warning-900/90 text-warning-300',
   soft: 'border-accent-500/30 bg-accent-500/10 hover:bg-accent-500/20 text-accent-400',
   ghost: 'border-transparent text-fg-muted hover:text-fg hover:bg-raised',
+};
+
+const LINK_TONES: Record<LinkTone, string> = {
+  accent: 'text-accent-400 hover:text-accent-300',
+  muted: 'text-fg-muted hover:text-fg',
+  warning: 'text-warning-400 hover:text-warning-300',
+  danger: 'text-danger-400 hover:text-danger-300',
+  inherit: 'hover:text-fg-max',
 };
 
 // Below md, a small button is at least 32 px tall, as icon buttons are, so it is easy to tap
@@ -41,14 +67,33 @@ const SIZES: Record<ButtonSize, string> = {
   lg: 'px-4 py-2.5 text-sm',
 };
 
+const LINK_SIZES: Record<ButtonSize, string> = {
+  sm: 'text-[11px]',
+  md: 'text-xs',
+  lg: 'text-sm',
+};
+
 /** The classes of a button's look, for the few links and labels that must look like a button. */
-export function buttonClass(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', wrap = false): string {
+export function buttonClass(
+  variant: ButtonVariant = 'secondary',
+  size: ButtonSize = 'md',
+  wrap = false,
+  linkTone: LinkTone = 'accent',
+  underline = true,
+): string {
+  if (variant === 'link') {
+    return `${LINK_BASE}${underline ? ' underline' : ''} ${LINK_TONES[linkTone]} ${LINK_SIZES[size]}`;
+  }
   return `${BASE} ${wrap ? 'whitespace-normal' : 'whitespace-nowrap'} ${VARIANTS[variant]} ${SIZES[size]}`;
 }
 
 export interface ButtonProps extends React.ComponentPropsWithRef<'button'> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Colour tone for `variant="link"` (defaults to `accent`). */
+  linkTone?: LinkTone;
+  /** Underline for `variant="link"` (defaults to `true`). */
+  underline?: boolean;
   /** An icon before the label. */
   icon?: React.ReactNode;
   /** Lets a long label wrap onto more lines instead of staying on one. */
@@ -60,6 +105,8 @@ export interface ButtonProps extends React.ComponentPropsWithRef<'button'> {
 export const Button: React.FC<ButtonProps> = ({
   variant = 'secondary',
   size = 'md',
+  linkTone = 'accent',
+  underline = true,
   icon,
   wrap = false,
   type = 'button',
@@ -67,18 +114,21 @@ export const Button: React.FC<ButtonProps> = ({
   className,
   children,
   ...rest
-}) => (
-  <Tooltip content={title}>
-    <button
-      type={type}
-      className={className ? `${buttonClass(variant, size, wrap)} ${className}` : buttonClass(variant, size, wrap)}
-      {...rest}
-    >
-      {icon}
-      {children}
-    </button>
-  </Tooltip>
-);
+}) => {
+  const look = buttonClass(variant, size, wrap, linkTone, underline);
+  return (
+    <Tooltip content={title}>
+      <button
+        type={type}
+        className={className ? `${look} ${className}` : look}
+        {...rest}
+      >
+        {icon}
+        {children}
+      </button>
+    </Tooltip>
+  );
+};
 
 export interface RowButtonProps extends React.ComponentPropsWithRef<'button'> {
   /** Shown in LogShed's tooltip (not the browser's), and read as the button's description. */

@@ -35,9 +35,9 @@ import { DropPresetsModal } from '../DropPresetsModal.tsx';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
 import { ResetCountersButton } from '../ResetCountersButton.tsx';
 import { useFlash } from '../../../utils/hooks.ts';
-import { buttonClass } from '../../common/Button.tsx';
+import { Button, IconButton } from '../../common/Button.tsx';
+import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
-import { Tooltip } from '../../common/Tooltip.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
 
 export interface DropRulesTabProps {
@@ -187,27 +187,24 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             </span>
           )}
 
-          <Tooltip content="Refresh rules">
-            <button
-              type="button"
-              onClick={loadRules}
-              disabled={isLoading}
-              className="p-2 rounded-lg text-fg-muted hover:text-fg-max bg-raised hover:bg-raised-hover border border-line transition cursor-pointer disabled:opacity-50"
-              aria-label="Refresh"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            </button>
-          </Tooltip>
-          <Tooltip content="Browse and install pre-configured drop rule presets">
-            <button
-              type="button"
-              onClick={() => setIsPresetsModalOpen(true)}
-              className={buttonClass('secondary', 'md')}
-            >
-              <Zap className="w-3.5 h-3.5 text-accent-500" />
-              <span>Presets</span>
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="secondary"
+            size="lg"
+            label="Refresh"
+            title="Refresh rules"
+            disabled={isLoading}
+            onClick={loadRules}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </IconButton>
+          <Button
+            variant="secondary"
+            onClick={() => setIsPresetsModalOpen(true)}
+            title="Browse and install pre-configured drop rule presets"
+            icon={<Zap className="w-3.5 h-3.5 text-accent-500" />}
+          >
+            <span>Presets</span>
+          </Button>
 
           <ResetCountersButton
             ruleNoun="drop rule"
@@ -218,16 +215,14 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             onReset={handleResetAll}
           />
 
-          <Tooltip content="Export all drop rules">
-            <button
-              type="button"
-              onClick={handleExportAll}
-              className={buttonClass('secondary', 'md')}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export All</span>
-            </button>
-          </Tooltip>
+          <Button
+            variant="secondary"
+            onClick={handleExportAll}
+            title="Export all drop rules"
+            icon={<Download className="w-3.5 h-3.5" />}
+          >
+            <span>Export All</span>
+          </Button>
 
           <input
             type="file"
@@ -236,30 +231,26 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             accept=".json,application/json"
             className="hidden"
           />
-          <Tooltip content="Import drop rules from JSON file">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={buttonClass('secondary', 'md')}
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import</span>
-            </button>
-          </Tooltip>
+          <Button
+            variant="secondary"
+            onClick={() => fileInputRef.current?.click()}
+            title="Import drop rules from JSON file"
+            icon={<Upload className="w-3.5 h-3.5" />}
+          >
+            <span>Import</span>
+          </Button>
 
-          <Tooltip content="Create a new ingestion drop rule">
-            <button
-              type="button"
-              onClick={() => {
-                setRuleToEdit(null);
-                setIsModalOpen(true);
-              }}
-              className={buttonClass('primary', 'md')}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Rule</span>
-            </button>
-          </Tooltip>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setRuleToEdit(null);
+              setIsModalOpen(true);
+            }}
+            title="Create a new ingestion drop rule"
+            icon={<Plus className="w-3.5 h-3.5" />}
+          >
+            <span>New Rule</span>
+          </Button>
         </div>
       </div>
 
@@ -272,9 +263,9 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
           }`}
         >
           <span>{feedbackMsg.text}</span>
-          <button onClick={() => setFeedbackMsg(null)} className="text-fg-muted hover:text-fg cursor-pointer">
+          <IconButton size="sm" label="Dismiss" onClick={() => setFeedbackMsg(null)}>
             &times;
-          </button>
+          </IconButton>
         </div>
       )}
 
@@ -288,25 +279,23 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             Drop noisy logs before they are stored.
           </p>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setIsPresetsModalOpen(true)}
-              className={buttonClass('secondary', 'md')}
+              icon={<Zap className="w-3.5 h-3.5 text-accent-500" />}
             >
-              <Zap className="w-3.5 h-3.5 text-accent-500" />
               <span>Browse Presets</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
               onClick={() => {
                 setRuleToEdit(null);
                 setIsModalOpen(true);
               }}
-              className={buttonClass('primary', 'md')}
+              icon={<Plus className="w-3.5 h-3.5" />}
             >
-              <Plus className="w-3.5 h-3.5" />
               <span>Create Drop Rule</span>
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -384,55 +373,38 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
 
                 {/* Actions */}
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <Tooltip content={rule.is_enabled ? 'Click to disable' : 'Click to enable'}>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(rule)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
-                        rule.is_enabled
-                          ? 'bg-success-950 text-success-400 border border-success-800'
-                          : 'bg-raised text-fg-muted border border-line'
-                      }`}
-                    >
-                      {rule.is_enabled ? 'Active' : 'Disabled'}
-                    </button>
-                  </Tooltip>
+                  <StatusToggle
+                    enabled={rule.is_enabled}
+                    onClick={() => handleToggleStatus(rule)}
+                  />
 
-                  <Tooltip content="Export rule">
-                    <button
-                      type="button"
-                      onClick={() => handleExportSingle(rule)}
-                      aria-label={`Export rule ${rule.id}`}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
+                  <IconButton
+                    label={`Export rule ${rule.id}`}
+                    title="Export rule"
+                    onClick={() => handleExportSingle(rule)}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </IconButton>
 
-                  <Tooltip content="Edit rule">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRuleToEdit(rule);
-                        setIsModalOpen(true);
-                      }}
-                      aria-label={`Edit rule ${rule.id}`}
-                      className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
+                  <IconButton
+                    label={`Edit rule ${rule.id}`}
+                    title="Edit rule"
+                    onClick={() => {
+                      setRuleToEdit(rule);
+                      setIsModalOpen(true);
+                    }}
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </IconButton>
 
-                  <Tooltip content="Delete rule">
-                    <button
-                      type="button"
-                      onClick={() => setRuleToDelete(rule)}
-                      aria-label={`Delete rule ${rule.id}`}
-                      className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/20 rounded-sm transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
+                  <IconButton
+                    variant="danger"
+                    label={`Delete rule ${rule.id}`}
+                    title="Delete rule"
+                    onClick={() => setRuleToDelete(rule)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </IconButton>
                 </div>
               </div>
             );

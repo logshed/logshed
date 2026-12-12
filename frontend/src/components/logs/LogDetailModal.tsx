@@ -10,7 +10,7 @@ import { ReportedHostNote } from './ReportedHostNote.tsx';
 import { stripAnsi, cleanLogMessageForDisplay, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
-import { Button, buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { JsonTree } from './JsonTree.tsx';
 import { parseJsonMessage } from '../../utils/jsonMessage.ts';
 import { Checkbox } from '../common/Field.tsx';
@@ -284,30 +284,28 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
       subtitle={
         (onNavigateNewer || onNavigateOlder) ? (
           <div className="flex items-center gap-1.5 pt-0.5">
-            <Tooltip content="Newer log (Up or K)">
-              <button
-                type="button"
-                onClick={onNavigateNewer}
-                disabled={!hasNewerLog}
-                className={buttonClass('secondary', 'sm')}
-                aria-label="Newer log"
-              >
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span>Newer</span>
-              </button>
-            </Tooltip>
-            <Tooltip content="Older log (Down or J)">
-              <button
-                type="button"
-                onClick={onNavigateOlder}
-                disabled={!hasOlderLog}
-                className={buttonClass('secondary', 'sm')}
-                aria-label="Older log"
-              >
-                <ChevronDown className="w-3.5 h-3.5" />
-                <span>Older</span>
-              </button>
-            </Tooltip>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onNavigateNewer}
+              disabled={!hasNewerLog}
+              title="Newer log (Up or K)"
+              aria-label="Newer log"
+              icon={<ChevronUp className="w-3.5 h-3.5" />}
+            >
+              <span>Newer</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onNavigateOlder}
+              disabled={!hasOlderLog}
+              title="Older log (Down or J)"
+              aria-label="Older log"
+              icon={<ChevronDown className="w-3.5 h-3.5" />}
+            >
+              <span>Older</span>
+            </Button>
           </div>
         ) : undefined
       }
@@ -337,111 +335,105 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
           {/* Phones: two columns, with Explain with AI across both below them */}
           <div className="grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
             {matchedDockerEndpoint && onEditDockerHost ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => {
                   onEditDockerHost(matchedDockerEndpoint.id);
                 }}
-                className={`${buttonClass('secondary', 'md')} justify-center`}
+                icon={<Edit2 className="w-3.5 h-3.5 text-accent-400" />}
               >
-                <Edit2 className="w-3.5 h-3.5 text-accent-400" />
                 <span>Edit Docker Host</span>
-              </button>
+              </Button>
             ) : isDeletedDockerHost && onManageDeletedDockerHost ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => {
                   onManageDeletedDockerHost({
                     name: log.source_alias,
                     ip: log.source_ip,
                   });
                 }}
-                className={`${buttonClass('secondary', 'md')} justify-center`}
+                icon={<Edit2 className="w-3.5 h-3.5 text-accent-400" />}
               >
-                <Edit2 className="w-3.5 h-3.5 text-accent-400" />
                 <span>Configure Docker Host</span>
-              </button>
+              </Button>
             ) : onAddAlias ? (
               hostIsAliased ? (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
                   onClick={() => {
                     onAddAlias(log.source_ip);
                   }}
-                  className={`${buttonClass('secondary', 'md')} justify-center`}
+                  icon={<Edit2 className="w-3.5 h-3.5 text-accent-400" />}
                 >
-                  <Edit2 className="w-3.5 h-3.5 text-accent-400" />
                   <span>Modify Host Alias</span>
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
                   onClick={() => {
                     onAddAlias(log.source_ip);
                   }}
-                  className={`${buttonClass('secondary', 'md')} justify-center`}
+                  icon={<Plus className="w-3.5 h-3.5 text-accent-400" />}
                 >
-                  <Plus className="w-3.5 h-3.5 text-accent-400" />
                   <span>Add Host Alias</span>
-                </button>
+                </Button>
               )
             ) : null}
 
             {onCreateDropRule && (
-              <Tooltip content="Create an ingestion drop rule for similar logs">
-                <button
-                  onClick={() => onCreateDropRule(log)}
-                  className={`${buttonClass('secondary', 'md')} justify-center`}
-                >
-                  <FilterX className="w-3.5 h-3.5 text-accent-400" />
-                  <span>Create Drop Rule</span>
-                </button>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                onClick={() => onCreateDropRule(log)}
+                title="Create an ingestion drop rule for similar logs"
+                icon={<FilterX className="w-3.5 h-3.5 text-accent-400" />}
+              >
+                <span>Create Drop Rule</span>
+              </Button>
             )}
 
             {onCreateAlertRule && (
-              <Tooltip content="Create an alert rule for this app, with this log shown for reference">
-                <button
-                  onClick={() => onCreateAlertRule(log)}
-                  className={`${buttonClass('secondary', 'md')} justify-center`}
-                >
-                  <BellPlus className="w-3.5 h-3.5 text-accent-400" />
-                  <span>Create Alert Rule</span>
-                </button>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                onClick={() => onCreateAlertRule(log)}
+                title="Create an alert rule for this app, with this log shown for reference"
+                icon={<BellPlus className="w-3.5 h-3.5 text-accent-400" />}
+              >
+                <span>Create Alert Rule</span>
+              </Button>
             )}
 
             {onDeleteLog && (
-              <Tooltip content="Delete this log record permanently">
-                <button
-                  onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
-                  className={`${buttonClass('secondary', 'md')} justify-center`}
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-danger-400" />
-                  <span>Delete</span>
-                </button>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
+                title="Delete this log record permanently"
+                icon={<Trash2 className="w-3.5 h-3.5 text-danger-400" />}
+              >
+                <span>Delete</span>
+              </Button>
             )}
 
             {aiEnabled ? (
-              <button
+              <Button
+                variant="primary"
                 onClick={() => onExplainWithAi(log)}
-                className={`${buttonClass('primary', 'md')} col-span-2 justify-center`}
+                className="col-span-2"
+                icon={<Sparkles className="w-3.5 h-3.5" />}
               >
-                <Sparkles className="w-3.5 h-3.5" />
                 <span>Explain with AI</span>
-              </button>
+              </Button>
             ) : (
               // Kept so AI stays discoverable: the AI modal explains how to turn it on
-              <Tooltip content={AI_OFF_TITLE}>
-                <button
-                  onClick={() => onExplainWithAi(log)}
-                  className={`${buttonClass('secondary', 'md')} col-span-2 justify-center`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-fg-subtle" />
-                  <span>Explain with AI</span>
-                </button>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                onClick={() => onExplainWithAi(log)}
+                title={AI_OFF_TITLE}
+                className="col-span-2"
+                icon={<Sparkles className="w-3.5 h-3.5 text-fg-subtle" />}
+              >
+                <span>Explain with AI</span>
+              </Button>
             )}
           </div>
         </div>
@@ -468,23 +460,21 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
               <span>Permanently delete log record #{log.id}? This action cannot be reversed.</span>
             </div>
             <div className="flex items-center gap-2 self-end sm:self-auto">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 onClick={() => setShowDeleteConfirm(false)}
                 disabled={isDeleting}
-                className={buttonClass('ghost', 'md')}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
                 onClick={handleConfirmDelete}
                 disabled={isDeleting}
-                className={buttonClass('danger', 'md')}
+                icon={isDeleting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
               >
-                {isDeleting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
                 <span>Confirm Delete</span>
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -626,13 +616,15 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
         {/* Surrounding Context Inspector */}
         <div className="order-2 sm:order-0 pt-2 border-t border-line-subtle">
           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-            <button
+            <Button
+              variant="link"
+              linkTone="muted"
+              underline={false}
               onClick={() => setShowContext(!showContext)}
-              className="flex items-center gap-1.5 font-medium text-fg-soft hover:text-accent-400 transition"
+              icon={<Layers className="w-3.5 h-3.5" />}
             >
-              <Layers className="w-3.5 h-3.5" />
               <span>{showContext ? 'Hide Surrounding Context' : 'Load Surrounding Context (±5 Lines)'}</span>
-            </button>
+            </Button>
 
             {showContext && (
               <div className="flex flex-wrap items-center gap-3">
@@ -645,15 +637,15 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
                 </label>
 
                 {aiEnabled && contextLogs.length > 0 && !isLoadingContext && (
-                  <Tooltip content="Add Context to AI Analysis">
-                    <button
-                      onClick={handleInspectTargetAndContext}
-                      className={buttonClass('primary', 'sm')}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Inspect Target + Context ({targetAndContextLogs.length} logs)</span>
-                    </button>
-                  </Tooltip>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    title="Add Context to AI Analysis"
+                    onClick={handleInspectTargetAndContext}
+                    icon={<Sparkles className="w-3.5 h-3.5" />}
+                  >
+                    <span>Inspect Target + Context ({targetAndContextLogs.length} logs)</span>
+                  </Button>
                 )}
               </div>
             )}

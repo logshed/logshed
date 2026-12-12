@@ -8,7 +8,7 @@ import { appFilterList, hostFilterList } from '../../utils/filters.ts';
 import { DAY_MS, buildTimeTicks, formatTimePoint, formatTimeTick } from '../../utils/timeAxis.ts';
 import { readBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 import { openDialogCount } from '../../utils/dialogStack.ts';
-import { Tooltip as AppTooltip } from '../common/Tooltip.tsx';
+import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
 
 // Filter edits wait as long as the list's search does, so typing sends one request
 export const HISTOGRAM_DEBOUNCE_MS = 300;
@@ -411,30 +411,28 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
           hint && <span>{hint}</span>
         )}
           {canZoomOut && onZoomOut && (
-            <AppTooltip content="Return to the previous time range without resetting other filters">
-              <button
-                type="button"
-                onClick={onZoomOut}
-                className="shrink-0 inline-flex items-center gap-1 rounded-xs px-1 text-accent-300 hover:text-accent-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500"
-              >
-                <ZoomOut aria-hidden="true" className="w-3 h-3" />
-                Zoom out
-              </button>
-            </AppTooltip>
+            <ToolbarToggle
+              density="inline"
+              tone="accent"
+              onClick={onZoomOut}
+              title="Return to the previous time range without resetting other filters"
+              className="shrink-0"
+            >
+              <ZoomOut aria-hidden="true" className="w-3 h-3" />
+              Zoom out
+            </ToolbarToggle>
           )}
           {data && (
-            <AppTooltip content={scale === 'log' ? 'Show counts on a linear scale' : 'Show counts on a log scale, so a few errors among many logs show'}>
-              <button
-                type="button"
-                aria-pressed={scale === 'log'}
-                onClick={toggleScale}
-                className={`shrink-0 rounded-xs px-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 ${
-                  scale === 'log' ? 'text-accent-300' : 'text-fg-muted hover:text-fg'
-                }`}
-              >
-                Log scale
-              </button>
-            </AppTooltip>
+            <ToolbarToggle
+              density="inline"
+              tone={scale === 'log' ? 'accent' : 'default'}
+              aria-pressed={scale === 'log'}
+              onClick={toggleScale}
+              title={scale === 'log' ? 'Show counts on a linear scale' : 'Show counts on a log scale, so a few errors among many logs show'}
+              className="shrink-0"
+            >
+              Log scale
+            </ToolbarToggle>
           )}
         </span>
       </div>
@@ -541,6 +539,7 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
           style={pinnedBoxPosition((pinned.mid - domain[0]) / (domain[1] - domain[0]))}
         >
           {canZoom ? (
+            /* eslint-disable-next-line no-restricted-syntax -- bespoke tappable chart tooltip wrapper */
             <button type="button" className="block cursor-pointer" onClick={() => zoomTo(pinned)}>
               <BarTooltip bar={pinned} timeZone={timeZone} withSeconds={withSeconds} zoomHint="Tap here to zoom in" />
             </button>

@@ -20,6 +20,8 @@ import { AlertHistoryItem } from '../../types.ts';
 import { fetchAlertHistoryItem, retryAlertHistoryAi } from '../../api/alerts.ts';
 import { fetchSettings } from '../../api/settings.ts';
 import { Button } from '../common/Button.tsx';
+import { CollapsibleHeader } from '../common/CollapsibleHeader.tsx';
+import { SegmentedControl } from '../common/SegmentedControl.tsx';
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { useServerTimezone } from '../../utils/hooks.ts';
 import { IncidentStatusBadge, isFailedAiSummary } from './IncidentStatusBadge.tsx';
@@ -539,11 +541,9 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
       {/* Expandable Follow-up Discussion (messages load on first expand) */}
       {canFollowUp && (
         <div className="border border-line rounded-lg overflow-hidden bg-canvas">
-          <button
-            type="button"
+          <CollapsibleHeader
+            open={showFollowUp}
             onClick={toggleFollowUp}
-            aria-expanded={showFollowUp}
-            className="w-full flex items-center justify-between p-3 bg-surface hover:bg-surface-hover transition text-left cursor-pointer"
           >
             <div className="flex items-center gap-2">
               {showFollowUp ? (
@@ -559,7 +559,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
             <span className="text-[11px] text-fg-muted font-mono">
               {showFollowUp ? 'Hide' : 'Expand'}
             </span>
-          </button>
+          </CollapsibleHeader>
 
           {followUpOpened && (
             <div className={`border-t border-line p-3 ${showFollowUp ? '' : 'hidden'}`}>
@@ -572,10 +572,9 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
       {/* Expandable Prompt & Redacted Logs Card */}
       {item.prompt_sent && (
         <div className="border border-line rounded-lg overflow-hidden bg-canvas">
-          <button
-            type="button"
+          <CollapsibleHeader
+            open={showPromptDetails}
             onClick={() => setShowPromptDetails(!showPromptDetails)}
-            className="w-full flex items-center justify-between p-3 bg-surface hover:bg-surface-hover transition text-left cursor-pointer"
           >
             <div className="flex items-center gap-2">
               {showPromptDetails ? (
@@ -590,35 +589,21 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
             <span className="text-[11px] text-fg-muted font-mono">
               {showPromptDetails ? 'Hide' : 'Expand'}
             </span>
-          </button>
+          </CollapsibleHeader>
 
           {showPromptDetails && (
             <div className="border-t border-line bg-canvas">
               <div className="p-2.5 px-3 bg-surface/60 border-b border-line-subtle flex items-center justify-between gap-2">
-                <div className="inline-flex rounded-md p-0.5 bg-canvas border border-line text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setPromptViewMode('analysis')}
-                    className={`px-2 py-0.5 rounded transition cursor-pointer ${
-                      promptViewMode === 'analysis'
-                        ? 'bg-accent-700 text-on-fill font-medium'
-                        : 'text-fg-muted hover:text-fg'
-                    }`}
-                  >
-                    Analysis Prompt
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPromptViewMode('full')}
-                    className={`px-2 py-0.5 rounded transition cursor-pointer ${
-                      promptViewMode === 'full'
-                        ? 'bg-accent-700 text-on-fill font-medium'
-                        : 'text-fg-muted hover:text-fg'
-                    }`}
-                  >
-                    Full LLM Prompt
-                  </button>
-                </div>
+                <SegmentedControl
+                  size="sm"
+                  label="Prompt view"
+                  items={[
+                    { value: 'analysis', label: 'Analysis Prompt' },
+                    { value: 'full', label: 'Full LLM Prompt' },
+                  ]}
+                  active={promptViewMode}
+                  onSelect={setPromptViewMode}
+                />
 
                 <CopyButton
                   text={promptToCopy}

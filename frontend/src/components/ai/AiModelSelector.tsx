@@ -11,6 +11,8 @@ import {
   providerNeedsApiKey,
 } from '../../utils/aiProviders.ts';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
+import { Button } from '../common/Button.tsx';
+import { CollapsibleHeader } from '../common/CollapsibleHeader.tsx';
 import { LABEL_CLASS, TextField } from '../common/Field.tsx';
 
 const PROVIDER_OPTIONS: SelectOption[] = aiProviderOptions(2);
@@ -279,11 +281,10 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
 
   return (
     <div className="border border-line/80 rounded-lg bg-surface/60 overflow-hidden transition-colors">
-      <button
-        type="button"
+      <CollapsibleHeader
+        open={isOpen}
+        tone="transparent"
         onClick={toggleOpen}
-        className="w-full p-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-raised/60 transition cursor-pointer text-left select-none"
-        aria-expanded={isOpen}
         aria-controls={resolvedContentId}
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -314,7 +315,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
             <ChevronDown className="w-4 h-4 text-fg-muted" />
           )}
         </div>
-      </button>
+      </CollapsibleHeader>
 
       {/* Collapsible Content */}
       <div
@@ -370,8 +371,9 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
                 )}
               </label>
               {isCustomModel && (
-                <button
-                  type="button"
+                <Button
+                  variant="link"
+                  size="sm"
                   disabled={disabled}
                   onClick={() => {
                     setIsCustomModel(false);
@@ -379,10 +381,9 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
                       handleModelChange(availableModels[0].id);
                     }
                   }}
-                  className="text-[10px] text-accent-400 hover:text-accent-300 underline cursor-pointer disabled:opacity-50"
                 >
                   Use dropdown
-                </button>
+                </Button>
               )}
             </div>
 

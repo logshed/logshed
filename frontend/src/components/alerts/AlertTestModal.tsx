@@ -6,7 +6,7 @@ import { Modal } from '../common/Modal.tsx';
 import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { splitPatternList } from '../../utils/patternList.ts';
 
@@ -216,18 +216,16 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
         )}
 
         <div className="pt-3 border-t border-line flex justify-end gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium text-fg-soft hover:text-fg-max bg-raised transition cursor-pointer"
           >
             Close
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={handleRunTest}
             disabled={isTesting}
-            className={buttonClass('primary', 'md')}
           >
             {isTesting ? (
               <RefreshCw className="w-3 h-3 animate-spin" />
@@ -235,7 +233,7 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
               <FlaskConical className="w-3.5 h-3.5" />
             )}
             <span>Run Test</span>
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

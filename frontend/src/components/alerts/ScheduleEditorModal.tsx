@@ -5,7 +5,8 @@ import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { DAYS_OF_WEEK } from '../../utils/maintenanceSchedule.ts';
 import type { ScheduleFields } from './useMaintenance.ts';
 import { MaintenanceScope, MaintenanceScopeFields } from './MaintenanceScopeFields.tsx';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
+import { ToggleChip } from '../common/ToggleChip.tsx';
 import { Checkbox, LABEL_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
@@ -96,39 +97,16 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
         <div>
           <label className={LABEL_CLASS}>Recurrence</label>
           <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setScheduleFormRecurrence('daily')}
-              className={`px-3 py-2 rounded-lg font-medium border text-center transition cursor-pointer ${
-                scheduleFormRecurrence === 'daily'
-                  ? 'bg-accent-700 text-on-fill border-accent-500'
-                  : 'bg-canvas text-fg-muted border-line hover:text-fg'
-              }`}
-            >
-              Daily
-            </button>
-            <button
-              type="button"
-              onClick={() => setScheduleFormRecurrence('weekly')}
-              className={`px-3 py-2 rounded-lg font-medium border text-center transition cursor-pointer ${
-                scheduleFormRecurrence === 'weekly'
-                  ? 'bg-accent-700 text-on-fill border-accent-500'
-                  : 'bg-canvas text-fg-muted border-line hover:text-fg'
-              }`}
-            >
-              Weekly
-            </button>
-            <button
-              type="button"
-              onClick={() => setScheduleFormRecurrence('monthly')}
-              className={`px-3 py-2 rounded-lg font-medium border text-center transition cursor-pointer ${
-                scheduleFormRecurrence === 'monthly'
-                  ? 'bg-accent-700 text-on-fill border-accent-500'
-                  : 'bg-canvas text-fg-muted border-line hover:text-fg'
-              }`}
-            >
-              Monthly
-            </button>
+            {(['daily', 'weekly', 'monthly'] as const).map((rec) => (
+              <ToggleChip
+                key={rec}
+                size="md"
+                selected={scheduleFormRecurrence === rec}
+                onClick={() => setScheduleFormRecurrence(rec)}
+              >
+                {rec[0].toUpperCase() + rec.slice(1)}
+              </ToggleChip>
+            ))}
           </div>
         </div>
 
@@ -188,18 +166,14 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
         <div className="flex items-center gap-1.5 pt-1">
           <span className="text-[11px] text-fg-muted">Presets:</span>
           {[15, 30, 60, 120, 240].map((dur) => (
-            <button
+            <ToggleChip
               key={dur}
-              type="button"
+              look="soft"
+              selected={scheduleFormDuration === dur}
               onClick={() => setScheduleFormDuration(dur)}
-              className={`px-2 py-0.5 text-[11px] rounded border transition cursor-pointer ${
-                scheduleFormDuration === dur
-                  ? 'bg-accent-950 text-accent-300 border-accent-700'
-                  : 'bg-canvas text-fg-muted border-line hover:text-fg'
-              }`}
             >
               {dur >= 60 ? `${dur / 60}h` : `${dur}m`}
-            </button>
+            </ToggleChip>
           ))}
         </div>
 
@@ -223,19 +197,18 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
 
         {/* Modal Actions */}
         <div className="pt-3 border-t border-line flex justify-end gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={unsaved.requestClose}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-fg-soft hover:text-fg-max bg-raised transition cursor-pointer"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className={buttonClass('primary', 'md')}
+            variant="primary"
           >
             {scheduleToEdit ? 'Save Changes' : 'Create Schedule'}
-          </button>
+          </Button>
         </div>
       </form>
 

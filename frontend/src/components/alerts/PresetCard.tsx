@@ -1,6 +1,6 @@
 import React from 'react';
 import { Plus, RefreshCw, CheckCircle2 } from 'lucide-react';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 
 export interface PresetCardProps {
   name: string;
@@ -60,11 +60,11 @@ export const PresetCard: React.FC<PresetCardProps> = ({
           notInstalledText
         )}
       </span>
-      <button
-        type="button"
+      <Button
+        variant="soft"
         onClick={onInstall}
         disabled={isInstalling}
-        className={`${buttonClass('soft', 'md')} shrink-0`}
+        className="shrink-0"
       >
         {isInstalling ? (
           <>
@@ -77,7 +77,7 @@ export const PresetCard: React.FC<PresetCardProps> = ({
             <span>{alreadyInstalled ? 'Install Again' : 'Install Rule'}</span>
           </>
         )}
-      </button>
+      </Button>
     </div>
   </div>
 );

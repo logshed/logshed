@@ -15,10 +15,9 @@ import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { severityName } from '../../utils/severityLabels.ts';
 import { MESSAGE_PATTERN_MAX_LENGTH, NAME_MAX_LENGTH, RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
-import { Tooltip } from '../common/Tooltip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 
 const LEVEL_OPTIONS: SelectOption[] = SEVERITIES.map((s) => ({ value: String(s.value), label: severityName(s.value) }));
@@ -357,28 +356,26 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-line-subtle">
           {ruleToEdit ? (
-            <Tooltip content="Reset the changed-lines counter to 0">
-              <button
-                type="button"
-                onClick={handleResetCounter}
-                disabled={isResetting || currentCount === 0}
-                aria-label="Reset counter to 0"
-                className={buttonClass('secondary', 'md')}
-              >
-                <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-                <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
-              </button>
-            </Tooltip>
+            <Button
+              variant="secondary"
+              onClick={handleResetCounter}
+              disabled={isResetting || currentCount === 0}
+              aria-label="Reset counter to 0"
+              title="Reset the changed-lines counter to 0"
+              icon={<RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />}
+            >
+              <span>Reset counter to 0 ({currentCount.toLocaleString()})</span>
+            </Button>
           ) : (
             <div />
           )}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={handleCloseAttempt} className={buttonClass('ghost', 'md')}>
+            <Button variant="ghost" onClick={handleCloseAttempt}>
               Cancel
-            </button>
-            <button type="submit" disabled={!canSave} className={buttonClass('primary', 'md')}>
+            </Button>
+            <Button type="submit" variant="primary" disabled={!canSave}>
               {isSubmitting ? (ruleToEdit ? 'Saving...' : 'Creating...') : ruleToEdit ? 'Save Changes' : 'Create Rule'}
-            </button>
+            </Button>
           </div>
         </div>
       </form>

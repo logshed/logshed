@@ -14,7 +14,8 @@ import { CopyButton } from '../../common/CopyButton.tsx';
 import { formatScheduleRecurrence } from '../../../utils/maintenanceSchedule.ts';
 import { ScheduleEditorModal } from '../ScheduleEditorModal.tsx';
 import type { ScheduleFields } from '../useMaintenance.ts';
-import { buttonClass } from '../../common/Button.tsx';
+import { Button, IconButton } from '../../common/Button.tsx';
+import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { TextField } from '../../common/Field.tsx';
 import { Card } from '../../common/Card.tsx';
 import {
@@ -22,7 +23,6 @@ import {
   MaintenanceScope,
   MaintenanceScopeFields,
 } from '../MaintenanceScopeFields.tsx';
-import { Tooltip } from '../../common/Tooltip.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
 
 export { formatScheduleRecurrence } from '../../../utils/maintenanceSchedule.ts';
@@ -145,13 +145,13 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                   Active until <span className="font-semibold text-fg-max">{formatMaintenanceTime(maintenance.until || maintenance.on_demand_until, serverTimezone)}</span>
                 </p>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={onClearMaintenance}
-                className={`${buttonClass('secondary', 'md')} self-start sm:self-auto`}
+                className="self-start sm:self-auto"
               >
                 Clear All
-              </button>
+              </Button>
             </div>
           ) : (
             <p className="text-xs text-fg-soft">
@@ -173,14 +173,13 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
               <span className="block text-xs font-medium text-fg-muted">{isOnDemandActiveNow ? 'Start a new window' : 'Set end time from now'}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {ON_DEMAND_PRESETS.map(({ hours, label }) => (
-                  <button
+                  <Button
                     key={hours}
-                    type="button"
+                    variant="secondary"
                     onClick={() => onSetPreset(hours)}
-                    className={buttonClass('secondary', 'md')}
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -198,14 +197,14 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                   onChange={(e) => setCustomUntil(e.target.value)}
                   min={toLocalDatetimeInputString(new Date().toISOString(), serverTimezone)}
                 />
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
                   onClick={onApplyCustomWindow}
                   disabled={!customUntil}
-                  className={`${buttonClass('primary', 'md')} self-start sm:self-auto`}
+                  className="self-start sm:self-auto"
                 >
                   Set Window
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -243,24 +242,23 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                       <span className="text-[11px] text-fg-muted">
                         Expires: <strong className="text-fg-max">{formatMaintenanceTime(sess.expires_at, serverTimezone)}</strong>
                       </span>
-                      <Tooltip content="Move this session's end one hour later">
-                        <button
-                          type="button"
-                          onClick={() => onExtendSession(sess.session_id)}
-                          aria-label={`+1h: extend session ${sess.reason || 'On-Demand Session'} by one hour`}
-                          className="px-2.5 py-1 text-xs font-medium bg-warning-950/30 hover:bg-warning-950/50 text-warning-200 hover:text-fg-max border border-warning-800/60 rounded-sm transition cursor-pointer"
-                        >
-                          +1h
-                        </button>
-                      </Tooltip>
+                      <Button
+                        variant="warning-soft"
+                        size="sm"
+                        onClick={() => onExtendSession(sess.session_id)}
+                        aria-label={`+1h: extend session ${sess.reason || 'On-Demand Session'} by one hour`}
+                        title="Move this session's end one hour later"
+                      >
+                        +1h
+                      </Button>
                       {onDisableSession && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="danger-soft"
+                          size="sm"
                           onClick={() => onDisableSession(sess.session_id)}
-                          className={buttonClass('danger-soft', 'sm')}
                         >
                           Stop Session
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -283,14 +281,14 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
               <HelpTip topic="Scheduled Maintenance Windows">Daily, weekly or monthly windows that silence alerts from every source or chosen ones.</HelpTip>
             </div>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={onOpenAddScheduleModal}
-            className={`${buttonClass('primary', 'md')} self-start sm:self-auto shrink-0`}
+            className="self-start sm:self-auto shrink-0"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
             <span>Add Schedule</span>
-          </button>
+          </Button>
         </div>
 
         <div className="p-0">
@@ -301,14 +299,14 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
               <p className="text-fg-muted mt-1 max-w-sm mx-auto">
                 Silence alerts every day, week or month.
               </p>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={onOpenAddScheduleModal}
-                className={`${buttonClass('secondary', 'md')} mt-4`}
+                className="mt-4"
+                icon={<Plus className="w-3.5 h-3.5" />}
               >
-                <Plus className="w-3.5 h-3.5" />
                 <span>Create First Schedule</span>
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="divide-y divide-line-subtle">
@@ -353,41 +351,28 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                         Active Now
                       </span>
                     ) : (
-                      <Tooltip content={sched.enabled ? 'Click to disable' : 'Click to enable'}>
-                        <button
-                          type="button"
-                          onClick={() => onToggleScheduleEnabled(sched)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
-                            sched.enabled
-                              ? 'bg-success-950/60 text-success-400 border border-success-800/60 hover:bg-success-900/60'
-                              : 'bg-raised text-fg-muted border border-line hover:text-fg-soft'
-                          }`}
-                        >
-                          {sched.enabled ? 'Enabled' : 'Disabled'}
-                        </button>
-                      </Tooltip>
+                      <StatusToggle
+                        enabled={sched.enabled}
+                        activeLabel="Enabled"
+                        onClick={() => onToggleScheduleEnabled(sched)}
+                      />
                     )}
 
-                    <Tooltip content="Edit schedule">
-                      <button
-                        type="button"
-                        onClick={() => onOpenEditScheduleModal(sched)}
-                        className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                        aria-label={`Edit ${sched.name}`}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                    </Tooltip>
-                    <Tooltip content="Delete schedule">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSchedule(sched)}
-                        className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/40 rounded-sm transition cursor-pointer"
-                        aria-label={`Delete ${sched.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </Tooltip>
+                    <IconButton
+                      label={`Edit ${sched.name}`}
+                      title="Edit schedule"
+                      onClick={() => onOpenEditScheduleModal(sched)}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </IconButton>
+                    <IconButton
+                      variant="danger"
+                      label={`Delete ${sched.name}`}
+                      title="Delete schedule"
+                      onClick={() => onDeleteSchedule(sched)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </IconButton>
                   </div>
                 </div>
               ))}

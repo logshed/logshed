@@ -19,9 +19,9 @@ import { useReorderableList } from '../../../utils/useReorderableList.ts';
 import { downloadRuleExport, importRuleFile } from '../../../utils/ruleTransfer.ts';
 import { splitPatternList } from '../../../utils/patternList.ts';
 import { useFlash } from '../../../utils/hooks.ts';
-import { buttonClass } from '../../common/Button.tsx';
+import { Button, IconButton } from '../../common/Button.tsx';
+import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
-import { Tooltip } from '../../common/Tooltip.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
 import { ResetCountersButton } from '../ResetCountersButton.tsx';
@@ -139,17 +139,16 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
               {totalChanged.toLocaleString()} changed
             </span>
           )}
-          <Tooltip content="Refresh rules">
-            <button
-              type="button"
-              onClick={loadRules}
-              disabled={isLoading}
-              className="p-2 rounded-lg text-fg-muted hover:text-fg-max bg-raised hover:bg-raised-hover border border-line transition cursor-pointer disabled:opacity-50"
-              aria-label="Refresh"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="secondary"
+            size="lg"
+            label="Refresh"
+            title="Refresh rules"
+            disabled={isLoading}
+            onClick={loadRules}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </IconButton>
           <ResetCountersButton
             ruleNoun="severity rule"
             ruleCount={countedRules}
@@ -158,18 +157,16 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
             keeps="Lines changed from now on count from 1. Stored lines keep their severity."
             onReset={handleResetAll}
           />
-          <Tooltip content="Export all severity rules">
-            <button
-              type="button"
-              onClick={() =>
-                downloadRuleExport(exportAllSeverityRules, 'logshed-severity-rules.json', setFeedbackMsg, 'Failed to export severity rules.')
-              }
-              className={buttonClass('secondary', 'md')}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export All</span>
-            </button>
-          </Tooltip>
+          <Button
+            variant="secondary"
+            title="Export all severity rules"
+            onClick={() =>
+              downloadRuleExport(exportAllSeverityRules, 'logshed-severity-rules.json', setFeedbackMsg, 'Failed to export severity rules.')
+            }
+            icon={<Download className="w-3.5 h-3.5" />}
+          >
+            <span>Export All</span>
+          </Button>
           <input
             type="file"
             ref={fileInputRef}
@@ -177,18 +174,22 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
             accept=".json,application/json"
             className="hidden"
           />
-          <Tooltip content="Import severity rules from JSON file">
-            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass('secondary', 'md')}>
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import</span>
-            </button>
-          </Tooltip>
-          <Tooltip content="Create a new severity rule">
-            <button type="button" onClick={openCreate} className={buttonClass('primary', 'md')}>
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Rule</span>
-            </button>
-          </Tooltip>
+          <Button
+            variant="secondary"
+            title="Import severity rules from JSON file"
+            onClick={() => fileInputRef.current?.click()}
+            icon={<Upload className="w-3.5 h-3.5" />}
+          >
+            <span>Import</span>
+          </Button>
+          <Button
+            variant="primary"
+            title="Create a new severity rule"
+            onClick={openCreate}
+            icon={<Plus className="w-3.5 h-3.5" />}
+          >
+            <span>New Rule</span>
+          </Button>
         </div>
       </div>
 
@@ -201,9 +202,9 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
           }`}
         >
           <span>{feedbackMsg.text}</span>
-          <button onClick={() => setFeedbackMsg(null)} className="text-fg-muted hover:text-fg cursor-pointer" aria-label="Dismiss">
+          <IconButton size="sm" label="Dismiss" onClick={() => setFeedbackMsg(null)}>
             &times;
-          </button>
+          </IconButton>
         </div>
       )}
 
@@ -217,10 +218,9 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
             When an app sends harmless lines as errors or alerts, a severity rule stores them with the severity they mean.
           </p>
           <div className="flex justify-center pt-2">
-            <button type="button" onClick={openCreate} className={buttonClass('primary', 'md')}>
-              <Plus className="w-3.5 h-3.5" />
+            <Button variant="primary" onClick={openCreate} icon={<Plus className="w-3.5 h-3.5" />}>
               <span>Create Severity Rule</span>
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -280,59 +280,42 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
-                <Tooltip content={rule.is_enabled ? 'Click to disable' : 'Click to enable'}>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(rule)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
-                      rule.is_enabled
-                        ? 'bg-success-950 text-success-400 border border-success-800'
-                        : 'bg-raised text-fg-muted border border-line'
-                    }`}
-                  >
-                    {rule.is_enabled ? 'Active' : 'Disabled'}
-                  </button>
-                </Tooltip>
-                <Tooltip content="Export rule">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadRuleExport(
-                        () => exportSingleSeverityRule(rule.id),
-                        `${slugify(rule.name) || `severity-rule-${rule.id}`}.json`,
-                        setFeedbackMsg,
-                        'Failed to export the severity rule.'
-                      )
-                    }
-                    aria-label={`Export rule ${rule.id}`}
-                    className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content="Edit rule">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRuleToEdit(rule);
-                      setIsModalOpen(true);
-                    }}
-                    aria-label={`Edit rule ${rule.id}`}
-                    className="p-1.5 text-fg-muted hover:text-fg hover:bg-raised rounded-sm transition cursor-pointer"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content="Delete rule">
-                  <button
-                    type="button"
-                    onClick={() => setRuleToDelete(rule)}
-                    aria-label={`Delete rule ${rule.id}`}
-                    className="p-1.5 text-fg-muted hover:text-danger-400 hover:bg-danger-950/20 rounded-sm transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </Tooltip>
+                <StatusToggle
+                  enabled={rule.is_enabled}
+                  onClick={() => handleToggleStatus(rule)}
+                />
+                <IconButton
+                  label={`Export rule ${rule.id}`}
+                  title="Export rule"
+                  onClick={() =>
+                    downloadRuleExport(
+                      () => exportSingleSeverityRule(rule.id),
+                      `${slugify(rule.name) || `severity-rule-${rule.id}`}.json`,
+                      setFeedbackMsg,
+                      'Failed to export the severity rule.'
+                    )
+                  }
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </IconButton>
+                <IconButton
+                  label={`Edit rule ${rule.id}`}
+                  title="Edit rule"
+                  onClick={() => {
+                    setRuleToEdit(rule);
+                    setIsModalOpen(true);
+                  }}
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                </IconButton>
+                <IconButton
+                  variant="danger"
+                  label={`Delete rule ${rule.id}`}
+                  title="Delete rule"
+                  onClick={() => setRuleToDelete(rule)}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </IconButton>
               </div>
             </div>
           ))}

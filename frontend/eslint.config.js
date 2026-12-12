@@ -55,6 +55,10 @@ export default tseslint.config(
           message: 'Use TextArea (components/common/Field.tsx), not a native <textarea>.',
         },
         {
+          selector: "JSXOpeningElement[name.name='button']",
+          message: 'Use Button, IconButton, RowButton, DisclosureButton (components/common/Button.tsx), or a shared control in components/common/ (ToggleChip, StatusToggle, CollapsibleHeader, FilterPill, ToolbarToggle, MenuItem, SegmentedControl), not a raw <button>.',
+        },
+        {
           // The browser's delayed title stays only on truncated text, for its full value: an instant
           // tooltip over every cell of a list would flash as the mouse crosses it
           selector: "JSXOpeningElement[name.name=/^[a-z]/]:not(:has(JSXAttribute[name.name='className'][value.value=/\\b(truncate|line-clamp-\\d)\\b/])) > JSXAttribute[name.name='title']",

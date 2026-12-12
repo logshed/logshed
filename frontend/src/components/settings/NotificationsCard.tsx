@@ -26,6 +26,7 @@ import { DailyDigestCard } from './DailyDigestCard.tsx';
 import { FeedbackBanner, type Feedback } from './FeedbackBanner.tsx';
 import { Badge } from '../common/Badge.tsx';
 import { Button, IconButton } from '../common/Button.tsx';
+import { StatusToggle } from '../common/StatusToggle.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
 import { TableHead } from '../common/Table.tsx';
@@ -248,19 +249,10 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
   };
 
   const statusToggle = (channel: NotificationChannel) => (
-    <Tooltip content={channel.is_enabled ? 'Click to disable' : 'Click to enable'}>
-      <button
-        type="button"
-        onClick={() => handleToggleStatus(channel)}
-        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition cursor-pointer ${
-          channel.is_enabled
-            ? 'bg-success-950 text-success-400 border border-success-800'
-            : 'bg-raised text-fg-muted border border-line'
-        }`}
-      >
-        {channel.is_enabled ? 'Active' : 'Disabled'}
-      </button>
-    </Tooltip>
+    <StatusToggle
+      enabled={channel.is_enabled}
+      onClick={() => handleToggleStatus(channel)}
+    />
   );
 
   const rowActions = (channel: NotificationChannel) => (

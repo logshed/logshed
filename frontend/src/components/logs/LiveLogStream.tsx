@@ -1201,7 +1201,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           >
             <div className="flex items-center justify-center">
               <Tooltip content={selectedLogIds.size > 0 ? 'Deselect all rows' : (logs.length > SELECT_ALL_LIMIT ? `Select all rows (capped at ${SELECT_ALL_LIMIT})` : 'Select all rows')}>
+                {/* eslint-disable-next-line no-restricted-syntax -- bespoke table-header select-all toggle */}
                 <button
+                  type="button"
                   onClick={selectedLogIds.size > 0 ? selection.deselectAll : selection.selectAll}
                   disabled={logs.length === 0}
                   aria-label={selectedLogIds.size > 0 ? 'Toggle deselect all in table' : 'Toggle select all in table'}
@@ -1251,13 +1253,13 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <div role="status" className="shrink-0 px-3 py-1.5 bg-warning-950/60 border-b border-warning-800 text-xs text-warning-300 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-warning-400 shrink-0" />
             <span>Live stream disconnected</span>
-            <button
-              type="button"
+            <Button
+              variant="link"
+              linkTone="inherit"
               onClick={reconnectStream}
-              className="underline hover:text-fg-max cursor-pointer font-medium"
             >
               Reconnect
-            </button>
+            </Button>
           </div>
         )}
 
@@ -1374,7 +1376,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         {/* Floating Pause/Resume Banner */}
         {!autoScroll && missedLogsCount > 0 && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 shadow-xl w-[92%] sm:w-auto max-w-md flex justify-center">
+            {/* eslint-disable-next-line no-restricted-syntax -- bespoke floating two-line resume-stream pill */}
             <button
+              type="button"
               onClick={buffer.resumeAutoScroll}
               className="w-full sm:w-auto bg-accent-700 hover:bg-accent-600 text-on-fill text-xs font-semibold px-4 py-2 rounded-xl sm:rounded-full flex items-center justify-center gap-2 shadow-lg transition"
             >

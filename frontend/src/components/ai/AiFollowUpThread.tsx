@@ -5,9 +5,8 @@ import { clearConversationThread, fetchConversationMessages, sendAiFollowUp } fr
 import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { LoadingSpinner } from '../common/LoadingSpinner.tsx';
 import { AI_FOLLOW_UP_MAX_LENGTH } from '../../utils/fieldLimits.ts';
-import { buttonClass } from '../common/Button.tsx';
+import { Button } from '../common/Button.tsx';
 import { TextArea } from '../common/Field.tsx';
-import { Tooltip } from '../common/Tooltip.tsx';
 
 const DEFAULT_MAX_TURNS = 10;
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40;
@@ -197,14 +196,15 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
           <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
           <span>{loadError}</span>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="danger-soft"
+          size="sm"
           onClick={loadMessages}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] text-danger-200 hover:bg-danger-900/40 transition cursor-pointer shrink-0 min-h-[32px]"
+          className="shrink-0 min-h-[32px]"
+          icon={<RefreshCw className="w-3 h-3" />}
         >
-          <RefreshCw className="w-3 h-3" />
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -236,32 +236,32 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
           confirmClear ? (
             <div className="flex items-center gap-1.5">
               <span className="text-fg-muted font-sans">Clear this thread?</span>
-              <button
-                type="button"
+              <Button
+                variant="danger-soft"
                 onClick={handleClear}
                 disabled={isClearing}
-                className={`${buttonClass('danger-soft', 'md')} min-h-[32px]`}
+                className="min-h-[32px]"
               >
                 {isClearing ? 'Clearing...' : 'Confirm'}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => setConfirmClear(false)}
                 disabled={isClearing}
-                className={`${buttonClass('ghost', 'md')} min-h-[32px]`}
+                className="min-h-[32px]"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               onClick={() => setConfirmClear(true)}
-              className={`${buttonClass('ghost', 'md')} min-h-[32px]`}
+              className="min-h-[32px]"
+              icon={<Trash2 className="w-3.5 h-3.5" />}
             >
-              <Trash2 className="w-3.5 h-3.5" />
               Clear Thread
-            </button>
+            </Button>
           )
         )}
       </div>
@@ -346,19 +346,18 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
               aria-label="Follow-up question"
               className="flex-1 min-h-[44px]"
             />
-            <Tooltip content="Send (Ctrl+Enter or Cmd+Enter)">
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={isSending || !draft.trim()}
-                // Its text is hidden on a phone, so it is named here
-                aria-label="Send"
-                className={`${buttonClass('primary', 'md')} justify-center min-h-[44px] min-w-[44px] touch-manipulation`}
-              >
-                {isSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                <span className="hidden sm:inline">Send</span>
-              </button>
-            </Tooltip>
+            <Button
+              variant="primary"
+              onClick={handleSend}
+              disabled={isSending || !draft.trim()}
+              // Its text is hidden on a phone, so it is named here
+              aria-label="Send"
+              title="Send (Ctrl+Enter or Cmd+Enter)"
+              className="min-h-[44px] min-w-[44px] touch-manipulation"
+            >
+              {isSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              <span className="hidden sm:inline">Send</span>
+            </Button>
           </div>
           <div className="flex items-center justify-between font-mono text-[11px] text-fg-muted">
             <span className="hidden sm:inline">Ctrl+Enter or Cmd+Enter to send</span>
