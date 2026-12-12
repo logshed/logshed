@@ -1199,7 +1199,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <div
             ref={columns.headerRef}
             data-testid="log-table-header"
-            className={`grid bg-canvas border-b border-line border-l-2 border-l-transparent text-fg-muted text-[11px] font-mono font-semibold ${logGridCols(aiEnabled)} px-3 py-1.5 select-none items-center`}
+            className={`grid bg-canvas border-b border-line border-l-2 border-l-transparent text-fg-muted text-[11px] font-mono font-semibold ${logGridCols(aiEnabled)} pl-0 pr-3 py-1.5 select-none items-center`}
           >
             <div className="flex items-center justify-center">
               <Tooltip content={selectedLogIds.size > 0 ? 'Deselect all rows' : (logs.length > SELECT_ALL_LIMIT ? `Select all rows (capped at ${SELECT_ALL_LIMIT})` : 'Select all rows')}>

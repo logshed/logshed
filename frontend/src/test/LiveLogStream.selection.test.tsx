@@ -609,6 +609,7 @@ describe('Console selection, AI and drawer controls', () => {
       const header = screen.getByTestId('log-table-header');
       expect(within(header).queryByText('ACTIONS')).toBeNull();
       expect(header.className).toContain(LOG_GRID_COLS_WITHOUT_AI);
+      expect(header.className).toContain('pl-0 pr-3');
       expect(header.className).not.toContain('_60px]');
 
       fireEvent.click(document.querySelectorAll('.log-row')[0].firstElementChild as HTMLElement);

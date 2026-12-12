@@ -14,9 +14,9 @@ export type { ProcessedLogEntry };
 // so resizing a column restyles that box and no row; the fallbacks are the default widths.
 // Without AI the last (row actions) column is dropped.
 export const LOG_GRID_COLS_WITH_AI =
-  'grid-cols-[36px_var(--col-time,120px)_65px_var(--col-host,130px)_var(--col-app,130px)_1fr_60px]';
+  'grid-cols-[32px_var(--col-time,120px)_65px_var(--col-host,130px)_var(--col-app,130px)_1fr_60px]';
 export const LOG_GRID_COLS_WITHOUT_AI =
-  'grid-cols-[36px_var(--col-time,120px)_65px_var(--col-host,130px)_var(--col-app,130px)_1fr]';
+  'grid-cols-[32px_var(--col-time,120px)_65px_var(--col-host,130px)_var(--col-app,130px)_1fr]';
 
 export function logGridCols(aiEnabled: boolean): string {
   return aiEnabled ? LOG_GRID_COLS_WITH_AI : LOG_GRID_COLS_WITHOUT_AI;
@@ -201,7 +201,7 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
       data-focused={isFocused || undefined}
       onClick={() => onClick(log)}
       style={style}
-      className={`log-row grid ${logGridCols(aiEnabled)} px-3 items-center border-b border-surface border-l-2 transition-colors cursor-pointer text-[11px] leading-tight ${
+      className={`log-row grid ${logGridCols(aiEnabled)} pl-0 pr-3 items-center border-b border-surface border-l-2 transition-colors cursor-pointer text-[11px] leading-tight ${
         rowStateClass(isSelected, isFocused)
       } ${rowHoverClass(isSelected, isFocused)}${isCursor ? CURSOR_CLASS : ''}`}
     >

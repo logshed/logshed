@@ -22,8 +22,8 @@ export const MIN_MESSAGE_WIDTH = 200;
 /** One step of the keyboard (Left and Right arrows), in px. */
 export const COLUMN_KEY_STEP = 8;
 
-// Checkbox 36 px and severity 65 px, the row's 12 px side padding and 2 px left border; actions 60 px with AI
-const FIXED_WIDTH = 36 + 65 + 24 + 2;
+// Checkbox 32 px and severity 65 px, the row's 12 px right padding and 2 px left border; actions 60 px with AI
+const FIXED_WIDTH = 32 + 65 + 12 + 2;
 const ACTIONS_WIDTH = 60;
 
 const STORAGE_KEY = 'console.columnWidths.v1';
@@ -92,7 +92,7 @@ export function useColumnWidths(varsRef: React.RefObject<HTMLElement | null>, ai
   const [header, headerRef] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!header || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver((entries) => setRowWidth(Math.round(entries[0].contentRect.width + 24 + 2)));
+    const observer = new ResizeObserver((entries) => setRowWidth(Math.round(entries[0].contentRect.width + 12 + 2)));
     observer.observe(header);
     return () => observer.disconnect();
   }, [header]);

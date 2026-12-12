@@ -66,11 +66,11 @@ describe('column width limits', () => {
   });
 
   it('fits the columns to a narrow header, narrowing app, then host, then time, to their minimums', () => {
-    const wanted = { time: 300, host: 300, app: 300 };
-    // 1280: room for 1280 - 127 fixed - 60 actions - 200 message = 893 px
-    expect(fitColumnWidths(wanted, 1280, true)).toEqual({ time: 300, host: 300, app: 293 });
-    // 800: room for 413 px; app and host go to their minimums before time gives anything
-    expect(fitColumnWidths(wanted, 800, true)).toEqual({ time: 413 - MIN_COLUMN_WIDTHS.host - MIN_COLUMN_WIDTHS.app, host: MIN_COLUMN_WIDTHS.host, app: MIN_COLUMN_WIDTHS.app });
+    const wanted = { time: 300, host: 300, app: 320 };
+    // 1280: room for 1280 - 111 fixed - 60 actions - 200 message = 909 px
+    expect(fitColumnWidths(wanted, 1280, true)).toEqual({ time: 300, host: 300, app: 309 });
+    // 800: room for 429 px; app and host go to their minimums before time gives anything
+    expect(fitColumnWidths(wanted, 800, true)).toEqual({ time: 429 - MIN_COLUMN_WIDTHS.host - MIN_COLUMN_WIDTHS.app, host: MIN_COLUMN_WIDTHS.host, app: MIN_COLUMN_WIDTHS.app });
     // Never below the minimums, even when the message column then gets less
     expect(fitColumnWidths(wanted, 300, false)).toEqual(MIN_COLUMN_WIDTHS);
     // Not measured yet: only the limits apply
@@ -79,8 +79,8 @@ describe('column width limits', () => {
 
   it('gives the widest a column can be with the others as they are', () => {
     const widths = { ...DEFAULT_COLUMN_WIDTHS };
-    expect(maxColumnWidth('app', widths, 1280, false)).toBe(1280 - 127 - MIN_MESSAGE_WIDTH - 120 - 130);
-    expect(maxColumnWidth('app', widths, 1280, true)).toBe(1280 - 127 - 60 - MIN_MESSAGE_WIDTH - 120 - 130);
+    expect(maxColumnWidth('app', widths, 1280, false)).toBe(1280 - 111 - MIN_MESSAGE_WIDTH - 120 - 130);
+    expect(maxColumnWidth('app', widths, 1280, true)).toBe(1280 - 111 - 60 - MIN_MESSAGE_WIDTH - 120 - 130);
     expect(maxColumnWidth('time', widths, 400, true)).toBe(MIN_COLUMN_WIDTHS.time);
     expect(maxColumnWidth('time', widths, 0, true)).toBe(MAX_COLUMN_WIDTH);
   });

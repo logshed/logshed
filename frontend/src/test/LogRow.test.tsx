@@ -357,6 +357,8 @@ describe('LogRow AI controls follow the AI setting', () => {
     const row = container.querySelector('.log-row')!;
     expect(row.className).toContain(LOG_GRID_COLS_WITHOUT_AI);
     expect(row.className).not.toContain(LOG_GRID_COLS_WITH_AI);
+    expect(row.className).toContain('pl-0 pr-3');
+    expect(LOG_GRID_COLS_WITHOUT_AI).toContain('grid-cols-[32px_');
     expect(row.children.length).toBe(6);
   });
 
