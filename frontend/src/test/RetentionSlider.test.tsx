@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RetentionSlider, sliderMarkLeft } from '../components/storage/RetentionSlider.tsx';
 import { describeNextCleanup } from '../components/storage/PrunePreviewModal.tsx';
@@ -110,6 +110,45 @@ describe('RetentionSlider Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Saved')).toBeInTheDocument();
     });
+  });
+
+  it('reports an unsaved slider and saves it through saveTriggerRef', async () => {
+    const onSaveMock = vi.fn().mockResolvedValue(undefined);
+    const onDirtyChange = vi.fn();
+    const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+    render(
+      <RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />
+    );
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    // Raising the retention needs no preview, so the save goes through at once
+    fireEvent.click(screen.getByRole('button', { name: '30 Days' }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await saveTriggerRef.current!();
+    });
+    expect(ok).toBe(true);
+    expect(onSaveMock).toHaveBeenCalledWith(30);
+  });
+
+  it('resolves false through saveTriggerRef when a lower retention first needs its preview', async () => {
+    vi.spyOn(systemApi, 'fetchPrunePreview').mockResolvedValue(makePrunePreview({
+      retention_days: 7, cutoff: '2026-09-20T12:00:00+00:00', logs: 120, history_alerts: 0, history_on_demand: 0,
+      history_digests: 0, history_maintenance: 0, history_total: 0, metrics: 0, ai_audit: 0, total: 120,
+    }));
+    const onSaveMock = vi.fn().mockResolvedValue(undefined);
+    const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+    render(<RetentionSlider retentionDays={14} onSaveRetention={onSaveMock} saveTriggerRef={saveTriggerRef} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await saveTriggerRef.current!();
+    });
+    expect(ok).toBe(false);
+    expect(onSaveMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('Discard puts the slider back to the saved retention and saves nothing', () => {

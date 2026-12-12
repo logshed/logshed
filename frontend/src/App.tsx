@@ -79,10 +79,12 @@ export const App: React.FC = () => {
     disabled: !isMobile,
   });
 
-  // Settings unsaved changes guard
-  const [isSettingsDirty, setIsSettingsDirty] = useState<boolean>(false);
+  // Unsaved changes guard: Settings and Storage report where their unsaved edits are (only the shown
+  // page is mounted, so they belong to it), and leaving the page asks first
+  const [unsavedPlaces, setUnsavedPlaces] = useState<string[]>([]);
+  const hasUnsaved = unsavedPlaces.length > 0;
   const [pendingTab, setPendingTab] = useState<AppTab | null>(null);
-  const saveSettingsTriggerRef = useRef<(() => Promise<boolean>) | null>(null);
+  const saveUnsavedTriggerRef = useRef<(() => Promise<boolean>) | null>(null);
   // Full URL of a link the guard held back (for example "View logs" opens /?source=<alias>), so
   // leaving afterwards keeps its filters; null for a plain tab change
   const pendingUrlRef = useRef<string | null>(null);
@@ -91,7 +93,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const handlePopState = () => {
       const nextTab = pathToTab(window.location.pathname);
-      if (activeTab === 'settings' && isSettingsDirty && nextTab !== 'settings') {
+      if (hasUnsaved && nextTab !== activeTab) {
         pendingUrlRef.current = window.location.pathname + window.location.search + window.location.hash;
         window.history.pushState(null, '', tabToPath(activeTab));
         setPendingTab(nextTab);
@@ -103,7 +105,20 @@ export const App: React.FC = () => {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [activeTab, isSettingsDirty, clearSettingsHandOffs]);
+  }, [activeTab, hasUnsaved, clearSettingsHandOffs]);
+
+  // Reloading or closing the page with unsaved Storage edits asks first (Settings asks for its own)
+  const storageUnsaved = activeTab === 'storage' && hasUnsaved;
+  useEffect(() => {
+    if (!storageUnsaved) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [storageUnsaved]);
 
   // Dynamic browser title for beta / prerelease builds (e.g. LogShed [1.2.0-beta.1])
   const titleSetRef = useRef<boolean>(false);
@@ -154,7 +169,7 @@ export const App: React.FC = () => {
   };
 
   const handleTabChange = (nextTab: AppTab) => {
-    if (activeTab === 'settings' && isSettingsDirty && nextTab !== 'settings') {
+    if (hasUnsaved && nextTab !== activeTab) {
       pendingUrlRef.current = null;
       setPendingTab(nextTab);
       return;
@@ -182,7 +197,7 @@ export const App: React.FC = () => {
       }
       return;
     }
-    setIsSettingsDirty(false);
+    setUnsavedPlaces([]);
     if (target !== 'settings') clearSettingsHandOffs();
     setActiveTab(target);
     const targetUrl = pendingUrl || tabToPath(target);
@@ -262,7 +277,9 @@ export const App: React.FC = () => {
         )}
 
         <React.Suspense fallback={<LoadingSpinner />}>
-          {activeTab === 'storage' && <StoragePanel />}
+          {activeTab === 'storage' && (
+            <StoragePanel onUnsavedChange={setUnsavedPlaces} saveTriggerRef={saveUnsavedTriggerRef} />
+          )}
 
           {activeTab === 'rules' && (
             <AlertsPanel
@@ -273,8 +290,8 @@ export const App: React.FC = () => {
           {activeTab === 'settings' && (
             <SettingsPanel
               initialSubTab={pendingSettingsSubTab || undefined}
-              onDirtyChange={setIsSettingsDirty}
-              saveTriggerRef={saveSettingsTriggerRef}
+              onUnsavedChange={setUnsavedPlaces}
+              saveTriggerRef={saveUnsavedTriggerRef}
             />
           )}
         </React.Suspense>
@@ -304,12 +321,12 @@ export const App: React.FC = () => {
         onKeepEditing={() => finishPendingNavigation(null)}
         onDiscard={() => finishPendingNavigation(pendingTab)}
         onSave={async () => {
-          const success = saveSettingsTriggerRef.current ? await saveSettingsTriggerRef.current() : true;
-          if (success) {
-            finishPendingNavigation(pendingTab);
-          }
+          const success = saveUnsavedTriggerRef.current ? await saveUnsavedTriggerRef.current() : true;
+          // On a failed save (or a retention change that first needs its preview), stay on the page,
+          // where the card shows what happened
+          finishPendingNavigation(success ? pendingTab : null);
         }}
-        message="You have unsaved changes in System Configuration. Leaving now will discard those edits."
+        message={`You have unsaved changes in ${activeTab === 'storage' ? 'Storage' : 'Settings'}: ${unsavedPlaces.join(' and ')}. Leaving now will discard those edits.`}
         discardLabel="Discard & Leave"
         zIndex="z-50"
       />

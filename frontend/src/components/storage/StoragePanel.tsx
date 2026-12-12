@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Database,
   AlertCircle,
@@ -15,7 +15,18 @@ import { DatabaseBackupsCard } from './DatabaseBackupsCard.tsx';
 import { LogFilesCard } from './LogFilesCard.tsx';
 import { TopSourcesCard } from './TopSourcesCard.tsx';
 
-export const StoragePanel: React.FC = () => {
+export interface StoragePanelProps {
+  /** The cards with unsaved edits (only Log Retention Policy has a form), for the app's leave prompt. */
+  onUnsavedChange?: (cards: string[]) => void;
+  /** Set to the save of those edits, for the leave prompt's Save. */
+  saveTriggerRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+}
+
+export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, saveTriggerRef }) => {
+  const handleRetentionDirty = useCallback(
+    (dirty: boolean) => onUnsavedChange?.(dirty ? ['Log Retention Policy'] : []),
+    [onUnsavedChange]
+  );
   const [storageMetrics, setStorageMetrics] = useState<StorageMetricsResponse | null>(null);
   const [retentionDays, setRetentionDays] = useState<number>(14);
   const [maxRetentionDays, setMaxRetentionDays] = useState<number | undefined>(30);
@@ -107,6 +118,8 @@ export const StoragePanel: React.FC = () => {
             retentionOverridden={retentionOverridden}
             onSaveRetention={handleSaveRetention}
             onPruneCompleted={loadAllData}
+            onDirtyChange={handleRetentionDirty}
+            saveTriggerRef={saveTriggerRef}
           />
         )}
 

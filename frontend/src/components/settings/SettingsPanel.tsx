@@ -116,6 +116,12 @@ const OWN_FORM_SUBTABS: Partial<Record<SettingsSubTab, string>> = {
   advanced: 'You have unsaved changes in Advanced System Settings. Switching tabs now will discard those edits.',
 };
 
+// The card on each of those sub-tabs, as the leave prompt names it
+const OWN_FORM_SUBTAB_CARDS: Partial<Record<SettingsSubTab, string>> = {
+  tokens: 'API & MCP Access (MCP)',
+  advanced: 'Advanced (Advanced System Settings)',
+};
+
 const INTERNAL_LOG_LEVEL_OPTIONS: SelectOption[] = [
   { value: 'WARNING', label: 'WARNING (Default - warnings & errors)' },
   { value: 'ERROR', label: 'ERROR (Errors & critical failures only)' },
@@ -128,12 +134,18 @@ const INTERNAL_LOG_LEVEL_OPTIONS: SelectOption[] = [
 export interface SettingsPanelProps {
   initialSubTab?: SettingsSubTab;
   onDirtyChange?: (isDirty: boolean) => void;
+  /**
+   * Where the unsaved edits are, one entry per sub-tab, such as "Application (AI Provider, Version
+   * Updates)", so the app's leave prompt can name them.
+   */
+  onUnsavedChange?: (places: string[]) => void;
   saveTriggerRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   initialSubTab,
   onDirtyChange,
+  onUnsavedChange,
   saveTriggerRef,
 }) => {
   const queryClient = useQueryClient();
@@ -348,6 +360,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
   }, [hasUnsavedChanges, onDirtyChange]);
+
+  // The same edits by card, for the leave prompt's message
+  const unsavedAppCards = settings
+    ? [
+        loggingForm.isDirty && 'Internal Application Logging',
+        ai.isDirty && 'AI Provider',
+        digestForm.isDirty && 'Daily Digest',
+        updatesForm.isDirty && 'Version Updates',
+      ].filter(Boolean)
+    : [];
+  const unsavedPlaces = [
+    ...(unsavedAppCards.length ? [`Application (${unsavedAppCards.join(', ')})`] : []),
+    ...(subTabDirty && OWN_FORM_SUBTAB_CARDS[activeSubTab] ? [OWN_FORM_SUBTAB_CARDS[activeSubTab]] : []),
+  ].join('\n');
+  useEffect(() => {
+    onUnsavedChange?.(unsavedPlaces ? unsavedPlaces.split('\n') : []);
+  }, [unsavedPlaces, onUnsavedChange]);
 
   // Warn on page unload/refresh when unsaved changes exist
   useEffect(() => {

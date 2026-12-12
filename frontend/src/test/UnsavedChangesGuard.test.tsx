@@ -25,8 +25,29 @@ vi.mock('../components/aliases/HostAliasManager.tsx', () => ({
   HostAliasManager: () => <div data-testid="host-alias-manager">Host Alias Content</div>,
 }));
 
+// A stand-in Storage page: its button makes an unsaved retention edit, saved by storageSave
+const { storageSave } = vi.hoisted(() => ({ storageSave: vi.fn() }));
 vi.mock('../components/storage/StoragePanel.tsx', () => {
-  const StoragePanel = () => <div data-testid="storage-panel">Storage Content</div>;
+  const StoragePanel = ({
+    onUnsavedChange,
+    saveTriggerRef,
+  }: {
+    onUnsavedChange?: (cards: string[]) => void;
+    saveTriggerRef?: { current: (() => Promise<boolean>) | null };
+  }) => (
+    <div data-testid="storage-panel">
+      Storage Content
+      <button
+        type="button"
+        onClick={() => {
+          if (saveTriggerRef) saveTriggerRef.current = storageSave;
+          onUnsavedChange?.(['Log Retention Policy']);
+        }}
+      >
+        Edit retention
+      </button>
+    </div>
+  );
   return { StoragePanel, default: StoragePanel };
 });
 
@@ -90,7 +111,7 @@ describe('UnsavedChangesGuard Integration', () => {
     await waitFor(() => {
       expect(screen.getByText('Unsaved Changes')).toBeInTheDocument();
       expect(
-        screen.getByText(/You have unsaved changes in System Configuration. Leaving now will discard those edits./i)
+        screen.getByText('You have unsaved changes in Settings: Application (Internal Application Logging). Leaving now will discard those edits.')
       ).toBeInTheDocument();
     });
     expect(screen.queryByTestId('storage-panel')).toBeNull();
@@ -273,6 +294,28 @@ describe('UnsavedChangesGuard Integration', () => {
       expect(screen.queryByTestId('storage-panel')).toBeNull();
     });
 
+    it('names every card with edits, by sub-tab, in the question', async () => {
+      render(<App />);
+      await openSettings();
+      // The previous test leaves the address on another sub-tab
+      fireEvent.click(screen.getByRole('button', { name: /^Application$/i }));
+
+      chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+      fireEvent.click(screen.getByLabelText('Check for new versions'));
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      await waitFor(() => {
+        expect(screen.getByDisplayValue('45')).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByDisplayValue('45'), { target: { value: '90' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
+      expect(
+        await screen.findByText(
+          'You have unsaved changes in Settings: Application (Internal Application Logging, Version Updates) and Advanced (Advanced System Settings). Leaving now will discard those edits.'
+        )
+      ).toBeInTheDocument();
+    });
+
     it('asks before leaving Settings with unsaved Advanced edits, and Save & Continue saves them', async () => {
       const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       render(<App />);
@@ -405,5 +448,44 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
     await waitFor(() => expect(screen.getByTestId('live-log-stream')).toBeInTheDocument());
     expect(window.location.pathname + window.location.search).toBe('/');
+  });
+
+  describe('Storage', () => {
+    const editRetention = async () => {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit retention' }));
+    };
+
+    it('asks before leaving Storage with an unsaved retention, naming the card', async () => {
+      await editRetention();
+      fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
+      expect(
+        await screen.findByText('You have unsaved changes in Storage: Log Retention Policy. Leaving now will discard those edits.')
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('storage-panel')).toBeInTheDocument();
+    });
+
+    it('Save & Continue saves the retention, then leaves', async () => {
+      storageSave.mockResolvedValue(true);
+      await editRetention();
+      fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      await waitFor(() => {
+        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      });
+      expect(storageSave).toHaveBeenCalledTimes(1);
+    });
+
+    it('a save that does not go through closes the question and stays on Storage', async () => {
+      storageSave.mockResolvedValue(false);
+      await editRetention();
+      fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      await waitFor(() => {
+        expect(screen.queryByText('Unsaved Changes')).toBeNull();
+      });
+      expect(screen.getByTestId('storage-panel')).toBeInTheDocument();
+    });
   });
 });

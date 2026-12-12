@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock, AlertCircle, Lock } from 'lucide-react';
 import { fetchPrunePreview, triggerManualPrune } from '../../api/system.ts';
 import { formatBytes } from '../../utils/formatters.ts';
@@ -15,6 +15,10 @@ interface RetentionSliderProps {
   retentionOverridden?: boolean;
   onSaveRetention: (days: number) => Promise<void>;
   onPruneCompleted?: () => void;
+  /** Told whether the slider differs from the saved retention, for the app's leave prompt. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Set to this card's save, for the leave prompt's Save. */
+  saveTriggerRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
 /**
@@ -33,6 +37,8 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   retentionOverridden = false,
   onSaveRetention,
   onPruneCompleted,
+  onDirtyChange,
+  saveTriggerRef,
 }) => {
   const min = 1;
   const max = Math.max(1, maxRetentionDays || 30);
@@ -70,7 +76,9 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
     }
   };
 
-  const handleSave = async () => {
+  // Resolves true once saved, false when nothing was saved: the save failed, or lowering the
+  // retention first needs the preview of what it would delete (now open)
+  const handleSave = async (): Promise<boolean> => {
     try {
       setIsSaving(true);
       setErrorMsg(null);
@@ -83,18 +91,20 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
           result = await fetchPrunePreview(days);
         } catch (err: any) {
           setSaveError(err.message || 'Could not check what a lower retention period would delete. Nothing was saved.');
-          return;
+          return false;
         }
         // Old metric samples are removed at every cleanup regardless of retention, so
         // they alone do not justify interrupting a save.
         if (result.total - result.metrics > 0) {
           setPreview(result);
-          return;
+          return false;
         }
       }
       await saveRetention();
+      return true;
     } catch (err: any) {
       setSaveError(err.message || 'Failed to update retention period.');
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -138,6 +148,19 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       closePreview();
     }
   };
+
+  const isDirty = days !== retentionDays && !retentionOverridden;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!saveTriggerRef) return;
+    saveTriggerRef.current = () => (isDirty ? handleSave() : Promise.resolve(true));
+    return () => {
+      saveTriggerRef.current = null;
+    };
+  });
 
   const handleDiscard = () => {
     setDays(clampDays(retentionDays));
@@ -293,10 +316,10 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       {/* Save and Discard, shown while the slider differs from the saved retention */}
       <CardSaveFooter
         cardName="Log Retention Policy"
-        isDirty={days !== retentionDays && !retentionOverridden}
+        isDirty={isDirty}
         state={{ isSaving, saved: saveSuccess ? { notice: null } : null, error: saveError }}
         onDiscard={handleDiscard}
-        onSave={handleSave}
+        onSave={() => void handleSave()}
       />
 
       {/* Prune Result Banner */}
