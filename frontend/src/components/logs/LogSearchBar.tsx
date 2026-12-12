@@ -488,7 +488,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           data-testid="search-bar-mobile-line"
           className={
             mobileToolbar
-              ? `-mx-2.5 ${hasActiveFilters ? '' : '-mb-2.5'} px-3 py-1.5 bg-surface border-t border-line flex flex-nowrap items-center gap-2 relative overflow-hidden md:contents`
+              ? `-mx-2.5 ${filterPills.length > 0 ? '' : '-mb-2.5'} px-3 py-1.5 bg-surface border-t border-line flex flex-nowrap items-center gap-2 relative overflow-hidden md:contents`
               : 'flex items-center gap-2 md:contents'
           }
         >
@@ -549,9 +549,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           {mobileToolbar && <div className="md:hidden flex-1 min-w-0 flex items-center gap-2">{mobileToolbar}</div>}
         </div>
 
-        {/* Phones with the toolbar: while filters are set, a row of their own under it with the count,
-            one pill per filter (a tap removes that filter) and Reset, so the chips above never move */}
-        {mobileToolbar && hasActiveFilters && (
+        {/* Phones with the toolbar: while non-pattern filters are set, a row of their own under it with the count,
+            one pill per filter (a tap removes that filter) and Reset, so the chips above never move. When only a
+            pattern filter is active, the pattern banner directly below already shows its Clear control. */}
+        {mobileToolbar && filterPills.length > 0 && (
           <div
             data-testid="search-bar-filter-row"
             className={`md:hidden -mx-2.5 -mt-2 ${active.query && queryFallbackReason ? '' : '-mb-2.5'} px-3 py-1 bg-surface border-t border-line flex flex-nowrap items-center gap-2`}

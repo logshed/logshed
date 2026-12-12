@@ -1039,4 +1039,36 @@ describe('LogSearchBar Severity and Time dropdowns', () => {
       })
     );
   });
+
+  it('hides the mobile filter row when only a pattern filter is active, and shows it with another filter', async () => {
+    const mobileToolbar = <div data-testid="fake-mobile-toolbar">Toolbar</div>;
+    const { rerender } = await renderSettled(
+      <LogSearchBar
+        filters={{ pattern_id: 42 }}
+        mobileToolbar={mobileToolbar}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('search-bar-filter-row')).toBeNull();
+    expect(screen.getByTestId('search-bar-mobile-line').className).toContain('-mb-2.5');
+
+    rerender(
+      <LogSearchBar
+        filters={{ pattern_id: 42, apps: ['nginx'] }}
+        mobileToolbar={mobileToolbar}
+        onFilterChange={vi.fn()}
+        onSearch={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+
+    const filterRow = screen.getByTestId('search-bar-filter-row');
+    expect(filterRow).toBeInTheDocument();
+    expect(within(filterRow).getByText('nginx')).toBeInTheDocument();
+    expect(within(filterRow).getByRole('button', { name: /Reset/ })).toBeInTheDocument();
+    expect(screen.getByTestId('search-bar-mobile-line').className).not.toContain('-mb-2.5');
+  });
 });
