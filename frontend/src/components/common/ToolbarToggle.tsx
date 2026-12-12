@@ -9,6 +9,7 @@ export type ToolbarToggleTone =
   | 'accent'
   | 'accent-callout'
   | 'accent-surface'
+  | 'accent-open'
   | 'success'
   | 'warning';
 
@@ -35,6 +36,7 @@ const TONES: Record<ToolbarToggleTone, string> = {
   accent: 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong',
   'accent-callout': 'bg-accent-950/70 text-accent-300 border-accent-500 hover:bg-accent-950',
   'accent-surface': 'bg-surface text-accent-200 border-accent-500 hover:text-fg-max',
+  'accent-open': 'bg-raised text-fg-max border-accent-500',
   success: 'bg-raised text-success-400 border-success-900/60 hover:bg-raised-strong',
   warning: 'bg-warning-950/60 text-warning-300 border-warning-800 hover:bg-warning-900/60',
 };

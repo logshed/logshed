@@ -77,7 +77,6 @@ export const SelectionActionBar: React.FC<SelectionActionBarProps> = ({
           <Button
             variant={overAiLimit ? 'warning' : 'primary'}
             onClick={onAnalyze}
-            className="shadow-md"
             icon={<Sparkles className="w-3.5 h-3.5" />}
           >
             <span>Run Analysis ({selectedLogs.length})</span>

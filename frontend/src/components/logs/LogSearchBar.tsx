@@ -494,12 +494,12 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
         >
           {/* Mobile Filters Drawer Trigger Button */}
           <ToolbarToggle
-            density="compact"
+            density={mobileToolbar ? 'compact' : 'bar'}
             tone={mobileToolbar ? 'raised' : 'surface'}
             onClick={() => setIsMobileDrawerOpen(true)}
             title="Open filters drawer"
             aria-haspopup="dialog"
-            className={`md:hidden gap-1.5 rounded-sm shrink-0 ${mobileToolbar ? '' : 'py-1.5'}`}
+            className="md:hidden shrink-0"
           >
             {/* Named by its text, count included ("Filters 3 active"), so the name matches what is shown */}
             <SlidersHorizontal className="w-3.5 h-3.5 text-accent-400" aria-hidden="true" />
@@ -534,7 +534,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               variant="warning-soft"
               onClick={handleResetFilters}
               title="Reset all active filters"
-              className="px-2.5 ml-auto md:ml-0 shadow-xs duration-150 shrink-0"
+              className="ml-auto md:ml-0 shrink-0"
             >
               {/* Named by its text ("Reset 3 active filters") */}
               <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
@@ -587,10 +587,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             </div>
             <Button
               variant="warning-soft"
-              size="sm"
+              size="xs"
               onClick={handleResetFilters}
               title="Reset all active filters"
-              className="px-2 h-6.5 max-md:min-h-0 shrink-0 text-xs"
+              className="h-6.5 shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5 text-warning-400" aria-hidden="true" />
               <span>Reset</span>
@@ -888,7 +888,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                 setIsMobileDrawerOpen(false);
                 onSearch();
               }}
-              className="flex-1 py-2"
+              className="flex-1"
             >
               Done
             </Button>

@@ -30,7 +30,7 @@ export type ButtonVariant =
   | 'soft'
   | 'ghost'
   | 'link';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 export type LinkTone = 'accent' | 'muted' | 'warning' | 'danger' | 'inherit';
 
 // No white-space here: a class added after the look cannot override one in it (Tailwind orders
@@ -60,14 +60,17 @@ const LINK_TONES: Record<LinkTone, string> = {
   inherit: 'hover:text-fg-max',
 };
 
-// Below md, a small button is at least 32 px tall, as icon buttons are, so it is easy to tap
+// Below md, a small button is at least 32 px tall, as icon buttons are, so it is easy to tap.
+// xs stays compact at every width (e.g. a Reset button inside a 26 px filter-pill strip).
 const SIZES: Record<ButtonSize, string> = {
+  xs: 'px-2 py-0.5 text-xs',
   sm: 'px-2.5 py-1 text-[11px] max-md:min-h-8',
   md: 'px-3.5 py-1.5 text-xs',
   lg: 'px-4 py-2.5 text-sm',
 };
 
 const LINK_SIZES: Record<ButtonSize, string> = {
+  xs: 'text-[10px]',
   sm: 'text-[11px]',
   md: 'text-xs',
   lg: 'text-sm',
@@ -161,8 +164,10 @@ const ICON_VARIANTS: Record<IconButtonVariant, string> = {
   danger: 'border-transparent text-fg-muted hover:text-danger-400 hover:bg-raised',
 };
 
-// Below md (where the tables become cards), every icon button is at least 32 px square, so it is easy to tap
+// Below md (where the tables become cards), every sm/md icon button is at least 32 px square, so it
+// is easy to tap. xs stays compact at every width (tiny icons inside chips, callouts, or reorder rows).
 const ICON_SIZES: Record<ButtonSize, string> = {
+  xs: 'p-0.5',
   sm: 'p-1 max-md:min-w-8 max-md:min-h-8',
   md: 'p-1.5 max-md:min-w-8 max-md:min-h-8',
   lg: 'p-2',

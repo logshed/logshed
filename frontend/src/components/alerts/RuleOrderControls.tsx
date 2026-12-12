@@ -10,13 +10,13 @@ export interface RuleOrderControlsProps {
   onMove: (index: number, direction: 'up' | 'down') => void;
 }
 
-const MOVE_BUTTON_LAYOUT = 'w-8 h-8 sm:w-auto sm:h-auto sm:p-0.5';
+const MOVE_BUTTON_LAYOUT = 'max-sm:w-8 max-sm:h-8';
 
 /** The move up and down buttons around the drag handle at the start of a rule row. */
 export const RuleOrderControls: React.FC<RuleOrderControlsProps> = ({ ruleId, index, count, onMove }) => (
   <div className="flex flex-col items-center gap-2 sm:gap-0.5 shrink-0 pt-0.5 text-fg-subtle">
     <IconButton
-      size="sm"
+      size="xs"
       label={`Move rule ${ruleId} up`}
       title="Move up"
       disabled={index === 0}
@@ -33,7 +33,7 @@ export const RuleOrderControls: React.FC<RuleOrderControlsProps> = ({ ruleId, in
       </div>
     </Tooltip>
     <IconButton
-      size="sm"
+      size="xs"
       label={`Move rule ${ruleId} down`}
       title="Move down"
       disabled={index === count - 1}

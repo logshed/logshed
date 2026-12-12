@@ -120,7 +120,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
             density="bar"
             tone={
               activeView
-                ? (isOpen ? 'open' : 'accent-surface')
+                ? (isOpen ? 'accent-open' : 'accent-surface')
                 : (isOpen ? 'open' : 'surface')
             }
             onClick={() => setIsOpen((prev) => !prev)}
@@ -306,38 +306,35 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
               <span className="truncate max-w-[130px]">{view.name}</span>
               <div className="flex items-center ml-1 gap-0.5 opacity-60 group-hover:opacity-100">
                 <IconButton
-                  size="sm"
+                  size="xs"
                   label={view.is_pinned ? `Unpin view ${view.name}` : `Pin view ${view.name}`}
                   title={view.is_pinned ? 'Unpin view' : 'Pin view'}
                   onClick={(e) => {
                     e.stopPropagation();
                     onTogglePin(e, view);
                   }}
-                  className="p-0.5 max-md:min-w-0 max-md:min-h-0"
                 >
                   <Pin className={`w-2.5 h-2.5 ${view.is_pinned ? 'text-accent-400' : ''}`} />
                 </IconButton>
                 {onRenameView && (
                   <IconButton
-                    size="sm"
+                    size="xs"
                     label={`Rename view ${view.name}`}
                     title="Rename view"
                     onClick={(e) => openRename(e, view)}
-                    className="p-0.5 max-md:min-w-0 max-md:min-h-0"
                   >
                     <Pencil className="w-2.5 h-2.5" />
                   </IconButton>
                 )}
                 <IconButton
                   variant="danger"
-                  size="sm"
+                  size="xs"
                   label={`Delete view ${view.name}`}
                   title="Delete view"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewToDelete(view);
                   }}
-                  className="p-0.5 max-md:min-w-0 max-md:min-h-0"
                 >
                   <Trash2 className="w-2.5 h-2.5" />
                 </IconButton>

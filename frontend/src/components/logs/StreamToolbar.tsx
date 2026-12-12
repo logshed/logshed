@@ -439,10 +439,9 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
             </div>
             {onDismissHistogramCallout && (
               <IconButton
-                size="sm"
+                size="xs"
                 label="Dismiss new chart notice"
                 onClick={onDismissHistogramCallout}
-                className="p-0.5 max-md:min-w-0 max-md:min-h-0"
               >
                 <X className="w-3.5 h-3.5" />
               </IconButton>
