@@ -44,6 +44,10 @@ export interface SelectDropdownProps {
    * order and case, must each appear in a row's label or hint.
    */
   searchable?: boolean;
+  /** Toolbar variant: visually hides the label prefix below md while keeping the accessible name. */
+  hideLabelOnMobile?: boolean;
+  /** Toolbar variant: aligns the open listbox to the trigger's left (default) or right edge. */
+  align?: 'left' | 'right';
 }
 
 /** Whether an option is shown for a search: pinned, or every typed word in its label or hint. */
@@ -116,6 +120,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   disabled = false,
   fieldClassName = DEFAULT_FIELD,
   searchable = false,
+  hideLabelOnMobile = false,
+  align = 'left',
 }) => {
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -387,7 +393,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       <div data-testid="select-dropdown-backdrop" className="fixed inset-0 z-40 bg-transparent" onClick={closeOnBackdrop} />
       <ul
         {...listProps}
-        className={`absolute left-0 ${placeAbove ? 'bottom-full mb-1' : 'top-full mt-1'} min-w-full w-max max-h-72 overflow-y-auto z-50 outline-hidden ${POPOVER_PANEL}`}
+        className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} ${placeAbove ? 'bottom-full mb-1' : 'top-full mt-1'} min-w-full w-max max-h-72 overflow-y-auto z-50 outline-hidden ${POPOVER_PANEL}`}
       >
         {rows}
       </ul>
@@ -496,7 +502,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         ) : (
           <>
             <span className="inline-flex items-baseline gap-1.5">
-              <span id={labelId} className="text-fg-muted font-medium text-[11px]">{label}:</span>
+              <span id={labelId} className={`text-fg-muted font-medium text-[11px]${hideLabelOnMobile ? ' max-md:sr-only' : ''}`}>{label}:</span>
               <span
                 id={valueId}
                 className={`font-mono text-[11px] whitespace-nowrap ${active ? 'text-accent-300 font-medium' : 'text-fg-muted'}`}

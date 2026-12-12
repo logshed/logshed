@@ -311,15 +311,17 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-canvas" data-testid="patterns-view">
       {/* Sub-header with summary and sort */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-surface border-b border-line shrink-0">
-        <div className="flex items-center gap-2 text-xs text-fg-muted">
-          <Layers className="w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
+      <div className="flex flex-nowrap md:flex-wrap items-center justify-between gap-1.5 md:gap-2 px-3 py-1.5 bg-surface border-b border-line shrink-0">
+        <div className="flex items-center gap-1.5 md:gap-2 min-w-0 text-[11px] md:text-xs text-fg-muted">
+          <Layers className="hidden md:block w-3.5 h-3.5 text-accent-400 shrink-0" aria-hidden="true" />
           {loading && !data ? (
-            <span>Loading patterns...</span>
+            <span className="min-w-0 truncate">Loading patterns...</span>
           ) : (
-            <span>
+            <span className="min-w-0 truncate">
               <strong className="text-fg font-semibold">{(data?.total ?? 0).toLocaleString()}</strong>{' '}
-              {(data?.total ?? 0) === 1 ? 'pattern' : 'patterns'} across{' '}
+              {(data?.total ?? 0) === 1 ? 'pattern' : 'patterns'}
+              <span className="md:hidden"> · </span>
+              <span className="hidden md:inline"> across </span>
               <strong className="text-fg font-semibold">{totalLogs.toLocaleString()}</strong>{' '}
               {totalLogs === 1 ? 'log' : 'logs'}
             </span>
@@ -329,21 +331,25 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
             {' '}Search matches pattern text, where numbers, addresses and other values are hidden.
           </HelpTip>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <SelectDropdown
             variant="toolbar"
             label="Sort"
             value={sortChoice}
             options={SORT_OPTIONS}
             onChange={setSortChoice}
+            hideLabelOnMobile
+            align="right"
           />
-          <IconButton
-            label="Refresh patterns"
-            onClick={handleRefresh}
-            disabled={loading}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          </IconButton>
+          <span className="hidden md:inline-flex">
+            <IconButton
+              label="Refresh patterns"
+              onClick={handleRefresh}
+              disabled={loading}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </IconButton>
+          </span>
         </div>
       </div>
 

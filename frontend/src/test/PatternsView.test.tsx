@@ -355,4 +355,30 @@ describe('PatternsView', () => {
     expect(descId).toBeTruthy();
     expect(document.getElementById(descId!)?.textContent).toBe('Last seen 2026-12-10 12:00:00');
   });
+
+  it('keeps the sub-header single-row on mobile with Refresh hidden, Sort label screen-reader-only, and listbox right-aligned', async () => {
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
+    render(
+      <PatternsView
+        filters={{}}
+        onSelectPattern={vi.fn()}
+        onCreateDropRule={vi.fn()}
+      />,
+    );
+
+    await screen.findAllByTestId('pattern-row');
+
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh patterns' });
+    expect(refreshBtn.parentElement?.className).toContain('hidden');
+    expect(refreshBtn.parentElement?.className).toContain('md:inline-flex');
+
+    const sortBtn = screen.getByRole('button', { name: 'Sort: Most frequent' });
+    const sortLabel = sortBtn.querySelector('[id$="-label"]');
+    expect(sortLabel?.className).toContain('max-md:sr-only');
+
+    fireEvent.click(sortBtn);
+    const listbox = screen.getByRole('listbox');
+    expect(listbox.className).toContain('right-0');
+    expect(listbox.className).not.toContain('left-0');
+  });
 });

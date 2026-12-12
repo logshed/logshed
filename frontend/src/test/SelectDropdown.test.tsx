@@ -331,5 +331,25 @@ describe('SelectDropdown', () => {
       });
     });
   });
+
+  it('supports hideLabelOnMobile and right-aligned toolbar listbox', () => {
+    render(
+      <SelectDropdown
+        variant="toolbar"
+        label="Sort"
+        options={OPTIONS}
+        value="all"
+        onChange={vi.fn()}
+        hideLabelOnMobile
+        align="right"
+      />,
+    );
+    const btn = screen.getByRole('button', { name: 'Sort: All Time' });
+    expect(btn.querySelector('[id$="-label"]')?.className).toContain('max-md:sr-only');
+    fireEvent.click(btn);
+    const list = screen.getByRole('listbox');
+    expect(list.className).toContain('right-0');
+    expect(list.className).not.toContain('left-0');
+  });
 });
 
