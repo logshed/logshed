@@ -836,7 +836,8 @@ describe('SettingsPanel Component', () => {
       expect(screen.queryByText('Internal Application Logging')).toBeNull();
     });
 
-    it('keeps reporting App tab edits as dirty while another sub-tab is shown', async () => {
+    it('asks before leaving the Application tab with unsaved edits, and Discard & Leave resets them', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
@@ -844,31 +845,125 @@ describe('SettingsPanel Component', () => {
         expect(screen.getByText('Internal Application Logging')).toBeInTheDocument();
       });
 
-      // Make change in app subtab
-      const select = screen.getByLabelText('Internal Log Severity Threshold');
-      chooseOption(select, /^ERROR /);
-
+      // Disable AI Features (unsaved edit on Application)
+      const aiCheckbox = screen.getByRole('checkbox', { name: /Enable AI Features/i });
+      expect(aiCheckbox).toBeChecked();
+      fireEvent.click(aiCheckbox);
+      expect(aiCheckbox).not.toBeChecked();
       await waitFor(() => {
         expect(onDirtyChange).toHaveBeenLastCalledWith(true);
       });
 
-      // Switch to Sources tab
-      const sourcesTab = screen.getByRole('button', { name: /^Sources$/i });
-      fireEvent.click(sourcesTab);
+      // Trying to switch to API & MCP Access asks first, naming the edited card
+      fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
+      expect(
+        await screen.findByText('You have unsaved changes in Application (AI Provider). Switching tabs now will discard those edits.')
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Enable Model Context Protocol')).toBeNull();
 
-      // The App tab form is still alive, so its unsaved edit is still reported
+      // Keep Editing stays on Application with the edit intact
+      fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
       await waitFor(() => {
-        expect(window.location.pathname).toBe('/settings/sources');
+        expect(screen.queryByText(/Switching tabs now will discard those edits/i)).toBeNull();
       });
-      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      expect(screen.getByRole('checkbox', { name: /Enable AI Features/i })).not.toBeChecked();
 
-      // Switch back to Application tab
-      const appTab = screen.getByRole('button', { name: /^Application$/i });
-      fireEvent.click(appTab);
+      // Discard & Leave discards the Application edit and switches to API & MCP Access
+      fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Discard & Leave/i }));
+      expect(await screen.findByLabelText('Enable Model Context Protocol')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/settings/api-tokens');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // Switching back to Application shows AI enabled again and no unsaved changes
+      fireEvent.click(screen.getByRole('button', { name: /^Application$/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('checkbox', { name: /Enable AI Features/i })).toBeChecked();
+      });
+      expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('Save & Continue in the Application sub-tab question saves dirty cards and switches', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      renderWithQuery(<SettingsPanel />);
 
       await waitFor(() => {
-        expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+        expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
       });
+      chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+      fireEvent.click(screen.getByLabelText('Check for new versions'));
+
+      fireEvent.click(screen.getByRole('button', { name: /^Sources$/i }));
+      expect(
+        await screen.findByText(
+          'You have unsaved changes in Application (Internal Application Logging, Version Updates). Switching tabs now will discard those edits.'
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Save & Continue/i }));
+      await waitFor(() => {
+        expect(screen.getByText('Syslog Host Aliases')).toBeInTheDocument();
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+      expect(updateSpy).toHaveBeenNthCalledWith(1, { internal_log_level: 'ERROR' });
+      expect(updateSpy).toHaveBeenNthCalledWith(2, { check_for_updates: false });
+    });
+
+    it('a failed Save in the Application sub-tab question closes it, stays on Application, and scrolls to the card', async () => {
+      const scrollSpy = vi.fn();
+      Element.prototype.scrollIntoView = scrollSpy;
+      try {
+        const updateSpy = vi.spyOn(settingsApi, 'updateSettings')
+          .mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }))
+          .mockRejectedValueOnce(new Error('disk full'));
+        renderWithQuery(<SettingsPanel />);
+
+        await waitFor(() => {
+          expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
+        });
+        chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+        fireEvent.click(screen.getByLabelText('Check for new versions'));
+
+        fireEvent.click(screen.getByRole('button', { name: /^Sources$/i }));
+        fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+
+        expect(await screen.findByText('disk full')).toBeInTheDocument();
+        expect(screen.queryByText(/Switching tabs now will discard those edits/i)).toBeNull();
+        expect(screen.queryByText('Syslog Host Aliases')).toBeNull();
+        expect(updateSpy).toHaveBeenCalledTimes(2);
+        await waitFor(() => {
+          expect(scrollSpy.mock.contexts.map((el) => (el as HTMLElement).dataset.cardSave)).toContain('Version Updates');
+        });
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    });
+
+    it('browser back/forward from Application with unsaved edits asks first', async () => {
+      renderWithQuery(<SettingsPanel />);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
+      });
+      chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+
+      window.history.pushState(null, '', '/settings/sources');
+      fireEvent(window, new PopStateEvent('popstate'));
+
+      expect(
+        await screen.findByText(
+          'You have unsaved changes in Application (Internal Application Logging). Switching tabs now will discard those edits.'
+        )
+      ).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/settings/app');
+
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      await waitFor(() => {
+        expect(screen.getByText('Syslog Host Aliases')).toBeInTheDocument();
+      });
+      expect(window.location.pathname).toBe('/settings/sources');
     });
   });
 
@@ -1556,34 +1651,32 @@ describe('SettingsPanel Component', () => {
       expect(screen.getByRole('button', { name: 'Save Version Updates' })).toBeInTheDocument();
     });
 
-    it('a failed Application card save from another sub-tab opens the Application tab at that card', async () => {
+    it('a failed Application card save from the leave prompt scrolls the failing card into view', async () => {
       const scrollSpy = vi.fn();
       Element.prototype.scrollIntoView = scrollSpy;
-      const updateSpy = vi.spyOn(settingsApi, 'updateSettings')
-        .mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }))
-        .mockRejectedValueOnce(new Error('disk full'));
-      const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
-      renderWithQuery(<SettingsPanel saveTriggerRef={saveTriggerRef} />);
-      await editLoggingAndUpdates();
-      fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
-      fireEvent.click(await screen.findByLabelText('Enable Model Context Protocol'));
-      await screen.findByRole('button', { name: 'Save MCP' });
+      try {
+        const updateSpy = vi.spyOn(settingsApi, 'updateSettings')
+          .mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }))
+          .mockRejectedValueOnce(new Error('disk full'));
+        const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+        renderWithQuery(<SettingsPanel saveTriggerRef={saveTriggerRef} />);
+        await editLoggingAndUpdates();
 
-      let ok: boolean | undefined;
-      await act(async () => {
-        ok = await saveTriggerRef.current!();
-      });
-      expect(ok).toBe(false);
-      // The shown tab's card first, then the Application cards, stopping at the failure
-      expect(updateSpy).toHaveBeenCalledTimes(2);
-      expect(updateSpy).toHaveBeenNthCalledWith(1, { enable_mcp: true });
-      expect(updateSpy).toHaveBeenNthCalledWith(2, { internal_log_level: 'ERROR' });
-      expect(await screen.findByText('disk full')).toBeInTheDocument();
-      expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
-      await waitFor(() => {
-        expect(scrollSpy.mock.contexts.map((el) => (el as HTMLElement).dataset.cardSave)).toContain('Internal Application Logging');
-      });
-      delete (Element.prototype as Partial<Element>).scrollIntoView;
+        let ok: boolean | undefined;
+        await act(async () => {
+          ok = await saveTriggerRef.current!();
+        });
+        expect(ok).toBe(false);
+        expect(updateSpy).toHaveBeenCalledTimes(2);
+        expect(updateSpy).toHaveBeenNthCalledWith(1, { internal_log_level: 'ERROR' });
+        expect(updateSpy).toHaveBeenNthCalledWith(2, { check_for_updates: false });
+        expect(await screen.findByText('disk full')).toBeInTheDocument();
+        await waitFor(() => {
+          expect(scrollSpy.mock.contexts.map((el) => (el as HTMLElement).dataset.cardSave)).toContain('Version Updates');
+        });
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
     });
 
     it('a save whose reload fails says so in place of Saved', async () => {
@@ -1598,7 +1691,7 @@ describe('SettingsPanel Component', () => {
     });
   });
 
-  describe('App tab edits survive other sub-tabs', () => {
+  describe('other sub-tabs dirty tracking and save', () => {
     const mcpSettings = makeSystemSettings({
       ai_enabled: true,
       ai_provider: 'gemini' as const,
@@ -1612,46 +1705,46 @@ describe('SettingsPanel Component', () => {
       enable_mcp: false,
     });
 
-    it('keeps reporting dirty on other sub-tabs and keeps the edit after a save made there', async () => {
+    it('discarding on Application then discarding on API & MCP leaves both tabs clean', async () => {
       vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(mcpSettings);
-      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
       const onDirtyChange = vi.fn();
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
         expect(screen.getByText('System Configuration')).toBeInTheDocument();
       });
-      chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
+      fireEvent.click(screen.getByRole('checkbox', { name: /Enable AI Features/i }));
       await waitFor(() => {
         expect(onDirtyChange).toHaveBeenLastCalledWith(true);
       });
 
+      // Leaving Application asks first; Discard & Leave resets AI and switches to API & MCP Access
       fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
+      expect(await screen.findByText(/Application \(AI Provider\)/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      const mcpBox = await screen.findByLabelText('Enable Model Context Protocol');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      // Enable MCP then switch to Sources and Discard & Leave
+      fireEvent.click(mcpBox);
       await waitFor(() => {
-        expect(screen.getByLabelText('Enable Model Context Protocol')).toBeInTheDocument();
+        expect(onDirtyChange).toHaveBeenLastCalledWith(true);
       });
-      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: /^Sources$/i }));
+      expect(await screen.findByText(/unsaved change to the MCP setting/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      await screen.findByText('Syslog Host Aliases');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
-      // beforeunload still protects the hidden App tab edit
-      const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
-      window.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-
-      // A save made on this tab must not wipe the App tab edit
-      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({ ...mcpSettings, enable_mcp: true }));
-      fireEvent.click(screen.getByLabelText('Enable Model Context Protocol'));
-      fireEvent.click(screen.getByRole('button', { name: 'Save MCP' }));
-      await waitFor(() => {
-        expect(settingsApi.updateSettings).toHaveBeenCalledWith({ enable_mcp: true });
-      });
-      // The badge shows the server's state once the save has been read back
-      await screen.findByText('Active');
-
+      // Returning to Application shows AI still enabled with no unsaved changes
       fireEvent.click(screen.getByRole('button', { name: /^Application$/i }));
       await waitFor(() => {
-        expect(shownValue(screen.getByLabelText('Internal Log Severity Threshold'))).toMatch(/^ERROR /);
+        expect(screen.getByRole('checkbox', { name: /Enable AI Features/i })).toBeChecked();
       });
-      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      expect(screen.queryByRole('button', { name: 'Save AI Provider' })).toBeNull();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+      expect(updateSpy).not.toHaveBeenCalled();
     });
 
     it('Advanced edits are reported as dirty and saved through saveTriggerRef', async () => {

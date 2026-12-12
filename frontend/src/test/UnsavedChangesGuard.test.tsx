@@ -277,24 +277,32 @@ describe('UnsavedChangesGuard Integration', () => {
       });
     };
 
-    it('still asks before leaving Settings when an Application tab edit is open on another sub-tab', async () => {
+    it('asks before switching from Application to another sub-tab, and Discard & Leave leaves Settings clean', async () => {
       render(<App />);
       await openSettings();
 
       chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
       fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      expect(
+        await screen.findByText(
+          'You have unsaved changes in Application (Internal Application Logging). Switching tabs now will discard those edits.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Advanced System Settings')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
       await waitFor(() => {
         expect(screen.getByText('Advanced System Settings')).toBeInTheDocument();
       });
 
+      // Leaving Settings now goes straight to Storage because the Application edit was discarded
       fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
       await waitFor(() => {
-        expect(screen.getByText('Unsaved Changes')).toBeInTheDocument();
+        expect(screen.getByTestId('storage-panel')).toBeInTheDocument();
       });
-      expect(screen.queryByTestId('storage-panel')).toBeNull();
     });
 
-    it('names every card with edits, by sub-tab, in the question', async () => {
+    it('names every card with edits on the shown sub-tab in the leave question', async () => {
       render(<App />);
       await openSettings();
       // The previous test leaves the address on another sub-tab
@@ -302,16 +310,11 @@ describe('UnsavedChangesGuard Integration', () => {
 
       chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
       fireEvent.click(screen.getByLabelText('Check for new versions'));
-      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
-      await waitFor(() => {
-        expect(screen.getByDisplayValue('45')).toBeInTheDocument();
-      });
-      fireEvent.change(screen.getByDisplayValue('45'), { target: { value: '90' } });
 
       fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
       expect(
         await screen.findByText(
-          'You have unsaved changes in Settings: Application (Internal Application Logging, Version Updates) and Advanced (Advanced System Settings). Leaving now will discard those edits.'
+          'You have unsaved changes in Settings: Application (Internal Application Logging, Version Updates). Leaving now will discard those edits.'
         )
       ).toBeInTheDocument();
     });

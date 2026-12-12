@@ -109,8 +109,8 @@ const updatesValues = (s: SettingsResponseData): UpdatesValues => ({
   check_for_updates: s.check_for_updates ?? true,
 });
 
-// Sub-tabs with forms of their own. They unmount when another sub-tab is
-// shown, so their unsaved edits are asked about first.
+// Sub-tabs whose form lives in a child component (unmounted when another sub-tab is shown), with
+// the prompt shown before switching away. Application's prompt names its edited cards instead.
 const OWN_FORM_SUBTABS: Partial<Record<SettingsSubTab, string>> = {
   tokens: 'You have an unsaved change to the MCP setting. Switching tabs now will discard it.',
   advanced: 'You have unsaved changes in Advanced System Settings. Switching tabs now will discard those edits.',
@@ -163,15 +163,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     return pathToSettingsSubTab(window.location.pathname);
   });
 
-  // The API & MCP and Advanced tabs unmount when another sub-tab is shown, so their unsaved edits
-  // are guarded here (OWN_FORM_SUBTABS). App tab edits live in this component and survive
-  // sub-tab switches.
+  // Unsaved edits on any Settings sub-tab are guarded before switching to another sub-tab:
+  // Application edits live in this component (appDirtyRef), and API & MCP / Advanced edits live in
+  // their child components (subTabDirtyRef, OWN_FORM_SUBTABS).
   const [subTabDirty, setSubTabDirty] = useState<boolean>(false);
   const subTabDirtyRef = useRef<boolean>(false);
+  const appDirtyRef = useRef<boolean>(false);
   const subTabSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [pendingSubTab, setPendingSubTab] = useState<SettingsSubTab | null>(null);
   const activeSubTabRef = useRef<SettingsSubTab>(activeSubTab);
   activeSubTabRef.current = activeSubTab;
+
+  const isCurrentSubTabDirty = useCallback(
+    () =>
+      activeSubTabRef.current === 'app'
+        ? appDirtyRef.current
+        : OWN_FORM_SUBTABS[activeSubTabRef.current] !== undefined && subTabDirtyRef.current,
+    [],
+  );
 
   const commitSubTabChange = (nextSubTab: SettingsSubTab) => {
     setActiveSubTab(nextSubTab);
@@ -186,7 +195,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   const handleSubTabChange = (nextSubTab: SettingsSubTab) => {
-    if (nextSubTab !== activeSubTab && subTabDirtyRef.current) {
+    if (nextSubTab !== activeSubTab && isCurrentSubTabDirty()) {
       setPendingSubTab(nextSubTab);
       return;
     }
@@ -235,6 +244,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const updatesSave = useCardSave('Failed to update settings.');
 
   const isDirty = Boolean(settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || updatesForm.isDirty));
+  appDirtyRef.current = isDirty;
 
   // The model list for the saved provider, once the settings have loaded
   const settingsLoaded = settings !== null;
@@ -320,6 +330,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     updatesSave.clear();
   };
 
+  const discardAppCards = () => {
+    if (loggingForm.isDirty) discardLogging();
+    if (ai.isDirty) discardAi();
+    if (digestForm.isDirty) discardDigest();
+    if (updatesForm.isDirty) discardUpdates();
+  };
+
   useEffect(() => {
     if (initialSubTab) {
       setActiveSubTab(initialSubTab);
@@ -334,7 +351,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     const handlePopState = () => {
       const nextSubTab = pathToSettingsSubTab(window.location.pathname);
       const shown = activeSubTabRef.current;
-      if (nextSubTab !== shown && subTabDirtyRef.current) {
+      if (nextSubTab !== shown && isCurrentSubTabDirty()) {
         // Stay on the shown tab and ask first, like a click on another sub-tab would.
         window.history.pushState(null, '', settingsSubTabToPath(shown));
         setPendingSubTab(nextSubTab);
@@ -348,7 +365,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [isCurrentSubTabDirty]);
 
   useEffect(() => {
     const clean = window.location.pathname.replace(/\/+$/, '').toLowerCase();
@@ -357,9 +374,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
   }, []);
 
-  // Notify the parent of unsaved edits on any sub-tab: the Application tab form stays alive while
-  // other sub-tabs are shown, and the API & MCP and Advanced tabs report their own edits.
-  const hasUnsavedChanges = isDirty || (OWN_FORM_SUBTABS[activeSubTab] !== undefined && subTabDirty);
+  // Notify the parent of unsaved edits on the shown sub-tab (switching sub-tabs with unsaved
+  // edits asks first, so only the shown sub-tab can have them).
+  const hasUnsavedChanges =
+    activeSubTab === 'app'
+      ? isDirty
+      : OWN_FORM_SUBTABS[activeSubTab] !== undefined && subTabDirty;
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
   }, [hasUnsavedChanges, onDirtyChange]);
@@ -373,13 +393,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         updatesForm.isDirty && 'Version Updates',
       ].filter(Boolean)
     : [];
-  const unsavedPlaces = [
-    ...(unsavedAppCards.length ? [`Application (${unsavedAppCards.join(', ')})`] : []),
-    ...(subTabDirty && OWN_FORM_SUBTAB_CARDS[activeSubTab] ? [OWN_FORM_SUBTAB_CARDS[activeSubTab]] : []),
-  ].join('\n');
+  const unsavedPlaces = (
+    activeSubTab === 'app'
+      ? unsavedAppCards.length
+        ? [`Application (${unsavedAppCards.join(', ')})`]
+        : []
+      : subTabDirty && OWN_FORM_SUBTAB_CARDS[activeSubTab]
+        ? [OWN_FORM_SUBTAB_CARDS[activeSubTab]]
+        : []
+  ).join('\n');
   useEffect(() => {
     onUnsavedChange?.(unsavedPlaces ? unsavedPlaces.split('\n') : []);
   }, [unsavedPlaces, onUnsavedChange]);
+
+  const subTabLeaveMessage =
+    activeSubTab === 'app'
+      ? unsavedAppCards.length
+        ? `You have unsaved changes in Application (${unsavedAppCards.join(', ')}). Switching tabs now will discard those edits.`
+        : 'You have unsaved changes in Application. Switching tabs now will discard those edits.'
+      : (OWN_FORM_SUBTABS[activeSubTab] ?? '');
 
   // Warn on page unload/refresh when unsaved changes exist
   useEffect(() => {
@@ -406,11 +438,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setRevealCard(null);
   }, [revealCard, activeSubTab]);
 
-  // Saves every card with unsaved edits: first the shown API & MCP or Advanced tab, then the
-  // Application tab's cards. Resolves false as soon as one save fails, so the caller does not leave
-  // the page; a failed Application card is then shown (its sub-tab opened, scrolled into view).
+  // Saves every card with unsaved edits on the shown sub-tab. Resolves false as soon as one save
+  // fails, so the caller does not leave the tab and a failed Application card is scrolled into view.
   const saveAllChanges = async (): Promise<boolean> => {
-    if (subTabDirtyRef.current && subTabSaveRef.current && !(await subTabSaveRef.current())) return false;
+    if (activeSubTabRef.current !== 'app') {
+      return subTabDirtyRef.current && subTabSaveRef.current ? subTabSaveRef.current() : true;
+    }
     if (settings) {
       const appCards: [boolean, () => Promise<boolean>, string][] = [
         [loggingForm.isDirty, saveLogging, 'Internal Application Logging'],
@@ -420,8 +453,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       ];
       for (const [dirty, save, cardName] of appCards) {
         if (dirty && !(await save())) {
-          // The shown sub-tab's card has just saved, so opening the Application tab loses nothing
-          if (activeSubTabRef.current !== 'app') commitSubTabChange('app');
           setRevealCard(cardName);
           return false;
         }
@@ -620,24 +651,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
       )}
 
-      {/* Unsaved edits on the API & MCP or Advanced tab: asked before another sub-tab replaces it */}
+      {/* Unsaved edits on the shown sub-tab: asked before another sub-tab replaces it */}
       <UnsavedChangesModal
         isOpen={pendingSubTab !== null}
         onKeepEditing={() => setPendingSubTab(null)}
         onDiscard={() => {
           const target = pendingSubTab;
           setPendingSubTab(null);
+          if (activeSubTab === 'app') discardAppCards();
           if (target) commitSubTabChange(target);
         }}
         onSave={async () => {
-          const saved = subTabSaveRef.current ? await subTabSaveRef.current() : true;
+          const saved = await saveAllChanges();
           // On a failed save, close and stay on the tab, where the card shows what happened (as the
           // question on leaving Settings does)
           const target = pendingSubTab;
           setPendingSubTab(null);
           if (saved && target) commitSubTabChange(target);
         }}
-        message={OWN_FORM_SUBTABS[activeSubTab] ?? ''}
+        message={subTabLeaveMessage}
         discardLabel="Discard & Leave"
         zIndex="z-50"
       />
