@@ -517,7 +517,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       </div>
                     </RowButton>
                     <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-fg-muted">
-                      <Tooltip content={`Last seen ${fullLastSeen}`} tapToOpen={false}>
+                      <Tooltip content={relativeLastSeen && fullLastSeen ? `Last seen ${fullLastSeen}` : undefined} tapToOpen={false}>
                         <span className="font-mono truncate">
                           {relativeLastSeen ? `Last seen ${relativeLastSeen}` : `Last ${fullLastSeen}`}
                         </span>

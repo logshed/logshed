@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { PatternsView } from '../components/logs/PatternsView.tsx';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
@@ -399,5 +399,49 @@ describe('PatternsView', () => {
     // Overflow card keeps the same balanced padding without a Drop rule button
     expect(cards[1].className).toContain('py-2');
     expect(cards[1].lastElementChild?.querySelector('button')).toBeNull();
+  });
+
+  it('refreshes mobile relative Last seen every 30 s and omits the tooltip when falling back on an unparseable timestamp', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2026-12-10T12:00:40Z').getTime();
+      vi.setSystemTime(start);
+      vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+        ...mockResponse,
+        patterns: [
+          samplePattern,
+          { ...overflowPattern, last_seen: 'not-a-timestamp' },
+        ],
+      });
+
+      render(
+        <PatternsView
+          filters={{}}
+          timeZone="UTC"
+          onSelectPattern={vi.fn()}
+          onCreateDropRule={vi.fn()}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const cards = screen.getAllByTestId('pattern-card');
+      expect(cards[0].lastElementChild).toHaveTextContent('Last seen 40s ago');
+
+      // Advance 30 s so the 30 s interval updates the relative time to 1 min ago
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(cards[0].lastElementChild).toHaveTextContent('Last seen 1 min ago');
+
+      // Unparseable timestamp falls back to plain Last ... without a redundant tooltip
+      const fallbackSpan = cards[1].lastElementChild?.querySelector('span');
+      expect(fallbackSpan).toHaveTextContent('Last not-a-timestamp');
+      expect(fallbackSpan?.getAttribute('aria-describedby')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
