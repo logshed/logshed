@@ -102,4 +102,13 @@ describe('MultiSelectDropdown: Enter in the search box', () => {
     expect(selected()).toBe('filterlog');
     expect(search()).toBeNull();
   });
+
+  it('keeps the (+N) overflow count in a non-shrinking span so long first names do not clip it', () => {
+    render(<Harness initial={['changedetection.io', 'nginx']} />);
+    const trigger = screen.getByRole('button', { name: /Apps:.*changedetection\.io \(\+1\)/ });
+    const countSpan = trigger.querySelector('span.shrink-0:last-child');
+    expect(countSpan?.textContent?.trim()).toBe('(+1)');
+    const nameSpan = trigger.querySelector('span.text-ellipsis');
+    expect(nameSpan?.textContent).toBe('changedetection.io');
+  });
 });

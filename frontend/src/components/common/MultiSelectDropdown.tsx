@@ -205,13 +205,6 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
     return opt.toLowerCase().includes(term) || (optionHint?.(opt)?.toLowerCase().includes(term) ?? false);
   });
 
-  // Determine button summary text
-  const getSummaryText = () => {
-    if (selected.length === 0) return placeholder;
-    if (selected.length === 1) return selected[0];
-    return `${selected[0]} (+${selected.length - 1})`;
-  };
-
   const hasSearchTerm = searchTerm.trim().length > 0;
   const isSearchTermNew =
     hasSearchTerm &&
@@ -439,12 +432,20 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
               <span id={labelId} className="text-fg-muted font-medium text-[11px] shrink-0">{label}:</span>
               <span
                 id={valueId}
-                className={`font-mono text-[11px] min-w-0 overflow-clip text-ellipsis whitespace-nowrap max-w-[130px] ${
+                className={`inline-flex items-baseline gap-1 font-mono text-[11px] min-w-0 max-w-[130px] ${
                   selected.length > 0 ? 'text-accent-300 font-medium' : 'text-fg-muted'
                 }`}
                 title={selected.length > 0 ? selected.join(', ') : placeholder}
               >
-                {getSummaryText()}
+                <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap">
+                  {selected.length === 0 ? placeholder : selected[0]}
+                </span>
+                {selected.length > 1 && (
+                  <>
+                    {' '}
+                    <span className="shrink-0 whitespace-nowrap">{`(+${selected.length - 1})`}</span>
+                  </>
+                )}
               </span>
             </span>
 
