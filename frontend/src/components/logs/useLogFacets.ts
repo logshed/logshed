@@ -3,6 +3,7 @@ import { LogEntry, LogFacetsResponse } from '../../types.ts';
 import { fetchLogFacets } from '../../api/logs.ts';
 import { SourcesChange } from './useSourcesConfig.ts';
 import { isDockerRow } from '../../utils/logEntry.ts';
+import { sortNames } from '../../utils/sortNames.ts';
 
 interface LogFacetsOptions {
   /** Host aliases by address, and the latest of them for callbacks created once */
@@ -23,8 +24,8 @@ function mergeRelations(
 ): Record<string, string[]> {
   const next = { ...base };
   Object.entries(extra).forEach(([key, values]) => {
-    if (!next[key]) next[key] = values;
-    else next[key] = Array.from(new Set([...next[key], ...values])).sort();
+    if (!next[key]) next[key] = sortNames(values);
+    else next[key] = sortNames(new Set([...next[key], ...values]));
   });
   return next;
 }
@@ -80,7 +81,7 @@ export function useLogFacets({
           added = true;
         }
       }
-      return added ? Array.from(currentSet).sort() : prev;
+      return added ? sortNames(currentSet) : prev;
     });
 
     // A name a device reported for itself, from an address that still has no alias
@@ -90,7 +91,7 @@ export function useLogFacets({
         if (!log.host_self_reported || !log.source_alias || aliasesRef.current[log.source_ip]) continue;
         const known = next[log.source_alias] || [];
         if (known.includes(log.source_ip)) continue;
-        next = { ...next, [log.source_alias]: [...known, log.source_ip].sort() };
+        next = { ...next, [log.source_alias]: sortNames([...known, log.source_ip]) };
       }
       return next;
     });
@@ -105,7 +106,7 @@ export function useLogFacets({
           added = true;
         }
       }
-      return added ? Array.from(currentSet).sort() : prev;
+      return added ? sortNames(currentSet) : prev;
     });
 
     // 3. Incrementally update hostToAppsMap
@@ -118,7 +119,7 @@ export function useLogFacets({
           if (canonical) {
             const currentApps = next[canonical] || [];
             if (!currentApps.includes(log.app_name)) {
-              next[canonical] = [...currentApps, log.app_name].sort();
+              next[canonical] = sortNames([...currentApps, log.app_name]);
               changed = true;
             }
           }
@@ -137,7 +138,7 @@ export function useLogFacets({
           if (canonical) {
             const currentHosts = next[log.app_name] || [];
             if (!currentHosts.includes(canonical)) {
-              next[log.app_name] = [...currentHosts, canonical].sort();
+              next[log.app_name] = sortNames([...currentHosts, canonical]);
               changed = true;
             }
           }
@@ -173,7 +174,7 @@ export function useLogFacets({
       Object.values(newMerged).forEach((alias) => {
         if (alias && alias.trim()) next.add(alias.trim());
       });
-      return Array.from(next).sort();
+      return sortNames(next);
     });
 
     // Remap hostToAppsMap keys
@@ -181,7 +182,7 @@ export function useLogFacets({
       const next: Record<string, string[]> = {};
       Object.entries(prev).forEach(([h, apps]) => {
         const mapped = hostReplacements[h] || (newMerged[h] ? newMerged[h] : h);
-        next[mapped] = Array.from(new Set([...(next[mapped] || []), ...apps])).sort();
+        next[mapped] = sortNames(new Set([...(next[mapped] || []), ...apps]));
       });
       return next;
     });
@@ -193,7 +194,7 @@ export function useLogFacets({
         const mappedHosts = hosts
           .map((h) => hostReplacements[h] || (newMerged[h] ? newMerged[h] : h))
           .filter((h) => !retiredHosts.has(h));
-        next[app] = Array.from(new Set(mappedHosts)).sort();
+        next[app] = sortNames(new Set(mappedHosts));
       });
       return next;
     });
@@ -210,10 +211,10 @@ export function useLogFacets({
         setFacetsTruncated(Boolean(facets.truncated));
         setFacetsLimit(facets.limit);
         if (facets.sources && facets.sources.length > 0) {
-          setAccumulatedSources((prev) => Array.from(new Set([...prev, ...facets.sources])).sort());
+          setAccumulatedSources((prev) => sortNames(new Set([...prev, ...facets.sources])));
         }
         if (facets.apps && facets.apps.length > 0) {
-          setAccumulatedApps((prev) => Array.from(new Set([...prev, ...facets.apps])).sort());
+          setAccumulatedApps((prev) => sortNames(new Set([...prev, ...facets.apps])));
         }
         if (facets.host_to_apps) {
           setHostToAppsMap((prev) => mergeRelations(facets.host_to_apps, prev));
@@ -255,7 +256,7 @@ export function useLogFacets({
         }
       });
 
-      return changed ? Array.from(set).sort() : prev;
+      return changed ? sortNames(set) : prev;
     });
 
     setHostToAppsMap((prev) => {
@@ -264,7 +265,7 @@ export function useLogFacets({
       Object.entries(aliases).forEach(([ip, alias]) => {
         if (ip && alias && next[ip]) {
           const existingForAlias = next[alias] || [];
-          next[alias] = Array.from(new Set([...existingForAlias, ...next[ip]])).sort();
+          next[alias] = sortNames(new Set([...existingForAlias, ...next[ip]]));
           delete next[ip];
           changed = true;
         }
@@ -279,7 +280,7 @@ export function useLogFacets({
         if (ip && alias) {
           Object.keys(next).forEach((app) => {
             if (next[app]?.includes(ip)) {
-              next[app] = Array.from(new Set(next[app].map((h) => (h === ip ? alias : h)))).sort();
+              next[app] = sortNames(new Set(next[app].map((h) => (h === ip ? alias : h))));
               changed = true;
             }
           });
@@ -308,11 +309,11 @@ export function useLogFacets({
       });
     }
 
-    return Array.from(set).sort();
+    return sortNames(set);
   }, [accumulatedSources, aliases]);
 
   const allAvailableApps = useMemo(() => {
-    return Array.from(new Set(accumulatedApps)).sort();
+    return sortNames(new Set(accumulatedApps));
   }, [accumulatedApps]);
 
   // Scope available apps to only those matching the selected host(s) if host(s) are chosen
@@ -327,7 +328,7 @@ export function useLogFacets({
         apps.forEach((a) => set.add(a));
       }
     });
-    const result = Array.from(set).sort();
+    const result = sortNames(set);
     return result.length > 0 ? result : allAvailableApps;
   }, [activeHosts, allAvailableApps, hostToAppsMap]);
 
@@ -343,7 +344,7 @@ export function useLogFacets({
         hosts.forEach((h) => set.add(h));
       }
     });
-    const result = Array.from(set).sort();
+    const result = sortNames(set);
     return result.length > 0 ? result : allAvailableSources;
   }, [activeApps, allAvailableSources, appToHostsMap]);
 

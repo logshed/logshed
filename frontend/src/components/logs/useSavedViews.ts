@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { fetchSavedViews, createSavedView, updateSavedView, deleteSavedView } from '../../api/savedViews.ts';
+import { compareNames } from '../../utils/sortNames.ts';
 
 /** Pinned views first, then by name. */
 export function sortSavedViews(views: SavedView[]): SavedView[] {
   return [...views].sort(
-    (a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0) || a.name.localeCompare(b.name)
+    (a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0) || compareNames(a.name, b.name)
   );
 }
 

@@ -103,6 +103,11 @@ def _configured_docker_aliases(conn: sqlite3.Connection) -> set[str]:
     }
 
 
+def _ci_sort_key(value: str) -> tuple[str, str]:
+    """Case-insensitive alphabetical sort key with a deterministic tie-breaker."""
+    return (value.casefold(), value)
+
+
 class _FacetSets:
     """The host and app lists and their mappings while they are built, before the caps."""
 
@@ -159,25 +164,29 @@ class _FacetSets:
                     hosts.add(alias)
 
     def _capped(self, values) -> list[str]:
-        ordered = sorted(values)
+        ordered = sorted(values, key=_ci_sort_key)
         if len(ordered) > FACET_LIMIT:
             self.truncated = True
             ordered = ordered[:FACET_LIMIT]
         return ordered
 
     def capped(self) -> dict[str, Any]:
-        """The lists and mappings in alphabetical order, each at most FACET_LIMIT long."""
+        """The lists and mappings in case-insensitive alphabetical order, each at most FACET_LIMIT long."""
         sources_out = self._capped(self.sources)
         apps_out = self._capped(self.apps)
         kept_sources = set(sources_out)
         kept_apps = set(apps_out)
         mapping = {
-            h: self._capped(apps) for h, apps in sorted(self.host_to_apps.items()) if h in kept_sources
+            h: self._capped(apps)
+            for h, apps in sorted(self.host_to_apps.items(), key=lambda kv: _ci_sort_key(kv[0]))
+            if h in kept_sources
         }
         if len(mapping) < len(self.host_to_apps):
             self.truncated = True
         app_mapping = {
-            a: self._capped(hosts) for a, hosts in sorted(self.app_to_hosts.items()) if a in kept_apps
+            a: self._capped(hosts)
+            for a, hosts in sorted(self.app_to_hosts.items(), key=lambda kv: _ci_sort_key(kv[0]))
+            if a in kept_apps
         }
         if len(app_mapping) < len(self.app_to_hosts):
             self.truncated = True

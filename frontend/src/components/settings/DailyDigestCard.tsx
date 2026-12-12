@@ -4,6 +4,7 @@ import { NotificationChannel, SystemSettings } from '../../types.ts';
 import { sendDailyDigest } from '../../api/notifications.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
+import { compareNames } from '../../utils/sortNames.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
@@ -160,10 +161,12 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
                 label="Target Channel"
                 options={[
                   { value: '', label: hasActiveChannel ? 'All Enabled Channels' : 'None (History only)' },
-                  ...channels.map((ch) => ({
-                    value: String(ch.id),
-                    label: `Channel: ${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}`,
-                  })),
+                  ...[...channels]
+                    .sort((a, b) => compareNames(a.name, b.name) || a.id - b.id)
+                    .map((ch) => ({
+                      value: String(ch.id),
+                      label: `Channel: ${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}`,
+                    })),
                 ]}
                 value={String(digestChannelId ?? '')}
                 disabled={!digestEnabled || !hasActiveChannel || isSavingSettings}

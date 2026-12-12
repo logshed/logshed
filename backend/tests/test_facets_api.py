@@ -141,3 +141,29 @@ class TestFacetsCaps:
 
         data = (await client.get("/api/logs/facets")).json()
         assert data["limit"] == FACET_LIMIT == 500
+
+    @pytest.mark.asyncio
+    async def test_facets_sorted_case_insensitively_with_deterministic_tie_breaker(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
+    ):
+        """Mixed-case host and app names sort alphabetically regardless of case."""
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        self._insert(
+            tmp_path / "logs.db",
+            [
+                ("10.0.0.1", "Plex", "Zabbix"),
+                ("10.0.0.2", "adguard", "HomeAssistant"),
+                ("10.0.0.3", "Zabbix", "nginx"),
+                ("10.0.0.4", "HomeAssistant", "Plex"),
+                ("10.0.0.5", "nginx", "adguard"),
+                ("10.0.0.6", "plex", "plex"),
+            ],
+        )
+
+        data = (await client.get("/api/logs/facets")).json()
+        assert data["sources"] == ["adguard", "docker", "HomeAssistant", "nginx", "Plex", "plex", "Zabbix"]
+        assert data["apps"] == ["adguard", "HomeAssistant", "nginx", "Plex", "plex", "Zabbix"]
+        assert list(data["host_to_apps"].keys()) == [
+            "adguard", "docker", "HomeAssistant", "nginx", "Plex", "plex", "Zabbix",
+        ]
+        assert list(data["app_to_hosts"].keys()) == ["adguard", "HomeAssistant", "nginx", "Plex", "plex", "Zabbix"]
