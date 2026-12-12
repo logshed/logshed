@@ -381,4 +381,23 @@ describe('PatternsView', () => {
     expect(listbox.className).toContain('right-0');
     expect(listbox.className).not.toContain('left-0');
   });
+
+  it('balances mobile card vertical padding without inflating the footer for the Drop rule touch target', async () => {
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
+    render(
+      <PatternsView
+        filters={{}}
+        onSelectPattern={vi.fn()}
+        onCreateDropRule={vi.fn()}
+      />,
+    );
+
+    const cards = await screen.findAllByTestId('pattern-card');
+    expect(cards[0].className).toContain('py-2');
+    const mobileDropBtn = cards[0].lastElementChild?.querySelector('button');
+    expect(mobileDropBtn?.className).toContain('max-md:-my-2');
+    // Overflow card keeps the same balanced padding without a Drop rule button
+    expect(cards[1].className).toContain('py-2');
+    expect(cards[1].lastElementChild?.querySelector('button')).toBeNull();
+  });
 });

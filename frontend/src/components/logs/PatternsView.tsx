@@ -488,7 +488,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     key={pat.id}
                     data-testid="pattern-card"
                     onClick={handleRowClick(pat)}
-                    className="px-3 py-1.5 space-y-1 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer"
+                    className="px-3 py-2 space-y-1 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -516,7 +516,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                       </div>
                     </RowButton>
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
+                    <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-fg-muted">
                       <Tooltip content={`Last seen ${fullLastSeen}`} tapToOpen={false}>
                         <span className="font-mono truncate">
                           {relativeLastSeen ? `Last seen ${relativeLastSeen}` : `Last ${fullLastSeen}`}
@@ -526,6 +526,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         <Button
                           variant="ghost"
                           size="sm"
+                          className="max-md:-my-2 md:-my-1"
                           onClick={(e) => {
                             e.stopPropagation();
                             onCreateDropRule(pat);
