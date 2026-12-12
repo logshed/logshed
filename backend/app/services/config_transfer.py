@@ -74,6 +74,7 @@ _SETTING_TYPES: dict[str, type] = {
     "retention_days": int,
     "internal_log_level": str,
     "check_for_updates": bool,
+    "show_severity_rewrite_markers": bool,
     "backup_before_migration": bool,
     "ai_timeout": float,
     "app_url": str,

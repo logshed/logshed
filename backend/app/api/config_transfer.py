@@ -456,7 +456,7 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
     fields: dict[str, Any] = {}
     plain = (
         "ai_enabled", "ai_provider", "ai_system_prompt", "internal_log_level", "check_for_updates",
-        "backup_before_migration", "ai_timeout", "app_url",
+        "show_severity_rewrite_markers", "backup_before_migration", "ai_timeout", "app_url",
         "allow_private_notification_targets", "trusted_proxies", "trust_docker_proxies", "cookie_secure",
         "syslog_max_tcp_connections", "syslog_tcp_inactivity_timeout", "enable_mcp",
         "daily_digest_enabled", "daily_digest_schedule_time",

@@ -21,6 +21,7 @@ const mockBaseSettings: SystemSettings = makeSystemSettings({
   retention_overridden: false,
   internal_log_level: 'WARNING',
   check_for_updates: true,
+  show_severity_rewrite_markers: true,
   maintenance_until: null,
   ai_timeout: 45.0,
   app_url: 'https://logshed.lan',

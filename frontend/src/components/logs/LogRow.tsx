@@ -58,6 +58,8 @@ export interface LogRowProps {
   isMobile: boolean;
   /** Shows the "Explain with AI" row action (a pointer target); off until settings say AI is on. */
   aiEnabled?: boolean;
+  /** Marks badges whose severity was rewritten by a severity rule (default on). */
+  showSeverityRewriteMarkers?: boolean;
   /** Highlights the row as the log an alert link pointed at (the log that triggered the alert). */
   isFocused?: boolean;
   /** Outlines the row as the list's keyboard cursor (only while the list has focus). */
@@ -75,6 +77,7 @@ export function areLogRowPropsEqual(prevProps: LogRowProps, nextProps: LogRowPro
   if (prevProps.index !== nextProps.index) return false;
   if (prevProps.isMobile !== nextProps.isMobile) return false;
   if (Boolean(prevProps.aiEnabled) !== Boolean(nextProps.aiEnabled)) return false;
+  if ((prevProps.showSeverityRewriteMarkers ?? true) !== (nextProps.showSeverityRewriteMarkers ?? true)) return false;
   if (Boolean(prevProps.isFocused) !== Boolean(nextProps.isFocused)) return false;
   if (Boolean(prevProps.isCursor) !== Boolean(nextProps.isCursor)) return false;
 
@@ -113,6 +116,7 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
   isSelected,
   isMobile,
   aiEnabled = false,
+  showSeverityRewriteMarkers = true,
   isFocused = false,
   isCursor = false,
   style,
@@ -139,7 +143,10 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
       >
         {/* Line 1: Severity Badge + App Name (Host Name) */}
         <div className="flex items-center gap-1.5 min-w-0 h-5 shrink-0">
-          <SeverityBadge severity={log.severity} />
+          <SeverityBadge
+            severity={log.severity}
+            rewrittenFrom={showSeverityRewriteMarkers ? log.sent_severity : undefined}
+          />
           <span className="font-mono text-xs truncate">
             <span className="text-fg font-semibold">{log.app_name}</span>
             <span className="text-fg-muted font-normal ml-1">
@@ -223,8 +230,11 @@ export const LogRowComponent: React.FC<LogRowProps> = ({
       </div>
 
       {/* Severity Badge */}
-      <div>
-        <SeverityBadge severity={log.severity} />
+      <div className="flex items-center">
+        <SeverityBadge
+          severity={log.severity}
+          rewrittenFrom={showSeverityRewriteMarkers ? log.sent_severity : undefined}
+        />
       </div>
 
       {/* Host Alias / IP */}

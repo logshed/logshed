@@ -106,6 +106,20 @@ export function makeHistory(hours = 48): LogEntry[] {
   logs.push(makeLog(new Date(failAt - 1000), ['pve2', 'vzdump', 6, 1, () => 'INFO: Starting Backup of VM 102 (qemu)']));
   logs.push(makeLog(new Date(failAt), BACKUP_FAILURE));
   logs.push(makeLog(new Date(failAt + 2000), ['nas', 'nfsd', 4, 1, () => `nfsd: client ${HOSTS.pve2.ip} did not reply to RPC, retrying`]));
+
+  // Recent rows with severity rewritten by a severity rule, interspersed with normal rows for comparison
+  const rewritten: Array<{ offsetMs: number; template: Template; sentSeverity: number }> = [
+    { offsetMs: 18000, template: ['ups', 'apcupsd', 6, 1, () => 'Self Test completed: Battery OK'], sentSeverity: 1 },
+    { offsetMs: 12000, template: ['router', 'collectd', 6, 1, () => 'plugin interface: eth0 link speed 1000Mb/s'], sentSeverity: 3 },
+    { offsetMs: 7000, template: ['nas', 'smartd', 5, 1, () => 'Device: /dev/sdc [SAT], SMART temperature normalized at 34C'], sentSeverity: 4 },
+    { offsetMs: 3000, template: ['router', 'sshd', 4, 1, () => 'Accepted publickey for root from 192.168.10.50 port 51204 ssh2'], sentSeverity: 6 },
+  ];
+  for (const item of rewritten) {
+    const entry = makeLog(new Date(now - item.offsetMs), item.template);
+    entry.sent_severity = item.sentSeverity;
+    logs.push(entry);
+  }
+
   logs.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   // Ids follow time order, as they do in the real database
   logs.forEach((l, i) => { l.id = i + 1; });

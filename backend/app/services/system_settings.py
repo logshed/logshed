@@ -218,6 +218,8 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
 
         if req.check_for_updates is not None:
             updates.append(("check_for_updates", "1" if req.check_for_updates else "0", 0))
+        if req.show_severity_rewrite_markers is not None:
+            updates.append(("show_severity_rewrite_markers", "1" if req.show_severity_rewrite_markers else "0", 0))
         if req.backup_before_migration is not None:
             # Stored even while AUTO_BACKUP_ON_MIGRATION is set: it applies once the variable is removed
             updates.append(("backup_before_migration", "1" if req.backup_before_migration else "0", 0))

@@ -1366,6 +1366,7 @@ export interface SettingsResponse {
   has_ai_api_key: boolean;
   internal_log_level: string;
   check_for_updates: boolean;
+  show_severity_rewrite_markers: boolean;
   maintenance_until: string | null;
   ai_timeout: number;
   app_url: string;
@@ -1401,6 +1402,8 @@ export interface SettingsUpdateRequest {
   internal_log_level?: string | null;
   /** Whether to check GHCR periodically for new stable releases. */
   check_for_updates?: boolean | null;
+  /** Whether to show corner markers on Console severity badges rewritten by a severity rule. */
+  show_severity_rewrite_markers?: boolean | null;
   /** Back up the database before an upgrade changes its schema (AUTO_BACKUP_ON_MIGRATION wins when set). */
   backup_before_migration?: boolean | null;
   /** Global alert maintenance window end time (ISO 8601 datetime string or null/empty to clear). */

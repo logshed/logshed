@@ -707,6 +707,29 @@ describe('SettingsPanel Component', () => {
     });
   });
 
+  it('allows toggling show_severity_rewrite_markers setting and saving it', async () => {
+    const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+
+    renderWithQuery(<SettingsPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Mark logs whose severity was rewritten by a rule')).toBeInTheDocument();
+    });
+
+    const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+
+    const saveBtn = screen.getByRole('button', { name: 'Save Console' });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith({ show_severity_rewrite_markers: false });
+    });
+  });
+
   describe('Sub-tabs and route helpers', () => {
     it('maps pathname to corresponding SettingsSubTab and vice versa', () => {
       expect(pathToSettingsSubTab('/settings')).toBe('app');

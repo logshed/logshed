@@ -7,6 +7,7 @@ import {
   ArrowUpCircle,
   Server,
   Shield,
+  Terminal,
 } from 'lucide-react';
 import { Key } from '../common/icons.ts';
 import { Tabs } from '../common/Tabs.tsx';
@@ -107,6 +108,14 @@ interface UpdatesValues {
 const UPDATES_DEFAULTS: UpdatesValues = { check_for_updates: true };
 const updatesValues = (s: SettingsResponseData): UpdatesValues => ({
   check_for_updates: s.check_for_updates ?? true,
+});
+
+interface ConsoleValues {
+  show_severity_rewrite_markers: boolean;
+}
+const CONSOLE_DEFAULTS: ConsoleValues = { show_severity_rewrite_markers: true };
+const consoleValues = (s: SettingsResponseData): ConsoleValues => ({
+  show_severity_rewrite_markers: s.show_severity_rewrite_markers ?? true,
 });
 
 // Sub-tabs whose form lives in a child component (unmounted when another sub-tab is shown), with
@@ -229,6 +238,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   });
   const savedUpdates = useMemo(() => (settings ? updatesValues(settings) : null), [settings]);
   const updatesForm = useSavedForm<UpdatesValues>(savedUpdates, UPDATES_DEFAULTS);
+  const savedConsole = useMemo(() => (settings ? consoleValues(settings) : null), [settings]);
+  const consoleForm = useSavedForm<ConsoleValues>(savedConsole, CONSOLE_DEFAULTS);
   const internalLogLevel = loggingForm.values.internal_log_level;
   const {
     daily_digest_enabled: digestEnabled,
@@ -236,14 +247,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     daily_digest_schedule_time: digestScheduleTime,
   } = digestForm.values;
   const checkForUpdates = updatesForm.values.check_for_updates;
+  const showSeverityRewriteMarkers = consoleForm.values.show_severity_rewrite_markers;
   const serverTimezone = settings?.server_timezone || undefined;
 
   const loggingSave = useCardSave('Failed to update settings.');
   const aiSave = useCardSave('Failed to update settings.');
   const digestSave = useCardSave('Failed to update settings.');
+  const consoleSave = useCardSave('Failed to update settings.');
   const updatesSave = useCardSave('Failed to update settings.');
 
-  const isDirty = Boolean(settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || updatesForm.isDirty));
+  const isDirty = Boolean(
+    settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || consoleForm.isDirty || updatesForm.isDirty)
+  );
   appDirtyRef.current = isDirty;
 
   // The model list for the saved provider, once the settings have loaded
@@ -287,6 +302,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       onSaved: reloadAfterSave,
     });
 
+  const saveConsole = () => consoleSave.save(consoleForm.changes(), { onSaved: reloadAfterSave });
+
   const saveUpdates = () =>
     updatesSave.save(updatesForm.changes(), {
       onSaved: async () => {
@@ -325,6 +342,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     digestSave.clear();
   };
 
+  const discardConsole = () => {
+    consoleForm.reset();
+    consoleSave.clear();
+  };
+
   const discardUpdates = () => {
     updatesForm.reset();
     updatesSave.clear();
@@ -334,6 +356,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (loggingForm.isDirty) discardLogging();
     if (ai.isDirty) discardAi();
     if (digestForm.isDirty) discardDigest();
+    if (consoleForm.isDirty) discardConsole();
     if (updatesForm.isDirty) discardUpdates();
   };
 
@@ -390,6 +413,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         loggingForm.isDirty && 'Internal Application Logging',
         ai.isDirty && 'AI Provider',
         digestForm.isDirty && 'Daily Digest',
+        consoleForm.isDirty && 'Console',
         updatesForm.isDirty && 'Version Updates',
       ].filter(Boolean)
     : [];
@@ -449,6 +473,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         [loggingForm.isDirty, saveLogging, 'Internal Application Logging'],
         [ai.isDirty, saveAi, 'AI Provider'],
         [digestForm.isDirty, saveDigest, 'Daily Digest'],
+        [consoleForm.isDirty, saveConsole, 'Console'],
         [updatesForm.isDirty, saveUpdates, 'Version Updates'],
       ];
       for (const [dirty, save, cardName] of appCards) {
@@ -583,6 +608,32 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <CardSaveFooter cardName="Daily Digest" isDirty={digestForm.isDirty} state={digestSave} onDiscard={discardDigest} />
             }
           />
+
+          <form onSubmit={(e) => { e.preventDefault(); void saveConsole(); }}>
+            <Card>
+              <CardHeader
+                icon={<Terminal />}
+                title="Console"
+                help="Display preferences for the Console log list."
+              />
+
+              <div className="pt-1">
+                <Checkbox
+                  label="Mark logs whose severity was rewritten by a rule"
+                  help="Shows a corner marker on the severity badge of rows changed by a severity rule. The log drawer always shows the original severity."
+                  checked={showSeverityRewriteMarkers}
+                  onChange={(e) => consoleForm.set('show_severity_rewrite_markers', e.target.checked)}
+                />
+              </div>
+
+              <CardSaveFooter
+                cardName="Console"
+                isDirty={consoleForm.isDirty}
+                state={consoleSave}
+                onDiscard={discardConsole}
+              />
+            </Card>
+          </form>
 
           <form onSubmit={(e) => { e.preventDefault(); void saveUpdates(); }}>
             <Card>

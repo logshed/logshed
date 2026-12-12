@@ -429,5 +429,36 @@ describe('LogRow AI controls follow the AI setting', () => {
     };
     expect(areLogRowPropsEqual({ ...props, aiEnabled: false }, { ...props, aiEnabled: true })).toBe(false);
     expect(areLogRowPropsEqual({ ...props, aiEnabled: true }, { ...props, aiEnabled: true })).toBe(true);
+    expect(
+      areLogRowPropsEqual(
+        { ...props, showSeverityRewriteMarkers: true },
+        { ...props, showSeverityRewriteMarkers: false }
+      )
+    ).toBe(false);
+  });
+
+  it('shows the severity rewrite marker only on rewritten rows and respects showSeverityRewriteMarkers', () => {
+    const rewrittenLog = { ...log, severity: 6, sent_severity: 3 };
+    const baseProps = {
+      log: rewrittenLog,
+      index: 0,
+      isSelected: false,
+      isMobile: false,
+      style: { height: '28px' },
+      onSelect: vi.fn(),
+      onClick: vi.fn(),
+      onDiagnoseAi: vi.fn(),
+    };
+    const { rerender } = render(<LogRow {...baseProps} showSeverityRewriteMarkers={true} />);
+    expect(screen.getByTestId('severity-rewrite-marker')).toBeInTheDocument();
+
+    rerender(<LogRow {...baseProps} showSeverityRewriteMarkers={false} />);
+    expect(screen.queryByTestId('severity-rewrite-marker')).toBeNull();
+
+    rerender(<LogRow {...baseProps} isMobile={true} showSeverityRewriteMarkers={true} />);
+    expect(screen.getByTestId('severity-rewrite-marker')).toBeInTheDocument();
+
+    rerender(<LogRow {...baseProps} log={{ ...log, severity: 6, sent_severity: null }} showSeverityRewriteMarkers={true} />);
+    expect(screen.queryByTestId('severity-rewrite-marker')).toBeNull();
   });
 });

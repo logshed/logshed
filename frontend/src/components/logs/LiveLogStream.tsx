@@ -196,6 +196,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   // Off until settings load, so users who never turned AI on do not see AI buttons flash in
   const [aiEnabled, setAiEnabled] = useState<boolean>(false);
   const [aiConfigured, setAiConfigured] = useState<boolean>(false);
+  const [showSeverityRewriteMarkers, setShowSeverityRewriteMarkers] = useState<boolean>(true);
   // Desktop column widths: CSS variables on the table box, remembered by this browser
   const tableRef = useRef<HTMLDivElement>(null);
   const columns = useColumnWidths(tableRef, aiEnabled);
@@ -212,6 +213,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       .then((s) => {
         if (s.server_timezone) setServerTimezone(s.server_timezone);
         setAiEnabled(s.ai_enabled);
+        setShowSeverityRewriteMarkers(s.show_severity_rewrite_markers ?? true);
         // The alert rule dialog's AI enrichment needs a usable provider, as on the Rules page
         setAiConfigured(Boolean(s.ai_enabled && (s.has_ai_api_key || !providerNeedsApiKey(s.ai_provider))));
         if (s.syslog_port) setSyslogPort(s.syslog_port);
@@ -1321,6 +1323,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                     isSelected={selectedLogIds.has(log.id)}
                     isMobile={isMobile}
                     aiEnabled={aiEnabled}
+                    showSeverityRewriteMarkers={showSeverityRewriteMarkers}
                     isFocused={log.id === focusLogId}
                     isCursor={cursorOutlined && virtualRow.index === cursorIndex}
                     style={{

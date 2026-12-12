@@ -1129,3 +1129,22 @@ class TestSettingsReloadErrorsAndReads:
         data = (await client.get("/api/settings")).json()
         assert data["retention_days"] == 60
         assert _stored_settings(tmp_path)["retention_days"] == "25"
+
+    @pytest.mark.asyncio
+    async def test_show_severity_rewrite_markers_defaults_true_and_persists(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
+    ):
+        """show_severity_rewrite_markers defaults to True and saves through POST /api/settings."""
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        initial = (await client.get("/api/settings")).json()
+        assert initial["show_severity_rewrite_markers"] is True
+
+        res = await client.post("/api/settings", json={"show_severity_rewrite_markers": False})
+        assert res.status_code == 200
+        assert (await client.get("/api/settings")).json()["show_severity_rewrite_markers"] is False
+        assert _stored_settings(tmp_path)["show_severity_rewrite_markers"] == "0"
+
+        res = await client.post("/api/settings", json={"show_severity_rewrite_markers": True})
+        assert res.status_code == 200
+        assert (await client.get("/api/settings")).json()["show_severity_rewrite_markers"] is True
+        assert _stored_settings(tmp_path)["show_severity_rewrite_markers"] == "1"

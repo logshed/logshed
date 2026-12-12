@@ -1,4 +1,5 @@
 // The fake backend: answers the app's /api requests from in-memory data, in the browser.
+import { sortNames } from '../utils/sortNames.ts';
 import type {
   LogEntry, LogFacetsResponse, AiDiagnosisRequest, AiDiagnosisResponse, AiConversationMessage,
   AiDiagnosisStreamEvent, AiFollowUpStreamEvent, AlertRule, MaintenanceSchedule, SystemSettings,
@@ -80,6 +81,7 @@ let settings: SystemSettings = {
   backup_before_migration_overridden: false,
   internal_log_level: 'INFO',
   check_for_updates: false,
+  show_severity_rewrite_markers: true,
   maintenance_until: null,
   ai_timeout: 60,
   app_url: 'https://demo.logshed.dev',
@@ -200,10 +202,10 @@ function facets(): LogFacetsResponse {
     (hostToApps[l.source_alias] ??= new Set()).add(l.app_name);
     (appToHosts[l.app_name] ??= new Set()).add(l.source_alias);
   }
-  const asLists = (r: Record<string, Set<string>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
+  const asLists = (r: Record<string, Set<string>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, sortNames(v)]));
   return {
-    sources: Object.keys(hostToApps).sort(),
-    apps: Object.keys(appToHosts).sort(),
+    sources: sortNames(Object.keys(hostToApps)),
+    apps: sortNames(Object.keys(appToHosts)),
     host_to_apps: asLists(hostToApps),
     app_to_hosts: asLists(appToHosts),
     source_app_mapping: asLists(hostToApps),

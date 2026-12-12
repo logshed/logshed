@@ -2,6 +2,8 @@ import React from 'react';
 
 interface SeverityBadgeProps {
   severity: number;
+  /** Original severity sent by the source when a severity rule rewrote it. */
+  rewrittenFrom?: number | null;
   className?: string;
 }
 
@@ -94,17 +96,36 @@ export function getSeverityInfo(severity: number): SeverityInfo {
   }
 }
 
-export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ severity, className = '' }) => {
+export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ severity, rewrittenFrom, className = '' }) => {
   const info = getSeverityInfo(severity);
+  const isRewritten = rewrittenFrom != null && rewrittenFrom !== severity;
+  const sentInfo = isRewritten ? getSeverityInfo(rewrittenFrom) : null;
 
   return (
     <span
       data-testid="severity-badge"
       data-severity={severity}
-      title={`${info.label} (Level ${severity})`}
-      className={`inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-sm border uppercase tracking-wider ${info.bgClass} ${info.textClass} ${info.borderClass} ${className}`}
+      data-rewritten={isRewritten || undefined}
+      title={
+        sentInfo
+          ? `${info.label} (Level ${severity}) - Rewritten from ${sentInfo.label} by a severity rule`
+          : `${info.label} (Level ${severity})`
+      }
+      className={`inline-flex items-center justify-center px-1.5 py-[3px] text-[10px] leading-none font-mono font-medium rounded-sm border uppercase tracking-wider indent-[0.05em] ${
+        isRewritten ? 'relative overflow-hidden ' : ''
+      }${info.bgClass} ${info.textClass} ${info.borderClass} ${className}`}
     >
       {info.shortLabel}
+      {sentInfo && (
+        <>
+          <span
+            aria-hidden="true"
+            data-testid="severity-rewrite-marker"
+            className="pointer-events-none absolute top-0 right-0 w-0 h-0 border-t-[5px] border-l-[5px] border-t-accent-400 border-l-transparent"
+          />
+          <span className="sr-only"> (severity changed by a rule from {sentInfo.label})</span>
+        </>
+      )}
     </span>
   );
 };

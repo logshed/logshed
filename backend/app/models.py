@@ -268,6 +268,7 @@ class SettingsResponse(BaseModel):
     has_ai_api_key: bool = False
     internal_log_level: str = "WARNING"
     check_for_updates: bool = True
+    show_severity_rewrite_markers: bool = True
     maintenance_until: Optional[str] = None
 
     # Advanced System Settings
@@ -338,6 +339,10 @@ class SettingsUpdateRequest(BaseModel):
     check_for_updates: Optional[bool] = Field(
         None,
         description="Whether to check GHCR periodically for new stable releases.",
+    )
+    show_severity_rewrite_markers: Optional[bool] = Field(
+        None,
+        description="Whether to show corner markers on Console severity badges rewritten by a severity rule.",
     )
     backup_before_migration: Optional[bool] = Field(
         None,

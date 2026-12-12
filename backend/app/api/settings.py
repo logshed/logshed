@@ -103,6 +103,7 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         internal_log_level = env_level_name
 
     check_for_updates = parse_bool(stored.get("check_for_updates"), True)
+    show_severity_rewrite_markers = parse_bool(stored.get("show_severity_rewrite_markers"), True)
     backup_before_migration = resolve_backup_before_migration(stored.get("backup_before_migration"))
 
     stored_until = stored.get("maintenance_until")
@@ -149,6 +150,7 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         has_ai_api_key=has_active_key,
         internal_log_level=internal_log_level,
         check_for_updates=check_for_updates,
+        show_severity_rewrite_markers=show_severity_rewrite_markers,
         backup_before_migration=backup_before_migration,
         backup_before_migration_overridden=is_auto_backup_on_migration_overridden(),
         maintenance_until=maintenance_until,
