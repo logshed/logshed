@@ -439,7 +439,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
               <span id={labelId} className="text-fg-muted font-medium text-[11px] shrink-0">{label}:</span>
               <span
                 id={valueId}
-                className={`font-mono text-[11px] overflow-clip text-ellipsis whitespace-nowrap max-w-[130px] ${
+                className={`font-mono text-[11px] min-w-0 overflow-clip text-ellipsis whitespace-nowrap max-w-[130px] ${
                   selected.length > 0 ? 'text-accent-300 font-medium' : 'text-fg-muted'
                 }`}
                 title={selected.length > 0 ? selected.join(', ') : placeholder}
@@ -452,7 +452,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
             {selected.length > 0 && <span className={FILTER_CLEAR_ROOM} aria-hidden="true" />}
 
             <ChevronDown
-              className={`w-3 h-3 text-fg-muted transition-transform duration-150 ${
+              className={`w-3 h-3 shrink-0 text-fg-muted transition-transform duration-150 ${
                 isOpen ? 'rotate-180 text-accent-400' : ''
               }`}
             />

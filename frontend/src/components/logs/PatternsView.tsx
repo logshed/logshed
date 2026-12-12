@@ -403,7 +403,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       onClick={handleRowClick(pat)}
                       className={`grid ${PATTERN_GRID_COLS} items-center px-3 py-1 text-[11px] leading-tight hover:bg-surface-hover transition-colors cursor-pointer`}
                     >
-                      <div>
+                      <div className="flex items-center">
                         <SeverityBadge severity={pat.min_severity} />
                       </div>
                       <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={host.title || '(no host)'}>

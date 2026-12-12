@@ -730,6 +730,24 @@ describe('SettingsPanel Component', () => {
     });
   });
 
+  it('discards unsaved Console card edits when Discard Console changes is clicked', async () => {
+    renderWithQuery(<SettingsPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Mark logs whose severity was rewritten by a rule')).toBeInTheDocument();
+    });
+
+    const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Console changes' }));
+    expect(checkbox.checked).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save Console' })).toBeNull();
+  });
+
   describe('Sub-tabs and route helpers', () => {
     it('maps pathname to corresponding SettingsSubTab and vice versa', () => {
       expect(pathToSettingsSubTab('/settings')).toBe('app');

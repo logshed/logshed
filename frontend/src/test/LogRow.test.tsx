@@ -435,6 +435,12 @@ describe('LogRow AI controls follow the AI setting', () => {
         { ...props, showSeverityRewriteMarkers: false }
       )
     ).toBe(false);
+    expect(
+      areLogRowPropsEqual(
+        { ...props, log: { ...log, sent_severity: null } },
+        { ...props, log: { ...log, sent_severity: 3 } }
+      )
+    ).toBe(false);
   });
 
   it('shows the severity rewrite marker only on rewritten rows and respects showSeverityRewriteMarkers', () => {

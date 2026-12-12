@@ -1,9 +1,10 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { useRef } from 'react';
 import { compareNames, sortNames } from '../utils/sortNames.ts';
 import { targetChannelOptions } from '../utils/targetChannel.ts';
 import { useLogFacets } from '../components/logs/useLogFacets.ts';
+import { DailyDigestCard } from '../components/settings/DailyDigestCard.tsx';
 import * as logsApi from '../api/logs.ts';
 import { makeLogEntry, makeNotificationChannel } from './apiFixtures.ts';
 
@@ -106,6 +107,36 @@ describe('case-insensitive alphabetical sorting for dropdowns and pickers', () =
       { value: '3', label: 'Pushover (Disabled)' },
       { value: '1', label: 'Slack' },
       { value: 'none', label: 'None (History only)' },
+    ]);
+  });
+
+  it('sorts DailyDigestCard target channels alphabetically regardless of case', () => {
+    const channels = [
+      makeNotificationChannel({ id: 1, name: 'Slack', is_enabled: true }),
+      makeNotificationChannel({ id: 2, name: 'discord', is_enabled: true }),
+      makeNotificationChannel({ id: 3, name: 'Pushover', is_enabled: false }),
+    ];
+    render(
+      <DailyDigestCard
+        settings={null}
+        channels={channels}
+        digestEnabled={true}
+        onDigestEnabledChange={vi.fn()}
+        digestChannelId={null}
+        onDigestChannelIdChange={vi.fn()}
+        digestScheduleTime="09:00"
+        onDigestScheduleTimeChange={vi.fn()}
+        isSavingSettings={false}
+        onSubmit={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Target Channel/i }));
+    const optionTexts = screen.getAllByRole('option').map((el) => el.textContent?.trim());
+    expect(optionTexts).toEqual([
+      'All Enabled Channels',
+      'Channel: discord',
+      'Channel: Pushover (Disabled)',
+      'Channel: Slack',
     ]);
   });
 });

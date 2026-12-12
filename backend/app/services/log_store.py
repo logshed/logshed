@@ -1532,11 +1532,17 @@ def seen_names(conn: sqlite3.Connection, scan_limit: int, pair_limit: int) -> Se
             host_kinds.setdefault(host, set()).update(kinds)
     return SeenNames(
         host_kinds={host: frozenset(kinds) for host, kinds in host_kinds.items()},
-        aliases=sorted(aliases.items())[:scan_limit],
+        aliases=sorted(aliases.items(), key=lambda kv: (kv[0].casefold(), kv[0]))[:scan_limit],
         bare_ips=bare_ips,
-        apps=sorted({app for seen in results for app in seen.apps})[:scan_limit],
-        alias_apps=[(a, app, ip) for (a, app), ip in sorted(alias_apps.items())][:pair_limit],
-        bare_ip_apps=sorted({pair for seen in results for pair in seen.bare_ip_apps})[:pair_limit] if bare_ips else [],
+        apps=sorted({app for seen in results for app in seen.apps}, key=lambda s: (s.casefold(), s))[:scan_limit],
+        alias_apps=[
+            (a, app, ip)
+            for (a, app), ip in sorted(alias_apps.items(), key=lambda kv: (kv[0][0].casefold(), kv[0][0], kv[0][1].casefold(), kv[0][1]))
+        ][:pair_limit],
+        bare_ip_apps=sorted(
+            {pair for seen in results for pair in seen.bare_ip_apps},
+            key=lambda p: (p[0].casefold(), p[0], p[1]),
+        )[:pair_limit] if bare_ips else [],
     )
 
 
@@ -1616,11 +1622,17 @@ def _seen_from_triples(
                 bare_ip_apps.add((app, ip))
     seen = SeenNames(
         # Each host name with the address of its first (app, address) pair
-        aliases=sorted((host, pair[1]) for host, pair in first_pair.items())[:scan_limit],
+        aliases=sorted(
+            ((host, pair[1]) for host, pair in first_pair.items()),
+            key=lambda kv: (kv[0].casefold(), kv[0]),
+        )[:scan_limit],
         bare_ips=sorted(bare_ips)[:scan_limit],
-        apps=sorted(apps)[:scan_limit],
-        alias_apps=[(a, app, ip) for (a, app), ip in sorted(alias_apps.items())][:pair_limit],
-        bare_ip_apps=sorted(bare_ip_apps)[:pair_limit] if bare_ips else [],
+        apps=sorted(apps, key=lambda s: (s.casefold(), s))[:scan_limit],
+        alias_apps=[
+            (a, app, ip)
+            for (a, app), ip in sorted(alias_apps.items(), key=lambda kv: (kv[0][0].casefold(), kv[0][0], kv[0][1].casefold(), kv[0][1]))
+        ][:pair_limit],
+        bare_ip_apps=sorted(bare_ip_apps, key=lambda p: (p[0].casefold(), p[0], p[1]))[:pair_limit] if bare_ips else [],
         host_kinds={host: frozenset(kinds) for host, kinds in host_kinds.items()},
     )
     return seen, (first_pair if complete else None)

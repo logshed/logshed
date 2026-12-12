@@ -728,3 +728,22 @@ class TestHistoryOnlyRuleConfigTransfer:
         assert res.json()["sections"][0]["added"] == 1
         listed = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
         assert [(r["is_enabled"], r["notify"], r["channel_id"]) for r in listed] == [(True, False, None)]
+
+    @pytest.mark.asyncio
+    async def test_show_severity_rewrite_markers_round_trips_through_export_and_import(self, client, auth_headers):
+        res = await client.post("/api/settings", json={"show_severity_rewrite_markers": False}, headers=auth_headers)
+        assert res.status_code == 200
+        doc = await _export(client, auth_headers)
+        assert doc["sections"]["settings"]["show_severity_rewrite_markers"] is False
+
+        # Flip back to True, then import the exported config and verify it restores False
+        await client.post("/api/settings", json={"show_severity_rewrite_markers": True}, headers=auth_headers)
+        assert (await client.get("/api/settings", headers=auth_headers)).json()["show_severity_rewrite_markers"] is True
+
+        preview = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        settings_sec = next(s for s in preview.json()["sections"] if s["name"] == "settings")
+        assert settings_sec["replace"] >= 1
+
+        imp = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
+        assert imp.status_code == 200
+        assert (await client.get("/api/settings", headers=auth_headers)).json()["show_severity_rewrite_markers"] is False

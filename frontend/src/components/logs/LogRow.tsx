@@ -95,6 +95,7 @@ export function areLogRowPropsEqual(prevProps: LogRowProps, nextProps: LogRowPro
     if (
       prevProps.log.message !== nextProps.log.message ||
       prevProps.log.severity !== nextProps.log.severity ||
+      prevProps.log.sent_severity !== nextProps.log.sent_severity ||
       prevProps.log.app_name !== nextProps.log.app_name ||
       prevProps.log.source_alias !== nextProps.log.source_alias ||
       prevProps.log.host_self_reported !== nextProps.log.host_self_reported ||
