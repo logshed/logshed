@@ -318,4 +318,41 @@ describe('PatternsView', () => {
     expect(rows[2]).toHaveTextContent('1%');
     expect(rows[2]).not.toHaveTextContent('1.0%');
   });
+
+  it('places mobile card count/share before the sparkline and shows relative Last seen with full timestamp tooltip', async () => {
+    const fixedNow = new Date('2026-12-10T12:10:00Z').getTime();
+    vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
+
+    render(
+      <PatternsView
+        filters={{}}
+        timeZone="UTC"
+        onSelectPattern={vi.fn()}
+        onCreateDropRule={vi.fn()}
+      />,
+    );
+
+    const cards = await screen.findAllByTestId('pattern-card');
+    const firstCard = cards[0];
+
+    // Right side of card header: count/share span comes before the sparkline SVG
+    const headerRow = firstCard.firstElementChild as HTMLElement;
+    const rightGroup = headerRow.lastElementChild as HTMLElement;
+    const children = Array.from(rightGroup.children);
+    expect(children).toHaveLength(2);
+    expect(children[0].tagName).toBe('SPAN');
+    expect(children[0]).toHaveTextContent('150(93%)');
+    expect(children[1].tagName.toLowerCase()).toBe('svg');
+
+    // Footer shows relative Last seen with exact server-timezone timestamp in its tooltip
+    const lastSeenEl = Array.from(firstCard.querySelectorAll('span')).find((el) =>
+      el.textContent?.startsWith('Last seen '),
+    );
+    expect(lastSeenEl).toBeTruthy();
+    expect(lastSeenEl).toHaveTextContent('Last seen 10 min ago');
+    const descId = lastSeenEl?.getAttribute('aria-describedby');
+    expect(descId).toBeTruthy();
+    expect(document.getElementById(descId!)?.textContent).toBe('Last seen 2026-12-10 12:00:00');
+  });
 });

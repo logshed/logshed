@@ -3,7 +3,7 @@ import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
-import { formatLocalTimestamp } from '../../utils/formatters.ts';
+import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
@@ -139,6 +139,12 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [now, setNow] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const [sortField, sortOrder] = useMemo(() => {
     const [f, o] = sortChoice.split(':') as [PatternSortField, 'asc' | 'desc'];
@@ -469,6 +475,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
               {patterns.map((pat) => {
                 const share = formatShare(pat.count, totalLogs);
                 const host = formatPatternHost(pat.hosts, pat.host_count);
+                const fullLastSeen = formatLocalTimestamp(pat.last_seen, true, tz);
+                const relativeLastSeen = formatAgo(pat.last_seen, now);
                 return (
                   <div
                     key={pat.id}
@@ -485,11 +493,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <PatternSparkline values={pat.sparkline} width={56} height={14} />
                         <span className="font-mono text-[11px] font-semibold text-fg">
                           {pat.count.toLocaleString()}
                           {share ? <span className="text-[10px] text-fg-muted font-normal ml-1">({share})</span> : null}
                         </span>
+                        <PatternSparkline values={pat.sparkline} width={56} height={14} />
                       </div>
                     </div>
                     <RowButton
@@ -503,9 +511,11 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       </div>
                     </RowButton>
                     <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
-                      <span className="font-mono truncate">
-                        Last {formatLocalTimestamp(pat.last_seen, true, tz)}
-                      </span>
+                      <Tooltip content={`Last seen ${fullLastSeen}`} tapToOpen={false}>
+                        <span className="font-mono truncate">
+                          {relativeLastSeen ? `Last seen ${relativeLastSeen}` : `Last ${fullLastSeen}`}
+                        </span>
+                      </Tooltip>
                       {!pat.is_overflow && (
                         <Button
                           variant="ghost"
