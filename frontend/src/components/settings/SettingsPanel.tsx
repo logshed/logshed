@@ -248,12 +248,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     await refreshSettings();
   };
 
-  const saveLogging = () => loggingSave.save(loggingForm.changes(), { onSaved: refreshSettings });
+  // A card's Save reports a failed reload rather than "Saved" over its old values
+  const reloadAfterSave = () => refreshSettings({ throwOnError: true });
+
+  const saveLogging = () => loggingSave.save(loggingForm.changes(), { onSaved: reloadAfterSave });
 
   const saveAi = () =>
     aiSave.save(ai.buildChangedPayload() as Partial<SystemSettings>, {
       onSaved: async () => {
-        const fresh = await refreshSettings();
+        const fresh = await reloadAfterSave();
         if (!fresh) return;
         fillAiForm(fresh);
         // The model list for the provider and key just saved
@@ -271,13 +274,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         digestEnabled && digestScheduleTime && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim())
           ? 'Enter a valid 24-hour time for the daily digest schedule, e.g. 09:00 or 23:30.'
           : null,
-      onSaved: refreshSettings,
+      onSaved: reloadAfterSave,
     });
 
   const saveUpdates = () =>
     updatesSave.save(updatesForm.changes(), {
       onSaved: async () => {
-        await refreshSettings();
+        await reloadAfterSave();
         // The About card's latest release follows the new setting
         queryClient
           .fetchQuery({ queryKey: VERSION_QUERY_KEY, queryFn: () => fetchVersion(true), staleTime: 0 })
@@ -391,17 +394,38 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  // Saves every card with unsaved edits (the Application tab's cards and the shown API & MCP or
-  // Advanced tab). Resolves false as soon as one save fails so the caller does not leave the page.
+  // An Application card whose save from a leave question failed: brought into view once shown,
+  // since the question closes and the error is at that card
+  const [revealCard, setRevealCard] = useState<string | null>(null);
+  useEffect(() => {
+    if (!revealCard || activeSubTab !== 'app') return;
+    const footer = Array.from(document.querySelectorAll<HTMLElement>('[data-card-save]')).find(
+      (el) => el.dataset.cardSave === revealCard,
+    );
+    footer?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    setRevealCard(null);
+  }, [revealCard, activeSubTab]);
+
+  // Saves every card with unsaved edits: first the shown API & MCP or Advanced tab, then the
+  // Application tab's cards. Resolves false as soon as one save fails, so the caller does not leave
+  // the page; a failed Application card is then shown (its sub-tab opened, scrolled into view).
   const saveAllChanges = async (): Promise<boolean> => {
+    if (subTabDirtyRef.current && subTabSaveRef.current && !(await subTabSaveRef.current())) return false;
     if (settings) {
-      if (loggingForm.isDirty && !(await saveLogging())) return false;
-      if (ai.isDirty && !(await saveAi())) return false;
-      if (digestForm.isDirty && !(await saveDigest())) return false;
-      if (updatesForm.isDirty && !(await saveUpdates())) return false;
-    }
-    if (subTabDirtyRef.current && subTabSaveRef.current) {
-      return subTabSaveRef.current();
+      const appCards: [boolean, () => Promise<boolean>, string][] = [
+        [loggingForm.isDirty, saveLogging, 'Internal Application Logging'],
+        [ai.isDirty, saveAi, 'AI Provider'],
+        [digestForm.isDirty, saveDigest, 'Daily Digest'],
+        [updatesForm.isDirty, saveUpdates, 'Version Updates'],
+      ];
+      for (const [dirty, save, cardName] of appCards) {
+        if (dirty && !(await save())) {
+          // The shown sub-tab's card has just saved, so opening the Application tab loses nothing
+          if (activeSubTabRef.current !== 'app') commitSubTabChange('app');
+          setRevealCard(cardName);
+          return false;
+        }
+      }
     }
     return true;
   };
@@ -607,11 +631,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         }}
         onSave={async () => {
           const saved = subTabSaveRef.current ? await subTabSaveRef.current() : true;
-          if (saved) {
-            const target = pendingSubTab;
-            setPendingSubTab(null);
-            if (target) commitSubTabChange(target);
-          }
+          // On a failed save, close and stay on the tab, where the card shows what happened (as the
+          // question on leaving Settings does)
+          const target = pendingSubTab;
+          setPendingSubTab(null);
+          if (saved && target) commitSubTabChange(target);
         }}
         message={OWN_FORM_SUBTABS[activeSubTab] ?? ''}
         discardLabel="Discard & Leave"

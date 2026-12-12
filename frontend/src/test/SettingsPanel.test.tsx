@@ -812,6 +812,20 @@ describe('SettingsPanel Component', () => {
       expect(updateSpy).not.toHaveBeenCalled();
     });
 
+    it('a failed Save in the sub-tab question closes it and stays on the tab, with the error at the card', async () => {
+      vi.spyOn(settingsApi, 'updateSettings').mockRejectedValue(new Error('disk full'));
+      renderWithQuery(<SettingsPanel initialSubTab="tokens" />);
+      fireEvent.click(await screen.findByLabelText('Enable Model Context Protocol'));
+      await screen.findByRole('button', { name: 'Save MCP' });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      expect(await screen.findByText('disk full')).toBeInTheDocument();
+      expect(screen.queryByText(/unsaved change to the MCP setting/i)).toBeNull();
+      expect(screen.queryByText('Advanced System Settings')).toBeNull();
+      expect(screen.getByLabelText('Enable Model Context Protocol')).toBeChecked();
+    });
+
     it('initializes on given initialSubTab prop', async () => {
       renderWithQuery(<SettingsPanel initialSubTab="sources" />);
 
@@ -1540,6 +1554,47 @@ describe('SettingsPanel Component', () => {
       expect(updateSpy).toHaveBeenCalledTimes(1);
       expect(screen.getByText('disk full')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Save Version Updates' })).toBeInTheDocument();
+    });
+
+    it('a failed Application card save from another sub-tab opens the Application tab at that card', async () => {
+      const scrollSpy = vi.fn();
+      Element.prototype.scrollIntoView = scrollSpy;
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings')
+        .mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }))
+        .mockRejectedValueOnce(new Error('disk full'));
+      const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+      renderWithQuery(<SettingsPanel saveTriggerRef={saveTriggerRef} />);
+      await editLoggingAndUpdates();
+      fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
+      fireEvent.click(await screen.findByLabelText('Enable Model Context Protocol'));
+      await screen.findByRole('button', { name: 'Save MCP' });
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await saveTriggerRef.current!();
+      });
+      expect(ok).toBe(false);
+      // The shown tab's card first, then the Application cards, stopping at the failure
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+      expect(updateSpy).toHaveBeenNthCalledWith(1, { enable_mcp: true });
+      expect(updateSpy).toHaveBeenNthCalledWith(2, { internal_log_level: 'ERROR' });
+      expect(await screen.findByText('disk full')).toBeInTheDocument();
+      expect(screen.getByLabelText('Internal Log Severity Threshold')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(scrollSpy.mock.contexts.map((el) => (el as HTMLElement).dataset.cardSave)).toContain('Internal Application Logging');
+      });
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
+    it('a save whose reload fails says so in place of Saved', async () => {
+      vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      renderWithQuery(<SettingsPanel />);
+      await editLoggingAndUpdates();
+      vi.spyOn(settingsApi, 'fetchSettings').mockRejectedValue(new Error('network down'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save Version Updates' }));
+      expect(await screen.findByText(/^Saved, but the settings could not be loaded again/)).toBeInTheDocument();
+      expect(screen.queryByText('Saved')).toBeNull();
     });
   });
 

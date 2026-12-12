@@ -466,6 +466,19 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
       expect(screen.getByTestId('storage-panel')).toBeInTheDocument();
     });
 
+    it('warns on reload or close only while the retention is unsaved', async () => {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
+      const before = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(before);
+      expect(before.defaultPrevented).toBe(false);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit retention' }));
+      const after = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(after);
+      expect(after.defaultPrevented).toBe(true);
+    });
+
     it('Save & Continue saves the retention, then leaves', async () => {
       storageSave.mockResolvedValue(true);
       await editRetention();

@@ -28,7 +28,10 @@ export const CardSaveFooter: React.FC<CardSaveFooterProps> = ({ cardName, isDirt
   const { isSaving, saved, error } = state;
   if (!(isDirty || saved || error)) return null;
   return (
-    <div className="mt-4 pt-3 border-t border-line-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+    <div
+      data-card-save={cardName}
+      className="mt-4 pt-3 border-t border-line-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+    >
       <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium min-w-0">
         {saved ? (
           <>

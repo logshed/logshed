@@ -26,11 +26,22 @@ export function useVersionQuery() {
   });
 }
 
-/** Loads the settings again after a save, resolving once every card has the new values. */
+export const RELOAD_AFTER_SAVE_FAILED =
+  'Saved, but the settings could not be loaded again, so this card may show the old values. Reload the page.';
+
+/**
+ * Loads the settings again after a save, resolving once every card has the new values. With
+ * `throwOnError`, a failed load rejects (with `RELOAD_AFTER_SAVE_FAILED`), so a card's Save reports
+ * it in place of "Saved" over a form refilled from the old values.
+ */
 export function useRefreshSettings() {
   const queryClient = useQueryClient();
-  return async (): Promise<SettingsResponseData | undefined> => {
-    await queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
+  return async (options: { throwOnError?: boolean } = {}): Promise<SettingsResponseData | undefined> => {
+    try {
+      await queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY }, { throwOnError: options.throwOnError });
+    } catch {
+      throw new Error(RELOAD_AFTER_SAVE_FAILED);
+    }
     return queryClient.getQueryData<SettingsResponseData>(SETTINGS_QUERY_KEY);
   };
 }
