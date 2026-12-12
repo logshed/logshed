@@ -12,7 +12,7 @@ import { lessSevereLabel } from '../../utils/severityLabels.ts';
 import { MESSAGE_PATTERN_MAX_LENGTH, NAME_MAX_LENGTH, RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
 import { Button, buttonClass } from '../common/Button.tsx';
-import { CHECKBOX_CLASS, controlClass, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 import { dropPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
@@ -381,7 +381,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
               </a>
             </Tooltip>
           </div>
-          <input
+          <TextField
             type="text"
             value={ruleName}
             onChange={(e) => setRuleName(e.target.value)}
@@ -389,7 +389,6 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             maxLength={NAME_MAX_LENGTH}
             required
             autoFocus
-            className={controlClass()}
           />
         </div>
 
@@ -402,28 +401,22 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
               Case-insensitive match string. Use * or leave empty to drop all messages matching the selected host or app.
             </HelpTip>
           </div>
-          <input
+          <TextField
             type="text"
+            mono
             value={messagePattern}
             onChange={(e) => setMessagePattern(e.target.value)}
             placeholder="e.g. DHCPACK, query\s+from\b, probe, or * to match all messages"
             maxLength={MESSAGE_PATTERN_MAX_LENGTH}
-            className={controlClass({ mono: true })}
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            id="modal-is-regex-checkbox"
-            checked={isRegex}
-            onChange={(e) => changeIsRegex(e.target.checked)}
-            className={CHECKBOX_CLASS}
-          />
-          <label htmlFor="modal-is-regex-checkbox" className="text-fg-soft cursor-pointer">
-            Interpret message pattern as Regular Expression
-          </label>
-        </div>
+        <Checkbox
+          id="modal-is-regex-checkbox"
+          label="Interpret message pattern as Regular Expression"
+          checked={isRegex}
+          onChange={(e) => changeIsRegex(e.target.checked)}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Host / IP Filter */}
@@ -519,18 +512,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            id="modal-is-enabled-checkbox"
-            checked={isEnabled}
-            onChange={(e) => setIsEnabled(e.target.checked)}
-            className={CHECKBOX_CLASS}
-          />
-          <label htmlFor="modal-is-enabled-checkbox" className="text-fg-soft cursor-pointer">
-            {ruleToEdit ? 'Rule active' : 'Rule enabled immediately upon creation'}
-          </label>
-        </div>
+        <Checkbox
+          id="modal-is-enabled-checkbox"
+          label={ruleToEdit ? 'Rule active' : 'Rule enabled immediately upon creation'}
+          checked={isEnabled}
+          onChange={(e) => setIsEnabled(e.target.checked)}
+        />
 
         {/* Interactive Pattern Tester Section */}
         <div className="bg-canvas border border-line-subtle rounded-lg p-3 space-y-2.5">
@@ -549,14 +536,14 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
           <div>
             <label className="block text-fg-muted text-[11px] mb-1">Sample Log Message</label>
-            <textarea
+            <TextArea
               rows={2}
+              mono
               value={sampleMessage}
               onChange={(e) => setSampleMessage(e.target.value)}
               ref={selection.boxRef}
               onSelect={selection.onSelect}
               placeholder="Paste a representative log line here..."
-              className={controlClass({ mono: true })}
             />
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <Button
@@ -582,22 +569,22 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label className="block text-fg-muted text-[11px] mb-0.5">Sample Host / IP</label>
-              <input
+              <TextField
                 type="text"
+                mono
                 value={sampleSource}
                 onChange={(e) => setSampleSource(e.target.value)}
                 placeholder="e.g. 192.168.1.50"
-                className={controlClass({ mono: true })}
               />
             </div>
             <div>
               <label className="block text-fg-muted text-[11px] mb-0.5">Sample App / Container</label>
-              <input
+              <TextField
                 type="text"
+                mono
                 value={sampleApp}
                 onChange={(e) => setSampleApp(e.target.value)}
                 placeholder="e.g. dnsmasq"
-                className={controlClass({ mono: true })}
               />
             </div>
             <div>

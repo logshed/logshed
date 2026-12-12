@@ -1,6 +1,6 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
-import { CHECKBOX_CLASS } from '../common/Field.tsx';
+import { Checkbox, Radio } from '../common/Field.tsx';
 import {
   CUSTOM_PRESET_ID,
   FULL_ACCESS_SCOPE,
@@ -34,16 +34,15 @@ interface ScopeCheckboxProps {
 
 const ScopeCheckbox: React.FC<ScopeCheckboxProps> = ({ id, label, description, checked, indeterminate, onChange }) => (
   <div className="flex items-start gap-2 py-1">
-    <input
+    <Checkbox
       id={id}
-      type="checkbox"
       checked={checked}
       ref={(el) => {
         if (el) el.indeterminate = indeterminate;
       }}
       onChange={(e) => onChange(e.target.checked)}
       aria-describedby={description ? `${id}-desc` : undefined}
-      className={`mt-0.5 ${CHECKBOX_CLASS}`}
+      className="mt-0.5"
     />
     <div className="min-w-0">
       <label htmlFor={id} className="text-xs text-fg cursor-pointer wrap-break-word">
@@ -110,13 +109,12 @@ export const TokenScopeChooser: React.FC<TokenScopeChooserProps> = ({
             }`}
           >
             <div className="flex items-start gap-2.5">
-              <input
-                type="radio"
+              <Radio
                 name={`${idPrefix}-preset`}
                 value={choice.id}
                 checked={selectedId === choice.id}
                 onChange={() => onSelect(choice.id)}
-                className={`mt-0.5 ${CHECKBOX_CLASS}`}
+                className="mt-0.5"
               />
               <div>
                 <div className="font-semibold text-fg">{choice.name}</div>

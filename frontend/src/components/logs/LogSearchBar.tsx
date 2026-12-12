@@ -16,6 +16,7 @@ import { hostFilterList, appFilterList, withHosts, withApps } from '../../utils/
 import { SavedViewsMenu, SaveViewModal } from './SavedViewsMenu.tsx';
 import { SavedViewsState, useSavedViews, findActiveView } from './useSavedViews.ts';
 import { buttonClass } from '../common/Button.tsx';
+import { TextField } from '../common/Field.tsx';
 import { SegmentedControl } from '../common/SegmentedControl.tsx';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -368,9 +369,12 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
         <div className="flex items-center gap-2 flex-1 min-w-0">
           {/* FTS Search Input */}
           <div className="relative flex-1 min-w-0">
-            <input
+            <TextField
               ref={searchInputRef}
               type="text"
+              variant="toolbar"
+              active={active.query}
+              mono
               value={filters.query || ''}
               onChange={(e) => onFilterChange({ ...filters, query: e.target.value })}
               onKeyDown={(e) => e.key === 'Enter' && onSearch()}
@@ -378,7 +382,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               aria-label="Search logs"
               enterKeyHint="search"
               data-active={active.query}
-              className={`w-full h-7.5 bg-surface border ${active.query ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-3 pl-8 ${filters.query ? 'pr-15' : 'pr-8'} text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono`}
+              className={`pl-8 ${filters.query ? 'pr-15' : 'pr-8'}`}
             />
             {/* The icon and the two buttons are centred on the input; each button's hit area spans its full height */}
             <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -654,9 +658,11 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
           <div className="flex items-center gap-2 w-full max-w-full md:w-auto">
             <div className={`flex items-center gap-1 min-w-0 flex-1 h-7.5 bg-surface border ${filters.from ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
               <label htmlFor={`${fieldId}-from`} className="text-fg-muted text-[11px] shrink-0">From:</label>
-              <input
+              <TextField
                 id={`${fieldId}-from`}
                 type="datetime-local"
+                variant="inline"
+                mono
                 step={1}
                 value={toLocalDatetimeInputString(filters.from, timeZone, { includeSeconds: true })}
                 onChange={(e) =>
@@ -665,14 +671,16 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                     from: fromLocalDatetimeInputString(e.target.value, timeZone),
                   })
                 }
-                className="block w-full min-w-0 bg-transparent border-0 p-0 text-[11px] text-fg font-mono focus:outline-hidden"
+                className="text-[11px]"
               />
             </div>
             <div className={`flex items-center gap-1 min-w-0 flex-1 h-7.5 bg-surface border ${filters.to ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2.5 focus-within:border-accent-500`}>
               <label htmlFor={`${fieldId}-to`} className="text-fg-muted text-[11px] shrink-0">To:</label>
-              <input
+              <TextField
                 id={`${fieldId}-to`}
                 type="datetime-local"
+                variant="inline"
+                mono
                 step={1}
                 value={toLocalDatetimeInputString(filters.to, timeZone, { includeSeconds: true })}
                 onChange={(e) =>
@@ -681,7 +689,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                     to: fromLocalDatetimeInputString(e.target.value, timeZone),
                   })
                 }
-                className="block w-full min-w-0 bg-transparent border-0 p-0 text-[11px] text-fg font-mono focus:outline-hidden"
+                className="text-[11px]"
               />
             </div>
             <span title="From and To are times in this zone" className="text-fg-muted text-[11px] font-mono shrink min-w-0 truncate">
@@ -823,9 +831,11 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
               <div>
                 <label htmlFor={`${fieldId}-from-panel`} className="block text-fg-muted text-[11px] mb-1">From:</label>
                 <div className={`w-full bg-surface border ${filters.from ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2 py-1.5 focus-within:border-accent-500`}>
-                  <input
+                  <TextField
                     id={`${fieldId}-from-panel`}
                     type="datetime-local"
+                    variant="inline"
+                    mono
                     step={1}
                     value={toLocalDatetimeInputString(filters.from, timeZone, { includeSeconds: true })}
                     onChange={(e) =>
@@ -834,16 +844,18 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                         from: fromLocalDatetimeInputString(e.target.value, timeZone),
                       })
                     }
-                    className="block w-full bg-transparent border-0 p-0 text-xs text-fg font-mono focus:outline-hidden"
+                    className="text-xs"
                   />
                 </div>
               </div>
               <div>
                 <label htmlFor={`${fieldId}-to-panel`} className="block text-fg-muted text-[11px] mb-1">To:</label>
                 <div className={`w-full bg-surface border ${filters.to ? ACTIVE_BORDER : IDLE_BORDER} rounded-sm px-2 py-1.5 focus-within:border-accent-500`}>
-                  <input
+                  <TextField
                     id={`${fieldId}-to-panel`}
                     type="datetime-local"
+                    variant="inline"
+                    mono
                     step={1}
                     value={toLocalDatetimeInputString(filters.to, timeZone, { includeSeconds: true })}
                     onChange={(e) =>
@@ -852,7 +864,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                         to: fromLocalDatetimeInputString(e.target.value, timeZone),
                       })
                     }
-                    className="block w-full bg-transparent border-0 p-0 text-xs text-fg font-mono focus:outline-hidden"
+                    className="text-xs"
                   />
                 </div>
               </div>

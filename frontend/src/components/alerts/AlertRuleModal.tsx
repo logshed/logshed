@@ -11,7 +11,7 @@ import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { moreSevereLabel } from '../../utils/severityLabels.ts';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { Button, buttonClass } from '../common/Button.tsx';
-import { Checkbox, CHECKBOX_CLASS, controlClass, FieldLabel, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea } from '../common/Field.tsx';
+import { Checkbox, FieldLabel, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { alertPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
@@ -452,7 +452,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               </a>
             </Tooltip>
           </div>
-          <input
+          <TextField
             id={`${fieldId}-rule-name`}
             type="text"
             value={formName}
@@ -460,7 +460,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             placeholder="e.g. Critical Auth Failure Spike"
             required
             autoFocus
-            className={controlClass()}
           />
         </div>
 
@@ -553,9 +552,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <FieldLabel htmlFor={`${fieldId}-rate-threshold`} help="Average logs per second that fires the alert.">Rate Threshold (logs / second)</FieldLabel>
-                <input
+                <TextField
                   id={`${fieldId}-rate-threshold`}
                   type="number"
+                  mono
                   min="1"
                   max="100000"
                   value={formThresholdCount}
@@ -564,15 +564,15 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                       e.target.value === '' ? '' : Math.max(1, Number(e.target.value))
                     )
                   }
-                  className={controlClass({ mono: true })}
                 />
               </div>
 
               <div className="space-y-1">
                 <FieldLabel htmlFor={`${fieldId}-rate-window`} help="How long the rate must hold (for example 30 seconds).">Measurement Window (seconds)</FieldLabel>
-                <input
+                <TextField
                   id={`${fieldId}-rate-window`}
                   type="number"
+                  mono
                   min="1"
                   max="86400"
                   value={formWindowSeconds}
@@ -581,7 +581,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                       e.target.value === '' ? '' : Math.max(1, Number(e.target.value))
                     )
                   }
-                  className={controlClass({ mono: true })}
                 />
               </div>
             </div>
@@ -606,9 +605,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               >
                 No Logs For (minutes)
               </FieldLabel>
-              <input
+              <TextField
                 id={`${fieldId}-silence-window`}
                 type="number"
+                mono
                 min={SILENCE_MIN_MINUTES}
                 max={SILENCE_MAX_MINUTES}
                 value={silenceMinutes}
@@ -616,7 +616,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                   setFormWindowSeconds(e.target.value === '' ? '' : Math.max(0, Math.round(Number(e.target.value))) * 60)
                 }
                 aria-invalid={silenceWindowInvalid || undefined}
-                className={controlClass({ mono: true })}
               />
               <p className={`text-[11px] ${silenceWindowInvalid ? 'text-danger-400' : 'text-fg-muted'}`}>
                 {SILENCE_MIN_MINUTES} minutes to 7 days ({SILENCE_MAX_MINUTES.toLocaleString()}).
@@ -639,9 +638,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <FieldLabel htmlFor={`${fieldId}-threshold-count`} help="Fires when this many or more logs match within the window.">Threshold Count</FieldLabel>
-                <input
+                <TextField
                   id={`${fieldId}-threshold-count`}
                   type="number"
+                  mono
                   min="1"
                   max="10000"
                   value={formThresholdCount}
@@ -650,15 +650,15 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                       e.target.value === '' ? '' : Math.max(1, Number(e.target.value))
                     )
                   }
-                  className={controlClass({ mono: true })}
                 />
               </div>
 
               <div className="space-y-1">
                 <FieldLabel htmlFor={`${fieldId}-window`} help="A sliding window: only logs from the last this many seconds count.">Window Duration (seconds)</FieldLabel>
-                <input
+                <TextField
                   id={`${fieldId}-window`}
                   type="number"
+                  mono
                   min="1"
                   max="86400"
                   value={formWindowSeconds}
@@ -667,7 +667,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                       e.target.value === '' ? '' : Math.max(1, Number(e.target.value))
                     )
                   }
-                  className={controlClass({ mono: true })}
                 />
               </div>
             </div>
@@ -796,13 +795,13 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           >
             Match Pattern
           </FieldLabel>
-          <input
+          <TextField
             id={`${fieldId}-pattern`}
             type="text"
+            mono
             value={formMatchPattern}
             onChange={(e) => setFormMatchPattern(e.target.value)}
             placeholder={formIsRegex ? 'e.g. Failed password|authentication failure' : 'e.g. Failed password'}
-            className={controlClass({ mono: true })}
           />
           <Checkbox
             label="Match as a regular expression"
@@ -880,9 +879,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           >
             Cooldown Flap Dampening (seconds)
           </FieldLabel>
-          <input
+          <TextField
             id={`${fieldId}-cooldown`}
             type="number"
+            mono
             min="0"
             max="86400"
             value={formCooldownSeconds}
@@ -891,7 +891,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 e.target.value === '' ? '' : Math.max(0, Number(e.target.value))
               )
             }
-            className={controlClass({ mono: true })}
           />
         </div>
         </>)}
@@ -901,12 +900,10 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           {!isSilence && (<>
           <div className="flex items-center gap-1.5">
             <label className={`flex items-center gap-2.5 ${isEnrichmentDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={formAiEnrichment}
                 disabled={isEnrichmentDisabled}
                 onChange={(e) => setFormAiEnrichment(e.target.checked)}
-                className={CHECKBOX_CLASS}
               />
               <span className="text-fg font-medium flex items-center gap-2.5">
                 <Sparkles className="w-3.5 h-3.5 text-highlight-400" />
@@ -950,11 +947,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </>)}
 
           <label className="flex items-center gap-2.5 cursor-pointer pt-1">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={formIsEnabled}
               onChange={(e) => setFormIsEnabled(e.target.checked)}
-              className={CHECKBOX_CLASS}
             />
             <span className="text-fg font-medium">Enable Alert Rule</span>
           </label>

@@ -13,10 +13,52 @@ const ERROR_CLASS = 'text-[11px] text-danger-400 mt-1';
  * focus (utils/iosViewport.ts). The placeholder colour comes from the base layer.
  */
 const CONTROL_BASE =
-  'w-full bg-canvas border rounded-sm px-3 py-2 text-xs text-fg focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed';
+  'w-full bg-canvas border rounded-sm text-fg focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed';
 
-export function controlClass({ invalid = false, mono = false }: { invalid?: boolean; mono?: boolean } = {}): string {
-  return `${CONTROL_BASE} ${invalid ? 'border-danger-600 focus:border-danger-500' : 'border-line focus:border-accent-500'}${mono ? ' font-mono' : ''}`;
+export type TextFieldSize = 'md' | 'lg';
+export type TextFieldVariant = 'default' | 'toolbar' | 'inline';
+
+const CONTROL_SIZES: Record<TextFieldSize, string> = {
+  md: 'px-3 py-2 text-xs',
+  lg: 'px-4 py-2.5 text-base sm:text-sm text-fg-strong placeholder-fg-subtle',
+};
+
+export function controlClass({
+  invalid = false,
+  mono = false,
+  fieldSize = 'md',
+}: {
+  invalid?: boolean;
+  mono?: boolean;
+  fieldSize?: TextFieldSize;
+} = {}): string {
+  return `${CONTROL_BASE} ${CONTROL_SIZES[fieldSize]} ${invalid ? 'border-danger-600 focus:border-danger-500' : 'border-line focus:border-accent-500'}${mono ? ' font-mono' : ''}`;
+}
+
+function textFieldLook({
+  variant = 'default',
+  invalid = false,
+  mono = false,
+  fieldSize = 'md',
+  active = false,
+  hasLeadingIcon = false,
+}: {
+  variant?: TextFieldVariant;
+  invalid?: boolean;
+  mono?: boolean;
+  fieldSize?: TextFieldSize;
+  active?: boolean;
+  hasLeadingIcon?: boolean;
+}): string {
+  if (variant === 'inline') {
+    return `block w-full min-w-0 bg-transparent border-0 p-0 text-fg focus:outline-hidden${mono ? ' font-mono' : ''}`;
+  }
+  if (variant === 'toolbar') {
+    const border = active ? 'border-accent-600/60' : 'border-line';
+    return `w-full h-7.5 bg-surface border ${border} rounded-sm px-3 text-xs text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500${hasLeadingIcon ? ' pl-8' : ''}${mono ? ' font-mono' : ''}`;
+  }
+  const padIcon = hasLeadingIcon ? (fieldSize === 'lg' ? ' pl-10' : ' pl-8') : '';
+  return `${controlClass({ invalid, mono, fieldSize })}${padIcon}`;
 }
 
 /** After a label's text, for a field that must be filled in. */
@@ -124,17 +166,59 @@ interface LabelledProps {
   className?: string;
 }
 
-export type TextFieldProps = LabelledProps & Omit<React.ComponentPropsWithRef<'input'>, 'className'>;
+export type TextFieldProps = LabelledProps & {
+  /** 'md' for forms and dialogs (default), 'lg' for auth screens. */
+  fieldSize?: TextFieldSize;
+  /** 'default' for forms, 'toolbar' for compact Console bars, 'inline' for a bare input inside a styled box. */
+  variant?: TextFieldVariant;
+  /** Highlights a toolbar field when a filter value is active. */
+  active?: boolean;
+  /** An icon rendered inside the left edge of the box. */
+  leadingIcon?: React.ReactNode;
+} & Omit<React.ComponentPropsWithRef<'input'>, 'className'>;
 
 /** A one-line text box, with an optional label, hint and error. */
-export const TextField: React.FC<TextFieldProps> = ({ label, hint, help, error, mono, className, id, ...rest }) => {
-  const look = controlClass({ invalid: Boolean(error), mono });
+export const TextField: React.FC<TextFieldProps> = ({
+  label,
+  hint,
+  help,
+  error,
+  mono,
+  fieldSize = 'md',
+  variant = 'default',
+  active = false,
+  leadingIcon,
+  className,
+  id,
+  ...rest
+}) => {
+  const look = textFieldLook({
+    variant,
+    invalid: Boolean(error),
+    mono,
+    fieldSize,
+    active,
+    hasLeadingIcon: Boolean(leadingIcon),
+  });
+  const renderInput = (inputProps: React.ComponentPropsWithRef<'input'>, extraClass?: string) => {
+    const input = <input className={extraClass ? `${look} ${extraClass}` : look} {...inputProps} />;
+    if (!leadingIcon) return input;
+    const iconPos = fieldSize === 'lg' ? 'left-3.5 top-3' : 'left-2.5 top-1/2 -translate-y-1/2';
+    return (
+      <div className="relative">
+        {input}
+        <span aria-hidden="true" className={`pointer-events-none absolute ${iconPos} text-fg-subtle`}>
+          {leadingIcon}
+        </span>
+      </div>
+    );
+  };
   if (label === undefined) {
-    return <input id={id} className={className ? `${look} ${className}` : look} {...rest} />;
+    return renderInput({ id, ...rest }, className);
   }
   return (
     <Field label={label} hint={hint} help={help} error={error} id={id} className={className}>
-      {({ labelId: _labelId, ...control }) => <input className={look} {...control} {...rest} />}
+      {({ labelId: _labelId, ...control }) => renderInput({ ...control, ...rest })}
     </Field>
   );
 };
@@ -186,3 +270,10 @@ export const Checkbox: React.FC<CheckboxProps> = ({ label, help, className, ...r
     </span>
   );
 };
+
+export type RadioProps = Omit<React.ComponentPropsWithRef<'input'>, 'type'>;
+
+/** The browser's own radio control, ticked in the accent colour. */
+export const Radio: React.FC<RadioProps> = ({ className, ...rest }) => (
+  <input type="radio" className={className ? `${CHECKBOX_CLASS} ${className}` : CHECKBOX_CLASS} {...rest} />
+);

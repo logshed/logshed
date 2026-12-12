@@ -8,7 +8,7 @@ import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import type { AiProviderConfig } from './useAiProviderConfig.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { CHECKBOX_CLASS, Field, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
+import { Checkbox, Field, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 
@@ -87,8 +87,7 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
 
       {/* AI Enablement Checkbox */}
       <div className="p-3 bg-canvas/80 border border-line-subtle rounded-lg flex items-start gap-3">
-        <input
-          type="checkbox"
+        <Checkbox
           id="ai-enabled-checkbox"
           checked={aiEnabled}
           onChange={(e) => {
@@ -98,7 +97,7 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               loadModels(aiProvider);
             }
           }}
-          className={`mt-0.5 ${CHECKBOX_CLASS}`}
+          className="mt-0.5"
         />
         <div className="flex-1 flex items-center gap-2.5">
           <label htmlFor="ai-enabled-checkbox" className="text-xs font-semibold text-fg cursor-pointer select-none">

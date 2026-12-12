@@ -23,7 +23,7 @@ import { usePromptPreview } from './usePromptPreview.ts';
 import { TokenUsage } from './TokenUsage.tsx';
 import { buttonClass } from '../common/Button.tsx';
 import { splitStreamedDiagnosis } from '../../utils/aiDiagnosis.ts';
-import { LABEL_CLASS, controlClass } from '../common/Field.tsx';
+import { TextArea } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 
 // Same limit as AI_USER_CONTEXT_MAX_CHARS in backend/app/models.py
@@ -505,12 +505,13 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                   />
                 </div>
               </div>
-              <textarea
+              <TextArea
                 ref={promptTextareaRef}
+                mono
                 value={promptViewMode === 'full' ? fullPromptText : promptText}
                 onChange={handlePromptChange}
                 placeholder={promptViewMode === 'full' ? 'Full LLM prompt envelope...' : 'Redacted prompt...'}
-                className={`${controlClass({ mono: true })} leading-relaxed whitespace-pre-wrap resize-y overflow-y-hidden`}
+                className="leading-relaxed whitespace-pre-wrap overflow-y-hidden"
               />
               {promptViewMode === 'full' && (
                 <p className="text-[11px] text-fg-muted mt-1.5">
@@ -539,19 +540,14 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
             />
 
             {/* Free-text user context input */}
-            <div>
-              <label className={LABEL_CLASS}>
-                Optional Situational Context
-              </label>
-              <textarea
-                value={userContext}
-                onChange={(e) => handleUserContextChange(e.target.value)}
-                maxLength={MAX_USER_CONTEXT_LENGTH}
-                placeholder="e.g. Occurred immediately following network switch firmware upgrade, or after container image pull..."
-                rows={2}
-                className={controlClass()}
-              />
-            </div>
+            <TextArea
+              label="Optional Situational Context"
+              value={userContext}
+              onChange={(e) => handleUserContextChange(e.target.value)}
+              maxLength={MAX_USER_CONTEXT_LENGTH}
+              placeholder="e.g. Occurred immediately following network switch firmware upgrade, or after container image pull..."
+              rows={2}
+            />
 
             {analysisError && (
               <div ref={analysisErrorRef} className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg text-danger-300">

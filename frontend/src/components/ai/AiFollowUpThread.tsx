@@ -6,7 +6,7 @@ import { MarkdownRenderer } from '../common/MarkdownRenderer.tsx';
 import { LoadingSpinner } from '../common/LoadingSpinner.tsx';
 import { AI_FOLLOW_UP_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { buttonClass } from '../common/Button.tsx';
-import { controlClass } from '../common/Field.tsx';
+import { TextArea } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 
 const DEFAULT_MAX_TURNS = 10;
@@ -335,7 +335,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
       ) : (
         <div className="space-y-1.5">
           <div className="flex items-end gap-2">
-            <textarea
+            <TextArea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -344,7 +344,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
               rows={2}
               placeholder="Ask a follow-up question about this diagnosis..."
               aria-label="Follow-up question"
-              className={`${controlClass()} flex-1 min-h-[44px] resize-y`}
+              className="flex-1 min-h-[44px]"
             />
             <Tooltip content="Send (Ctrl+Enter or Cmd+Enter)">
               <button

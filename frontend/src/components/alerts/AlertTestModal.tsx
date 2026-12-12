@@ -7,7 +7,7 @@ import { SEVERITIES } from '../common/SeverityBadge.tsx';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
 import { buttonClass } from '../common/Button.tsx';
-import { controlClass, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
+import { LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { splitPatternList } from '../../utils/patternList.ts';
 
 export interface AlertTestModalProps {
@@ -171,16 +171,14 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
           </div>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="test-sample-message" className={LABEL_TEXT_CLASS}>Sample Message</label>
-          <textarea
-            id="test-sample-message"
-            rows={3}
-            value={testSampleMessage}
-            onChange={(e) => setTestSampleMessage(e.target.value)}
-            className={controlClass({ mono: true })}
-          />
-        </div>
+        <TextArea
+          id="test-sample-message"
+          label="Sample Message"
+          mono
+          rows={3}
+          value={testSampleMessage}
+          onChange={(e) => setTestSampleMessage(e.target.value)}
+        />
 
         {testResult && (
           <div

@@ -15,7 +15,7 @@ import { formatScheduleRecurrence } from '../../../utils/maintenanceSchedule.ts'
 import { ScheduleEditorModal } from '../ScheduleEditorModal.tsx';
 import type { ScheduleFields } from '../useMaintenance.ts';
 import { buttonClass } from '../../common/Button.tsx';
-import { controlClass } from '../../common/Field.tsx';
+import { TextField } from '../../common/Field.tsx';
 import { Card } from '../../common/Card.tsx';
 import {
   describeMaintenanceScope,
@@ -191,13 +191,12 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
                 Specific End Time <span className="font-mono">({timeInputZoneLabel(serverTimezone)})</span>:
               </span>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <input
+                <TextField
                   type="datetime-local"
                   aria-label={`Maintenance window end time (${timeInputZoneLabel(serverTimezone)})`}
                   value={customUntil}
                   onChange={(e) => setCustomUntil(e.target.value)}
                   min={toLocalDatetimeInputString(new Date().toISOString(), serverTimezone)}
-                  className={controlClass()}
                 />
                 <button
                   type="button"

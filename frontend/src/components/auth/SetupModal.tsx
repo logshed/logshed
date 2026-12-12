@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Lock, AlertCircle } from 'lucide-react';
 import { Button } from '../common/Button.tsx';
-import { LABEL_CLASS } from '../common/Field.tsx';
+import { TextField } from '../common/Field.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { PASSWORD_MIN_LENGTH } from '../../utils/fieldLimits.ts';
 
@@ -55,44 +55,34 @@ export const SetupModal: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="setup-password" className={LABEL_CLASS}>
-              Master Password (min {PASSWORD_MIN_LENGTH} chars)
-            </label>
-            <div className="relative">
-              <input
-                id="setup-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter new master password..."
-                minLength={PASSWORD_MIN_LENGTH}
-                required
-                autoFocus
-                className="w-full bg-canvas border border-line rounded-sm px-4 py-2.5 pl-10 text-base sm:text-sm text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono"
-              />
-              <Lock className="w-4 h-4 text-fg-subtle absolute left-3.5 top-3" />
-            </div>
-          </div>
+          <TextField
+            id="setup-password"
+            label={`Master Password (min ${PASSWORD_MIN_LENGTH} chars)`}
+            type="password"
+            fieldSize="lg"
+            mono
+            leadingIcon={<Lock className="w-4 h-4" />}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter new master password..."
+            minLength={PASSWORD_MIN_LENGTH}
+            required
+            autoFocus
+          />
 
-          <div>
-            <label htmlFor="setup-confirm-password" className={LABEL_CLASS}>
-              Confirm Master Password
-            </label>
-            <div className="relative">
-              <input
-                id="setup-confirm-password"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Confirm master password..."
-                minLength={PASSWORD_MIN_LENGTH}
-                required
-                className="w-full bg-canvas border border-line rounded-sm px-4 py-2.5 pl-10 text-base sm:text-sm text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 font-mono"
-              />
-              <Lock className="w-4 h-4 text-fg-subtle absolute left-3.5 top-3" />
-            </div>
-          </div>
+          <TextField
+            id="setup-confirm-password"
+            label="Confirm Master Password"
+            type="password"
+            fieldSize="lg"
+            mono
+            leadingIcon={<Lock className="w-4 h-4" />}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Confirm master password..."
+            minLength={PASSWORD_MIN_LENGTH}
+            required
+          />
 
           <Button
             type="submit"

@@ -11,7 +11,7 @@ import {
   providerNeedsApiKey,
 } from '../../utils/aiProviders.ts';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
-import { LABEL_CLASS, controlClass } from '../common/Field.tsx';
+import { LABEL_CLASS, TextField } from '../common/Field.tsx';
 
 const PROVIDER_OPTIONS: SelectOption[] = aiProviderOptions(2);
 
@@ -409,14 +409,14 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
                 }}
               />
             ) : (
-              <input
+              <TextField
                 id={`${fieldId}-model`}
                 type="text"
+                mono
                 value={model}
                 disabled={disabled}
                 onChange={(e) => handleModelChange(e.target.value)}
                 placeholder={DEFAULT_PROVIDER_MODELS[provider] ?? DEFAULT_PROVIDER_MODELS.openai_compatible}
-                className={controlClass({ mono: true })}
               />
             )}
           </div>

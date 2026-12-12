@@ -6,7 +6,7 @@ import { DAYS_OF_WEEK } from '../../utils/maintenanceSchedule.ts';
 import type { ScheduleFields } from './useMaintenance.ts';
 import { MaintenanceScope, MaintenanceScopeFields } from './MaintenanceScopeFields.tsx';
 import { buttonClass } from '../common/Button.tsx';
-import { CHECKBOX_CLASS, controlClass, LABEL_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { Checkbox, LABEL_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
 export interface ScheduleEditorModalProps {
@@ -82,18 +82,15 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
     >
       <form onSubmit={handleSaveSchedule} className="space-y-4 text-xs">
         {/* Name */}
-        <div>
-          <label className={LABEL_CLASS}>Schedule Name</label>
-          <input
-            type="text"
-            required
-            aria-label="Schedule Name"
-            value={scheduleFormName}
-            onChange={(e) => setScheduleFormName(e.target.value)}
-            placeholder="e.g. Weekly Server Maintenance"
-            className={controlClass()}
-          />
-        </div>
+        <TextField
+          label="Schedule Name"
+          type="text"
+          required
+          aria-label="Schedule Name"
+          value={scheduleFormName}
+          onChange={(e) => setScheduleFormName(e.target.value)}
+          placeholder="e.g. Weekly Server Maintenance"
+        />
 
         {/* Recurrence Selection */}
         <div>
@@ -154,46 +151,37 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
 
         {/* Monthly Day of Month Picker */}
         {scheduleFormRecurrence === 'monthly' && (
-          <div>
-            <label className={LABEL_CLASS}>Day of the Month (1 - 31)</label>
-            <input
-              type="number"
-              min="1"
-              max="31"
-              aria-label="Day of the Month"
-              value={scheduleFormDayOfMonth}
-              onChange={(e) => setScheduleFormDayOfMonth(Math.max(1, Math.min(31, Number(e.target.value) || 1)))}
-              className={controlClass()}
-            />
-          </div>
+          <TextField
+            label="Day of the Month (1 - 31)"
+            type="number"
+            min="1"
+            max="31"
+            aria-label="Day of the Month"
+            value={scheduleFormDayOfMonth}
+            onChange={(e) => setScheduleFormDayOfMonth(Math.max(1, Math.min(31, Number(e.target.value) || 1)))}
+          />
         )}
 
         {/* Start Time & Duration */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className={LABEL_CLASS}>Start Time (24h)</label>
-            <input
-              type="time"
-              required
-              aria-label="Start Time"
-              value={scheduleFormStartTime}
-              onChange={(e) => setScheduleFormStartTime(e.target.value)}
-              className={controlClass()}
-            />
-          </div>
-          <div>
-            <label className={LABEL_CLASS}>Duration (minutes)</label>
-            <input
-              type="number"
-              required
-              min="1"
-              max="1440"
-              aria-label="Duration in minutes"
-              value={scheduleFormDuration}
-              onChange={(e) => setScheduleFormDuration(Number(e.target.value))}
-              className={controlClass()}
-            />
-          </div>
+          <TextField
+            label="Start Time (24h)"
+            type="time"
+            required
+            aria-label="Start Time"
+            value={scheduleFormStartTime}
+            onChange={(e) => setScheduleFormStartTime(e.target.value)}
+          />
+          <TextField
+            label="Duration (minutes)"
+            type="number"
+            required
+            min="1"
+            max="1440"
+            aria-label="Duration in minutes"
+            value={scheduleFormDuration}
+            onChange={(e) => setScheduleFormDuration(Number(e.target.value))}
+          />
         </div>
 
         {/* Quick duration presets */}
@@ -225,18 +213,13 @@ export const ScheduleEditorModal: React.FC<ScheduleEditorModalProps> = ({
         />
 
         {/* Enabled Switch */}
-        <div className="flex items-center gap-2 pt-2">
-          <input
-            type="checkbox"
-            id="schedule-enabled-check"
-            checked={scheduleFormEnabled}
-            onChange={(e) => setScheduleFormEnabled(e.target.checked)}
-            className={CHECKBOX_CLASS}
-          />
-          <label htmlFor="schedule-enabled-check" className="text-fg-soft select-none cursor-pointer">
-            Enable this maintenance schedule
-          </label>
-        </div>
+        <Checkbox
+          id="schedule-enabled-check"
+          label="Enable this maintenance schedule"
+          checked={scheduleFormEnabled}
+          onChange={(e) => setScheduleFormEnabled(e.target.checked)}
+          className="pt-2"
+        />
 
         {/* Modal Actions */}
         <div className="pt-3 border-t border-line flex justify-end gap-2">

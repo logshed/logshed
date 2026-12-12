@@ -6,7 +6,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { isSavedViewNameTaken } from './useSavedViews.ts';
 import { NAME_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { buttonClass } from '../common/Button.tsx';
-import { CHECKBOX_CLASS, LABEL_CLASS, controlClass } from '../common/Field.tsx';
+import { Checkbox, REQUIRED_MARK, TextField } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 
 export const DUPLICATE_VIEW_NAME_MESSAGE = 'A saved view with this name already exists.';
@@ -402,27 +402,16 @@ const RenameViewDialog: React.FC<RenameViewModalProps & { view: SavedView }> = (
   return (
     <Modal isOpen={true} onClose={onClose} title="Rename Saved View" maxWidth="max-w-md">
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div>
-          <label htmlFor="rename-view-input" className={LABEL_CLASS}>
-            View Name <span className="text-danger-400">*</span>
-          </label>
-          <input
-            id="rename-view-input"
-            ref={inputRef}
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={NAME_MAX_LENGTH}
-            aria-invalid={isTaken || undefined}
-            aria-describedby={isTaken ? 'rename-view-taken' : undefined}
-            className={controlClass()}
-          />
-          {isTaken && (
-            <p id="rename-view-taken" className="mt-1 text-danger-400 text-[11px]">
-              {DUPLICATE_VIEW_NAME_MESSAGE}
-            </p>
-          )}
-        </div>
+        <TextField
+          id="rename-view-input"
+          label={<>View Name {REQUIRED_MARK}</>}
+          ref={inputRef}
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={NAME_MAX_LENGTH}
+          error={isTaken ? DUPLICATE_VIEW_NAME_MESSAGE : undefined}
+        />
 
         {error && (
           <div role="alert" className="text-danger-400 bg-danger-950/30 border border-danger-800/40 rounded-sm p-2 text-[11px]">
@@ -523,40 +512,23 @@ export const SaveViewModal: React.FC<SaveViewModalProps> = ({
       maxWidth="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div>
-          <label className={LABEL_CLASS}>
-            View Name <span className="text-danger-400">*</span>
-          </label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Traefik Errors, DHCP Traffic"
-            maxLength={NAME_MAX_LENGTH}
-            autoFocus
-            aria-invalid={isTaken || undefined}
-            aria-describedby={isTaken ? 'save-view-taken' : undefined}
-            className={controlClass()}
-          />
-          {isTaken && (
-            <p id="save-view-taken" className="mt-1 text-danger-400 text-[11px]">
-              {DUPLICATE_VIEW_NAME_MESSAGE}
-            </p>
-          )}
-        </div>
+        <TextField
+          label={<>View Name {REQUIRED_MARK}</>}
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Traefik Errors, DHCP Traffic"
+          maxLength={NAME_MAX_LENGTH}
+          autoFocus
+          error={isTaken ? DUPLICATE_VIEW_NAME_MESSAGE : undefined}
+        />
 
-        <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            id="view-pinned-checkbox"
-            checked={isPinned}
-            onChange={(e) => setIsPinned(e.target.checked)}
-            className={CHECKBOX_CLASS}
-          />
-          <label htmlFor="view-pinned-checkbox" className="text-fg-soft cursor-pointer">
-            Pin view for quick access
-          </label>
-        </div>
+        <Checkbox
+          id="view-pinned-checkbox"
+          label="Pin view for quick access"
+          checked={isPinned}
+          onChange={(e) => setIsPinned(e.target.checked)}
+        />
 
         {/* Active Filter Summary */}
         <div className="bg-canvas/60 border border-line-subtle rounded-sm p-2 text-fg-muted space-y-1">

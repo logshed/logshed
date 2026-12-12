@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Lock, AlertCircle, CheckCircle } from 'lucide-react';
 import { Button } from '../common/Button.tsx';
-import { LABEL_CLASS } from '../common/Field.tsx';
+import { TextField } from '../common/Field.tsx';
 import { LogShedLogo } from '../common/LogShedLogo.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 
@@ -76,25 +76,20 @@ export const LoginForm: React.FC<LoginFormProps> = ({ notice }) => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="login-password" className={LABEL_CLASS}>
-              Admin Password
-            </label>
-            <div className="relative">
-              <input
-                id="login-password"
-                ref={passwordInputRef}
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password..."
-                required
-                autoFocus
-                className="w-full bg-canvas border border-line rounded-sm px-4 py-2.5 pl-10 text-base sm:text-sm text-fg-strong placeholder-fg-subtle focus:outline-hidden focus:border-accent-500 focus:ring-1 focus:ring-accent-500 font-mono"
-              />
-              <Lock className="w-4 h-4 text-fg-subtle absolute left-3.5 top-3" />
-            </div>
-          </div>
+          <TextField
+            id="login-password"
+            label="Admin Password"
+            ref={passwordInputRef}
+            type="password"
+            fieldSize="lg"
+            mono
+            leadingIcon={<Lock className="w-4 h-4" />}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter password..."
+            required
+            autoFocus
+          />
 
           <Button
             type="submit"

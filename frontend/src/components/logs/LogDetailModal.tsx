@@ -13,7 +13,7 @@ import { CopyButton } from '../common/CopyButton.tsx';
 import { Button, buttonClass } from '../common/Button.tsx';
 import { JsonTree } from './JsonTree.tsx';
 import { parseJsonMessage } from '../../utils/jsonMessage.ts';
-import { CHECKBOX_CLASS } from '../common/Field.tsx';
+import { Checkbox } from '../common/Field.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 
 interface LogDetailModalProps {
@@ -637,11 +637,9 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             {showContext && (
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-1.5 text-[11px] text-fg-muted cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={sameAppOnly}
                     onChange={(e) => setSameAppOnly(e.target.checked)}
-                    className={CHECKBOX_CLASS}
                   />
                   <span>Same App Only ({log.app_name})</span>
                 </label>

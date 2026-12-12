@@ -46,6 +46,15 @@ export default tseslint.config(
           message: 'Use MultiSelectDropdown (components/common/MultiSelectDropdown.tsx; variant "form", with singleSelect for one value and allowCustomInput for typed names), not a text box with list=.',
         },
         {
+          // Hidden file inputs opened by a Button and the retention range slider are the only native <input> elements allowed
+          selector: "JSXOpeningElement[name.name='input']:not(:has(JSXAttribute[name.name='type'][value.value=/^(file|range)$/]))",
+          message: 'Use TextField, Checkbox or Radio (components/common/Field.tsx), not a native <input> (only type="file" and type="range" stay native).',
+        },
+        {
+          selector: "JSXOpeningElement[name.name='textarea']",
+          message: 'Use TextArea (components/common/Field.tsx), not a native <textarea>.',
+        },
+        {
           // The browser's delayed title stays only on truncated text, for its full value: an instant
           // tooltip over every cell of a list would flash as the mouse crosses it
           selector: "JSXOpeningElement[name.name=/^[a-z]/]:not(:has(JSXAttribute[name.name='className'][value.value=/\\b(truncate|line-clamp-\\d)\\b/])) > JSXAttribute[name.name='title']",

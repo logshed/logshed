@@ -4,7 +4,7 @@ import { Key } from '../common/icons.ts';
 import { Badge } from '../common/Badge.tsx';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { CHECKBOX_CLASS, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
+import { Checkbox, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
 import { SystemSettings } from '../../types.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { ConfigSnippet } from './ConfigSnippet.tsx';
@@ -140,13 +140,11 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
               <label htmlFor="enable-mcp" className="text-xs text-fg-soft font-medium cursor-pointer">
                 Enable Model Context Protocol
               </label>
-              <input
+              <Checkbox
                 id="enable-mcp"
-                type="checkbox"
                 checked={enableMcp}
                 disabled={saveState.isSaving}
                 onChange={(e) => form.set('enable_mcp', e.target.checked)}
-                className={CHECKBOX_CLASS}
               />
             </div>
           }

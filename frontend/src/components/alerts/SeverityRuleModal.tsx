@@ -16,7 +16,7 @@ import { severityName } from '../../utils/severityLabels.ts';
 import { MESSAGE_PATTERN_MAX_LENGTH, NAME_MAX_LENGTH, RULE_FILTER_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
 import { buttonClass } from '../common/Button.tsx';
-import { CHECKBOX_CLASS, controlClass, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
@@ -193,7 +193,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
               <ExternalLink className="w-2.5 h-2.5" />
             </a>
           </div>
-          <input
+          <TextField
             id="severity-rule-name"
             type="text"
             value={form.name}
@@ -201,7 +201,6 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
             placeholder="e.g. UPS self test is not an alert"
             maxLength={NAME_MAX_LENGTH}
             autoFocus
-            className={controlClass()}
           />
         </div>
 
@@ -259,27 +258,22 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
               Case-insensitive text the message must contain. Leave empty to match every line from the hosts and apps above.
             </HelpTip>
           </div>
-          <input
+          <TextField
             id="severity-message-pattern"
             type="text"
+            mono
             value={form.messagePattern}
             onChange={(e) => set('messagePattern', e.target.value)}
             placeholder="e.g. Self Test completed"
             maxLength={MESSAGE_PATTERN_MAX_LENGTH}
-            className={controlClass({ mono: true })}
           />
-          <div className="flex items-center gap-2 mt-2">
-            <input
-              type="checkbox"
-              id="severity-is-regex"
-              checked={form.isRegex}
-              onChange={(e) => set('isRegex', e.target.checked)}
-              className={CHECKBOX_CLASS}
-            />
-            <label htmlFor="severity-is-regex" className="text-fg-soft cursor-pointer">
-              Interpret message pattern as Regular Expression
-            </label>
-          </div>
+          <Checkbox
+            id="severity-is-regex"
+            label="Interpret message pattern as Regular Expression"
+            checked={form.isRegex}
+            onChange={(e) => set('isRegex', e.target.checked)}
+            className="mt-2"
+          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -334,18 +328,12 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
           </p>
         )}
 
-        <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            id="severity-is-enabled"
-            checked={form.isEnabled}
-            onChange={(e) => set('isEnabled', e.target.checked)}
-            className={CHECKBOX_CLASS}
-          />
-          <label htmlFor="severity-is-enabled" className="text-fg-soft cursor-pointer">
-            {ruleToEdit ? 'Rule active' : 'Rule enabled immediately upon creation'}
-          </label>
-        </div>
+        <Checkbox
+          id="severity-is-enabled"
+          label={ruleToEdit ? 'Rule active' : 'Rule enabled immediately upon creation'}
+          checked={form.isEnabled}
+          onChange={(e) => set('isEnabled', e.target.checked)}
+        />
 
         <RulePreviewPanel
           request={{

@@ -436,12 +436,13 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
             </span>{' '}
             below:
           </p>
-          <input
+          <TextField
             type="text"
+            mono
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
             placeholder="Type DELETE to confirm"
-            className="w-full bg-surface border border-danger-700/80 rounded-lg px-3 py-1.5 text-xs text-danger-100 placeholder-danger-400/50 focus:outline-hidden focus:border-danger-500 font-mono"
+            aria-label="Type DELETE to confirm"
           />
         </div>
       )}

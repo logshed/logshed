@@ -6,7 +6,7 @@ import { formatLocalTimestamp } from '../../utils/formatters.ts';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { CHECKBOX_CLASS, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
+import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { FeedbackBanner, type Feedback } from './FeedbackBanner.tsx';
 
 export interface DailyDigestCardProps {
@@ -131,12 +131,11 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
         {/* Enable checkbox */}
         <div>
           <label className="flex items-start gap-2 text-xs select-none cursor-pointer text-fg-soft">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={digestEnabled}
               disabled={isSavingSettings}
               onChange={(e) => onDigestEnabledChange(e.target.checked)}
-              className={`mt-0.5 ${CHECKBOX_CLASS}`}
+              className="mt-0.5"
             />
             <div>
               <span className="font-medium">Enable 24-hour daily digest rollup</span>
