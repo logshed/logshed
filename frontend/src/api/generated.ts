@@ -829,6 +829,65 @@ export interface HostAliasResponse {
   last_seen: string | null;
 }
 
+/** One day (server time zone) and its logs by severity. */
+export interface InsightDay {
+  /** The day (YYYY-MM-DD) in the server's time zone. */
+  day: string;
+  /** Logs with severity 0 (emergency) to 7 (debug), 8 counts. */
+  by_severity: number[];
+}
+
+/** One day file and its size on disk. */
+export interface InsightDayFile {
+  /** The day file's UTC day (YYYY-MM-DD). */
+  day: string;
+  state: string;
+  logs: number;
+  size_bytes: number;
+}
+
+export interface InsightDropRule {
+  id: number;
+  name: string;
+}
+
+/** The five drop rules that dropped most, per UTC day. */
+export interface InsightDrops {
+  rules: InsightDropRule[];
+  /** UTC days; counts in the order of rules, other for the other rules. */
+  days: InsightSeriesDay[];
+}
+
+/** The five hosts with the most errors and warnings over the period, per day. */
+export interface InsightHostProblems {
+  names: string[];
+  days: InsightProblemDay[];
+}
+
+/** One day of errors and warnings per host. */
+export interface InsightProblemDay {
+  day: string;
+  /** Logs with severity 0 to 3, one count per name. */
+  errors: number[];
+  /** Logs with severity 4, one count per name. */
+  warnings: number[];
+}
+
+/** The five names with the most logs over the period, per day. */
+export interface InsightSeries {
+  names: string[];
+  days: InsightSeriesDay[];
+}
+
+/** One day of a top-five series: a count per name, and the rest. */
+export interface InsightSeriesDay {
+  day: string;
+  /** One count per name, in the order of names. */
+  counts: number[];
+  /** Logs from every name not in the top five. */
+  other: number;
+}
+
 export interface ItemFailure {
   label: string;
   error: string;
@@ -1575,6 +1634,26 @@ export interface SourceLastSeen {
   kind: 'alias' | 'docker';
   address: string;
   last_seen: string | null;
+}
+
+/** The Storage page's Insights: what the stored logs are, day by day, over the retention period. */
+export interface StorageInsightsResponse {
+  /** When the figures were worked out (ISO 8601, UTC); they are reused for up to 5 minutes. */
+  as_of: string;
+  /** The server's time zone name, in which days and hours are counted. */
+  timezone: string | null;
+  /** Every day from the first with logs (from the local day before the oldest day file's) to today, oldest first. */
+  days: InsightDay[];
+  /** Every day file, oldest first. */
+  day_files: InsightDayFile[];
+  hosts: InsightSeries;
+  apps: InsightSeries;
+  host_problems: InsightHostProblems;
+  /** Logs per hour of the week: 7 rows (Monday first) of 24 hours. */
+  busy_hours: number[][];
+  drops: InsightDrops;
+  /** Logs whose own time is before the first day in `days` (the local day before the oldest day file's), left out of the per-day series. */
+  earlier_logs: number;
 }
 
 /** Storage metrics snapshot. */

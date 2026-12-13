@@ -19,6 +19,15 @@ from app.core.migrations import schema_release_text
 from app.core.pipeline import get_dropped_count, get_ingest_rate, get_queue
 
 from app.models import (
+    InsightDay,
+    InsightDayFile,
+    InsightDropRule,
+    InsightDrops,
+    InsightHostProblems,
+    InsightProblemDay,
+    InsightSeries,
+    InsightSeriesDay,
+    StorageInsightsResponse,
     SourceCount,
     TopSourcesResponse,
     HealthResponse,
@@ -44,6 +53,7 @@ from app.services.retention import (
     execute_vacuum,
     get_effective_retention_days,
 )
+from app.services import storage_insights
 from app.services.storage_metrics import get_cached_storage_metrics
 from app.services.top_sources import get_top_sources
 from app.services.version_service import check_for_updates
@@ -330,6 +340,43 @@ async def get_top_sources_route(user: dict = Depends(get_current_user)) -> TopSo
         total=found.total,
         hosts=[SourceCount(name=n, count=c) for n, c in found.hosts],
         apps=[SourceCount(name=n, count=c) for n, c in found.apps],
+    )
+
+
+def _series(found: storage_insights.Series) -> InsightSeries:
+    return InsightSeries(
+        names=found.names,
+        days=[InsightSeriesDay(day=d, counts=c, other=o) for d, c, o in found.days],
+    )
+
+
+@router.get("/system/storage/insights", response_model=StorageInsightsResponse)
+async def get_storage_insights(user: dict = Depends(get_current_user)) -> StorageInsightsResponse:
+    """
+    The Storage page's Insights: logs per day by severity, day file sizes, the top hosts and apps
+    per day, errors and warnings per host per day, busy hours and drops per drop rule per day.
+    Worked out when asked and reused for up to 5 minutes.
+    """
+    found = await asyncio.to_thread(storage_insights.work_out, get_db_path())
+    return StorageInsightsResponse(
+        as_of=found.as_of,
+        timezone=found.timezone,
+        days=[InsightDay(day=d, by_severity=c) for d, c in found.days],
+        day_files=[
+            InsightDayFile(day=f.day, state=f.state, logs=f.logs, size_bytes=f.size_bytes) for f in found.day_files
+        ],
+        hosts=_series(found.hosts),
+        apps=_series(found.apps),
+        host_problems=InsightHostProblems(
+            names=found.host_problems.names,
+            days=[InsightProblemDay(day=d, errors=e, warnings=w) for d, e, w in found.host_problems.days],
+        ),
+        busy_hours=found.busy_hours,
+        drops=InsightDrops(
+            rules=[InsightDropRule(id=r.id, name=r.name) for r in found.drops.rules],
+            days=[InsightSeriesDay(day=d, counts=c, other=o) for d, c, o in found.drops.days],
+        ),
+        earlier_logs=found.earlier_logs,
     )
 
 

@@ -577,6 +577,71 @@ class TopSourcesResponse(BaseModel):
     hosts: list[SourceCount] = []
     apps: list[SourceCount] = []
 
+class InsightDay(BaseModel):
+    """One day (server time zone) and its logs by severity."""
+    day: str = Field(..., description="The day (YYYY-MM-DD) in the server's time zone.")
+    by_severity: list[int] = Field(..., description="Logs with severity 0 (emergency) to 7 (debug), 8 counts.")
+
+
+class InsightDayFile(BaseModel):
+    """One day file and its size on disk."""
+    day: str = Field(..., description="The day file's UTC day (YYYY-MM-DD).")
+    state: str
+    logs: int
+    size_bytes: int
+
+
+class InsightSeriesDay(BaseModel):
+    """One day of a top-five series: a count per name, and the rest."""
+    day: str
+    counts: list[int] = Field(..., description="One count per name, in the order of names.")
+    other: int = Field(..., description="Logs from every name not in the top five.")
+
+
+class InsightSeries(BaseModel):
+    """The five names with the most logs over the period, per day."""
+    names: list[str]
+    days: list[InsightSeriesDay]
+
+
+class InsightProblemDay(BaseModel):
+    """One day of errors and warnings per host."""
+    day: str
+    errors: list[int] = Field(..., description="Logs with severity 0 to 3, one count per name.")
+    warnings: list[int] = Field(..., description="Logs with severity 4, one count per name.")
+
+
+class InsightHostProblems(BaseModel):
+    """The five hosts with the most errors and warnings over the period, per day."""
+    names: list[str]
+    days: list[InsightProblemDay]
+
+
+class InsightDropRule(BaseModel):
+    id: int
+    name: str
+
+
+class InsightDrops(BaseModel):
+    """The five drop rules that dropped most, per UTC day."""
+    rules: list[InsightDropRule]
+    days: list[InsightSeriesDay] = Field(..., description="UTC days; counts in the order of rules, other for the other rules.")
+
+
+class StorageInsightsResponse(BaseModel):
+    """The Storage page's Insights: what the stored logs are, day by day, over the retention period."""
+    as_of: str = Field(..., description="When the figures were worked out (ISO 8601, UTC); they are reused for up to 5 minutes.")
+    timezone: Optional[str] = Field(None, description="The server's time zone name, in which days and hours are counted.")
+    days: list[InsightDay] = Field(..., description="Every day from the first with logs (from the local day before the oldest day file's) to today, oldest first.")
+    day_files: list[InsightDayFile] = Field(..., description="Every day file, oldest first.")
+    hosts: InsightSeries
+    apps: InsightSeries
+    host_problems: InsightHostProblems
+    busy_hours: list[list[int]] = Field(..., description="Logs per hour of the week: 7 rows (Monday first) of 24 hours.")
+    drops: InsightDrops
+    earlier_logs: int = Field(0, description="Logs whose own time is before the first day in `days` (the local day before the oldest day file's), left out of the per-day series.")
+
+
 class SelfReportedHost(BaseModel):
     """An address with no alias whose logs are shown by a host name it reported for itself."""
     ip: str

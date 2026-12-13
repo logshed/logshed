@@ -884,11 +884,8 @@ def distinct_sources(day_conn: sqlite3.Connection, limit: Optional[int] = None) 
     ]
 
 
-def figures(day_conn: sqlite3.Connection) -> Figures:
-    """A day file's figures: its id and time ranges, its counts by hour x host x app x severity, and its sources."""
-    bounds = day_conn.execute(
-        "SELECT COUNT(*), MIN(id), MAX(id), MIN(ts), MAX(ts) FROM logs"
-    ).fetchone()
+def hourly_counts(day_conn: sqlite3.Connection) -> dict[tuple[int, str, str, int], int]:
+    """A day file's logs counted by the hour of their own time (UTC seconds), host name, app name and severity."""
     # The hour of a log's own time; // rounds down, so times before 1970 land in their hour too
     rows = day_conn.execute(
         f"""
@@ -905,6 +902,33 @@ def figures(day_conn: sqlite3.Connection) -> Figures:
     for hour, host, app, severity, cnt in rows:
         key = (hour, host, app, severity)
         counts[key] = counts.get(key, 0) + cnt
+    return counts
+
+
+def unnamed_host_hourly_counts(day_conn: sqlite3.Connection) -> list[tuple[int, str, str, int, int]]:
+    """
+    The day file's logs with no host name, counted by the hour of their own time, address, app
+    name and severity (the catalogue's counts keep no address).
+    """
+    return day_conn.execute(
+        f"""
+        SELECT g.hour, g.source_ip, apps.name, g.severity, g.cnt FROM (
+            SELECT (ts - (((ts % {_HOUR_US}) + {_HOUR_US}) % {_HOUR_US})) / 1000000 AS hour,
+                   source_ip, app_id, severity, COUNT(*) AS cnt
+            FROM logs WHERE host_id IN (SELECT id FROM hosts WHERE name = '')
+            GROUP BY hour, source_ip, app_id, severity
+        ) AS g
+        JOIN apps ON apps.id = g.app_id
+        """
+    ).fetchall()
+
+
+def figures(day_conn: sqlite3.Connection) -> Figures:
+    """A day file's figures: its id and time ranges, its counts by hour x host x app x severity, and its sources."""
+    bounds = day_conn.execute(
+        "SELECT COUNT(*), MIN(id), MAX(id), MIN(ts), MAX(ts) FROM logs"
+    ).fetchone()
+    counts = hourly_counts(day_conn)
     return Figures(bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], counts, distinct_sources(day_conn, SOURCES_STORED_LIMIT))
 
 

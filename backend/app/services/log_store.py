@@ -1898,3 +1898,56 @@ def _unnamed_host_rows(part: day_store.Part, since_us: int) -> list[tuple[str, i
         "AND ts >= ? GROUP BY source_ip",
         (since_us,),
     ).fetchall()
+
+
+# (hour start in UTC seconds, host name or, for a log with none, its address, app, severity, count)
+HourlyCount = tuple[int, str, str, int, int]
+
+
+@dataclass(frozen=True)
+class CountedDay:
+    """A day file as the Storage insights read it; `stamp` changes whenever its counts can have."""
+
+    day: str
+    sealed: bool
+    stamp: tuple
+
+
+def counted_days(conn: sqlite3.Connection) -> list[CountedDay]:
+    """Every day file holding logs, oldest first."""
+    if not _writes_day_files(conn):
+        return []
+    with _generation_lock:
+        generation = _change_generation
+    return [
+        CountedDay(day, state == "sealed", (state, sealed_at, generation))
+        for day, state, sealed_at in conn.execute(
+            "SELECT day, state, sealed_at FROM log_files WHERE day != ? AND state IN ('open', 'sealed') ORDER BY day",
+            (LEGACY_DAY,),
+        ).fetchall()
+    ]
+
+
+def hourly_counts(conn: sqlite3.Connection, day: CountedDay) -> list[HourlyCount]:
+    """
+    A day file's logs counted by hour (of their own time), host, app and severity: a sealed file's
+    from the catalogue, an open file's from the file itself. Logs with no host name are counted by
+    address, read from the file, as the Console names them.
+    """
+    db_path = day_store.main_path(conn)
+    if db_path is None:
+        return []
+    path = day_files.day_path(db_path, day.day)
+    if day.sealed:
+        rows = conn.execute(
+            "SELECT hour, host, app, severity, count FROM log_file_counts WHERE day = ?", (day.day,)
+        ).fetchall()
+    else:
+        day_conn = day_store.connection(path)
+        rows = [] if day_conn is None else [(*key, cnt) for key, cnt in day_store.hourly_counts(day_conn).items()]
+    if not any(row[1] == "" for row in rows):
+        return rows
+    day_conn = day_store.connection(path)
+    if day_conn is None:
+        return [r for r in rows if r[1] != ""]
+    return [r for r in rows if r[1] != ""] + day_store.unnamed_host_hourly_counts(day_conn)
