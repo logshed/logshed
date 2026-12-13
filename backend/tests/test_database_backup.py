@@ -425,11 +425,14 @@ def test_backup_command_run_as_root_gives_files_to_the_database_owner(db, monkey
 
 def test_names_never_collide(db, roomy_disk):
     run_migrations(db)
-    now = datetime.datetime(2026, 11, 13, 12, 0, 0, tzinfo=datetime.timezone.utc)
+    # A recent time: creating a backup expires archives older than 30 days by the real clock, so a fixed
+    # date would delete the first archive before the second is named
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
     first = db_backup.create_backup(db, "manual-v3", 3, now=now)
     second = db_backup.create_backup(db, "manual-v3", 3, now=now)
-    assert first.path.name == "logshed-backup-manual-v3-20261113T120000Z.tar.gz"
-    assert second.path.name == "logshed-backup-manual-v3-20261113T120000Z-2.tar.gz"
+    assert first.path.name == f"logshed-backup-manual-v3-{stamp}.tar.gz"
+    assert second.path.name == f"logshed-backup-manual-v3-{stamp}-2.tar.gz"
     assert db_backup.ARCHIVE_NAME_RE.match(second.path.name)
 
 
