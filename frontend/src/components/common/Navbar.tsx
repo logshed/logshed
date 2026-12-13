@@ -328,61 +328,66 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </header>
 
-      {/* Repository Migration Warning Banner */}
-      {versionInfo?.repo_deprecated && !migrationBannerDismissed && (
-        <div className="bg-warning-950/90 border-b border-warning-800 text-warning-200 px-4 py-2 text-xs flex items-center justify-between select-none shrink-0 z-20">
-          <div className="flex items-center gap-x-2">
-            <AlertTriangle className="w-4 h-4 text-warning-400 shrink-0" />
-            <span>
-              <strong>Repository Moved:</strong> You are running an image from <code className="font-mono bg-canvas px-1 py-0.5 rounded-sm text-warning-300">ghcr.io/benhornertech/logshed</code>. Please update your Docker Compose or Unraid template to <code className="font-mono bg-canvas px-1 py-0.5 rounded-sm text-warning-300">ghcr.io/logshed/logshed</code> to receive future updates.
-            </span>
+      {/* The banners sit in a labelled region, so their text and links are inside a landmark */}
+      {((versionInfo?.repo_deprecated && !migrationBannerDismissed) || (maintenance?.active && maintenance.until)) && (
+        <section aria-label="Notices" className="flex flex-col shrink-0 z-20">
+        {/* Repository Migration Warning Banner */}
+        {versionInfo?.repo_deprecated && !migrationBannerDismissed && (
+          <div className="bg-warning-950/90 border-b border-warning-800 text-warning-200 px-4 py-2 text-xs flex items-center justify-between select-none shrink-0 z-20">
+            <div className="flex items-center gap-x-2">
+              <AlertTriangle className="w-4 h-4 text-warning-400 shrink-0" />
+              <span>
+                <strong>Repository Moved:</strong> You are running an image from <code className="font-mono bg-canvas px-1 py-0.5 rounded-sm text-warning-300">ghcr.io/benhornertech/logshed</code>. Please update your Docker Compose or Unraid template to <code className="font-mono bg-canvas px-1 py-0.5 rounded-sm text-warning-300">ghcr.io/logshed/logshed</code> to receive future updates.
+              </span>
+            </div>
+            <div className="flex items-center gap-x-3 ml-4 shrink-0">
+              <a
+                href="https://github.com/logshed/logshed/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-warning-300 hover:text-fg-max underline font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Release Notes</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setMigrationBannerDismissed(true)}
+                className="text-warning-400 hover:text-warning-200 cursor-pointer font-medium text-xs"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-x-3 ml-4 shrink-0">
-            <a
-              href="https://github.com/logshed/logshed/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-warning-300 hover:text-fg-max underline font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Release Notes</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-            <button
-              type="button"
-              onClick={() => setMigrationBannerDismissed(true)}
-              className="text-warning-400 hover:text-warning-200 cursor-pointer font-medium text-xs"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Maintenance Window Amber Banner */}
-      {maintenance?.active && maintenance.until && (
-        <div className="bg-warning-950/80 border-b border-warning-800/80 text-warning-200 px-4 py-1.5 text-xs flex items-center justify-between select-none shrink-0 z-20">
-          <div className="flex items-center gap-x-2">
-            <AlertTriangle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
-            <span>
-              {getMaintenanceBannerText(maintenance, serverTimezone)}
-            </span>
+        {/* Maintenance Window Amber Banner */}
+        {maintenance?.active && maintenance.until && (
+          <div className="bg-warning-950/80 border-b border-warning-800/80 text-warning-200 px-4 py-1.5 text-xs flex items-center justify-between select-none shrink-0 z-20">
+            <div className="flex items-center gap-x-2">
+              <AlertTriangle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
+              <span>
+                {getMaintenanceBannerText(maintenance, serverTimezone)}
+              </span>
+            </div>
+            <a
+              href="/rules/maintenance"
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                onTabChange('rules');
+                if (window.location.pathname !== '/rules/maintenance') {
+                  window.history.pushState(null, '', '/rules/maintenance');
+                }
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-warning-300 hover:text-fg-max underline cursor-pointer font-medium text-xs ml-4"
+            >
+              {maintenance.on_demand_until || (maintenance.sessions?.length ?? 0) > 0 ? 'Manage' : 'Scheduled window'}
+            </a>
           </div>
-          <a
-            href="/rules/maintenance"
-            onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-              e.preventDefault();
-              onTabChange('rules');
-              if (window.location.pathname !== '/rules/maintenance') {
-                window.history.pushState(null, '', '/rules/maintenance');
-              }
-              window.dispatchEvent(new PopStateEvent('popstate'));
-            }}
-            className="text-warning-300 hover:text-fg-max underline cursor-pointer font-medium text-xs ml-4"
-          >
-            {maintenance.on_demand_until || (maintenance.sessions?.length ?? 0) > 0 ? 'Manage' : 'Scheduled window'}
-          </a>
-        </div>
+        )}
+        </section>
       )}
 
       {/* Mobile Fixed Bottom Navigation Bar */}

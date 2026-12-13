@@ -433,6 +433,10 @@ describe('Navbar Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/Maintenance active \(3 sessions\) - alerts silenced until/i)).toBeInTheDocument();
     });
+    // Inside a landmark, with its Manage link
+    const notices = screen.getByRole('region', { name: 'Notices' });
+    expect(notices).toHaveTextContent(/Maintenance active/);
+    expect(within(notices).getByRole('link', { name: 'Manage' })).toBeInTheDocument();
   });
 
   it('correctly constructs maintenance banner text via getMaintenanceBannerText', () => {

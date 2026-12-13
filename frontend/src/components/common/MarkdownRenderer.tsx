@@ -20,7 +20,13 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ language, code }) => {
           iconClassName="w-3 h-3"
         />
       </div>
-      <pre className="p-3 overflow-x-auto text-xs font-mono text-fg leading-relaxed select-text">
+      {/* Focusable, so keyboard users can scroll a long line sideways */}
+      <pre
+        tabIndex={0}
+        role="group"
+        aria-label={`${language ? `${language} code` : 'Code'} block`}
+        className="p-3 overflow-x-auto text-xs font-mono text-fg leading-relaxed select-text focus:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500"
+      >
         <code>{code}</code>
       </pre>
     </div>

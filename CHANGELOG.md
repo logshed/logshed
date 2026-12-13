@@ -39,6 +39,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
 
 ### Fixed
+- **Keyboard access to AI answers' code blocks.** A code block in an AI answer that scrolls sideways can be reached with Tab and scrolled with the arrow keys; the maintenance banner is now inside a page landmark for screen readers.
 - **Filter and picker drop-downs sort names alphabetically regardless of case.** Host, app and notification target pickers now sort mixed-case names (such as `adguard`, `HomeAssistant`, `Plex`) in case-insensitive alphabetical order instead of placing all uppercase names before all lowercase ones.
 - **Console severity badges and filter drop-down labels align cleanly.** Severity badge text (including `NOTICE`) now sits evenly aligned both horizontally and vertically, and Console filter drop-down labels share a baseline with their selected values.
 - **A Docker host you enable moves from Reconnecting to Connected (or Error) on its own.** Settings > Sources loaded the host list straight after the change, before LogShed had connected, and the badge stayed at Reconnecting until the page was reloaded. While a host is reconnecting, the list now loads again every few seconds, for up to a minute.

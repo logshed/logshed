@@ -80,6 +80,13 @@ describe('MarkdownRenderer Component', () => {
     expect(screen.queryByText('```bash')).toBeNull();
   });
 
+  it('lets keyboard users focus a code block to scroll it sideways', () => {
+    render(<MarkdownRenderer content={'Run:\n\n```bash\ndocker run --rm -it --name a-very-long-container-name image:tag\n```'} />);
+    const block = screen.getByRole('group', { name: 'bash code block' });
+    expect(block.tagName).toBe('PRE');
+    expect(block).toHaveAttribute('tabindex', '0');
+  });
+
   it('correctly handles complex YAML code blocks with dashes inside numbered list items', () => {
     const markdown = `1. **Verify Document Metadata:** Log into your Paperless-ngx web interface and inspect Document #33 (\`Worm City Composting Guide\`). Remove the incorrectly generated tags (\`paperless-gpt-failed\`, \`finance\`, \`insurance\`, \`water\`).
 
