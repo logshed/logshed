@@ -88,7 +88,7 @@ def test_frontend_masked_secret_matches_the_backend():
 def test_navbar_queue_warning_is_half_the_ingestion_queue():
     from app.core.pipeline import _QUEUE_MAXSIZE
 
-    text = (FRONTEND_SRC / "components" / "common" / "Navbar.tsx").read_text(encoding="utf-8")
+    text = (FRONTEND_SRC / "components" / "common" / "IngestionHealth.tsx").read_text(encoding="utf-8")
     depth = int(re.search(r"export const QUEUE_WARNING_DEPTH = (\d+);", text).group(1))
     assert depth == _QUEUE_MAXSIZE // 2
 

@@ -8,6 +8,7 @@ import {
   QUEUE_WARNING_DEPTH,
 } from '../components/common/Navbar.tsx';
 import * as systemApi from '../api/system.ts';
+import { IngestionHealth, LOOP_LAG_HELP } from '../components/common/IngestionHealth.tsx';
 import * as alertsApi from '../api/alerts.ts';
 import { useNearLimit } from '../utils/nearLimit.ts';
 import { makeMaintenanceSchedule, makeMaintenanceWindowResponse, makeVersionInfo } from './apiFixtures.ts';
@@ -239,7 +240,7 @@ describe('Navbar Component', () => {
     expect(within(updateLink).getByText('App update available')).toHaveClass('hidden', 'sm:inline');
     expect(updateLink.className).toContain('max-sm:after:-inset-y-2.5');
     // The Rate figure never wraps to a second line
-    expect(screen.getByText('0.0 logs/s').closest('[tabindex]')!.className).toContain('whitespace-nowrap');
+    expect(screen.getByText('0.0 logs/s').closest('button')!.className).toContain('whitespace-nowrap');
   });
 
   it('does not display App update available notice when check_enabled is false', async () => {
@@ -628,23 +629,67 @@ describe('Navbar event loop lag', () => {
     }
   };
 
-  it('puts the loop lag figures in the rate tooltip', async () => {
-    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(healthWithLag(40));
+  it('opens the ingestion health popover from the rate figure, with each figure and what loop lag means', async () => {
+    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ ...healthWithLag(40), queue_depth: 1234, dropped_logs: 7, udp_receive_errors: 3 });
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
-    const rate = (await screen.findByText('1.0 logs/s')).parentElement as HTMLElement;
-    expect(tooltipOf(rate)).toBe(
-      'Ingestion Rate\nEvent loop lag (last 60 s): 12 ms now, 40 ms 95th percentile, 900 ms max\n' +
-        'Loop lag is how late LogShed gets to its work. Healthy: a few ms at the 95th percentile ' +
-        '(short spikes in the max are normal). At 50 ms or more for 30 s, LogShed is near its processing limit: ' +
-        'syslog is read late and UDP messages can be lost.',
-    );
+    const rate = (await screen.findByText('1.0 logs/s')).closest('button')!;
+    expect(tooltipOf(rate)).toBe('Ingestion health');
+    expect(rate).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(rate);
+    const popover = screen.getByRole('dialog', { name: 'Ingestion health' });
+    expect(rate).toHaveAttribute('aria-expanded', 'true');
+    expect(within(popover).getByTestId('ingestion-status')).toHaveTextContent('Healthy');
+    const figures = Array.from(popover.querySelectorAll('dt')).map((dt) => `${dt.textContent}: ${dt.nextElementSibling!.textContent}`);
+    expect(figures).toEqual([
+      'Rate: 1.0 logs/s',
+      'Queue: 1,234 logs waiting',
+      'Lost: 7 (queue full)',
+      'UDP lost: 3 (receive buffer full)',
+      'Loop lag: 12 ms now, 40 ms 95th percentile, 900 ms max',
+    ]);
+    expect(popover).toHaveTextContent(LOOP_LAG_HELP);
+
+    // Esc closes it, puts focus back on the rate figure and is marked handled, so the Console's
+    // histogram keeps its pinned bar
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByRole('dialog', { name: 'Ingestion health' })).toBeNull();
+    expect(rate).toHaveFocus();
   });
 
-  it('keeps the plain rate tooltip when the server reports no loop lag', async () => {
-    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ ...healthWithLag(0), loop_lag_p95_ms: null });
+  it('closes the popover when the page changes (a phone\'s bottom tabs sit above its backdrop)', async () => {
+    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(healthWithLag(0));
+    const { rerender } = render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
+    fireEvent.click((await screen.findByText('1.0 logs/s')).closest('button')!);
+    expect(screen.getByRole('dialog', { name: 'Ingestion health' })).toBeInTheDocument();
+    rerender(<Navbar activeTab="rules" onTabChange={vi.fn()} />);
+    expect(screen.queryByRole('dialog', { name: 'Ingestion health' })).toBeNull();
+  });
+
+  it('leaves loop lag and UDP lost out of the popover when the server does not report them', async () => {
+    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ ...healthWithLag(0), loop_lag_p95_ms: null, udp_receive_errors: null });
     render(<Navbar activeTab="stream" onTabChange={vi.fn()} />);
-    const rate = (await screen.findByText('1.0 logs/s')).parentElement as HTMLElement;
-    expect(tooltipOf(rate)).toBe('Ingestion Rate');
+    fireEvent.click((await screen.findByText('1.0 logs/s')).closest('button')!);
+    const popover = screen.getByRole('dialog', { name: 'Ingestion health' });
+    expect(Array.from(popover.querySelectorAll('dt')).map((dt) => dt.textContent)).toEqual(['Rate', 'Queue', 'Lost']);
+    expect(popover).not.toHaveTextContent(LOOP_LAG_HELP);
+
+    // A click outside closes it
+    fireEvent.click(document.querySelector('#ingestion-health')!.previousElementSibling!);
+    expect(screen.queryByRole('dialog', { name: 'Ingestion health' })).toBeNull();
+  });
+
+  it('says why LogShed is near its limit, or that the health check failed, in the popover', () => {
+    const { unmount } = render(<IngestionHealth health={healthWithLag(80)} nearLimit="loop" />);
+    fireEvent.click(screen.getByRole('button', { name: /logs\/s/ }));
+    expect(screen.getByTestId('ingestion-status')).toHaveTextContent('Near its limit');
+    expect(screen.getByRole('dialog', { name: 'Ingestion health' })).toHaveTextContent(getNearLimitTooltip('loop'));
+    unmount();
+
+    render(<IngestionHealth health={{ ...healthWithLag(0), status: 'degraded' }} nearLimit={null} />);
+    fireEvent.click(screen.getByRole('button', { name: /logs\/s/ }));
+    expect(screen.getByTestId('ingestion-status')).toHaveTextContent('Degraded');
+    expect(screen.getByRole('dialog', { name: 'Ingestion health' })).toHaveTextContent('The health check failed');
   });
 
   it('shows the amber dot only after the 95th percentile stays above the threshold for 30 s, and clears it when it drops', async () => {

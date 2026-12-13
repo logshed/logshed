@@ -11,6 +11,7 @@ import { formatMaintenanceTime } from '../../utils/formatters.ts';
 import { runningTargets } from '../../utils/maintenanceSchedule.ts';
 import { announceNearLimit, type NearLimitReason } from '../../utils/nearLimit.ts';
 import { Tooltip } from './Tooltip.tsx';
+import { IngestionHealth, LOOP_LAG_WARNING_MS, QUEUE_WARNING_DEPTH, NEAR_LIMIT_DURATION_MS, getNearLimitTooltip } from './IngestionHealth.tsx';
 
 export const formatInitiator = (initiatedBy: string): string => {
   if (!initiatedBy) return '';
@@ -51,34 +52,8 @@ export const getMaintenanceBannerText = (maintenance: MaintenanceWindowResponse,
   return `Maintenance window active - alerts silenced until ${untilFormatted}`;
 };
 
-// The health dot turns amber once, on every poll for NEAR_LIMIT_DURATION_MS, the 95th percentile loop lag
-// is at or above LOOP_LAG_WARNING_MS, or the ingestion queue holds at least QUEUE_WARNING_DEPTH logs (half
-// of the server's 10,000) or Lost has grown since the previous poll
-export const LOOP_LAG_WARNING_MS = 50;
-export const QUEUE_WARNING_DEPTH = 5000;
-export const NEAR_LIMIT_DURATION_MS = 30000;
-
+export { LOOP_LAG_WARNING_MS, QUEUE_WARNING_DEPTH, NEAR_LIMIT_DURATION_MS, getNearLimitTooltip } from './IngestionHealth.tsx';
 export type { NearLimitReason };
-
-export const getNearLimitTooltip = (reason: NearLimitReason): string => {
-  const seconds = NEAR_LIMIT_DURATION_MS / 1000;
-  const loop = `its event loop has been running at least ${LOOP_LAG_WARNING_MS} ms late (95th percentile) for ${seconds} seconds, so syslog may be read late and UDP messages lost`;
-  const queue = `its ingestion queue has held at least ${QUEUE_WARNING_DEPTH.toLocaleString('en-US')} logs, or lost logs because it was full, for ${seconds} seconds, so logs arrive faster than they can be stored`;
-  const cause = reason === 'loop' ? loop : reason === 'queue' ? queue : `${loop}, and ${queue}`;
-  return `LogShed is near its processing limit: ${cause}. Reduce the log volume or the number of rules, drop noisy logs with drop rules, or send over TCP.`;
-};
-
-export const getRateTooltip = (health: HealthResponse): string => {
-  if (typeof health.loop_lag_p95_ms !== 'number') return 'Ingestion Rate';
-  return (
-    `Ingestion Rate\nEvent loop lag (last 60 s): ${health.loop_lag_ms ?? 0} ms now, ` +
-    `${health.loop_lag_p95_ms} ms 95th percentile, ${health.loop_lag_max_ms ?? 0} ms max\n` +
-    `Loop lag is how late LogShed gets to its work. Healthy: a few ms at the 95th percentile ` +
-    `(short spikes in the max are normal). At ${LOOP_LAG_WARNING_MS} ms or more for ` +
-    `${NEAR_LIMIT_DURATION_MS / 1000} s, LogShed is near its processing limit: syslog is read late ` +
-    `and UDP messages can be lost.`
-  );
-};
 
 interface NavbarProps {
   activeTab: AppTab;
@@ -234,14 +209,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   />
                 </Tooltip>
               )}
-              <Tooltip content={getRateTooltip(health)}>
-                <span tabIndex={0} className="text-[11px] sm:text-xs whitespace-nowrap rounded-xs focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500">
-                  <span className="hidden sm:inline">Rate:{' '}</span>
-                  <span className="text-fg">
-                    {(health.ingest_rate ?? 0).toFixed(1)} logs/s
-                  </span>
-                </span>
-              </Tooltip>
+              <IngestionHealth health={health} nearLimit={nearLimit} page={activeTab} />
               <Tooltip content="Queue Depth">
                 <span className="hidden sm:inline">
                   Queue: <span className="text-fg">{health.queue_depth ?? 0}</span>

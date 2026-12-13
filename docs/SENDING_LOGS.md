@@ -60,7 +60,7 @@ Most devices let you choose UDP or TCP when you add LogShed as a syslog target. 
 
 ## Reading the Navbar Health Figures
 
-The figures next to the LogShed logo show how LogShed is keeping up with the logs it receives. Rest the mouse on a figure to see what it means. They refresh every 10 seconds while the tab is open.
+The figures next to the LogShed logo show how LogShed is keeping up with the logs it receives. Rest the mouse on a figure to see what it means, or click or tap the rate for the **Ingestion health** panel, which lists every figure below (on a phone too, where the navbar shows only the rate and any losses). They refresh every 10 seconds while the tab is open.
 
 | Figure | What it means | What is normal |
 |---|---|---|
@@ -70,11 +70,11 @@ The figures next to the LogShed logo show how LogShed is keeping up with the log
 | **UDP lost** (only when above 0) | Syslog UDP messages the operating system threw away before LogShed could read them, since it last started. They are not part of Lost. See [UDP or TCP Syslog](#udp-or-tcp-syslog). | Not shown. |
 | **Amber dot** | LogShed is near its processing limit, or the health check failed. Rest the mouse on it for the reason. | Not shown. |
 
-### Event loop lag (in the Rate tooltip)
+### Event loop lag (in the Ingestion health panel)
 
 LogShed does nearly all its work in one place, called the event loop: reading syslog, applying drop and alert rules, streaming to open Console tabs and answering the web interface. The loop works through one small job at a time. When there is more to do than it can keep up with, every job waits a little longer for its turn.
 
-To measure this, LogShed asks to be woken every 100 ms and records how late each wake-up actually is. That delay is the **loop lag**. The Rate tooltip shows three figures for the last 60 seconds:
+To measure this, LogShed asks to be woken every 100 ms and records how late each wake-up actually is. That delay is the **loop lag**. The Ingestion health panel (click the rate) shows three figures for the last 60 seconds:
 
 - **now:** the lag of the latest wake-up.
 - **95th percentile:** 95 out of 100 wake-ups were at least this punctual. This is the figure to watch: it shows how LogShed is coping in general and ignores rare spikes.
