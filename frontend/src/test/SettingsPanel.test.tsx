@@ -718,6 +718,7 @@ describe('SettingsPanel Component', () => {
 
     const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
+    expect(screen.queryByRole('button', { name: 'About Console' })).toBeNull();
 
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
@@ -739,6 +740,7 @@ describe('SettingsPanel Component', () => {
 
     const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
+    expect(screen.queryByRole('button', { name: 'About Console' })).toBeNull();
 
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);

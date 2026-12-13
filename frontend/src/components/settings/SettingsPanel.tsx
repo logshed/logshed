@@ -614,7 +614,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <CardHeader
                 icon={<Terminal />}
                 title="Console"
-                help="Display preferences for the Console log list."
               />
 
               <div className="pt-1">
