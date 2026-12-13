@@ -23,11 +23,16 @@ const TAB_IDLE = 'text-fg-muted hover:text-fg hover:bg-surface border-line hover
 
 /**
  * A page's sub-tab bar. Each tab changes the page's path, so the bar is a navigation landmark and the
- * chosen tab is marked aria-current.
+ * chosen tab is marked aria-current. From 640 px wide and 500 px tall (`tabs-stick`) it stays at the top of the page's scroll area (main)
+ * while the page scrolls under it; on a phone, upright or sideways, it wraps to two or three rows and scrolls away. The 8 px
+ * top padding, taken back by the negative margin, keeps the stuck bar off the navbar's edge.
  */
 export function Tabs<T extends string>({ label, items, active, onSelect }: TabsProps<T>) {
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
+    <nav
+      aria-label={label}
+      className="flex flex-wrap items-center gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas"
+    >
       {items.map((item) => {
         const isActive = item.id === active;
         return (

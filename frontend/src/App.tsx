@@ -263,7 +263,7 @@ export const App: React.FC = () => {
         className={`flex-1 min-h-0 relative ${
           activeTab === 'stream'
             ? 'overflow-hidden flex flex-col'
-            : 'overflow-y-auto overflow-x-hidden scrollbar-gutter-stable'
+            : 'overflow-y-auto overflow-x-hidden scrollbar-gutter-stable tabs-stick:scroll-pt-24'
         } pb-14 md:pb-0`}
       >
         <h1 className="sr-only">{PAGE_TITLES[activeTab]}</h1>

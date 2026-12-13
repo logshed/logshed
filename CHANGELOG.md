@@ -32,6 +32,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Logs from before 1.4.0 are converted into the daily log files, or deleted, as you choose** at the first start (see Upgrade Notes). The conversion shows its progress, keeps each log's ID, and if it stops (a restart or a full disk), **Keep them** carries on from where it got to; it never carries on by itself. Once converted, these logs are searched and shown like every other log, and the filters and features that covered only logs received since 1.4.0 cover them too.
 - **Compact phone Console toolbar.** On phones, the search row holds the **Logs / Patterns** toggle beside the search box (with no separate Search button, since filters apply live and the phone keyboard submits), auto-scroll is a compact Pause/Play icon button, and Screen Buffer count, Download logs and Clear screen buffer live in an overflow (`...`) menu beside the chart button.
 - **The Console chart says Matching logs when a time period narrows it.** A quick range, a From and To, or a zoom into a bar now changes the caption from Logs to Matching logs, as a search or a filter does.
+- **The Settings and Rules & History sub-tabs stay at the top while you scroll** a long page, on screens at least 640 px wide and 500 px tall (not on a phone held sideways), so you can switch section without scrolling back up.
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
 
 ### Fixed
