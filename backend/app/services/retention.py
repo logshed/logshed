@@ -182,6 +182,12 @@ def _prune_history(conn: sqlite3.Connection, cutoff_iso: str) -> tuple[int, int]
     return deleted_history, deleted_ai_audit
 
 
+def _prune_drop_rule_daily_counts(conn: sqlite3.Connection, cutoff_day: str) -> None:
+    """Delete the per-day drop rule counts of UTC days before the cutoff's day."""
+    conn.execute("DELETE FROM drop_rule_daily_counts WHERE day < ?", (cutoff_day,))
+    conn.commit()
+
+
 def compute_prune_preview(conn: sqlite3.Connection, retention_days: int) -> dict[str, Any]:
     """
     Read-only counts of what a prune with the given retention_days would delete right now.
@@ -282,6 +288,7 @@ def execute_prune(
         # 2. Prune alert history (alerts, digests, on-demand analyses, maintenance windows)
         # older than the cutoff, plus the AI audit records they link to.
         deleted_history, deleted_ai_audit = _prune_history(conn, cutoff_iso)
+        _prune_drop_rule_daily_counts(conn, cutoff_dt.date().isoformat())
 
         # 3. Compact the sealed day files that deletes left sparse and that were not compacted
         # straight after the delete (yesterday's, or skipped while another operation ran)

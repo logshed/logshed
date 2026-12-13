@@ -6,6 +6,7 @@ and FTS5 indexing. Tracks dropped counts in memory and flushes periodically to S
 """
 
 import asyncio
+import datetime
 from contextlib import closing, nullcontext
 import fnmatch
 import logging
@@ -179,6 +180,8 @@ class DropFilter:
     TABLE = "drop_rules"
     COUNT_COLUMN = "dropped_count"
     LABEL = "drop rule"
+    # Per-day counts for the Storage insights chart (None: the rule type keeps only its total)
+    DAILY_TABLE: Optional[str] = "drop_rule_daily_counts"
     SELECT_COLUMNS = (
         "id, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order"
     )
@@ -301,12 +304,24 @@ class DropFilter:
         if not effective_db and conn is None:
             return total_flushed
 
+        # The whole flush goes to the UTC day it is written on: a flush every 30 s moves at most
+        # that much of a day's drops to the next day, and keeps the ingest path free of clocks.
+        day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
         def _do_update(c: sqlite3.Connection):
             for rule_id, count in to_flush.items():
                 c.execute(
                     f"UPDATE {self.TABLE} SET {self.COUNT_COLUMN} = {self.COUNT_COLUMN} + ? WHERE id = ?",
                     (count, rule_id),
                 )
+                if self.DAILY_TABLE:
+                    # Through SELECT, so a rule deleted since the drop adds no row
+                    c.execute(
+                        f"INSERT INTO {self.DAILY_TABLE} (day, rule_id, count) "
+                        f"SELECT ?, id, ? FROM {self.TABLE} WHERE id = ? "
+                        "ON CONFLICT (day, rule_id) DO UPDATE SET count = count + excluded.count",
+                        (day, count, rule_id),
+                    )
             c.commit()
 
         if conn is not None:

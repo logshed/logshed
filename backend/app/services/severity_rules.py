@@ -60,6 +60,7 @@ class SeverityFilter(DropFilter):
     TABLE = "severity_rules"
     COUNT_COLUMN = "changed_count"
     LABEL = "severity rule"
+    DAILY_TABLE = None
     SELECT_COLUMNS = (
         "id, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, "
         "name, sent_severity, new_severity, display_order"

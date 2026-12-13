@@ -169,6 +169,8 @@ class TestFilter:
         conn = get_connection(env)
         try:
             assert conn.execute("SELECT changed_count FROM severity_rules WHERE id = ?", (rule,)).fetchone()[0] == 3
+            # Only drop rules keep counts per day; a severity rule's id could name a drop rule there
+            assert conn.execute("SELECT COUNT(*) FROM drop_rule_daily_counts").fetchone()[0] == 0
         finally:
             conn.close()
 

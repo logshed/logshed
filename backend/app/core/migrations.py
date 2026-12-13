@@ -952,6 +952,8 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       pattern_miner_info: per-app Drain templates, counts per pattern, day file, 15-minute slot
       (hourly once a day is 2 days old), host and severity, the first time each pattern was seen
       from each host, and the miner's progress, all written by the background pattern worker.
+    - drop_rule_daily_counts: the lines each drop rule dropped per UTC day (a Storage insights
+      chart), added to at each count flush and pruned with the retention period.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
@@ -959,6 +961,7 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
     _reencrypt_stored_secrets(conn)
     _run_script(conn, SEVERITY_RULES_SCHEMA)
     _run_script(conn, LOG_PATTERNS_SCHEMA)
+    _run_script(conn, DROP_RULE_DAILY_COUNTS_SCHEMA)
 
 
 SEVERITY_RULES_SCHEMA = """
@@ -1033,6 +1036,16 @@ CREATE TABLE IF NOT EXISTS pattern_miner_info (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+"""
+
+DROP_RULE_DAILY_COUNTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS drop_rule_daily_counts (
+    day TEXT NOT NULL,
+    rule_id INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, rule_id),
+    FOREIGN KEY (rule_id) REFERENCES drop_rules(id) ON DELETE CASCADE
+) WITHOUT ROWID;
 """
 
 
