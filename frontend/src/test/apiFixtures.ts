@@ -6,7 +6,7 @@ import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
   AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
-  LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageMetricsResponse, SystemSettings,
+  LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageInsights, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
 import type { UpdateSettingsResponse as SettingsUpdateResponse } from '../api/settings.ts';
@@ -86,6 +86,12 @@ export const makeAlertTestResponse = (fields: Partial<AlertTestResponse> = {}): 
 
 export const makeStorageMetricsResponse = (fields: Partial<StorageMetricsResponse> = {}): StorageMetricsResponse => ({
   db_size_bytes: 0, disk_free_bytes: 0, disk_total_bytes: 0, total_logs_count: 0, main_db_size_bytes: 0, day_files_size_bytes: 0, log_files: [], retention_days: null, backups_size_bytes: 0, backups_count: 0, history: [],
+  ...fields,
+});
+
+export const makeStorageInsights = (fields: Partial<StorageInsights> = {}): StorageInsights => ({
+  as_of: '2026-03-28T12:00:00+00:00', timezone: null, days: [], day_files: [], hosts: { names: [], days: [] }, apps: { names: [], days: [] },
+  host_problems: { names: [], days: [] }, busy_hours: Array.from({ length: 7 }, () => Array(24).fill(0)), drops: { rules: [], days: [] }, earlier_logs: 0,
   ...fields,
 });
 

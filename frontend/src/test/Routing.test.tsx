@@ -109,7 +109,7 @@ describe('URL Routing and History API Synchronization', () => {
       render(<App />);
 
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
       expect(screen.queryByTestId('live-log-stream')).toBeNull();
     });
@@ -173,7 +173,7 @@ describe('URL Routing and History API Synchronization', () => {
       });
 
       expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/settings');
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
 
       // Click Brand logo to return to console stream
       const brandLogo = getByTooltip(document.body, 'Go to Console View');

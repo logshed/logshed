@@ -1,5 +1,5 @@
 import { apiFetch } from './client.ts';
-import { HealthResponse, PrunePreview, PruneResponse, StorageMetricsResponse, TopSources, VersionInfo } from '../types.ts';
+import { HealthResponse, PrunePreview, PruneResponse, StorageInsights, StorageMetricsResponse, TopSources, VersionInfo } from '../types.ts';
 
 export async function fetchHealth(): Promise<HealthResponse> {
   return apiFetch<HealthResponse>('/api/health');
@@ -12,6 +12,11 @@ export async function fetchStorageMetrics(): Promise<StorageMetricsResponse> {
 /** The hosts and apps with the most logs in the last 24 hours (worked out by the server every 5 minutes). */
 export async function fetchTopSources(): Promise<TopSources> {
   return apiFetch<TopSources>('/api/system/storage/top-sources');
+}
+
+/** The Storage page's Insights over every stored day (worked out by the server, reused for up to 5 minutes). */
+export async function fetchStorageInsights(): Promise<StorageInsights> {
+  return apiFetch<StorageInsights>('/api/system/storage/insights');
 }
 
 export async function fetchPrunePreview(retentionDays?: number): Promise<PrunePreview> {

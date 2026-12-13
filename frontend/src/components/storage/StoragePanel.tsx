@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Database,
   AlertCircle,
+  BarChart3,
   RefreshCw,
 } from 'lucide-react';
 import { StorageMetricsResponse } from '../../types.ts';
@@ -13,7 +14,18 @@ import { StorageTrendChart } from './StorageTrendChart.tsx';
 import { DeleteLogsCard } from './DeleteLogsCard.tsx';
 import { DatabaseBackupsCard } from './DatabaseBackupsCard.tsx';
 import { LogFilesCard } from './LogFilesCard.tsx';
-import { TopSourcesCard } from './TopSourcesCard.tsx';
+import { StorageInsights } from './StorageInsights.tsx';
+import { Tabs } from '../common/Tabs.tsx';
+import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
+import { setShownPath } from '../../utils/shownPath.ts';
+
+export type StorageSubTab = 'overview' | 'insights';
+
+export const pathToStorageSubTab = (pathname: string): StorageSubTab =>
+  pathname.replace(/\/+$/, '').toLowerCase() === '/storage/insights' ? 'insights' : 'overview';
+
+export const storageSubTabToPath = (subTab: StorageSubTab): string =>
+  subTab === 'insights' ? '/storage/insights' : '/storage';
 
 export interface StoragePanelProps {
   /** The cards with unsaved edits (only Log Retention Policy has a form), for the app's leave prompt. */
@@ -23,10 +35,19 @@ export interface StoragePanelProps {
 }
 
 export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, saveTriggerRef }) => {
+  // The slider's own save, for this page's sub-tab question when the app gives none
+  const ownSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const saveRef = saveTriggerRef ?? ownSaveRef;
+  const retentionDirtyRef = useRef(false);
   const handleRetentionDirty = useCallback(
-    (dirty: boolean) => onUnsavedChange?.(dirty ? ['Log Retention Policy'] : []),
+    (dirty: boolean) => {
+      retentionDirtyRef.current = dirty;
+      onUnsavedChange?.(dirty ? ['Log Retention Policy'] : []);
+    },
     [onUnsavedChange]
   );
+  // Discard puts a new slider in place, which starts from the saved retention
+  const [sliderKey, setSliderKey] = useState(0);
   const [storageMetrics, setStorageMetrics] = useState<StorageMetricsResponse | null>(null);
   const [retentionDays, setRetentionDays] = useState<number>(14);
   const [maxRetentionDays, setMaxRetentionDays] = useState<number | undefined>(30);
@@ -35,6 +56,50 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
   const [backupOverridden, setBackupOverridden] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [subTab, setSubTab] = useState<StorageSubTab>(() => pathToStorageSubTab(window.location.pathname));
+  const subTabRef = useRef(subTab);
+  subTabRef.current = subTab;
+  // The sub-tab asked for while the slider has an unsaved move: shown once the move is saved or discarded
+  const [pendingSubTab, setPendingSubTab] = useState<StorageSubTab | null>(null);
+
+  // Back and Forward move between the sub-tabs as they move between pages
+  useEffect(() => {
+    // A path outside Storage is the page being left (or held back by the unsaved changes guard,
+    // which puts the shown sub-tab's path back): the sub-tab stays as it is
+    const onPopState = () => {
+      if (!window.location.pathname.startsWith('/storage')) return;
+      const next = pathToStorageSubTab(window.location.pathname);
+      if (next !== subTabRef.current && retentionDirtyRef.current) {
+        // Stay on the shown sub-tab and ask first, as a click on the other sub-tab does
+        window.history.pushState(null, '', storageSubTabToPath(subTabRef.current));
+        setPendingSubTab(next);
+        return;
+      }
+      setSubTab(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    setShownPath(storageSubTabToPath(subTab));
+    return () => setShownPath(null);
+  }, [subTab]);
+
+  const showSubTab = (next: StorageSubTab) => {
+    const path = storageSubTabToPath(next);
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    setSubTab(next);
+  };
+
+  // An unsaved slider move asks before the other sub-tab replaces it, as Settings' sub-tabs do
+  const selectSubTab = (next: StorageSubTab) => {
+    if (next !== subTab && retentionDirtyRef.current) {
+      setPendingSubTab(next);
+      return;
+    }
+    showSubTab(next);
+  };
 
   const loadAllData = async () => {
     try {
@@ -96,7 +161,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
       <div>
         <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
           <Database className="w-5 h-5 text-accent-500" />
-          <span>Storage & Retention</span>
+          <span>Storage</span>
         </h2>
       </div>
 
@@ -107,19 +172,31 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
         </div>
       )}
 
-      {/* Storage & Retention Section */}
-      <section className="space-y-4">
+      <Tabs
+        label="Storage sections"
+        active={subTab}
+        onSelect={selectSubTab}
+        items={[
+          { id: 'overview', label: 'Overview', icon: <Database /> },
+          { id: 'insights', label: 'Insights', icon: <BarChart3 /> },
+        ]}
+      />
+
+      {/* Kept while Insights is shown, so coming back does not load it again */}
+      <section className="space-y-4" hidden={subTab !== 'overview'}>
         <StorageCard metrics={storageMetrics} />
-        <TopSourcesCard />
         {retentionDays !== undefined && (
           <RetentionSlider
+            key={sliderKey}
             retentionDays={retentionDays}
             maxRetentionDays={maxRetentionDays}
             retentionOverridden={retentionOverridden}
             onSaveRetention={handleSaveRetention}
             onPruneCompleted={loadAllData}
             onDirtyChange={handleRetentionDirty}
-            saveTriggerRef={saveTriggerRef}
+            saveTriggerRef={saveRef}
+            logFiles={storageMetrics?.log_files}
+            diskFreeBytes={storageMetrics?.disk_free_bytes}
           />
         )}
 
@@ -137,6 +214,29 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
 
         <DeleteLogsCard onLogsDeleted={loadAllData} />
       </section>
+
+      {subTab === 'insights' && <StorageInsights />}
+
+      <UnsavedChangesModal
+        isOpen={pendingSubTab !== null}
+        onKeepEditing={() => setPendingSubTab(null)}
+        onDiscard={() => {
+          const target = pendingSubTab;
+          setPendingSubTab(null);
+          setSliderKey((k) => k + 1);
+          if (target) showSubTab(target);
+        }}
+        onSave={async () => {
+          const saved = saveRef.current ? await saveRef.current() : true;
+          // A failed save, or a lower retention's preview of what it deletes, stays on Overview
+          const target = pendingSubTab;
+          setPendingSubTab(null);
+          if (saved && target) showSubTab(target);
+        }}
+        message="You have unsaved changes in Log Retention Policy."
+        discardLabel="Discard & Leave"
+        zIndex="z-50"
+      />
     </div>
   );
 };

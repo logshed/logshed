@@ -9,6 +9,7 @@ import { ToggleChip } from '../common/ToggleChip.tsx';
 import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { DayFileSize, retentionEstimate } from '../../utils/retentionEstimate.ts';
 
 interface RetentionSliderProps {
   retentionDays: number;
@@ -20,6 +21,9 @@ interface RetentionSliderProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Set to this card's save, for the leave prompt's Save. */
   saveTriggerRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+  /** The day files' sizes, for the estimate of the disk the chosen retention needs. */
+  logFiles?: DayFileSize[];
+  diskFreeBytes?: number;
 }
 
 /**
@@ -40,6 +44,8 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   onPruneCompleted,
   onDirtyChange,
   saveTriggerRef,
+  logFiles,
+  diskFreeBytes,
 }) => {
   const min = 1;
   const max = Math.max(1, maxRetentionDays || 30);
@@ -56,6 +62,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [preview, setPreview] = useState<PrunePreview | null>(null);
+  const estimate = retentionEstimate(days, logFiles, diskFreeBytes);
 
   const closePreview = () => {
     setPreview(null);
@@ -306,6 +313,12 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* What the chosen retention needs on disk at the recent rate (announced as the slider moves) */}
+      <div className="text-[11px] space-y-0.5" aria-live="polite" data-testid="retention-estimate">
+        <p className="text-fg-muted">{estimate.text}</p>
+        {estimate.diskFull && <p className="text-warning-400">{estimate.diskFull}</p>}
       </div>
 
       {/* Save and Discard, shown while the slider differs from the saved retention */}

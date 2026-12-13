@@ -1,3 +1,4 @@
+import { setShownPath } from '../utils/shownPath.ts';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { App } from '../App.tsx';
@@ -96,7 +97,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -124,7 +125,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -147,7 +148,7 @@ describe('UnsavedChangesGuard Integration', () => {
     await waitFor(() => {
       expect(screen.queryByText('Unsaved Changes')).toBeNull();
     });
-    expect(screen.getByText('System Configuration')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByTestId('live-log-stream')).toBeNull();
   });
 
@@ -160,7 +161,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -196,7 +197,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -227,6 +228,23 @@ describe('UnsavedChangesGuard Integration', () => {
     });
   });
 
+  it('puts the shown Storage sub-tab back when a link out is held back for unsaved edits', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
+    await screen.findByTestId('storage-panel');
+    // As StoragePanel reports it on its Insights sub-tab
+    setShownPath('/storage/insights');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit retention' }));
+
+    // An Insights link to the Console (goToConsole): push, then popstate
+    window.history.pushState(null, '', '/?source=nas');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+
+    await waitFor(() => expect(screen.getByText('Unsaved Changes')).toBeInTheDocument());
+    expect(window.location.pathname).toBe('/storage/insights');
+    setShownPath(null);
+  });
+
   it('intercepts brand logo click when unsaved changes exist', async () => {
     render(<App />);
 
@@ -234,7 +252,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -273,7 +291,7 @@ describe('UnsavedChangesGuard Integration', () => {
     const openSettings = async () => {
       fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
     };
 
@@ -285,7 +303,7 @@ describe('UnsavedChangesGuard Integration', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
       expect(
         await screen.findByText(
-          'You have unsaved changes in Application (Internal Application Logging). Switching tabs now will discard those edits.'
+          'You have unsaved changes in Application (Internal Application Logging).'
         )
       ).toBeInTheDocument();
       expect(screen.queryByText('Advanced System Settings')).toBeNull();
@@ -412,7 +430,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
   const followLinkWithUnsavedEdits = async (url: string) => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
-    await waitFor(() => expect(screen.getByText('System Configuration')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument());
     chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
     act(() => {
       window.history.pushState(null, '', url);
@@ -442,7 +460,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     await followLinkWithUnsavedEdits('/?source=nas');
     fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
     await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
-    expect(screen.getByText('System Configuration')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     expect(window.location.search).toBe('');
 
     // The held-back link is forgotten: a Navbar click afterwards does not reuse it
@@ -488,7 +506,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
       fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
       expect(storageSave).toHaveBeenCalledTimes(1);
     });

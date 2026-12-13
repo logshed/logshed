@@ -19,6 +19,7 @@ import { LogShedLogo } from './components/common/LogShedLogo.tsx';
 import { useMediaQuery } from './utils/hooks.ts';
 import { usePullToRefresh } from './utils/usePullToRefresh.ts';
 import { reloadPage } from './utils/reloadPage.ts';
+import { shownPath } from './utils/shownPath.ts';
 import { fetchVersion } from './api/system.ts';
 
 export const pathToTab = (pathname: string): AppTab => {
@@ -95,7 +96,7 @@ export const App: React.FC = () => {
       const nextTab = pathToTab(window.location.pathname);
       if (hasUnsaved && nextTab !== activeTab) {
         pendingUrlRef.current = window.location.pathname + window.location.search + window.location.hash;
-        window.history.pushState(null, '', tabToPath(activeTab));
+        window.history.pushState(null, '', shownPath() ?? tabToPath(activeTab));
         setPendingTab(nextTab);
         return;
       }

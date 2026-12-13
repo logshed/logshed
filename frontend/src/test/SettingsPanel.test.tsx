@@ -423,7 +423,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     // No unsaved changes initially
@@ -458,7 +458,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     const select = screen.getByLabelText('Internal Log Severity Threshold');
@@ -487,7 +487,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
     await waitFor(() => {
-      expect(screen.getByText('System Configuration')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     });
 
     expect(onDirtyChange).toHaveBeenCalledWith(false);
@@ -900,14 +900,14 @@ describe('SettingsPanel Component', () => {
       // Trying to switch to API & MCP Access asks first, naming the edited card
       fireEvent.click(screen.getByRole('button', { name: /API & MCP Access/i }));
       expect(
-        await screen.findByText('You have unsaved changes in Application (AI Provider). Switching tabs now will discard those edits.')
+        await screen.findByText('You have unsaved changes in Application (AI Provider).')
       ).toBeInTheDocument();
       expect(screen.queryByLabelText('Enable Model Context Protocol')).toBeNull();
 
       // Keep Editing stays on Application with the edit intact
       fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
       await waitFor(() => {
-        expect(screen.queryByText(/Switching tabs now will discard those edits/i)).toBeNull();
+        expect(screen.queryByText(/You have unsaved changes in Application/i)).toBeNull();
       });
       expect(screen.getByRole('checkbox', { name: /Enable AI Features/i })).not.toBeChecked();
 
@@ -941,7 +941,7 @@ describe('SettingsPanel Component', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Sources$/i }));
       expect(
         await screen.findByText(
-          'You have unsaved changes in Application (Internal Application Logging, Version Updates). Switching tabs now will discard those edits.'
+          'You have unsaved changes in Application (Internal Application Logging, Version Updates).'
         )
       ).toBeInTheDocument();
 
@@ -973,7 +973,7 @@ describe('SettingsPanel Component', () => {
         fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
 
         expect(await screen.findByText('disk full')).toBeInTheDocument();
-        expect(screen.queryByText(/Switching tabs now will discard those edits/i)).toBeNull();
+        expect(screen.queryByText(/You have unsaved changes in Application/i)).toBeNull();
         expect(screen.queryByText('Syslog Host Aliases')).toBeNull();
         expect(updateSpy).toHaveBeenCalledTimes(2);
         await waitFor(() => {
@@ -997,7 +997,7 @@ describe('SettingsPanel Component', () => {
 
       expect(
         await screen.findByText(
-          'You have unsaved changes in Application (Internal Application Logging). Switching tabs now will discard those edits.'
+          'You have unsaved changes in Application (Internal Application Logging).'
         )
       ).toBeInTheDocument();
       expect(window.location.pathname).toBe('/settings/app');
@@ -1634,7 +1634,7 @@ describe('SettingsPanel Component', () => {
       const fetchSpy = vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
       renderWithQuery(<SettingsPanel />);
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
       expect(fetchSpy).toHaveBeenCalledWith(true);
     });
@@ -1755,7 +1755,7 @@ describe('SettingsPanel Component', () => {
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
       fireEvent.click(screen.getByRole('checkbox', { name: /Enable AI Features/i }));
       await waitFor(() => {
@@ -1805,7 +1805,7 @@ describe('SettingsPanel Component', () => {
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />);
 
       await waitFor(() => {
-        expect(screen.getByText('System Configuration')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
       });
       fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
       await waitFor(() => {

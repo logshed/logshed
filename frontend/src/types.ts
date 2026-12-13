@@ -42,6 +42,8 @@ export type SourceCount = G.SourceCount;
 
 /** The top hosts and apps of the 24 whole hours up to as_of (null until the server first works them out). */
 export type TopSources = G.TopSourcesResponse;
+export type StorageInsights = G.StorageInsightsResponse;
+export type InsightSeries = G.InsightSeries;
 
 export type AiProviderConfig = G.AiProviderConfig;
 

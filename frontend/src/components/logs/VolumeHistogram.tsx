@@ -9,6 +9,7 @@ import { DAY_MS, buildTimeTicks, formatTimePoint, formatTimeTick } from '../../u
 import { readBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
+import { SEVERITY_BANDS } from '../../utils/severityBands.ts';
 
 // Filter edits wait as long as the list's search does, so typing sends one request
 export const HISTOGRAM_DEBOUNCE_MS = 300;
@@ -24,12 +25,7 @@ export function refreshDelayMs(bucketSeconds: number | undefined): number {
   return Math.min(HISTOGRAM_REFRESH_MAX_MS, Math.max(HISTOGRAM_REFRESH_MS, (bucketSeconds * 1000) / 6));
 }
 
-const GROUPS = [
-  { key: 'error', label: 'Error and worse', color: 'var(--color-danger-500)', swatch: 'bg-danger-500' },
-  { key: 'warning', label: 'Warning', color: 'var(--color-warning-500)', swatch: 'bg-warning-500' },
-  { key: 'info', label: 'Notice and info', color: 'var(--color-accent-600)', swatch: 'bg-accent-600' },
-  { key: 'debug', label: 'Debug', color: 'var(--color-neutral-500)', swatch: 'bg-neutral-500' },
-] as const;
+const GROUPS = SEVERITY_BANDS;
 
 type GroupKey = (typeof GROUPS)[number]['key'];
 

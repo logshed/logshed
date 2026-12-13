@@ -121,8 +121,8 @@ const consoleValues = (s: SettingsResponseData): ConsoleValues => ({
 // Sub-tabs whose form lives in a child component (unmounted when another sub-tab is shown), with
 // the prompt shown before switching away. Application's prompt names its edited cards instead.
 const OWN_FORM_SUBTABS: Partial<Record<SettingsSubTab, string>> = {
-  tokens: 'You have an unsaved change to the MCP setting. Switching tabs now will discard it.',
-  advanced: 'You have unsaved changes in Advanced System Settings. Switching tabs now will discard those edits.',
+  tokens: 'You have an unsaved change to the MCP setting.',
+  advanced: 'You have unsaved changes in Advanced System Settings.',
 };
 
 // The card on each of those sub-tabs, as the leave prompt names it
@@ -433,8 +433,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const subTabLeaveMessage =
     activeSubTab === 'app'
       ? unsavedAppCards.length
-        ? `You have unsaved changes in Application (${unsavedAppCards.join(', ')}). Switching tabs now will discard those edits.`
-        : 'You have unsaved changes in Application. Switching tabs now will discard those edits.'
+        ? `You have unsaved changes in Application (${unsavedAppCards.join(', ')}).`
+        : 'You have unsaved changes in Application.'
       : (OWN_FORM_SUBTABS[activeSubTab] ?? '');
 
   // Warn on page unload/refresh when unsaved changes exist
@@ -513,7 +513,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       <div>
         <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
           <Settings className="w-5 h-5 text-accent-500" />
-          <span>System Configuration</span>
+          <span>Settings</span>
         </h2>
       </div>
 

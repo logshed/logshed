@@ -691,6 +691,50 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const row = ([name, count]: (string | number)[]) => ({ name: String(name), count: Number(count) });
     return { as_of: new Date(now - 2 * 60_000).toISOString(), since, total: 81_430, hosts: hosts.map(row), apps: apps.map(row) } satisfies G.TopSourcesResponse;
   }],
+  ['GET', /^\/api\/system\/storage\/insights$/, () => {
+    const days = Number(settings.retention_days) || 14;
+    // A steady week with a busier weekend, and a firewall that grows noisier towards today
+    const dayList = Array.from({ length: days }, (_v, i) => {
+      const d = new Date(Date.now() - (days - 1 - i) * 86400_000);
+      return { day: d.toISOString().slice(0, 10), weekend: d.getUTCDay() === 0 || d.getUTCDay() === 6, i };
+    });
+    const wave = (i: number, k: number) => 1 + 0.15 * Math.sin(i * 1.3 + k);
+    const hostNames = ['docker-vm', 'opnsense', 'pve-node1', 'truenas', 'pihole'];
+    const appNames = ['filterlog', 'nginx', 'traefik', 'pvedaemon', 'smartd'];
+    const hostBase = [41_000, 17_000, 7_400, 5_100, 3_900];
+    const series = (names: string[], base: number[], other: number) => ({
+      names,
+      days: dayList.map(({ day, weekend, i }) => ({
+        day,
+        counts: base.map((b, k) => Math.round(b * wave(i, k) * (weekend ? 1.2 : 1) * (k === 1 ? 1 + i / days : 1))),
+        other: Math.round(other * wave(i, 7)),
+      })),
+    });
+    const hosts = series(hostNames, hostBase, 2_600);
+    const total = (d: { counts: number[]; other: number }) => d.counts.reduce((a, b) => a + b, 0) + d.other;
+    return {
+      as_of: new Date(Date.now() - 60_000).toISOString(),
+      timezone: 'Europe/London',
+      days: hosts.days.map((d, i) => {
+        const t = total(d);
+        return { day: d.day, by_severity: [0, 0, Math.round(t * 0.002), Math.round(t * 0.03 * wave(i, 3)), Math.round(t * 0.08), Math.round(t * 0.1), Math.round(t * 0.74), Math.round(t * 0.05)] };
+      }),
+      day_files: hosts.days.map((d, i) => ({ day: d.day, state: i === days - 1 ? 'open' : 'sealed', logs: total(d), size_bytes: total(d) * 360 })),
+      hosts,
+      apps: series(appNames, [16_000, 12_500, 9_900, 4_200, 1_100], 30_000),
+      host_problems: {
+        names: ['opnsense', 'truenas', 'docker-vm'],
+        days: dayList.map(({ day, i }) => ({ day, errors: [Math.round(40 + i * 9), 12, 30], warnings: [Math.round(300 * wave(i, 1)), Math.round(60 + i * 14), 210] })),
+      },
+      busy_hours: Array.from({ length: 7 }, (_d, d) =>
+        Array.from({ length: 24 }, (_h, h) => Math.round((h === 3 ? 9_000 : 1_500 + 2_500 * Math.sin((Math.PI * h) / 24)) * (d >= 5 ? 1.25 : 1)))),
+      drops: {
+        rules: [{ id: 1, name: 'Firewall pass lines' }, { id: 2, name: 'Health checks' }],
+        days: dayList.map(({ day, i }) => ({ day, counts: [Math.round(22_000 * wave(i, 2)), Math.round(5_400 * wave(i, 4))], other: 0 })),
+      },
+      earlier_logs: 0,
+    } satisfies G.StorageInsightsResponse;
+  }],
   // The demo's devices all have aliases, so none is shown by a name it reported itself
   ['GET', /^\/api\/aliases\/self-reported$/, () => ({ hosts: [], truncated: false, limit: 200 }) satisfies G.SelfReportedHostsResponse],
   ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({ ...a, last_seen: secondsAgo(3 + i * 11) }))],

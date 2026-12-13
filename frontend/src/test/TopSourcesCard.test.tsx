@@ -53,7 +53,7 @@ describe('Top sources card', () => {
     expect(helpText('Top Sources (Last 24h)')).toMatch(/, last at 21:05\.$/);
   });
 
-  it('Filter in Console opens the Console on that host from the start of the card window', async () => {
+  it('Filter in Console opens the Console on that host over the Last 24h, a time its dropdown names', async () => {
     vi.spyOn(systemApi, 'fetchTopSources').mockResolvedValue(FIGURES);
     const popstate = vi.fn();
     window.addEventListener('popstate', popstate);
@@ -62,7 +62,7 @@ describe('Top sources card', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show the logs of truenas in the Console' }));
     window.removeEventListener('popstate', popstate);
 
-    expect(window.location.pathname + window.location.search).toBe(`/?source=truenas&time=${encodeURIComponent('2026-11-14T13:00:00+00:00')}`);
+    expect(window.location.pathname + window.location.search).toBe('/?source=truenas&time=24h');
     expect(popstate).toHaveBeenCalled();
   });
 
