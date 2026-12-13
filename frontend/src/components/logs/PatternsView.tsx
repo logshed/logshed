@@ -4,6 +4,7 @@ import { LogFilterParams, PatternListResponse, PatternSummary } from '../../type
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
+import { DEFAULT_PATTERN_SORT, PatternSortChoice } from '../../utils/filters.ts';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
@@ -121,6 +122,8 @@ function formatPatternHost(hosts: string[], hostCount: number): { label: string;
 export interface PatternsViewProps {
   filters: LogFilterParams;
   timeZone?: string;
+  sortChoice?: PatternSortChoice;
+  onSortChange?: (choice: PatternSortChoice) => void;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;
 }
@@ -130,10 +133,21 @@ const PAGE_SIZE = 100;
 export const PatternsView: React.FC<PatternsViewProps> = ({
   filters,
   timeZone,
+  sortChoice: controlledSortChoice,
+  onSortChange,
   onSelectPattern,
   onCreateDropRule,
 }) => {
-  const [sortChoice, setSortChoice] = useState<string>('count:desc');
+  const [internalSortChoice, setInternalSortChoice] = useState<PatternSortChoice>(DEFAULT_PATTERN_SORT);
+  const sortChoice = controlledSortChoice ?? internalSortChoice;
+  const setSortChoice = useCallback(
+    (next: string) => {
+      const choice = next as PatternSortChoice;
+      if (onSortChange) onSortChange(choice);
+      else setInternalSortChoice(choice);
+    },
+    [onSortChange],
+  );
   const [data, setData] = useState<PatternListResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);

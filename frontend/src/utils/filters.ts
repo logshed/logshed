@@ -134,6 +134,15 @@ export function removeFocusFromUrl() {
   }
 }
 
+export type PatternSortChoice = 'count:desc' | 'last_seen:desc' | 'first_seen:desc' | 'severity:asc';
+export const DEFAULT_PATTERN_SORT: PatternSortChoice = 'count:desc';
+const VALID_PATTERN_SORTS: ReadonlySet<string> = new Set<PatternSortChoice>([
+  'count:desc',
+  'last_seen:desc',
+  'first_seen:desc',
+  'severity:asc',
+]);
+
 export function parseViewModeFromUrl(): 'logs' | 'patterns' {
   if (typeof window === 'undefined') return 'logs';
   try {
@@ -144,7 +153,22 @@ export function parseViewModeFromUrl(): 'logs' | 'patterns' {
   }
 }
 
-export function syncFiltersToUrl(filters: LogFilterParams, viewMode?: 'logs' | 'patterns') {
+export function parsePatternSortFromUrl(): PatternSortChoice {
+  if (typeof window === 'undefined') return DEFAULT_PATTERN_SORT;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('psort');
+    return raw && VALID_PATTERN_SORTS.has(raw) ? (raw as PatternSortChoice) : DEFAULT_PATTERN_SORT;
+  } catch {
+    return DEFAULT_PATTERN_SORT;
+  }
+}
+
+export function syncFiltersToUrl(
+  filters: LogFilterParams,
+  viewMode?: 'logs' | 'patterns',
+  patternSort?: PatternSortChoice,
+) {
   if (typeof window === 'undefined') return;
   try {
     const params = new URLSearchParams(window.location.search);
@@ -195,8 +219,14 @@ export function syncFiltersToUrl(filters: LogFilterParams, viewMode?: 'logs' | '
 
     if (viewMode === 'patterns') {
       params.set('view', 'patterns');
+      if (patternSort && patternSort !== DEFAULT_PATTERN_SORT && VALID_PATTERN_SORTS.has(patternSort)) {
+        params.set('psort', patternSort);
+      } else {
+        params.delete('psort');
+      }
     } else if (viewMode === 'logs') {
       params.delete('view');
+      params.delete('psort');
     }
 
     const newQuery = params.toString();

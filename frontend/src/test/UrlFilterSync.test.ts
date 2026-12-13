@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { parseFiltersFromUrl, syncFiltersToUrl } from '../utils/filters.ts';
+import {
+  DEFAULT_PATTERN_SORT,
+  parseFiltersFromUrl,
+  parsePatternSortFromUrl,
+  syncFiltersToUrl,
+} from '../utils/filters.ts';
 
 describe('URL Filter Deep-Linking and Synchronization', () => {
   beforeEach(() => {
@@ -101,5 +106,30 @@ describe('URL end time (to) for absolute Console ranges', () => {
     const before = window.location.search;
     syncFiltersToUrl(parseFiltersFromUrl());
     expect(new URLSearchParams(window.location.search).toString()).toBe(new URLSearchParams(before).toString());
+  });
+});
+
+describe('URL Patterns sort synchronization (psort)', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('parses valid psort values and falls back to count:desc for missing or invalid values', () => {
+    expect(parsePatternSortFromUrl()).toBe(DEFAULT_PATTERN_SORT);
+    window.history.replaceState(null, '', '/?view=patterns&psort=last_seen%3Adesc');
+    expect(parsePatternSortFromUrl()).toBe('last_seen:desc');
+    window.history.replaceState(null, '', '/?view=patterns&psort=bogus');
+    expect(parsePatternSortFromUrl()).toBe(DEFAULT_PATTERN_SORT);
+  });
+
+  it('writes psort only for non-default sorts in patterns view and clears it in logs view', () => {
+    syncFiltersToUrl({}, 'patterns', 'count:desc');
+    expect(window.location.search).toBe('?view=patterns');
+
+    syncFiltersToUrl({}, 'patterns', 'severity:asc');
+    expect(new URLSearchParams(window.location.search).get('psort')).toBe('severity:asc');
+
+    syncFiltersToUrl({}, 'logs', 'severity:asc');
+    expect(window.location.search).toBe('');
   });
 });

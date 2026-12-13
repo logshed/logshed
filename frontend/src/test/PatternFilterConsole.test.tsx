@@ -128,4 +128,73 @@ describe('Console with a pattern filter', () => {
     expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
     await waitFor(() => expect(window.location.search).toBe('?view=patterns'));
   });
+
+  it('preserves Patterns sort order across clicking a pattern and returning with browser Back', async () => {
+    const fetchPatterns = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [
+        {
+          id: 7,
+          app_name: 'nginx',
+          template: 'GET <*> 200',
+          sample_message: 'GET /a 200',
+          is_overflow: false,
+          count: 3,
+          total_count: 3,
+          first_seen: '2026-12-10T10:00:00+00:00',
+          last_seen: '2026-12-10T11:00:00+00:00',
+          min_severity: 6,
+          host_count: 1,
+          hosts: ['homelab-host'],
+          sparkline: Array(24).fill(0),
+        },
+      ],
+      total: 1,
+      total_logs: 3,
+      limit: 100,
+      offset: 0,
+      sparkline_buckets: 24,
+      sparkline_start: null,
+      sparkline_end: null,
+    });
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    window.history.replaceState(null, '', '/?view=patterns');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+
+    await screen.findAllByTestId('pattern-row');
+
+    // Change Sort to Last seen
+    fireEvent.click(screen.getByRole('button', { name: 'Sort: Most frequent' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Last seen' }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('psort')).toBe('last_seen:desc'),
+    );
+    await waitFor(() =>
+      expect(fetchPatterns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'last_seen', order: 'desc' }),
+        expect.anything(),
+      ),
+    );
+
+    // Click the pattern: pushes the Patterns URL (with psort) before switching to Logs
+    const rows = await screen.findAllByTestId('pattern-row');
+    fireEvent.click(rows[0]);
+    expect(pushSpy).toHaveBeenCalledWith(null, '', '/?view=patterns&psort=last_seen%3Adesc');
+    expect(await screen.findByTestId('active-pattern-banner')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe('?pattern=7'));
+
+    // Browser Back restores ?view=patterns&psort=last_seen%3Adesc and keeps Last seen selected
+    window.history.replaceState(null, '', '/?view=patterns&psort=last_seen%3Adesc');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sort: Last seen' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchPatterns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'last_seen', order: 'desc' }),
+        expect.anything(),
+      ),
+    );
+    pushSpy.mockRestore();
+  });
 });

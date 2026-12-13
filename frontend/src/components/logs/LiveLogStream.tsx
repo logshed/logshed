@@ -20,7 +20,9 @@ import {
   hostFilterList,
   parseFiltersFromUrl,
   parseFocusLogIdFromUrl,
+  parsePatternSortFromUrl,
   parseViewModeFromUrl,
+  PatternSortChoice,
   removeFocusFromUrl,
   renameFilterHosts,
   syncFiltersToUrl,
@@ -159,6 +161,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     return () => controller.abort();
   }, [dropRuleTargetPattern]);
   const [viewMode, setViewMode] = useState<'logs' | 'patterns'>(() => parseViewModeFromUrl());
+  const [patternSort, setPatternSort] = useState<PatternSortChoice>(() => parsePatternSortFromUrl());
   // The banner's pattern: from the list when clicked, which has no 24-hour count
   const [activePattern, setActivePattern] = useState<Omit<PatternDetailResponse, 'last_24h_count'> | null>(null);
   // The pattern id the server no longer has (a link to a pattern pruned or mined again)
@@ -222,8 +225,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   }, []);
 
   useEffect(() => {
-    syncFiltersToUrl(filters, viewMode);
-  }, [filters, viewMode]);
+    syncFiltersToUrl(filters, viewMode, patternSort);
+  }, [filters, viewMode, patternSort]);
 
   useEffect(() => {
     if (focusLogId === null || JSON.stringify(filters) === initialFiltersKeyRef.current) return;
@@ -407,6 +410,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       const curTo = filtersRef.current.to;
       setFilters(parsed);
       setViewMode(parseViewModeFromUrl());
+      setPatternSort(parsePatternSortFromUrl());
       if (!parsed.pattern_id) {
         setActivePattern(null);
         setMissingPatternId(null);
@@ -1187,6 +1191,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <PatternsView
             filters={filters}
             timeZone={serverTimezone || undefined}
+            sortChoice={patternSort}
+            onSortChange={setPatternSort}
             onSelectPattern={handleSelectPattern}
             onCreateDropRule={setDropRuleTargetPattern}
           />
