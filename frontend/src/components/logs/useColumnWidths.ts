@@ -3,15 +3,15 @@ import type React from 'react';
 import { readBrowserPref, removeBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 
 /** The desktop Console columns that can be resized; the others keep their width. */
-export type ResizableColumn = 'time' | 'host' | 'app';
-export const RESIZABLE_COLUMNS: ResizableColumn[] = ['time', 'host', 'app'];
+export type ResizableColumn = 'time' | 'sev' | 'host' | 'app';
+export const RESIZABLE_COLUMNS: ResizableColumn[] = ['time', 'sev', 'host', 'app'];
 
 export type ColumnWidths = Record<ResizableColumn, number>;
 
-export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = { time: 120, host: 130, app: 130 };
+export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = { time: 120, sev: 69, host: 130, app: 130 };
 
-/** Narrowest each column gets: room for its heading (11 px monospace) and the handle beside it. */
-export const MIN_COLUMN_WIDTHS: ColumnWidths = { time: 72, host: 72, app: 112 };
+/** Narrowest each column gets: room for its heading (11 px monospace) or badge and the handle beside it. */
+export const MIN_COLUMN_WIDTHS: ColumnWidths = { time: 72, sev: 65, host: 72, app: 112 };
 
 /** Widest any column gets, whatever the window. */
 export const MAX_COLUMN_WIDTH = 800;
@@ -22,14 +22,19 @@ export const MIN_MESSAGE_WIDTH = 200;
 /** One step of the keyboard (Left and Right arrows), in px. */
 export const COLUMN_KEY_STEP = 8;
 
-// Checkbox 32 px and severity 65 px, the row's 12 px right padding and 2 px left border; actions 60 px with AI
-const FIXED_WIDTH = 32 + 65 + 12 + 2;
+// Checkbox 32 px, the row's 12 px right padding and 2 px left border; actions 60 px with AI
+const FIXED_WIDTH = 32 + 12 + 2;
 const ACTIONS_WIDTH = 60;
 
 const STORAGE_KEY = 'console.columnWidths.v1';
 
 /** The CSS variable that holds each column's width on the box around the header and the rows. */
-export const COLUMN_VARS: Record<ResizableColumn, string> = { time: '--col-time', host: '--col-host', app: '--col-app' };
+export const COLUMN_VARS: Record<ResizableColumn, string> = {
+  time: '--col-time',
+  sev: '--col-sev',
+  host: '--col-host',
+  app: '--col-app',
+};
 
 /** Stored widths, each a whole number within its column's limits; null for anything else. */
 export function parseStoredWidths(value: unknown): Partial<ColumnWidths> | null {

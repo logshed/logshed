@@ -65,22 +65,32 @@ describe('column width limits', () => {
     expect(parseStoredWidths([200, 200])).toBeNull();
   });
 
-  it('fits the columns to a narrow header, narrowing app, then host, then time, to their minimums', () => {
-    const wanted = { time: 300, host: 300, app: 320 };
-    // 1280: room for 1280 - 111 fixed - 60 actions - 200 message = 909 px
-    expect(fitColumnWidths(wanted, 1280, true)).toEqual({ time: 300, host: 300, app: 309 });
-    // 800: room for 429 px; app and host go to their minimums before time gives anything
-    expect(fitColumnWidths(wanted, 800, true)).toEqual({ time: 429 - MIN_COLUMN_WIDTHS.host - MIN_COLUMN_WIDTHS.app, host: MIN_COLUMN_WIDTHS.host, app: MIN_COLUMN_WIDTHS.app });
+  it('fits the columns to a narrow header, narrowing app, then host, then sev, then time, to their minimums', () => {
+    const wanted = { time: 300, sev: 100, host: 300, app: 320 };
+    // 1280: room for 1280 - 46 fixed - 60 actions - 200 message = 974 px (wanted sum = 1020, over = 46 -> app 320 - 46 = 274)
+    expect(fitColumnWidths(wanted, 1280, true)).toEqual({ time: 300, sev: 100, host: 300, app: 274 });
+    // 800: room for 494 px; app, host and sev go to their minimums before time gives anything
+    expect(fitColumnWidths(wanted, 800, true)).toEqual({
+      time: 494 - MIN_COLUMN_WIDTHS.sev - MIN_COLUMN_WIDTHS.host - MIN_COLUMN_WIDTHS.app,
+      sev: MIN_COLUMN_WIDTHS.sev,
+      host: MIN_COLUMN_WIDTHS.host,
+      app: MIN_COLUMN_WIDTHS.app,
+    });
     // Never below the minimums, even when the message column then gets less
     expect(fitColumnWidths(wanted, 300, false)).toEqual(MIN_COLUMN_WIDTHS);
     // Not measured yet: only the limits apply
-    expect(fitColumnWidths({ time: 10, host: 5000, app: 140 }, 0, true)).toEqual({ time: MIN_COLUMN_WIDTHS.time, host: MAX_COLUMN_WIDTH, app: 140 });
+    expect(fitColumnWidths({ time: 10, sev: 20, host: 5000, app: 140 }, 0, true)).toEqual({
+      time: MIN_COLUMN_WIDTHS.time,
+      sev: MIN_COLUMN_WIDTHS.sev,
+      host: MAX_COLUMN_WIDTH,
+      app: 140,
+    });
   });
 
   it('gives the widest a column can be with the others as they are', () => {
     const widths = { ...DEFAULT_COLUMN_WIDTHS };
-    expect(maxColumnWidth('app', widths, 1280, false)).toBe(1280 - 111 - MIN_MESSAGE_WIDTH - 120 - 130);
-    expect(maxColumnWidth('app', widths, 1280, true)).toBe(1280 - 111 - 60 - MIN_MESSAGE_WIDTH - 120 - 130);
+    expect(maxColumnWidth('app', widths, 1280, false)).toBe(1280 - 46 - MIN_MESSAGE_WIDTH - 120 - 69 - 130);
+    expect(maxColumnWidth('app', widths, 1280, true)).toBe(1280 - 46 - 60 - MIN_MESSAGE_WIDTH - 120 - 69 - 130);
     expect(maxColumnWidth('time', widths, 400, true)).toBe(MIN_COLUMN_WIDTHS.time);
     expect(maxColumnWidth('time', widths, 0, true)).toBe(MAX_COLUMN_WIDTH);
   });
@@ -179,22 +189,24 @@ describe('Console column widths', () => {
 
   const tableBox = () => screen.getByTestId('log-table-header').parentElement as HTMLElement;
 
-  it('starts at the default widths, with a handle on Timestamp, Host and App only', async () => {
+  it('starts at the default widths, with a handle on Timestamp, Severity, Host and App only', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     await screen.findByText('Nginx upstream connection timeout');
     const names = screen.getAllByRole('separator').map((s) => s.getAttribute('aria-label'));
-    expect(names).toEqual(['Resize Timestamp column', 'Resize Host column', 'Resize App column']);
+    expect(names).toEqual(['Resize Timestamp column', 'Resize Severity column', 'Resize Host column', 'Resize App column']);
     expect(tableBox().style.getPropertyValue('--col-time')).toBe('120px');
+    expect(tableBox().style.getPropertyValue('--col-sev')).toBe('69px');
     expect(tableBox().style.getPropertyValue('--col-host')).toBe('130px');
     expect(tableBox().style.getPropertyValue('--col-app')).toBe('130px');
     expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
   });
 
   it('applies stored widths, ignoring ones out of range', async () => {
-    localStorage.setItem(KEY, JSON.stringify({ time: 180, host: 5, app: 220 }));
+    localStorage.setItem(KEY, JSON.stringify({ time: 180, sev: 60, host: 5, app: 220 }));
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     await screen.findByText('Nginx upstream connection timeout');
     expect(tableBox().style.getPropertyValue('--col-time')).toBe('180px');
+    expect(tableBox().style.getPropertyValue('--col-sev')).toBe('69px');
     expect(tableBox().style.getPropertyValue('--col-host')).toBe('130px');
     expect(tableBox().style.getPropertyValue('--col-app')).toBe('220px');
     expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
@@ -203,14 +215,23 @@ describe('Console column widths', () => {
   it('a key press resizes the column for every row and remembers it; double-click forgets it', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     await screen.findByText('Nginx upstream connection timeout');
+    const sev = screen.getByRole('separator', { name: 'Resize Severity column' });
+    // Narrowing Severity stops at its 65 px minimum
+    fireEvent.keyDown(sev, { key: 'ArrowLeft' });
+    await waitFor(() => expect(tableBox().style.getPropertyValue('--col-sev')).toBe('65px'));
+    fireEvent.doubleClick(sev);
+    await waitFor(() => expect(tableBox().style.getPropertyValue('--col-sev')).toBe('69px'));
+
     const app = screen.getByRole('separator', { name: 'Resize App column' });
     fireEvent.keyDown(app, { key: 'ArrowRight' });
     await waitFor(() => expect(tableBox().style.getPropertyValue('--col-app')).toBe('138px'));
-    expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ time: 120, host: 130, app: 138 });
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ time: 120, sev: 69, host: 130, app: 138 });
     // Header and rows read the same variables
     const row = document.querySelector('.log-row') as HTMLElement;
     expect(row.className).toContain('var(--col-app,130px)');
+    expect(row.className).toContain('var(--col-sev,69px)');
     expect(screen.getByTestId('log-table-header').className).toContain('var(--col-app,130px)');
+    expect(screen.getByTestId('log-table-header').className).toContain('var(--col-sev,69px)');
 
     fireEvent.doubleClick(app);
     await waitFor(() => expect(tableBox().style.getPropertyValue('--col-app')).toBe('130px'));
