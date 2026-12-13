@@ -10,7 +10,7 @@ import { ReportedHostNote } from './ReportedHostNote.tsx';
 import { stripAnsi, cleanLogMessageForDisplay, formatLocalTimestamp, formatFullTimestamp, formatUtcOffset } from '../../utils/formatters.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
-import { Button } from '../common/Button.tsx';
+import { Button, RowButton } from '../common/Button.tsx';
 import { JsonTree } from './JsonTree.tsx';
 import { parseJsonMessage } from '../../utils/jsonMessage.ts';
 import { Checkbox } from '../common/Field.tsx';
@@ -43,6 +43,13 @@ interface LogDetailModalProps {
   onNavigateOlder?: () => void;
   hasNewerLog?: boolean;
   hasOlderLog?: boolean;
+  /**
+   * Opens another log in the drawer, from a Surrounding Context row. With `logInList` false (the log is
+   * not in the caller's list, so the caller cannot step from it), Newer and Older step through the
+   * loaded context rows instead.
+   */
+  onInspectLog?: (log: LogEntry) => void;
+  logInList?: boolean;
   timeZone?: string;
   /** AI on shows the AI actions in full; AI off keeps one muted "Explain with AI" entry. */
   aiEnabled?: boolean;
@@ -93,6 +100,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   onNavigateOlder,
   hasNewerLog,
   hasOlderLog,
+  onInspectLog,
+  logInList = true,
   timeZone,
   aiEnabled = false,
 }) => {
@@ -129,7 +138,6 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   // The latest handlers sit in a ref so the listener is not re-bound on every parent render.
   const drawerBodyRef = useRef<HTMLDivElement>(null);
   const navRef = useRef({ onNavigateNewer, onNavigateOlder, hasNewerLog, hasOlderLog });
-  navRef.current = { onNavigateNewer, onNavigateOlder, hasNewerLog, hasOlderLog };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -174,10 +182,13 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   };
 
   const logId = log?.id;
+  const keepContextFor = useRef<number | null>(null);
   useEffect(() => {
     if (!(isOpen && logId !== undefined && showContext)) return;
     let cancelled = false;
-    setContextLogs([]);
+    // A log opened from a context row is in the rows shown: they stay while its own context loads
+    if (keepContextFor.current === logId) keepContextFor.current = null;
+    else setContextLogs([]);
     setContextError(null);
     setIsLoadingContext(true);
     fetchLogContext(logId, 10, sameAppOnly)
@@ -214,6 +225,50 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
 
   // The API returns context oldest first; show it newest first, the same order as the log stream
   const contextLogsNewestFirst = useMemo(() => [...contextLogs].reverse(), [contextLogs]);
+
+  const focusRowAfterInspect = useRef<number | null>(null);
+  const contextListRef = useRef<HTMLDivElement>(null);
+
+  // A log opened from a context row may not be in the caller's list; Newer and Older then step to the
+  // rows next to it in the context shown (the same app only, when that box is ticked)
+  const stepThroughContext = !logInList && Boolean(onInspectLog);
+  const contextIndex = log ? contextLogsNewestFirst.findIndex((l) => l.id === log.id) : -1;
+  const contextNewer = stepThroughContext && showContext && contextIndex > 0 ? contextLogsNewestFirst[contextIndex - 1] : null;
+  const contextOlder =
+    stepThroughContext && showContext && contextIndex >= 0 && contextIndex < contextLogsNewestFirst.length - 1
+      ? contextLogsNewestFirst[contextIndex + 1]
+      : null;
+  // Focus moves to the opened log's row only when the row was used; Newer and Older keep their focus
+  const inspectLog = (target: LogEntry, focusRow = false) => {
+    focusRowAfterInspect.current = focusRow ? target.id : null;
+    keepContextFor.current = target.id;
+    onInspectLog?.(target);
+  };
+  const nav = stepThroughContext
+    ? {
+        onNavigateNewer: contextNewer ? () => inspectLog(contextNewer) : undefined,
+        onNavigateOlder: contextOlder ? () => inspectLog(contextOlder) : undefined,
+        hasNewerLog: Boolean(contextNewer),
+        hasOlderLog: Boolean(contextOlder),
+      }
+    : { onNavigateNewer, onNavigateOlder, hasNewerLog, hasOlderLog };
+  navRef.current = nav;
+
+  // The row clicked becomes the drawer's log, so its button goes; focus moves to that row (now the
+  // highlighted one), which stays in place while the new log's context loads
+  useEffect(() => {
+    const id = focusRowAfterInspect.current;
+    if (id === null || log?.id !== id) return;
+    focusRowAfterInspect.current = null;
+    contextListRef.current?.querySelector<HTMLElement>(`[data-log-id="${id}"]`)?.focus({ preventScroll: true });
+  }, [log?.id]);
+
+  const handleContextRowClick = (ctxLog: LogEntry) => (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, a')) return;
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
+    inspectLog(ctxLog, true);
+  };
 
   const handleInspectTargetAndContext = () => {
     if (!log || targetAndContextLogs.length === 0) return;
@@ -287,8 +342,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             <Button
               variant="secondary"
               size="sm"
-              onClick={onNavigateNewer}
-              disabled={!hasNewerLog}
+              onClick={nav.onNavigateNewer}
+              disabled={!nav.hasNewerLog}
               title="Newer log (Up or K)"
               aria-label="Newer log"
               icon={<ChevronUp className="w-3.5 h-3.5" />}
@@ -298,8 +353,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             <Button
               variant="secondary"
               size="sm"
-              onClick={onNavigateOlder}
-              disabled={!hasOlderLog}
+              onClick={nav.onNavigateOlder}
+              disabled={!nav.hasOlderLog}
               title="Older log (Down or J)"
               aria-label="Older log"
               icon={<ChevronDown className="w-3.5 h-3.5" />}
@@ -653,24 +708,42 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
 
           {showContext && (
             <div className="bg-canvas border border-line rounded-lg overflow-hidden">
-              {isLoadingContext ? (
+              {isLoadingContext && contextLogs.length === 0 ? (
                 <div className="p-4 text-center text-fg-muted font-mono">Loading surrounding context...</div>
               ) : contextError ? (
                 <div role="alert" className="p-4 text-center text-danger-400 font-mono">{contextError}</div>
               ) : contextLogs.length === 0 ? (
                 <div className="p-4 text-center text-fg-muted font-mono">No surrounding logs found.</div>
               ) : (
-                <div className="font-mono text-[11px] divide-y divide-line-subtle max-h-80 overflow-y-auto">
+                <div ref={contextListRef} className="font-mono text-[11px] divide-y divide-line-subtle max-h-80 overflow-y-auto">
                   {contextLogsNewestFirst.map((ctxLog) => {
                     const isTarget = ctxLog.id === log.id;
+                    const canOpen = !isTarget && Boolean(onInspectLog);
                     return (
+                      // A row opens its log on a click anywhere in it (not one that ends a text selection); its #id is
+                      // the button for the keyboard, so the message stays selectable
                       <div
                         key={ctxLog.id}
-                        className={`p-2 flex items-start gap-2 ${
-                          isTarget ? 'bg-accent-950/40 border-l-2 border-accent-500' : 'hover:bg-surface/50'
+                        data-log-id={ctxLog.id}
+                        tabIndex={isTarget ? -1 : undefined}
+                        onClick={canOpen ? handleContextRowClick(ctxLog) : undefined}
+                        className={`p-2 flex items-start gap-2 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${
+                          isTarget
+                            ? 'bg-accent-950/40 border-l-2 border-accent-500'
+                            : `hover:bg-surface/50${canOpen ? ' cursor-pointer' : ''}`
                         }`}
                       >
-                        <span className="text-fg-muted shrink-0 select-none">#{ctxLog.id}</span>
+                        {canOpen ? (
+                          <RowButton
+                            onClick={() => inspectLog(ctxLog, true)}
+                            aria-label={`Open log #${ctxLog.id}`}
+                            className="w-auto! shrink-0 text-fg-muted select-none"
+                          >
+                            #{ctxLog.id}
+                          </RowButton>
+                        ) : (
+                          <span className="text-fg-muted shrink-0 select-none">#{ctxLog.id}</span>
+                        )}
                         <span className="text-fg-muted shrink-0 select-none">
                           {formatLocalTimestamp(ctxLog.timestamp, true, effectiveTimezone).slice(11, 19)}
                         </span>

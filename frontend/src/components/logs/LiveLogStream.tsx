@@ -12,7 +12,7 @@ import { fetchSettings, getCachedServerTimezone } from '../../api/settings.ts';
 import { useMediaQuery } from '../../utils/hooks.ts';
 import { dropRuleMessage, stripAnsi } from '../../utils/formatters.ts';
 import { PullTouchHandlers } from '../../utils/usePullToRefresh.ts';
-import { ProcessedLogEntry } from '../../utils/logEntry.ts';
+import { ProcessedLogEntry, prepareLogEntry } from '../../utils/logEntry.ts';
 import { CompiledSearchQuery, compileSearchQuery, matchesSearchQuery } from '../../utils/searchQuery.ts';
 import {
   appFilterList,
@@ -806,10 +806,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   );
 
   // The cursor follows the log open in the detail drawer (also when it moves to the newer or older
-  // log there), so closing the drawer leaves the cursor on the last log viewed
+  // log there), so closing the drawer leaves the cursor on the last log viewed. A log opened from the
+  // drawer's Surrounding Context that the list has not loaded leaves the cursor where it was.
   useEffect(() => {
-    if (activeLogDetail) setCursorLogId(activeLogDetail.id);
-  }, [activeLogDetail]);
+    if (activeLogDetail && logsRef.current.some((l) => l.id === activeLogDetail.id)) setCursorLogId(activeLogDetail.id);
+  }, [activeLogDetail, logsRef]);
 
   const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) setListMousePressed(false);
@@ -1480,6 +1481,15 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           }}
           hasNewerLog={detailIndex > 0}
           hasOlderLog={detailIndex >= 0 && detailIndex < logs.length - 1}
+          // A Surrounding Context row opens its log here, named as the Console names it (the list's row, or
+          // the context row with the current aliases); one not in the loaded list steps through that context
+          onInspectLog={(target) =>
+            setActiveLogDetail(
+              logs.find((l) => l.id === target.id) ??
+                prepareLogEntry(target, sources.aliases, serverTimezone || undefined, sources.dockerAliasesRef.current)
+            )
+          }
+          logInList={detailIndex >= 0}
         />
         </React.Suspense>
       )}

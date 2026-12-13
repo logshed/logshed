@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LogDetailModal } from '../components/logs/LogDetailModal.tsx';
@@ -870,6 +871,97 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
 
     expect(screen.queryByRole('button', { name: /Configure Docker Host/i })).toBeNull();
     expect(screen.getByText('Raw Log Record')).toBeInTheDocument();
+  });
+
+  describe('opening a Surrounding Context row', () => {
+    // contextLogs is oldest first, as the API returns it: 98, 99, the drawer's log (100), 101
+
+    const StatefulDrawer: React.FC<{ onBufferNewer: () => void; onBufferOlder: () => void }> = ({ onBufferNewer, onBufferOlder }) => {
+      const [shown, setShown] = React.useState<LogEntry>(sampleLog);
+      return (
+        <LogDetailModal
+          log={shown}
+          isOpen={true}
+          onClose={vi.fn()}
+          onExplainWithAi={vi.fn()}
+          onNavigateNewer={onBufferNewer}
+          onNavigateOlder={onBufferOlder}
+          hasNewerLog={false}
+          hasOlderLog={false}
+          onInspectLog={setShown}
+          logInList={false}
+        />
+      );
+    };
+
+    it('opens the clicked row, but not the drawer\'s own log', async () => {
+      vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 100, logs: contextLogs }));
+      const onInspectLog = vi.fn();
+      render(<LogDetailModal log={sampleLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} onInspectLog={onInspectLog} />);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open log #99' }));
+      expect(onInspectLog).toHaveBeenCalledWith(contextLogs[1]);
+
+      // A click elsewhere in a row opens it too, and its message is text, not a button (so it can be
+      // selected); the drawer's own row has no button and opens nothing
+      expect(screen.queryByRole('button', { name: contextLogs[0].message })).toBeNull();
+      fireEvent.click(screen.getByText(contextLogs[0].message));
+      expect(onInspectLog).toHaveBeenLastCalledWith(contextLogs[0]);
+      expect(screen.queryByRole('button', { name: 'Open log #100' })).toBeNull();
+      fireEvent.click(screen.getByText('#100'));
+      expect(onInspectLog).toHaveBeenCalledTimes(2);
+    });
+
+    it('steps Newer and Older through the context rows when the log is not in the caller\'s list', async () => {
+      vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 100, logs: contextLogs }));
+      const onBufferNewer = vi.fn();
+      const onBufferOlder = vi.fn();
+      render(<StatefulDrawer onBufferNewer={onBufferNewer} onBufferOlder={onBufferOlder} />);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+      await screen.findByText('#101');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Newer log' }));
+      await screen.findByText(/Log Record #101/);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Newer log' })).toBeDisabled());
+      // A step keeps focus on the button pressed, so Enter can press it again
+      const older = screen.getByRole('button', { name: 'Older log' });
+      older.focus();
+      fireEvent.click(older);
+      await screen.findByText(/Log Record #100/);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Older log' })).toBeEnabled());
+      expect(document.activeElement).toBe(older);
+      fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+      await screen.findByText(/Log Record #99/);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Older log' })).toBeEnabled());
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await screen.findByText(/Log Record #98/);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Older log' })).toBeDisabled());
+      expect(onBufferNewer).not.toHaveBeenCalled();
+      expect(onBufferOlder).not.toHaveBeenCalled();
+    });
+
+    it('keeps the rows while the opened log\'s context loads, and moves focus to its row', async () => {
+      const spy = vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValueOnce(makeLogContextResponse({ target_id: 100, logs: contextLogs }));
+      let resolveSecond: (v: ReturnType<typeof makeLogContextResponse>) => void = () => {};
+      spy.mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve; }));
+      render(<StatefulDrawer onBufferNewer={vi.fn()} onBufferOlder={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open log #99' }));
+      await screen.findByText(/Log Record #99/);
+      expect(spy).toHaveBeenLastCalledWith(99, 10, false);
+      expect(screen.queryByText(/Loading surrounding context/i)).toBeNull();
+      expect(screen.getByText('#101')).toBeInTheDocument();
+      const row = document.querySelector('[data-log-id="99"]');
+      expect(document.activeElement).toBe(row);
+
+      await act(async () => {
+        resolveSecond(makeLogContextResponse({ target_id: 99, logs: contextLogs }));
+      });
+      expect(document.activeElement).toBe(document.querySelector('[data-log-id="99"]'));
+      expect(screen.getByRole('button', { name: 'Open log #100' })).toBeInTheDocument();
+    });
   });
 });
 

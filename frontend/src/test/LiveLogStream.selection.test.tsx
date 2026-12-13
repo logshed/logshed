@@ -14,7 +14,7 @@ import * as notificationsApi from '../api/notifications.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
-import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogContextResponse, makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
 import { getAllByTooltip, queryAllByTooltip, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
@@ -721,6 +721,48 @@ describe('Console selection, AI and drawer controls', () => {
       fireEvent.keyDown(document.body, { key: 'j' });
       await screen.findByText(/Log Record #104/i);
       expect(screen.getByRole('button', { name: 'Older log' })).toBeDisabled();
+    });
+
+    it('opens a Surrounding Context row outside the list and steps through that context back into the list', async () => {
+      mockSettings({});
+      const inList = sampleLogs.find((l) => l.id === 102)!;
+      const outside: LogEntry = { ...inList, id: 900, timestamp: '2020-01-01T00:00:00Z', message: 'Context line not in the list' };
+      // Oldest first, as the API returns it
+      vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 102, logs: [outside, inList] }));
+      renderStream();
+      await waitForRows();
+      fireEvent.click(screen.getByText('Postgres slow query detected'));
+      await screen.findByText(/Log Record #102/i);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open log #900' }));
+      await screen.findByText(/Log Record #900/i);
+      // Not in the Console's list: Newer and Older follow the context rows (newest first: 102, then 900)
+      expect(screen.getByRole('button', { name: 'Older log' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Newer log' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Newer log' }));
+      await screen.findByText(/Log Record #102/i);
+
+      // Back in the list, Older steps through the Console's rows again
+      fireEvent.click(screen.getByRole('button', { name: 'Older log' }));
+      await screen.findByText(/Log Record #103/i);
+    });
+
+    it('names a context log opened outside the list with the current host alias, as the Console does', async () => {
+      mockSettings({});
+      vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '10.9.9.9', alias: 'new-name' } as any]);
+      const inList = sampleLogs.find((l) => l.id === 102)!;
+      // Stored before the alias was added: the API returns the name it arrived with
+      const outside: LogEntry = { ...inList, id: 900, timestamp: '2020-01-01T00:00:00Z', source_ip: '10.9.9.9', source_alias: 'old-name', host_self_reported: true, message: 'Context line not in the list' };
+      vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 102, logs: [outside, inList] }));
+      renderStream();
+      await waitForRows();
+      fireEvent.click(screen.getByText('Postgres slow query detected'));
+      await screen.findByText(/Log Record #102/i);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open log #900' }));
+      expect(await screen.findByRole('dialog', { name: 'Log Record #900 - new-name' })).toBeInTheDocument();
     });
 
     it('ignores the keys while typing in the search box', async () => {
