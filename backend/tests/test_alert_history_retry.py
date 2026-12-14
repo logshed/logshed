@@ -703,3 +703,16 @@ class TestRetryFailedAiAnalysis:
         with open_db(retry_env) as conn:
             row = conn.execute("SELECT incident_summary FROM alert_history WHERE id = ?", (history_id,)).fetchone()
             assert row[0] == original_note
+
+
+@pytest.mark.asyncio
+async def test_a_new_pattern_alert_is_not_retried_from_history(retry_env: Path, client, auth_headers):
+    rule_id = _insert_rule(retry_env, name="New errors", rule_type="new_pattern", filter_app=None, match_pattern=None)
+    history_id = _insert_history(
+        retry_env, rule_id=rule_id, rule_name="New errors", sample_log="Upstream timed out",
+        triggered_at=datetime.now(timezone.utc).isoformat(),
+    )
+    with patch("app.services.ai_engine.execute_ai_analysis", new_callable=AsyncMock) as ai:
+        res = await client.post(f"/api/alerts/history/{history_id}/retry-ai", headers=auth_headers)
+    assert res.status_code == 400 and res.json()["detail"] == "AI analysis cannot be run again for a new-pattern alert."
+    ai.assert_not_called()

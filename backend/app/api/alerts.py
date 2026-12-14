@@ -57,6 +57,7 @@ from app.services import alert_history
 from app.services.alert_evaluator import CompiledAlertRule, get_alert_evaluator
 from app.services.alert_presets import extract_ip_from_message, get_alert_presets, get_alert_preset_by_id
 from app.services.maintenance_service import MaintenanceSessionLimitError
+from app.services.pattern_novelty import ERROR_SEVERITY_MAX
 from app.services.rule_preview import (
     PREVIEW_BUSY_DETAIL,
     PreviewBusy,
@@ -143,11 +144,21 @@ def _row_to_alert_rule_response(r: Any) -> AlertRuleResponse:
     )
 
 
-def _silence_fields(rule: dict[str, Any]) -> dict[str, Any]:
+def _rule_type_fields(rule: dict[str, Any]) -> dict[str, Any]:
     """
     A quiet-source rule matches no log, so it keeps no pattern, severity, count or AI analysis, and
-    its apps are a plain list of exact names.
+    its apps are a plain list of exact names. A new-pattern rule matches patterns, not log text: it
+    keeps no message pattern or count, and with no severity it takes errors and worse.
     """
+    if rule["rule_type"] == "new_pattern":
+        severity = rule.get("filter_severity")
+        return {
+            **rule,
+            "filter_severity": ERROR_SEVERITY_MAX if severity is None else severity,
+            "match_pattern": None,
+            "is_regex": False,
+            "threshold_count": 1,
+        }
     if rule["rule_type"] != "silence":
         return rule
     apps = ", ".join(part.strip() for part in (rule.get("filter_app") or "").split(",") if part.strip())
@@ -501,7 +512,7 @@ async def import_alert_rules(
             errors.append(name_error)
             continue
         rule_type = str(raw_item.get("rule_type", "threshold")).strip().lower()
-        if rule_type not in ("threshold", "pattern", "rate", "silence"):
+        if rule_type not in ("threshold", "pattern", "rate", "silence", "new_pattern"):
             # Not turned into another type: a rule from a newer LogShed would then alert on other logs
             errors.append(f"Rule '{name}': unknown rule type '{rule_type[:40]}'.")
             continue
@@ -588,7 +599,7 @@ async def import_alert_rules(
             continue
 
         existing_names.add(name.lower())
-        to_insert.append(_silence_fields({
+        to_insert.append(_rule_type_fields({
             "name": name,
             "rule_type": rule_type,
             "channel_id": None,
@@ -637,7 +648,7 @@ async def create_alert_rule(
         validate_regex_pattern(match_pattern)
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    rule = _notify_fields(_silence_fields({
+    rule = _notify_fields(_rule_type_fields({
         "name": rule_in.name.strip(),
         "rule_type": rule_in.rule_type.strip(),
         "channel_id": rule_in.channel_id,
@@ -725,8 +736,8 @@ async def update_alert_rule(
     # preset with a longer window) can still be renamed, enabled or disabled
     if (new_type, new_win, new_app) != (row[2], row[8], row[4]):
         _check_rule_limits(new_type, new_win, new_app)
-    if new_type == "silence":
-        normalized = _silence_fields({
+    if new_type in ("silence", "new_pattern"):
+        normalized = _rule_type_fields({
             "rule_type": new_type, "filter_app": new_app, "filter_severity": new_sev, "match_pattern": new_pat,
             "is_regex": new_is_regex, "threshold_count": new_thresh, "ai_enrichment": new_ai,
         })
@@ -1086,7 +1097,7 @@ async def install_preset(
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The preset's window is not a number.")
         _check_rule_limits("silence", window, preset.get("filter_app"))
         preset = {**preset, "window_seconds": window}
-    rule = _silence_fields({
+    rule = _rule_type_fields({
         "name": preset["name"],
         "rule_type": preset["rule_type"],
         "channel_id": channel_id,

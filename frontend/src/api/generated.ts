@@ -224,8 +224,8 @@ export interface AlertPreviewRequest {
 export interface AlertRuleCreate {
   /** Friendly alert rule name */
   name: string;
-  /** Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds) */
-  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence';
+  /** Rule type: threshold, pattern, rate, silence (no logs from the hosts and apps for window_seconds), or new_pattern (a log pattern first seen on any host, from the hosts and apps, at or above the severity) */
+  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence' | 'new_pattern';
   /** Target notification channel ID (null dispatches to all enabled channels); ignored when notify is false */
   channel_id?: number | null;
   /** Optional application or container filter */
@@ -326,8 +326,8 @@ export interface AlertRuleResponse {
 /** Payload for updating an existing alert rule. */
 export interface AlertRuleUpdate {
   name?: string | null;
-  /** Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds) */
-  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence' | null;
+  /** Rule type: threshold, pattern, rate, silence (no logs from the hosts and apps for window_seconds), or new_pattern (a log pattern first seen on any host, from the hosts and apps, at or above the severity) */
+  rule_type?: 'threshold' | 'pattern' | 'rate' | 'silence' | 'new_pattern' | null;
   channel_id?: number | null;
   filter_app?: string | null;
   filter_host?: string | null;

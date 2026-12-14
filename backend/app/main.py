@@ -466,7 +466,12 @@ async def _start_services(db_path) -> None:
     _fts_worker = FTSIndexWorker(db_path)
     _background_tasks.append(asyncio.create_task(_supervise_worker(_fts_worker.run, "FTSIndexWorker")))
 
-    _pattern_worker = PatternWorker(db_path)
+    from app.services.alert_evaluator import get_alert_evaluator
+
+    # The evaluator in use when the patterns are new (a restore may set up another)
+    _pattern_worker = PatternWorker(
+        db_path, on_new_patterns=lambda ids: get_alert_evaluator().evaluate_new_patterns(ids)
+    )
     _background_tasks.append(asyncio.create_task(_supervise_worker(_pattern_worker.run, "PatternWorker")))
 
     _queue_consumer = QueueConsumer(db_path, fts_indexer=_fts_worker, alert_evaluator=_alert_evaluator)

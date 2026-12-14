@@ -64,6 +64,11 @@ LogShed provides four rule types. The first three watch the logs that arrive; th
   - Fires when a host or app has sent no logs for the window you set (5 minutes to 7 days), for example a router whose syslog forwarding broke after a firmware update, a NAS that is down, or a Docker host that lost its connection.
   - Checked about every 30 seconds, not per log, so it costs nothing as logs arrive. It has no pattern, severity, count, cooldown or AI analysis. See [Quiet Sources](#quiet-sources).
 
+- **New Pattern (First Seen on Any Host)**:
+  - Fires when the background pattern miner finds a log pattern LogShed has never seen before, on any host, from the hosts and apps you choose, with a log at the severity or worse (**Error** unless you choose another). One alert lists every new pattern found at once, with its app, hosts and worst severity; Incident History keeps the whole list.
+  - Patterns found while LogShed first reads its stored logs (after an upgrade or a restore), and those of a newly added host's or container's app during its first day, do not count. A pattern already known from one host does not fire again when another host logs it.
+  - It has no text pattern or count; the cooldown and maintenance windows apply as for other rules (a pattern whose every host is under a targeted maintenance window counts for no rule). With AI enrichment, the patterns (template and one sample line each, redacted) are sent instead of log lines.
+
 ### Form Fields & Configuration
 
 When creating or editing an alert rule, you configure the following fields:
@@ -72,7 +77,7 @@ When creating or editing an alert rule, you configure the following fields:
 A clear, descriptive name identifying the alert (for example, `SSH Auth Failure Spike` or `Kernel Panic Detected`). This name appears in notification titles and incident logs.
 
 #### 2. Rule Type
-Select between `Threshold (Sliding Window)`, `Pattern (Immediate Match)`, or `Rate Spike (Velocity Detection)`.
+Select between `Threshold (Sliding Window)`, `Pattern (Immediate Match)`, `Rate Spike (Velocity Detection)`, `Quiet Source (No Logs for a While)` or `New Pattern (First Seen on Any Host)`.
 
 #### 3. Target Channel
 Select a specific notification target or choose **All Enabled Channels** to broadcast alerts across all active webhooks and endpoints configured in Settings. Choose **None (History only)** for a rule you want on record but not on your phone: each firing is recorded in Incident History as usual (with its AI analysis when the rule has AI enrichment on), but no notification is sent. The rules list shows such a rule's target as **History only**, and the Presets dialog offers the same choice once a notification target exists. For a Quiet Source rule, the recovery checkbox then reads **Also record when logs arrive again**.

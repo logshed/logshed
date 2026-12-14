@@ -410,7 +410,7 @@ async def retry_alert_history_ai(
             rule = _load_rule_for_retry(conn, item.rule_id)  # type: ignore[arg-type]
             if rule is None:
                 return None, [], 0
-            if rule.rule_type == "silence":
+            if rule.rule_type in ("silence", "new_pattern"):
                 return rule, [], 0
             bucket_row = conn.execute(
                 "SELECT trigger_bucket, trigger_source_ip FROM alert_history WHERE id = ?", (history_id,)
@@ -436,6 +436,11 @@ async def retry_alert_history_ai(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Quiet-source alerts do not use AI analysis.",
+            )
+        if rule.rule_type == "new_pattern":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="AI analysis cannot be run again for a new-pattern alert.",
             )
         if found_count == 0 or not matched_logs:
             raise HTTPException(

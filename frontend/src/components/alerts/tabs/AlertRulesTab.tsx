@@ -24,6 +24,7 @@ import { Button, IconButton } from '../../common/Button.tsx';
 import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
 import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
+import { moreSevereLabel } from '../../../utils/severityLabels.ts';
 import { Tooltip } from '../../common/Tooltip.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
 import { HISTORY_ONLY_TARGET } from '../../../utils/targetChannel.ts';
@@ -253,7 +254,7 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       <div className="text-xs font-medium text-fg wrap-anywhere">{rule.name}</div>
                       <div className="flex flex-wrap items-center gap-2">
                       <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono uppercase bg-raised text-fg-soft border border-line-hover">
-                        {rule.rule_type === 'silence' ? 'quiet source' : rule.rule_type}
+                        {rule.rule_type === 'silence' ? 'quiet source' : rule.rule_type === 'new_pattern' ? 'new pattern' : rule.rule_type}
                       </span>
                       {rule.ai_enrichment && (
                         <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-highlight-950/40 text-highlight-300 border border-highlight-800/50">
@@ -296,7 +297,9 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       ) : (
                         <>
                           <span>
-                            {rule.rule_type === 'rate' ? (
+                            {rule.rule_type === 'new_pattern' ? (
+                              <>Severity: <span className="text-fg-soft">{moreSevereLabel(rule.filter_severity ?? 3)}</span></>
+                            ) : rule.rule_type === 'rate' ? (
                               <>Rate: <span className="text-fg-soft">&ge; {rule.threshold_count} logs/s in {rule.window_seconds}s</span></>
                             ) : (
                               <>
@@ -342,8 +345,8 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                     onClick={() => onToggleRule(rule)}
                   />
 
-                  {/* A quiet-source rule matches no log, so there is no sample to test it with */}
-                  {rule.rule_type !== 'silence' && (
+                  {/* A quiet-source or new-pattern rule matches no single log, so there is no sample to test it with */}
+                  {rule.rule_type !== 'silence' && rule.rule_type !== 'new_pattern' && (
                     <IconButton
                       label={`Test rule ${rule.name}`}
                       title="Test Rule"

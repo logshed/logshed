@@ -183,6 +183,29 @@ describe('AlertRuleModal Component', () => {
     });
   });
 
+  it('a New Pattern rule takes errors by default, offers no Any Severity, has no text pattern or preview, and saves no pattern', async () => {
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue(mockRule);
+    const previewSpy = vi.spyOn(alertsApi, 'previewAlertRule');
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={null} channels={mockChannels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
+    );
+    fireEvent.change(screen.getByLabelText('Rule Name'), { target: { value: 'New errors' } });
+    fireEvent.change(screen.getByLabelText('Match Pattern'), { target: { value: 'leftover' } });
+    chooseOption(screen.getByLabelText('Rule Type'), 'New Pattern (First Seen on Any Host)');
+    expect(screen.getByTestId('new-pattern-settings')).toHaveTextContent('never seen');
+    expect(shownValue(screen.getByLabelText('Severity Filter'))).toBe('Error (3) and more severe');
+    // The server stores no threshold as Error, so Any is not offered
+    expect(optionLabels(screen.getByLabelText('Severity Filter'))).not.toContain('Any Severity');
+    expect(screen.queryByLabelText('Match Pattern')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ rule_type: 'new_pattern', match_pattern: null, filter_severity: 3, threshold_count: 1 })
+      );
+    });
+    expect(previewSpy).not.toHaveBeenCalled();
+  });
+
   it('saves None as a History-only rule with no channel, and hides the channel warnings', async () => {
     const updateSpy = vi.spyOn(alertsApi, 'updateAlertRule').mockResolvedValue(mockRule);
     const channels = [{ ...mockChannels[0], is_enabled: false }];

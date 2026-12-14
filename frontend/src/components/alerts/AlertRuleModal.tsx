@@ -38,7 +38,11 @@ const RULE_TYPE_OPTIONS: SelectOption[] = [
   { value: 'pattern', label: 'Pattern (Immediate Match)' },
   { value: 'rate', label: 'Rate Spike (Logs / Second)' },
   { value: 'silence', label: 'Quiet Source (No Logs for a While)' },
+  { value: 'new_pattern', label: 'New Pattern (First Seen on Any Host)' },
 ];
+
+/** A new-pattern rule with no severity chosen takes errors and worse, as the server stores it. */
+const NEW_PATTERN_DEFAULT_SEVERITY = 3;
 
 const GROUP_BY_OPTIONS: SelectOption[] = [
   { value: '', label: 'Together (all matching logs)' },
@@ -64,6 +68,8 @@ const SEVERITY_FILTER_OPTIONS: SelectOption[] = [
   { value: '', label: 'Any Severity' },
   ...SEVERITIES.map((s) => ({ value: String(s.value), label: moreSevereLabel(s.value) })),
 ];
+/** A new-pattern rule always has a threshold (the server stores none as Error): Debug or worse is any. */
+const NEW_PATTERN_SEVERITY_OPTIONS = SEVERITY_FILTER_OPTIONS.slice(1);
 
 export interface AlertRuleModalProps {
   isOpen: boolean;
@@ -287,6 +293,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   ]);
 
   const isSilence = formRuleType === 'silence';
+  const isNewPattern = formRuleType === 'new_pattern';
   // A quiet-source rule's window is set in minutes; the others' in seconds
   const silenceMinutes = formWindowSeconds === '' ? '' : Math.round(Number(formWindowSeconds) / 60);
   const silenceWindowInvalid =
@@ -303,6 +310,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     }
     if (next !== 'threshold') {
       setFormGroupBy('');
+    }
+    if (next === 'new_pattern' && formFilterSeverity === '') {
+      setFormFilterSeverity(NEW_PATTERN_DEFAULT_SEVERITY);
     }
     setFormRuleType(next);
   };
@@ -353,7 +363,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     const finalWindow = formWindowSeconds === '' ? 60 : Number(formWindowSeconds);
     // A quiet-source rule matches no log: no severity, pattern or AI analysis
     const finalSeverity = isSilence || formFilterSeverity === '' ? null : Number(formFilterSeverity);
-    const finalPattern = !isSilence && formMatchPattern.trim() ? formMatchPattern.trim() : null;
+    // A new-pattern rule matches patterns, not log text
+    const finalPattern = !isSilence && !isNewPattern && formMatchPattern.trim() ? formMatchPattern.trim() : null;
     const finalAi = isSilence ? false : formAiEnrichment;
 
     try {
@@ -575,6 +586,23 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </div>
         )}
 
+        {isNewPattern && (
+          <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-1" data-testid="new-pattern-settings">
+            <div className="flex items-center gap-2.5 text-[11px] font-medium text-fg-max">
+              <span>New Pattern Settings</span>
+              <HelpTip topic="New Pattern Settings">
+                Patterns are found in the background, usually within seconds of the logs arriving. A pattern counts
+                as new when LogShed has not seen it on any host before. Patterns found while LogShed first reads
+                stored logs, and those of a newly added app during its first day, do not count.
+              </HelpTip>
+            </div>
+            <p className="text-[11px] text-fg-muted">
+              Fires when a log pattern LogShed has never seen appears from the hosts and apps below, with a log at
+              the severity or worse. One alert lists every new pattern found at once.
+            </p>
+          </div>
+        )}
+
         {/* Quiet-source options placed directly below Rule Type */}
         {isSilence && (
           <div className="p-3 bg-surface-hover/60 rounded-lg border border-line-subtle space-y-2" data-testid="silence-settings">
@@ -756,23 +784,27 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             <FieldLabel
               id={`${fieldId}-severity-label`}
               htmlFor={`${fieldId}-severity`}
-              help="Only logs at this level or more severe are checked."
+              help={isNewPattern
+                ? 'Only patterns with a log at this level or more severe count.'
+                : 'Only logs at this level or more severe are checked.'}
             >
-              Severity Filter (Optional)
+              {isNewPattern ? 'Severity Filter' : 'Severity Filter (Optional)'}
             </FieldLabel>
             <SelectDropdown
               variant="panel"
               fieldClassName={SELECT_FIELD_CLASS}
               id={`${fieldId}-severity`}
               labelledBy={`${fieldId}-severity-label`}
-              label="Severity Filter (Optional)"
-              options={SEVERITY_FILTER_OPTIONS}
+              label={isNewPattern ? 'Severity Filter' : 'Severity Filter (Optional)'}
+              options={isNewPattern ? NEW_PATTERN_SEVERITY_OPTIONS : SEVERITY_FILTER_OPTIONS}
               value={String(formFilterSeverity)}
               onChange={(v) => setFormFilterSeverity(v === '' ? '' : Number(v))}
             />
           </div>
         </div>
 
+        {/* What a new-pattern rule has no use for: it matches patterns, not log text */}
+        {!isNewPattern && (<>
         {/* Match Pattern */}
         <div className="space-y-1">
           <FieldLabel
@@ -854,6 +886,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           }
           disabled={hostListTooLong}
         />
+        </>)}
 
         {/* Cooldown */}
         <div className="space-y-1">
@@ -895,8 +928,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               </span>
             </label>
             <HelpTip topic="AI Root-Cause Incident Enrichment">
-              When the alert fires, its logs are redacted and sent to your AI provider, and the root cause and fix it
-              suggests are added to the notification.
+              {isNewPattern
+                ? 'When the alert fires, its patterns (with one sample line each) are redacted and sent to your AI provider, and what it makes of them is added to the notification.'
+                : 'When the alert fires, its logs are redacted and sent to your AI provider, and the root cause and fix it suggests are added to the notification.'}
             </HelpTip>
           </div>
 

@@ -387,6 +387,8 @@ class AlertEvaluator:
         self._rules: list[CompiledAlertRule] = []
         # Enabled quiet-source rules: never matched against logs, checked on a timer (silence_watcher.py)
         self._silence_rules: list[CompiledAlertRule] = []
+        # Enabled new-pattern rules: matched against the new patterns the pattern worker hands over
+        self._new_pattern_rules: list[CompiledAlertRule] = []
         # Built from self._rules on first use after each change of the list
         self._index: Optional[RuleIndex[CompiledAlertRule]] = None
         # A deque of (epoch, entry) per threshold rule (whole entries only for the newest
@@ -481,12 +483,14 @@ class AlertEvaluator:
             active_ids.add(rule.id)
 
         silence = [rule for rule in compiled if rule.rule_type == "silence"]
-        compiled = [rule for rule in compiled if rule.rule_type != "silence"]
+        new_pattern = [rule for rule in compiled if rule.rule_type == "new_pattern"]
+        compiled = [rule for rule in compiled if rule.rule_type not in ("silence", "new_pattern")]
         with self._lock:
             compiled = self._auto_disables.without_pending(compiled)
             active_ids = {rule.id for rule in compiled}
             self._rules = compiled
             self._silence_rules = silence
+            self._new_pattern_rules = new_pattern
             # Clean up windows and per-bucket cooldowns for rules that are no longer active
             stale_ids = [rid for rid in self._windows if rid not in active_ids]
             for rid in stale_ids:
@@ -517,6 +521,113 @@ class AlertEvaluator:
         """The enabled quiet-source rules, as last loaded."""
         with self._lock:
             return list(self._silence_rules)
+
+    def new_pattern_rules(self) -> list[CompiledAlertRule]:
+        """The enabled new-pattern rules, as last loaded."""
+        with self._lock:
+            return list(self._new_pattern_rules)
+
+    async def evaluate_new_patterns(self, pattern_ids: list[int]) -> None:
+        """
+        Match the new patterns of a mining pass (pattern_novelty) against the enabled new-pattern
+        rules. A rule outside its cooldown that takes any of them fires once, listing them all.
+        Patterns whose every host (or app) is the target of a running maintenance window count
+        towards no rule, as their logs would not.
+        """
+        rules = self.new_pattern_rules()
+        if not rules or not pattern_ids:
+            return
+        from app.api.deps import run_db_query
+        from app.services.new_pattern_alerts import load_pattern_infos, rule_takes_pattern
+
+        infos = await run_db_query(lambda c: load_pattern_infos(c, pattern_ids), custom_db_path=self.db_path)
+        if infos and has_targeted_maintenance():
+            infos = [
+                info for info in infos
+                if not all(
+                    in_targeted_maintenance(name or None, address or None, info.app_name or None)
+                    for name, address in (info.hosts or [("", "")])
+                )
+            ]
+        if not infos:
+            return
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        now_epoch = now_utc.timestamp()
+        fired: list[tuple[CompiledAlertRule, list]] = []
+        with self._lock:
+            for rule in rules:
+                if not rule.is_enabled or self._is_suppressed(rule, now_epoch):
+                    continue
+                taken = [info for info in infos if rule_takes_pattern(rule, info)]
+                if taken:
+                    self._mark_fired(rule, now_utc, now_utc.isoformat())
+                    fired.append((rule, taken))
+        for rule, taken in fired:
+            task = asyncio.create_task(self._dispatch_new_patterns(rule, taken))
+            self._pending_tasks.add(task)
+            task.add_done_callback(self._pending_tasks.discard)
+
+    async def _dispatch_new_patterns(self, rule: CompiledAlertRule, infos: list) -> None:
+        """
+        A new-pattern rule fired: store its trigger state, ask the AI about the patterns if the rule
+        wants it, record History (the patterns as its summary, the first template as its sample)
+        and send the notification, outside maintenance.
+        """
+        from app.core.config import get_cached_setting
+        from app.services.new_pattern_alerts import (
+            build_new_pattern_prompt,
+            new_pattern_notification,
+            new_pattern_summary,
+            pattern_prompt_lines,
+        )
+
+        await asyncio.to_thread(self._update_rule_trigger_state, rule)
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        summary = new_pattern_summary(infos)
+        apps = {info.app_name for info in infos}
+        hosts = {name for info in infos for name in info.host_names()}
+        facts = AlertFacts(
+            log_count=len(infos),
+            sample_log=str(redact(infos[0].template)),
+            host=next(iter(hosts)) if len(hosts) == 1 else None,
+            app=next(iter(apps)) if len(apps) == 1 else None,
+            trigger_host=next(iter(hosts)) if len(hosts) == 1 else None,
+            trigger_app=next(iter(apps)) if len(apps) == 1 else None,
+        )
+        ai = AiEnrichment(incident_summary=summary)
+        if rule.ai_enrichment:
+            async def _prompt() -> tuple[str, str]:
+                lines = await asyncio.to_thread(pattern_prompt_lines, infos)
+                return lines, build_new_pattern_prompt(rule, lines)
+
+            label = facts.host or "new patterns"
+            ai = await self._ask_ai(
+                rule, facts, _prompt, source=label, app=facts.app or "new patterns",
+                audit_source=label, audit_app=facts.app or "new patterns",
+            )
+            # The diagnosis, or why there is none, after the patterns (AI switched off: the patterns alone)
+            ai.incident_summary = (
+                f"{summary}\n\n{ai.incident_summary}" if ai.enabled and ai.incident_summary else summary
+            )
+        history_id = await self._record_alert_history(rule, facts, ai, now_iso)
+        logger.warning(f"Alert rule '{rule.name}': {len(infos)} new log pattern(s)")
+        if not rule.notify:
+            return
+        if await asyncio.to_thread(self._is_maintenance_active):
+            logger.info(
+                f"Maintenance window for every source active: skipping notification dispatch for alert rule '{rule.name}'"
+            )
+            return
+        app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
+        title, body = new_pattern_notification(
+            rule, infos, ai.summary if ai.success else None, ai.error_note, history_id, app_url
+        )
+        try:
+            await get_notifier().send_notification(
+                title=title, body=body, channel_id=rule.channel_id, ai_text=bool(ai.success and ai.summary)
+            )
+        except Exception as notify_err:
+            logger.error(f"Failed to dispatch alert notification for {rule.name}: {notify_err}")
 
     def _window_for(
         self, rule: CompiledAlertRule
@@ -1017,7 +1128,36 @@ class AlertEvaluator:
     async def _enrich_with_ai(
         self, rule: CompiledAlertRule, triggering_logs: list[dict[str, Any]], facts: AlertFacts
     ) -> AiEnrichment:
-        """Ask the configured AI provider for a diagnosis and record it in the AI audit log."""
+        """Ask the configured AI provider for a diagnosis of the triggering logs."""
+
+        async def _prompt() -> tuple[str, str]:
+            redacted_text, timeline = await self._redacted_prompt_logs(triggering_logs)
+            return redacted_text, build_alert_prompt(rule, facts, redacted_text, timeline)
+
+        first = triggering_logs[0]
+        return await self._ask_ai(
+            rule, facts, _prompt,
+            source=first.get("source_alias") or "alert",
+            app=first.get("app_name") or "alert",
+            audit_source=facts.host or first.get("source_alias") or first.get("source_ip") or "alert",
+            audit_app=facts.app or first.get("app_name") or "alert",
+        )
+
+    async def _ask_ai(
+        self,
+        rule: CompiledAlertRule,
+        facts: AlertFacts,
+        build_prompt: Callable[[], Any],
+        *,
+        source: str,
+        app: str,
+        audit_source: str,
+        audit_app: str,
+    ) -> AiEnrichment:
+        """
+        Ask the configured AI provider for a diagnosis and record it in the AI audit log.
+        build_prompt (awaited only when AI is on) gives the redacted text and the whole prompt.
+        """
         ai = AiEnrichment()
         try:
             from app.api.deps import run_db_query
@@ -1036,8 +1176,7 @@ class AlertEvaluator:
 
             from app.services.ai_engine import execute_ai_analysis
 
-            redacted_text, timeline = await self._redacted_prompt_logs(triggering_logs)
-            prompt = build_alert_prompt(rule, facts, redacted_text, timeline)
+            redacted_text, prompt = await build_prompt()
             # The AI System Instructions from Settings, as on-demand analysis uses; None means the default
             system_prompt = (ai_settings.get("ai_system_prompt") or "").strip() or None
             logger.info(
@@ -1050,8 +1189,8 @@ class AlertEvaluator:
                 model=provider_settings["model"],
                 api_key=provider_settings["api_key"],
                 base_url=provider_settings["base_url"],
-                source_alias=triggering_logs[0].get("source_alias") or "alert",
-                app_name=triggering_logs[0].get("app_name") or "alert",
+                source_alias=source,
+                app_name=app,
                 redacted_logs=redacted_text,
                 log_count=facts.log_count,
                 prompt_override=prompt,
@@ -1063,7 +1202,9 @@ class AlertEvaluator:
             ai.summary = ai_result.summary
             ai.incident_summary = ai_incident_summary(ai_result)
             ai.success = True
-            ai.audit_id = await self._save_alert_audit(rule, triggering_logs, facts, ai, ai_result, prompt, system_prompt)
+            ai.audit_id = await self._save_alert_audit(
+                rule, audit_source, audit_app, facts, ai, ai_result, prompt, system_prompt
+            )
 
         except Exception as ai_err:
             logger.warning(
@@ -1108,7 +1249,8 @@ class AlertEvaluator:
     async def _save_alert_audit(
         self,
         rule: CompiledAlertRule,
-        triggering_logs: list[dict[str, Any]],
+        audit_source: str,
+        audit_app: str,
         facts: AlertFacts,
         ai: AiEnrichment,
         ai_result: Any,
@@ -1118,11 +1260,10 @@ class AlertEvaluator:
         """Record the diagnosis in the AI audit log; None when that fails (the alert still goes out)."""
         from app.services.ai_service import save_diagnosis_audit
 
-        first = triggering_logs[0]
         try:
             return await save_diagnosis_audit(
-                source_alias=facts.host or first.get("source_alias") or first.get("source_ip") or "alert",
-                app_name=facts.app or first.get("app_name") or "alert",
+                source_alias=audit_source,
+                app_name=audit_app,
                 log_count=facts.log_count,
                 user_context=f"Alert Rule: {rule.name}",
                 actual_model=ai.model,

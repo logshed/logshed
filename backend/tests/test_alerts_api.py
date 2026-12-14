@@ -1346,3 +1346,33 @@ class TestHistoryOnlyRulesApi:
         assert res.json()["imported"] == 2
         listed = {r["name"]: r["notify"] for r in (await client.get("/api/alerts/rules", headers=auth_headers)).json()}
         assert listed == {"Quiet log": False, "Copy": False, "From 1.4": True}
+
+
+class TestNewPatternRulesApi:
+    """New-pattern rules: the fields they keep, the evaluator's list, import, and no AI retry from History."""
+
+    @pytest.mark.asyncio
+    async def test_a_new_pattern_rule_keeps_no_text_or_count_and_takes_errors_by_default(
+        self, client: AsyncClient, auth_headers: dict
+    ):
+        res = await client.post("/api/alerts/rules", json={
+            "name": "New errors", "rule_type": "new_pattern", "filter_host": "nas", "match_pattern": "x",
+            "threshold_count": 9, "ai_enrichment": True,
+        }, headers=auth_headers)
+        assert res.status_code == 201, res.text
+        rule = res.json()
+        assert (rule["match_pattern"], rule["filter_severity"], rule["threshold_count"], rule["ai_enrichment"]) == (None, 3, 1, True)
+        assert [r.name for r in get_alert_evaluator().new_pattern_rules()] == ["New errors"]
+        assert all(r.rule_type != "new_pattern" for r in get_alert_evaluator()._rules)
+        res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"filter_severity": 4}, headers=auth_headers)
+        assert res.json()["filter_severity"] == 4
+
+    @pytest.mark.asyncio
+    async def test_import_takes_a_new_pattern_rule(self, client: AsyncClient, auth_headers: dict):
+        res = await client.post("/api/alerts/rules/import", json={"alert_rules": [
+            {"name": "Imported new", "rule_type": "new_pattern", "match_pattern": "x", "threshold_count": 5},
+        ]}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        rules = (await client.get("/api/alerts/rules", headers=auth_headers)).json()
+        imported = next(r for r in rules if r["name"] == "Imported new")
+        assert (imported["rule_type"], imported["match_pattern"], imported["filter_severity"]) == ("new_pattern", None, 3)

@@ -1251,13 +1251,16 @@ class DailyDigestRunResponse(BaseModel):
 # Alert Rules, Presets & History Models
 # ---------------------------------------------------------------------------
 
-AlertRuleType = Literal["threshold", "pattern", "rate", "silence"]
+AlertRuleType = Literal["threshold", "pattern", "rate", "silence", "new_pattern"]
 
 # Window limits: a quiet-source (silence) rule waits minutes to days, the others count logs in up to a day
 MAX_ALERT_WINDOW_SECONDS = 86400
 SILENCE_MIN_WINDOW_SECONDS = 300
 SILENCE_MAX_WINDOW_SECONDS = 7 * 86400
-_RULE_TYPE_HELP = "Rule type: threshold, pattern, rate, or silence (no logs from the hosts and apps for window_seconds)"
+_RULE_TYPE_HELP = (
+    "Rule type: threshold, pattern, rate, silence (no logs from the hosts and apps for window_seconds), "
+    "or new_pattern (a log pattern first seen on any host, from the hosts and apps, at or above the severity)"
+)
 
 
 def alert_window_error(rule_type: str, window_seconds: int) -> Optional[str]:

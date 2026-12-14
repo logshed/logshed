@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Collection, Optional, Union
+from typing import Awaitable, Callable, Collection, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pattern_miner import (
@@ -181,11 +181,13 @@ def mine_pending_chunk(
     miner: DrainMiner,
     batch_size: int = 2000,
     backfill_days: int = DEFAULT_BACKFILL_DAYS,
+    created_ids: Optional[list[int]] = None,
 ) -> int:
     """
     Mine up to ``batch_size`` unmined rows from the newest day file, so live logs are never held
     back, or else from the oldest one within the backfill window (or older, when its patterns are
     being mined again: it has a pattern_miner_state row). Returns the number of rows mined (0 when caught up, which also notes the baseline).
+    created_ids: the ids of the patterns the chunk made are added to it once the chunk is committed.
     """
     if not _has_pattern_tables(conn):
         return 0
@@ -218,6 +220,7 @@ def mine_pending_chunk(
             host_first: dict[tuple[int, int], str] = {}
             max_id = after_id
             templates_changed = False
+            made: list[int] = []
 
             for row_id, ts_us, ts_iso, host, ip, app, sev, msg in rows:
                 if row_id > max_id:
@@ -240,6 +243,7 @@ def mine_pending_chunk(
                         "INSERT OR IGNORE INTO pattern_apps (app_name, first_created_at) VALUES (?, ?)",
                         (a_name, now_iso),
                     )
+                    made.append(int(cur.lastrowid))
                     return int(cur.lastrowid)
 
                 node, created, tpl_changed = miner.match_or_create(
@@ -313,6 +317,8 @@ def mine_pending_chunk(
             conn.execute("COMMIT")
             if templates_changed:
                 _bump_pattern_generation()
+            if created_ids is not None:
+                created_ids.extend(made)
             return len(rows)
         except BaseException:
             try:
@@ -569,8 +575,12 @@ class PatternWorker:
         depth: int = DEFAULT_DEPTH,
         cap_per_app: int = DEFAULT_CAP_PER_APP,
         ingest_waiting: Optional[Callable[[], int]] = None,
+        on_new_patterns: Optional[Callable[[list[int]], Awaitable[None]]] = None,
     ):
         self._db_path = Path(db_path)
+        # Given the ids of the new patterns (pattern_novelty) each pass made: the new-pattern alert rules
+        self._on_new_patterns = on_new_patterns
+        self._new_pattern_ids: list[int] = []
         # How many received logs wait to be stored: a backlog chunk waits while there are any
         self._ingest_waiting = ingest_waiting or _ingest_queue_size
         self._batch_size = batch_size
@@ -651,17 +661,37 @@ class PatternWorker:
             if not self._hydrated:
                 hydrate_miner(conn, self._miner)
                 self._hydrated = True
+            created: list[int] = []
             try:
-                return mine_pending_chunk(
+                mined = mine_pending_chunk(
                     conn,
                     self._miner,
                     batch_size=self._batch_size,
                     backfill_days=self._backfill_days,
+                    created_ids=created,
                 )
             except Exception:
                 # Discard potentially uncommitted in-memory nodes so next pass re-hydrates cleanly
                 self._hydrated = False
                 raise
+            if created and self._on_new_patterns is not None:
+                from app.services.pattern_novelty import new_pattern_ids
+
+                try:
+                    self._new_pattern_ids.extend(sorted(new_pattern_ids(conn, created)))
+                except sqlite3.Error as exc:
+                    logger.warning(f"Could not tell which mined patterns are new: {exc}")
+            return mined
+
+    async def _hand_over_new_patterns(self) -> None:
+        """Give the new patterns of the last pass to on_new_patterns (a failure there is logged)."""
+        if not self._new_pattern_ids or self._on_new_patterns is None:
+            return
+        ids, self._new_pattern_ids = self._new_pattern_ids, []
+        try:
+            await self._on_new_patterns(ids)
+        except Exception as exc:
+            logger.warning(f"New-pattern alert rules failed: {exc}")
 
     async def _mine_pass(self) -> int:
         async with self._mine_lock:
@@ -690,6 +720,7 @@ class PatternWorker:
                 try:
                     started = time.monotonic()
                     mined = await self._mine_pass()
+                    await self._hand_over_new_patterns()
                     if mined >= self._batch_size:
                         # A backlog (the backfill, or days mined again): rest as long as the chunk
                         # took, so mining holds the GIL about half the time and API answers and
