@@ -162,6 +162,15 @@ describe('AlertsPanel Component', () => {
     });
   });
 
+  it('names the rule type in each rules tab badge tooltip', async () => {
+    render(<AlertsPanel />);
+    await waitFor(() => {
+      expect(getByTooltip(document.body, '1 of 1 alert rules active')).toBeInTheDocument();
+    });
+    expect(getByTooltip(document.body, '1 of 2 drop rules active')).toBeInTheDocument();
+    expect(queryByTooltip(document.body, '1 of 1 rules active')).toBeNull();
+  });
+
   it('maps pathname to corresponding AlertViewTab and vice versa', () => {
     expect(pathToAlertSubTab('/rules')).toBe('rules');
     expect(pathToAlertSubTab('/rules/rules')).toBe('rules');

@@ -455,7 +455,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
               <SplitCountBadge
                 active={enabledRulesCount}
                 total={rules.length}
-                title={`${enabledRulesCount} of ${rules.length} rules active`}
+                title={`${enabledRulesCount} of ${rules.length} alert rules active`}
               />
             ),
           },
