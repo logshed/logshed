@@ -29,6 +29,7 @@ from app.services.log_query import (
     db_busy_exception,
     run_search_query,
 )
+from app.services.pattern_novelty import new_pattern_clause
 from app.services.pattern_worker import SLOT_SECONDS, SLOTS_PER_HOUR, day_number, slot_of
 
 router = APIRouter(prefix="/patterns", tags=["patterns"])
@@ -50,6 +51,8 @@ class PatternSummary(BaseModel):
     host_count: int
     hosts: list[str]
     sparkline: list[int]
+    # First seen on any host in the last 24 hours, after the miner's baseline and the app's warm-up
+    is_new: bool = False
 
 
 class PatternListResponse(BaseModel):
@@ -234,6 +237,7 @@ async def list_patterns(
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start filter or relative duration"),
     to: Optional[str] = Query(None, description="ISO datetime end filter or relative duration"),
+    new_only: bool = Query(False, description="Only patterns first seen on any host in the last 24 hours"),
     sort: Literal["count", "last_seen", "first_seen", "severity"] = Query("count"),
     order: Literal["asc", "desc"] = Query("desc"),
     limit: int = Query(100, ge=1, le=500),
@@ -265,6 +269,10 @@ async def list_patterns(
         where_clauses, params = _build_bucket_filters(
             log_filter, expanded_sources=expanded_sources, hourly_days=hourly_days
         )
+        new_clause, new_params = new_pattern_clause("p")
+        if new_only:
+            where_clauses.append(new_clause)
+            params.extend(new_params)
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         summary_row = conn.execute(
             f"""
@@ -303,7 +311,8 @@ async def list_patterns(
                 p.first_seen,
                 p.last_seen,
                 MIN(b.severity) AS min_sev,
-                COUNT(DISTINCT s.name) AS host_cnt
+                COUNT(DISTINCT s.name) AS host_cnt,
+                {new_clause} AS is_new
             FROM log_pattern_buckets b
             JOIN log_patterns p ON p.id = b.pattern_id
             JOIN pattern_sources s ON s.id = b.source_id
@@ -312,7 +321,7 @@ async def list_patterns(
             {order_sql}
             LIMIT ? OFFSET ?
             """,
-            [*params, limit, offset],
+            [*new_params, *params, limit, offset],
         ).fetchall()
 
         if not rows:
@@ -413,6 +422,7 @@ async def list_patterns(
                 host_count=int(r[10]),
                 hosts=hosts_by_pid.get(int(r[0]), []),
                 sparkline=sparks.get(int(r[0]), [0] * SPARKLINE_BUCKETS),
+                is_new=bool(r[11]),
             )
             for r in rows
         ]

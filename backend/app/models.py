@@ -1876,6 +1876,22 @@ class SourceLastSeen(BaseModel):
     last_seen: Optional[str] = None
 
 
+class NewPatternBrief(BaseModel):
+    """A new error pattern, its template redacted as text sent to an AI provider is."""
+    app_name: str
+    template: str
+    # ISO 8601 UTC: the pattern's first log
+    first_seen: str
+    min_severity: int
+
+
+class NewErrorPatterns(BaseModel):
+    """Patterns first seen in the last 24 hours (on any host) with an error or worse log."""
+    count: int
+    # The newest first, at most 10
+    patterns: list[NewPatternBrief] = Field(default_factory=list)
+
+
 class QuietSource(BaseModel):
     """A source a quiet-source alert rule has reported quiet, and still is."""
     name: str
@@ -1929,6 +1945,9 @@ class SystemMetricsResponse(BaseModel):
     last_backup: Optional[LastBackup] = None
     # Sources the enabled quiet-source alert rules have reported quiet; None when no such rule is enabled
     quiet_sources: Optional[list[QuietSource]] = None
+    # New error patterns (first seen in the last 24 hours, after the miner's baseline and each app's
+    # warm-up); None when the pattern tables are missing
+    new_error_patterns: Optional[NewErrorPatterns] = None
 
 
 

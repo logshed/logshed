@@ -5,7 +5,7 @@ import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
 import * as logsApi from '../api/logs.ts';
 import * as patternsApi from '../api/patterns.ts';
 import { renderWithContext, sampleLogs, setupConsoleMocks } from './liveLogStreamSetup.tsx';
-import { makeLogListResult } from './apiFixtures.ts';
+import { makeLogListResult, makePatternSummary } from './apiFixtures.ts';
 import { ApiError } from '../api/client.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
@@ -60,21 +60,18 @@ describe('Console with a pattern filter', () => {
   it('pushes browser history on pattern click so browser Back returns to Patterns view', async () => {
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
       patterns: [
-        {
+        makePatternSummary({
           id: 7,
           app_name: 'nginx',
           template: 'GET <*> 200',
           sample_message: 'GET /a 200',
-          is_overflow: false,
           count: 3,
           total_count: 3,
           first_seen: '2026-12-10T10:00:00+00:00',
           last_seen: '2026-12-10T11:00:00+00:00',
-          min_severity: 6,
           host_count: 1,
           hosts: ['homelab-host'],
-          sparkline: Array(24).fill(0),
-        },
+        }),
       ],
       total: 1,
       total_logs: 3,
@@ -132,21 +129,18 @@ describe('Console with a pattern filter', () => {
   it('preserves Patterns sort order across clicking a pattern and returning with browser Back', async () => {
     const fetchPatterns = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
       patterns: [
-        {
+        makePatternSummary({
           id: 7,
           app_name: 'nginx',
           template: 'GET <*> 200',
           sample_message: 'GET /a 200',
-          is_overflow: false,
           count: 3,
           total_count: 3,
           first_seen: '2026-12-10T10:00:00+00:00',
           last_seen: '2026-12-10T11:00:00+00:00',
-          min_severity: 6,
           host_count: 1,
           hosts: ['homelab-host'],
-          sparkline: Array(24).fill(0),
-        },
+        }),
       ],
       total: 1,
       total_logs: 3,

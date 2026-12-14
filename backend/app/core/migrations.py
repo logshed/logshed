@@ -951,7 +951,8 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
     - log_patterns, pattern_sources, log_pattern_buckets, log_pattern_sources, pattern_miner_state,
       pattern_miner_info: per-app Drain templates, counts per pattern, day file, 15-minute slot
       (hourly once a day is 2 days old), host and severity, the first time each pattern was seen
-      from each host, and the miner's progress, all written by the background pattern worker.
+      from each host, and the miner's progress, all written by the background pattern worker;
+      pattern_apps: when each app's first pattern was made (its patterns' warm-up for "new").
     - drop_rule_daily_counts: the lines each drop rule dropped per UTC day (a Storage insights
       chart), added to at each count flush and pruned with the retention period.
     """
@@ -1036,6 +1037,11 @@ CREATE TABLE IF NOT EXISTS pattern_miner_info (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pattern_apps (
+    app_name TEXT PRIMARY KEY,
+    first_created_at TEXT NOT NULL
+) WITHOUT ROWID;
 """
 
 DROP_RULE_DAILY_COUNTS_SCHEMA = """

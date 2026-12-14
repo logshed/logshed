@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, Ban, Layers, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
@@ -11,6 +11,7 @@ import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { Badge } from '../common/Badge.tsx';
+import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
 import { ColumnResizeHandle } from './ColumnResizeHandle.tsx';
 import { PATTERN_GRID_COLS, PatternResizableColumn, usePatternColumnWidths } from './usePatternColumnWidths.ts';
 
@@ -101,6 +102,13 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> 
   );
 };
 
+/** The chip on a new pattern's row (no tooltip: it sits inside the row's button; the New toggle explains it). */
+const NewChip: React.FC = () => (
+  <Badge tone="accent" className="shrink-0">
+    New
+  </Badge>
+);
+
 function formatShare(count: number, totalLogs: number): string {
   if (totalLogs <= 0) return '';
   const pct = (count / totalLogs) * 100;
@@ -124,6 +132,9 @@ export interface PatternsViewProps {
   timeZone?: string;
   sortChoice?: PatternSortChoice;
   onSortChange?: (choice: PatternSortChoice) => void;
+  /** Only new patterns (first seen in the last 24 hours on any host). */
+  newOnly?: boolean;
+  onNewOnlyChange?: (next: boolean) => void;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;
 }
@@ -135,9 +146,17 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   timeZone,
   sortChoice: controlledSortChoice,
   onSortChange,
+  newOnly: controlledNewOnly,
+  onNewOnlyChange,
   onSelectPattern,
   onCreateDropRule,
 }) => {
+  const [internalNewOnly, setInternalNewOnly] = useState<boolean>(false);
+  const newOnly = controlledNewOnly ?? internalNewOnly;
+  const toggleNewOnly = useCallback(() => {
+    if (onNewOnlyChange) onNewOnlyChange(!newOnly);
+    else setInternalNewOnly(!newOnly);
+  }, [newOnly, onNewOnlyChange]);
   const [internalSortChoice, setInternalSortChoice] = useState<PatternSortChoice>(DEFAULT_PATTERN_SORT);
   const sortChoice = controlledSortChoice ?? internalSortChoice;
   const setSortChoice = useCallback(
@@ -179,6 +198,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         to: filters.to,
         sortField,
         sortOrder,
+        newOnly,
         reloadTick,
       }),
     [
@@ -192,6 +212,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
       filters.to,
       sortField,
       sortOrder,
+      newOnly,
       reloadTick,
     ],
   );
@@ -212,6 +233,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         pattern_id: undefined,
         sort: sortField,
         order: sortOrder,
+        new_only: newOnly,
         limit: PAGE_SIZE,
         offset: 0,
       },
@@ -243,6 +265,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         pattern_id: undefined,
         sort: sortField,
         order: sortOrder,
+        new_only: newOnly,
         limit: PAGE_SIZE,
         offset: data.patterns.length,
       },
@@ -267,7 +290,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           setLoadingMore(false);
         }
       });
-  }, [data, loadingMore, filters, sortField, sortOrder]);
+  }, [data, loadingMore, filters, sortField, sortOrder, newOnly]);
 
   const handleRefresh = useCallback(() => {
     setReloadTick((t) => t + 1);
@@ -343,9 +366,19 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           <HelpTip topic="pattern counts">
             Counts go by 15-minute blocks, and by whole hours for logs over 2 days old, so a short time range can count a few more logs.
             {' '}Search matches pattern text, where numbers, addresses and other values are hidden.
+            {' '}A pattern is new for 24 hours after LogShed first sees it on any host; an app's patterns from its first day are not new.
           </HelpTip>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <ToolbarToggle
+            tone={newOnly ? 'accent-open' : 'default'}
+            aria-pressed={newOnly}
+            onClick={toggleNewOnly}
+            title="Show only patterns first seen in the last 24 hours, on any host"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>New</span>
+          </ToolbarToggle>
           <SelectDropdown
             variant="toolbar"
             label="Sort"
@@ -385,10 +418,21 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
         ) : patterns.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 p-10 text-center max-w-md mx-auto">
             <Layers className="w-7 h-7 text-fg-subtle" aria-hidden="true" />
-            <p className="text-sm font-medium text-fg-soft">No patterns match the current filters</p>
-            <p className="text-xs text-fg-muted">
-              Patterns are mined in the background from recent logs. Try widening the time range or clearing filters.
-            </p>
+            {newOnly ? (
+              <>
+                <p className="text-sm font-medium text-fg-soft">No new patterns match the current filters</p>
+                <p className="text-xs text-fg-muted">
+                  A pattern is new for 24 hours after LogShed first sees it on any host. Patterns from an app&apos;s first day are not counted as new.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-fg-soft">No patterns match the current filters</p>
+                <p className="text-xs text-fg-muted">
+                  Patterns are mined in the background from recent logs. Try widening the time range or clearing filters.
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -446,6 +490,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           }}
                         >
                           <div className="line-clamp-2">
+                            {pat.is_new && <><NewChip />{' '}</>}
                             <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                           </div>
                         </RowButton>
@@ -507,6 +552,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <SeverityBadge severity={pat.min_severity} />
+                        {pat.is_new && <NewChip />}
                         <span className="font-mono text-[11px] text-fg-soft truncate" title={host.title ? `${pat.app_name || '(no app)'} (${host.title})` : (pat.app_name || '(no app)')}>
                           {pat.app_name || '(no app)'}
                           {host.label && <span className="text-fg-muted"> ({host.label})</span>}

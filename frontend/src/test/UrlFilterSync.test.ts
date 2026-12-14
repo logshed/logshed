@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   DEFAULT_PATTERN_SORT,
   parseFiltersFromUrl,
+  parsePatternNewOnlyFromUrl,
   parsePatternSortFromUrl,
   syncFiltersToUrl,
 } from '../utils/filters.ts';
@@ -130,6 +131,29 @@ describe('URL Patterns sort synchronization (psort)', () => {
     expect(new URLSearchParams(window.location.search).get('psort')).toBe('severity:asc');
 
     syncFiltersToUrl({}, 'logs', 'severity:asc');
+    expect(window.location.search).toBe('');
+  });
+});
+
+describe('URL Patterns New toggle (pnew)', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('reads pnew=1 as on and anything else as off', () => {
+    expect(parsePatternNewOnlyFromUrl()).toBe(false);
+    window.history.replaceState(null, '', '/?view=patterns&pnew=1');
+    expect(parsePatternNewOnlyFromUrl()).toBe(true);
+    window.history.replaceState(null, '', '/?view=patterns&pnew=yes');
+    expect(parsePatternNewOnlyFromUrl()).toBe(false);
+  });
+
+  it('writes pnew only while on in patterns view and clears it in logs view', () => {
+    syncFiltersToUrl({}, 'patterns', 'count:desc', false);
+    expect(window.location.search).toBe('?view=patterns');
+    syncFiltersToUrl({}, 'patterns', 'count:desc', true);
+    expect(window.location.search).toBe('?view=patterns&pnew=1');
+    syncFiltersToUrl({}, 'logs', 'count:desc', true);
     expect(window.location.search).toBe('');
   });
 });

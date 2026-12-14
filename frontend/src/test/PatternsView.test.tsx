@@ -4,8 +4,9 @@ import { PatternsView } from '../components/logs/PatternsView.tsx';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
 import type { PatternListResponse, PatternSummary } from '../types.ts';
+import { makePatternSummary } from './apiFixtures.ts';
 
-const samplePattern: PatternSummary = {
+const samplePattern: PatternSummary = makePatternSummary({
   id: 42,
   app_name: 'nginx',
   template: 'GET <*> status=<*>',
@@ -19,9 +20,9 @@ const samplePattern: PatternSummary = {
   host_count: 1,
   hosts: ['nas'],
   sparkline: Array(24).fill(0).map((_, i) => (i === 23 ? 150 : 0)),
-};
+});
 
-const overflowPattern: PatternSummary = {
+const overflowPattern: PatternSummary = makePatternSummary({
   id: 99,
   app_name: 'noisy',
   template: '<*>',
@@ -35,7 +36,7 @@ const overflowPattern: PatternSummary = {
   host_count: 1,
   hosts: ['pve'],
   sparkline: Array(24).fill(0),
-};
+});
 
 const mockResponse: PatternListResponse = {
   patterns: [samplePattern, overflowPattern],
@@ -210,6 +211,35 @@ describe('PatternsView', () => {
     await waitFor(() => {
       expect(screen.getByText(/no patterns match the current filters/i)).toBeInTheDocument();
     });
+  });
+
+  it('New asks for new patterns only, marks new rows, and explains an empty list', async () => {
+    const fresh = makePatternSummary({ id: 7, app_name: 'nginx', template: 'Disk quota exceeded', count: 2, is_new: true, hosts: ['nas'], host_count: 1 });
+    const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      ...mockResponse,
+      patterns: [samplePattern, fresh],
+    });
+    const onNewOnlyChange = vi.fn();
+    const { rerender } = render(
+      <PatternsView filters={{}} newOnly={false} onNewOnlyChange={onNewOnlyChange} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />,
+    );
+    const rows = await screen.findAllByTestId('pattern-row');
+    expect(rows[0]).not.toHaveTextContent('New');
+    expect(rows[1]).toHaveTextContent('New');
+    expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ new_only: false }), expect.anything());
+
+    const toggle = screen.getByRole('button', { name: 'New' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    expect(onNewOnlyChange).toHaveBeenCalledWith(true);
+
+    fetchSpy.mockResolvedValue({ ...mockResponse, patterns: [], total: 0, total_logs: 0 });
+    rerender(
+      <PatternsView filters={{}} newOnly onNewOnlyChange={onNewOnlyChange} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />,
+    );
+    await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ new_only: true }), expect.anything()));
+    expect(await screen.findByText(/no new patterns match the current filters/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('Load more drops a repeated row and a page that ends after the filters changed', async () => {

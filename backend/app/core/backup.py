@@ -77,6 +77,7 @@ PATTERN_TABLES = (
     "log_pattern_sources",
     "pattern_miner_state",
     "pattern_miner_info",
+    "pattern_apps",
 )
 WITHOUT_LOGS_TABLES = LOG_TABLES + PATTERN_TABLES
 

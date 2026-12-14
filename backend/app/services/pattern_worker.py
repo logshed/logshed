@@ -234,6 +234,12 @@ def mine_pending_chunk(
                         """,
                         (a_name, tpl, sample, 1 if is_over else 0, ts_iso, ts_iso, sev, now_iso),
                     )
+                    # The app's first pattern starts its warm-up (pattern_novelty); kept through
+                    # prunes, so an app that comes back is not warmed up again
+                    conn.execute(
+                        "INSERT OR IGNORE INTO pattern_apps (app_name, first_created_at) VALUES (?, ?)",
+                        (a_name, now_iso),
+                    )
                     return int(cur.lastrowid)
 
                 node, created, tpl_changed = miner.match_or_create(
@@ -414,7 +420,10 @@ def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
 
 
 def clear_all_patterns(conn: sqlite3.Connection) -> None:
-    """Clear all mined patterns, buckets, host rows, miner state and the baseline (after delete_everything)."""
+    """
+    Clear all mined patterns, buckets, host rows, miner state, the baseline and the apps' warm-up
+    starts (after delete_everything).
+    """
     if not _has_pattern_tables(conn):
         return
     with _pattern_write_lock:
@@ -425,6 +434,7 @@ def clear_all_patterns(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM pattern_sources")
             conn.execute("DELETE FROM pattern_miner_state")
             conn.execute("DELETE FROM pattern_miner_info")
+            conn.execute("DELETE FROM pattern_apps")
             conn.commit()
         except BaseException:
             conn.rollback()

@@ -1162,6 +1162,20 @@ export interface MessageResponse {
   detail: string | null;
 }
 
+/** Patterns first seen in the last 24 hours (on any host) with an error or worse log. */
+export interface NewErrorPatterns {
+  count: number;
+  patterns: NewPatternBrief[];
+}
+
+/** A new error pattern, its template redacted as text sent to an AI provider is. */
+export interface NewPatternBrief {
+  app_name: string;
+  template: string;
+  first_seen: string;
+  min_severity: number;
+}
+
 /** Payload for creating a new notification channel. */
 export interface NotificationChannelCreate {
   /** Friendly channel name */
@@ -1249,6 +1263,7 @@ export interface PatternSummary {
   host_count: number;
   hosts: string[];
   sparkline: number[];
+  is_new: boolean;
 }
 
 export interface PlanItemResponse {
@@ -1725,6 +1740,7 @@ export interface SystemMetricsResponse {
   sources: SourceLastSeen[];
   last_backup: LastBackup | null;
   quiet_sources: QuietSource[] | null;
+  new_error_patterns: NewErrorPatterns | null;
 }
 
 export interface TopErrorBreakdown {

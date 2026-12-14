@@ -6,7 +6,7 @@ import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
   AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
-  LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PrunePreview, RecoveryDetails, StorageInsights, StorageMetricsResponse, SystemSettings,
+  LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PatternSummary, PrunePreview, RecoveryDetails, StorageInsights, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
 import type { UpdateSettingsResponse as SettingsUpdateResponse } from '../api/settings.ts';
@@ -15,6 +15,11 @@ import type { ConfigPlanItem } from '../api/config.ts';
 
 export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateResponse> = {}): SettingsUpdateResponse => ({
   status: 'ok', detail: null, ai_api_key_cleared: false, ai_api_key_cleared_providers: [],
+  ...fields,
+});
+
+export const makePatternSummary = (fields: Partial<PatternSummary> = {}): PatternSummary => ({
+  id: 1, app_name: '', template: '', sample_message: '', is_overflow: false, count: 0, total_count: 0, first_seen: '', last_seen: '', min_severity: 6, host_count: 0, hosts: [], sparkline: Array(24).fill(0), is_new: false,
   ...fields,
 });
 

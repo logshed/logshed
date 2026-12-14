@@ -8,6 +8,7 @@ rules report quiet, and the newest backup.
 import asyncio
 import datetime
 import logging
+import sqlite3
 import threading
 import time
 from typing import Any, Optional
@@ -17,6 +18,7 @@ from app.collectors.docker_collector import effective_source_ip
 from app.core.backup import backups_dir, list_backups
 from app.core.config import env_docker_disabled, get_db_path
 from app.core.day_files import KIND_DOCKER
+from app.core.redactor import redact
 from app.core.pipeline import (
     get_dropped_by_filter_count,
     get_dropped_count,
@@ -25,6 +27,8 @@ from app.core.pipeline import (
 )
 from app.models import (
     LastBackup,
+    NewErrorPatterns,
+    NewPatternBrief,
     QuietSource,
     SeverityCounts24h,
     SourceLastSeen,
@@ -36,6 +40,7 @@ from app.models import (
 )
 from app.services import log_store
 from app.services.docker_endpoints import load_docker_endpoints
+from app.services.pattern_novelty import new_error_patterns
 from app.services.source_activity import get_source_activity, us_to_iso
 from app.services.maintenance_service import get_maintenance_status
 from app.services.storage_metrics import get_cached_storage_metrics
@@ -172,7 +177,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
 
         return (
             instance_id, server_name, recent_active, recent_count, last_trig, last_rule, maint_status,
-            aliases, docker_hosts,
+            aliases, docker_hosts, _new_error_patterns(conn),
         )
 
     (
@@ -185,6 +190,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
         maint_status,
         aliases,
         docker_hosts,
+        new_patterns,
     ) = await run_db_query(_fetch_system_info)
     sources = _sources_last_seen(aliases, docker_hosts)
     last_backup = await asyncio.to_thread(_newest_backup, db_path)
@@ -240,6 +246,24 @@ async def get_system_metrics() -> SystemMetricsResponse:
         sources=sources,
         last_backup=last_backup,
         quiet_sources=_quiet_sources(),
+        new_error_patterns=new_patterns,
+    )
+
+
+def _new_error_patterns(conn) -> Optional[NewErrorPatterns]:
+    """The new error patterns, templates redacted (they reach Home Assistant and MCP clients)."""
+    try:
+        count, rows = new_error_patterns(conn)
+    except sqlite3.OperationalError as exc:
+        # No pattern tables (a database restored from before them, until it is migrated)
+        logger.debug(f"New error patterns unavailable: {exc}")
+        return None
+    return NewErrorPatterns(
+        count=count,
+        patterns=[
+            NewPatternBrief(app_name=app, template=str(redact(template)), first_seen=first_seen, min_severity=sev)
+            for app, template, first_seen, sev in rows
+        ],
     )
 
 
