@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Backend & Frontend Tests
+  frontend:
+    name: Frontend
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -46,6 +46,19 @@ jobs:
       - name: Build frontend static assets
         working-directory: frontend
         run: npm run build
+
+      - name: Check the build output
+        run: |
+          test -s backend/app/static/index.html
+          test -s backend/app/static/docs-assets/swagger-ui-bundle.js
+          test -s backend/app/static/docs-assets/swagger-ui.css
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v7

@@ -21,6 +21,23 @@ from app.core.migrations import run_migrations
 from app.main import _api_docs_enabled, create_app
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+
+
+def _built_frontend_app(static_dir: Path, monkeypatch):
+    """An app serving a small synthetic frontend build, so these tests run without `npm run build`."""
+    import app.main as main_mod
+
+    (static_dir / "assets").mkdir(parents=True)
+    (static_dir / "assets" / "index-abc123.js").write_text("export{};\n")
+    (static_dir / "index.html").write_text(
+        '<!doctype html><html><head><script type="module" src="/assets/index-abc123.js"></script>'
+        "</head><body><div id=\"root\"></div></body></html>"
+    )
+    (static_dir / "docs-assets").mkdir()
+    (static_dir / "docs-assets" / "swagger-ui-bundle.js").write_text("window.SwaggerUIBundle = function () {};\n")
+    (static_dir / "docs-assets" / "swagger-ui.css").write_text(".swagger-ui { color: inherit; }\n")
+    monkeypatch.setattr(main_mod, "STATIC_DIR", static_dir)
+    return main_mod.create_app.uncached()
 DOCKERFILE_PATH = REPO_ROOT / "Dockerfile"
 ENTRYPOINT_PATH = REPO_ROOT / "entrypoint.sh"
 UNRAID_TEMPLATE_PATH = REPO_ROOT / "unraid-template.xml"
@@ -667,11 +684,9 @@ class TestHttpPerimeterHeaders:
         assert res.headers.get("Content-Security-Policy") == STRICT_CSP
 
     @pytest.mark.asyncio
-    async def test_spa_html_carries_content_security_policy(self, perimeter_env):
-        static_index = Path(__file__).resolve().parent.parent / "app" / "static" / "index.html"
-        if not static_index.is_file():
-            pytest.skip("frontend is not built")
-        async with self._client(create_app()) as ac:
+    async def test_spa_html_carries_content_security_policy(self, perimeter_env, tmp_path, monkeypatch):
+        app = _built_frontend_app(tmp_path / "static", monkeypatch)
+        async with self._client(app) as ac:
             res = await ac.get("/stream")
         assert res.status_code == 200
         assert "text/html" in res.headers["content-type"]
@@ -753,7 +768,6 @@ class TestHttpPerimeterHeaders:
 # API docs behind the login, served from local assets
 # ===================================================================
 
-STATIC_DIR = REPO_ROOT / "backend" / "app" / "static"
 DOCS_ASSET_FILES = (
     "swagger-ui-bundle.js",
     "swagger-ui.css",
@@ -929,11 +943,10 @@ class TestApiDocsAccess:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("name", DOCS_ASSET_FILES)
-    async def test_docs_assets_are_served_after_a_build(self, docs_env, name):
-        asset = STATIC_DIR / "docs-assets" / name
-        if not asset.is_file():
-            pytest.skip("frontend is not built (run `cd frontend && npm run build`)")
-        async with self._client(create_app()) as ac:
+    async def test_docs_assets_are_served_after_a_build(self, docs_env, name, tmp_path, monkeypatch):
+        app = _built_frontend_app(tmp_path / "static", monkeypatch)
+        asset = tmp_path / "static" / "docs-assets" / name
+        async with self._client(app) as ac:
             res = await ac.get(f"/docs-assets/{name}")
         assert res.status_code == 200
         expected = "text/css" if name.endswith(".css") else "javascript"
