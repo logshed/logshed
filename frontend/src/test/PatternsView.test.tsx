@@ -82,6 +82,19 @@ describe('templateToDropRule', () => {
     expect(templateToDropRule('<**> <*>')).toEqual({ pattern: '*', isRegex: false });
   });
 
+  it('matches a quoted "<**>" JSON value up to its closing quote', () => {
+    const overseerr = '[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {"subject":"<**>"}';
+    expect(templateToDropRule(overseerr).pattern).toBe(
+      '^\\s*\\[Notifications\\]:\\s+Sending\\s+notification\\(s\\)\\s+for\\s+MEDIA_AUTO_APPROVED\\s+\\{"subject":"(?:[^"\\\\]|\\\\.)+"\\}[^\\S\\n]*(?:\\n|$)',
+    );
+    const line = (subject: string) => `[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {"subject":"${subject}"}`;
+    for (const title of ['Spaceballs: The New One (2027)', 'Up', 'The Lord of the Rings', 'Say \\"Hi\\" Again']) {
+      expect(drops(overseerr, line(title))).toBe(true);
+    }
+    expect(drops(overseerr, line('Up"} {"subject":"Down'))).toBe(false);
+    expect(drops(overseerr, '[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {"subject":""}')).toBe(false);
+  });
+
   it('does not match a longer line or a longer last word', () => {
     expect(drops('Connection closed', 'Connection closed by 10.0.0.1 port 22')).toBe(false);
     expect(drops('Connection closed', 'Connection closed: auth failed')).toBe(false);
@@ -114,6 +127,7 @@ describe('templateToDropRule', () => {
     for (const template of [
       '[Info] MediaCoverService: Downloading <*> for [<**>] [<**>] <*>',
       'Imported [<**>] from <**>, Id: <*>',
+      'sent {"subject":"<**>","id":<*>}',
       'Connection from <*> port=<*> closed',
       '[homeassistant.mqtt] Publish <*>',
     ]) {

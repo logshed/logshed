@@ -53,7 +53,7 @@ export async function fetchPatternDetail(
 /** Longest message pattern a drop rule takes (DropRuleCreate.message_pattern). */
 const MAX_DROP_PATTERN_LENGTH = 1000;
 const WILDCARD = '<*>';
-/** The miner's placeholder for several words: a bracketed span or a file path with spaces in it. */
+/** The miner's placeholder for several words: a bracketed span, a JSON string value or a file path with spaces in it. */
 const MULTI_WILDCARD = '<**>';
 
 function escapeRegex(text: string): string {
@@ -63,20 +63,27 @@ function escapeRegex(text: string): string {
 /** The most words the miner keeps from a line (pattern_miner.MAX_TOKENS): a longer line's template has its first words only. */
 const MAX_TEMPLATE_WORDS = 80;
 
-/** One template word as a regular expression: `<*>` is the rest of a word, `[<**>]` a bracketed span, a bare `<**>` several words. */
+/**
+ * One template word as a regular expression: `<*>` is the rest of a word, `[<**>]` a bracketed span,
+ * `"<**>"` a quoted string (up to its closing quote, past escaped quotes), a bare `<**>` several words.
+ */
 function wordToRegex(word: string): string {
   const raw = word.split(MULTI_WILDCARD);
   const pieces = raw.map((piece) => piece.split(WILDCARD).map(escapeRegex).join('\\S+'));
   return pieces.reduce((out, piece, idx) => {
-    const bracketed = raw[idx - 1].endsWith('[') && raw[idx].startsWith(']');
-    return out + (bracketed ? '[^\\]]+' : '.+?') + piece;
+    const before = raw[idx - 1];
+    const after = raw[idx];
+    if (before.endsWith('[') && after.startsWith(']')) return out + '[^\\]]+' + piece;
+    if (before.endsWith('"') && after.startsWith('"')) return out + '(?:[^"\\\\]|\\\\.)+' + piece;
+    return out + '.+?' + piece;
   });
 }
 
 /**
  * The drop rule that matches a Drain template's lines: a regular expression of its words in order,
  * each `<*>` standing for the rest of a word (`\S+`), each `[<**>]` for a bracketed span with
- * spaces in it (`\[[^\]]+\]`), each other `<**>` for as few words as reach the next fixed word
+ * spaces in it (`\[[^\]]+\]`), each `"<**>"` for a quoted string such as a JSON value
+ * (`"(?:[^"\\]|\\.)+"`), each other `<**>` for as few words as reach the next fixed word
  * (`.+?`), and any run of spaces or tabs between words (`\s+`). The miner splits adjacent
  * brackets (`[481220][Some Title]`) into two words, so a word starting with `[` after a bracket or
  * a placeholder may follow it with no space (`\s*`). Regular expressions are matched

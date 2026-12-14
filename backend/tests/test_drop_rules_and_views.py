@@ -1623,6 +1623,16 @@ def test_rule_from_a_pattern_matches_its_lines_only():
     started = rule(r"^\s*INFO\s+\[main\]\s+Started\s+\S+")
     assert started.match_message("info  [main]\tStarted server\nsecond line")
     assert not started.match_message("first line\nINFO [main] Started server")
+    # A quoted JSON value with spaces ("<**>" in the template) matches any title, up to its closing quote
+    overseerr = rule(
+        r'^\s*\[Notifications\]:\s+Sending\s+notification\(s\)\s+for\s+MEDIA_AUTO_APPROVED\s+'
+        r'\{"subject":"(?:[^"\\]|\\.)+"\}[^\S\n]*(?:\n|$)'
+    )
+    line = '[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {{"subject":"{}"}}'
+    for title in ("Spaceballs: The New One (2027)", "Up", "The Lord of the Rings"):
+        assert overseerr.match_message(line.format(title))
+    assert not overseerr.match_message(line.format('Up"} {"subject":"Down'))
+    assert not overseerr.match_message(line.format("Up") + " again")
 
 
 TEMPLATE = "Downloading Poster for <*> [<**>] <*>"

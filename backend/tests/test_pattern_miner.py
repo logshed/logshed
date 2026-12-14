@@ -244,3 +244,29 @@ def test_multi_word_wildcard_matches_merges_and_routes_as_a_wildcard():
     # A word that does not fit it widens it to a bare "<**>"
     node, _, changed = miner.match_or_create("sonarr", "Poster for 12 done now")
     assert changed and node.template == f"Poster for {WILD_MULTI} done now"
+
+
+OVERSEERR = '[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {{"subject":"{}"}}'
+
+
+def test_spaced_json_string_values_of_different_lengths_share_one_pattern():
+    miner = DrainMiner()
+    titles = ("Spaceballs: The New One (2027)", "Up", "The Lord of the Rings", 'Say \\"Hi\\" Again')
+    nodes = [miner.match_or_create("overseerr", OVERSEERR.format(title))[0] for title in titles]
+    assert {n.pattern_id for n in nodes} == {nodes[0].pattern_id}
+    assert nodes[-1].template.endswith(f'MEDIA_AUTO_APPROVED {{"subject":"{WILD_MULTI}"}}')
+    for title in titles:
+        assert matches_template(OVERSEERR.format(title), nodes[-1].template)
+    assert not matches_template('[Notifications]: Sending notification(s) for MEDIA_AUTO_APPROVED {"title":"Up"}', nodes[-1].template)
+
+
+def test_spaced_json_value_keeps_its_key_and_a_space_after_the_colon():
+    assert tokenize_message('sent {"subject": "The Big Film", "id": 4}') == ["sent", '{"subject":', f'"{WILD_MULTI}",', '"id":', WILD]
+    assert tokenize_message('event {"a":"x y","b":"z w"} done') == ["event", f'{{"a":"{WILD_MULTI}","b":"{WILD_MULTI}"}}', "done"]
+
+
+def test_quoted_phrases_that_are_not_json_values_stay_literal():
+    assert tokenize_message('dial tcp: "connection refused" retrying') == ["dial", "tcp:", '"connection', 'refused"', "retrying"]
+    assert tokenize_message('status "no route to host"') == ["status", '"no', "route", "to", 'host"']
+    # A one-word JSON value is left to the usual word masking
+    assert tokenize_message('done {"state":"ok"}') == ["done", '{"state":"ok"}']

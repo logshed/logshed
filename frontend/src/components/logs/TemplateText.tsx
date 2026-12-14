@@ -35,7 +35,7 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean; ch
         if (part === '<**>') {
           if (!chipTooltips) return <span key={idx} className={PLACEHOLDER_CHIP}>&lt;**&gt;</span>;
           return (
-            <Tooltip key={idx} content="Several words: a bracketed name or a file path with spaces in it." tapToOpen={false}>
+            <Tooltip key={idx} content="Several words: a bracketed name, a quoted value or a file path with spaces in it." tapToOpen={false}>
               <span className={PLACEHOLDER_CHIP}>&lt;**&gt;</span>
             </Tooltip>
           );

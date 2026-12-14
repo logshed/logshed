@@ -4,9 +4,9 @@ Online log template miner (Drain) using the Python standard library.
 Groups log messages per application into templates by replacing variable tokens
 (numbers, addresses, URLs, paths, UUIDs, hex and long opaque tokens) with ``<*>``
 and clustering tokens of the same length in a fixed-depth prefix tree. Before the line
-is split into words, a bracketed span or a file path that contains spaces (a media
-title, a folder name) becomes one ``<**>`` token, so titles of different lengths share
-one template.
+is split into words, a bracketed span, a JSON string value or a file path that contains
+spaces (a media title, a folder name) becomes one ``<**>`` token, so titles of different
+lengths share one template.
 """
 
 from dataclasses import dataclass, field
@@ -16,7 +16,7 @@ import time
 from typing import Optional
 
 WILD = "<*>"
-# One token standing for several words: a bracketed span or a file path with spaces in it
+# One token standing for several words: a bracketed span, a JSON string value or a file path with spaces in it
 WILD_MULTI = "<**>"
 DEFAULT_SIMILARITY = 0.4
 DEFAULT_DEPTH = 2
@@ -53,6 +53,8 @@ _RE_QUOTED = re.compile(r'^(".*?"|\'.*?\')([,;:]?)$')
 _RE_FTS_WORD = re.compile(r"[^\W_]{3,}")
 # A bracketed span with a space inside, with no brackets nested in it
 _RE_SPACED_BRACKET = re.compile(r"\[[^\[\]\s]*\s[^\[\]]*\]")
+# A JSON string value with a space in it: '"key":' (and any spaces), then the quoted value
+_RE_SPACED_JSON_VALUE = re.compile(r'(":\s*")((?:[^"\\\s]|\\.)*\s(?:[^"\\]|\\.)*)"')
 # Where a file path starts: a "/" (or "~/", "./", "../") at the start of a word or after "=", a quote or "("
 _RE_PATH_START = re.compile(r"(?<![^\s=\"'(])(?:~|\.\.?)?/[^\s/,;\"']")
 _RE_WORD = re.compile(r"\S+")
@@ -168,7 +170,13 @@ def _mask_spaced_paths(text: str) -> str:
 
 
 def _premask(text: str) -> str:
-    """Make each spaced bracketed span ``[<**>]`` and each spaced path ``<**>``, before splitting on spaces."""
+    """
+    Make each spaced bracketed span ``[<**>]``, each spaced JSON string value ``"<**>"`` and each
+    spaced path ``<**>``, before splitting on spaces. Other quoted phrases ("connection refused")
+    stay words, so a constant message keeps its own pattern.
+    """
+    if '":' in text:
+        text = _RE_SPACED_JSON_VALUE.sub(r'\1' + WILD_MULTI + '"', text)
     if "[" in text and "]" in text:
         text = _RE_SPACED_BRACKET.sub("[" + WILD_MULTI + "]", text.replace("][", "] ["))
     if "/" in text:
