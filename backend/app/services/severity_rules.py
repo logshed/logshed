@@ -107,6 +107,24 @@ class SeverityFilter(DropFilter):
         self._count(rule.id)
         return rule.id
 
+    def rule_that_changed(
+        self,
+        source_alias: Optional[str],
+        source_ip: Optional[str],
+        app_name: Optional[str],
+        message: str,
+        sent_severity: int,
+        stored_severity: int,
+    ) -> Optional[CompiledSeverityRule]:
+        """
+        The enabled rule that gives a line sent with sent_severity its stored severity (the first
+        match, as at ingest), or None when no current rule does.
+        """
+        if sent_severity == stored_severity:
+            return None
+        rule = self._first_match(source_alias, source_ip, app_name, message or "", sent_severity)
+        return rule if isinstance(rule, CompiledSeverityRule) and rule.new_severity == stored_severity else None
+
     def has_candidates(self, source_alias: Optional[str], source_ip: Optional[str], app_name: Optional[str]) -> bool:
         """True when an enabled rule names this host and app (or none); the text and severity are not checked."""
         alias_key = wildcard_text_key(source_alias)

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle, Layers, X } from 'lucide-react';
-import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary } from '../../types.ts';
+import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary, SeverityRule } from '../../types.ts';
 import { fetchPatternDetail, templateToDropRule } from '../../api/patterns.ts';
 import { ApiError } from '../../api/client.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
@@ -39,6 +39,8 @@ import {
   MOBILE_LOG_ROW_HEIGHT,
 } from './LogRow.tsx';
 import { alertRulePrefillFromLog } from '../../utils/alertRulePrefill.ts';
+import { severityRulePrefillFromLog, type SeverityRulePrefill } from '../../utils/severityRulePrefill.ts';
+import { fetchSeverityRules } from '../../api/severityRules.ts';
 import { fetchNotificationChannels } from '../../api/notifications.ts';
 import { providerNeedsApiKey } from '../../utils/aiProviders.ts';
 import { HostAliasFormModal, HostAliasFormValues } from '../aliases/HostAliasFormModal.tsx';
@@ -78,6 +80,9 @@ const CreateDropRuleModal = React.lazy(() =>
 const AlertRuleModal = React.lazy(() =>
   import('../alerts/AlertRuleModal.tsx').then((m) => ({ default: m.AlertRuleModal }))
 );
+const SeverityRuleModal = React.lazy(() =>
+  import('../alerts/SeverityRuleModal.tsx').then((m) => ({ default: m.SeverityRuleModal }))
+);
 const DockerHostFormModal = React.lazy(() =>
   import('../settings/DockerHostFormModal.tsx').then((m) => ({ default: m.DockerHostFormModal }))
 );
@@ -102,7 +107,8 @@ type DrawerDialog =
   | { kind: 'alias'; key: number; initial: HostAliasFormValues; editing: boolean; initialError?: string }
   | { kind: 'docker'; key: number; host: DockerEndpoint | null; initialAddHost?: { name: string; source_alias: string; url: string } }
   | { kind: 'deleted-docker'; key: number; host: DeletedDockerHost }
-  | { kind: 'alert'; key: number; prefill: AlertRulePrefill; channels: NotificationChannel[] };
+  | { kind: 'alert'; key: number; prefill: AlertRulePrefill; channels: NotificationChannel[] }
+  | { kind: 'severity'; key: number; prefill: SeverityRulePrefill; rule: SeverityRule | null };
 // One of the dialogs above, before openDrawerDialog gives it its key
 type DrawerDialogRequest = DrawerDialog extends infer D ? (D extends DrawerDialog ? Omit<D, 'key'> : never) : never;
 
@@ -1475,6 +1481,18 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                 openDrawerDialog({ kind: 'alert', prefill: alertRulePrefillFromLog(targetLog, facets.allAvailableApps), channels }),
             );
           }}
+          onSeverityRule={async (targetLog, ruleId) => {
+            const prefill = severityRulePrefillFromLog(targetLog);
+            if (ruleId == null) {
+              openDrawerDialog({ kind: 'severity', prefill, rule: null });
+              return;
+            }
+            // The rule as stored now; one deleted since opens a new rule from the log instead
+            await afterDrawerRead(
+              () => fetchSeverityRules().catch(() => [] as SeverityRule[]),
+              (rules) => openDrawerDialog({ kind: 'severity', prefill, rule: rules.find((r) => r.id === ruleId) ?? null }),
+            );
+          }}
           onDeleteLog={(deletedLog) => {
             buffer.removeRows(new Set([deletedLog.id]));
             selection.forget([deletedLog.id]);
@@ -1548,6 +1566,22 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
               onSuccess={() => setDrawerDialog(null)}
             />
           )}
+        </React.Suspense>
+      )}
+
+      {drawerDialog?.kind === 'severity' && (
+        <React.Suspense fallback={null}>
+          <SeverityRuleModal
+            key={drawerDialog.key}
+            isOpen
+            ruleToEdit={drawerDialog.rule}
+            prefill={drawerDialog.rule ? null : drawerDialog.prefill}
+            // Every host and app, as on the Rules page, not the lists the Console's filters narrow
+            availableSources={facets.allAvailableSources}
+            availableApps={facets.allAvailableApps}
+            onClose={() => setDrawerDialog(null)}
+            onSuccess={() => setDrawerDialog(null)}
+          />
         </React.Suspense>
       )}
 

@@ -14,8 +14,11 @@ import * as notificationsApi from '../api/notifications.ts';
 import * as alertsApi from '../api/alerts.ts';
 import { DockerEndpoint } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks, setupStreamMocks, setupConsoleControlsMocks } from './liveLogStreamSetup.tsx';
-import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogContextResponse, makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { makeAlertRule, makeDockerEndpoint, makeHostAlias, makeLogContextResponse, makeLogFacetsResponse, makeLogListResult, makeSeverityRule, makeSystemSettings } from './apiFixtures.ts';
+import * as severityRulesApi from '../api/severityRules.ts';
+import { shownValue } from './selectDropdownHelpers.ts';
 import { getAllByTooltip, queryAllByTooltip, tooltipOf } from './tooltipQueries.ts';
+import { chooseCreateRule } from './createRuleMenu.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -309,7 +312,7 @@ describe('Console selection and the log drawer', () => {
           resolve();
         });
         observer.observe(document.body, { childList: true, subtree: true });
-        screen.getByRole('button', { name: /Create Drop Rule/i }).click();
+        chooseCreateRule('Drop Rule');
       });
     } finally {
       g.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
@@ -336,8 +339,7 @@ describe('Console selection and the log drawer', () => {
     });
 
     // Click Create Drop Rule button
-    const dropRuleBtn = screen.getByRole('button', { name: /Create Drop Rule/i });
-    fireEvent.click(dropRuleBtn);
+    chooseCreateRule('Drop Rule');
 
     // Drop rule modal opens
     await waitFor(() => {
@@ -784,7 +786,8 @@ describe('Console selection, AI and drawer controls', () => {
     renderStream();
     await waitForRows();
     fireEvent.click(screen.getByText('Nginx upstream connection timeout'));
-    fireEvent.click(await screen.findByRole('button', { name: /Create Drop Rule/i }));
+    await screen.findByRole('button', { name: /Create Rule from Log/i });
+    chooseCreateRule('Drop Rule');
     // The dialog is loaded on first use
     const dialog = await screen.findByRole('dialog', { name: /Drop Rule/i });
     // The Host field shows the chosen host
@@ -876,7 +879,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
 
   it('Create Alert Rule opens the prefilled rule dialog on top, and the drawer is there after it', async () => {
     const drawer = await openDrawer('Nginx upstream connection timeout', 101);
-    fireEvent.click(within(drawer).getByRole('button', { name: /Create Alert Rule/i }));
+    chooseCreateRule('Alert Rule', drawer);
     const dialog = await screen.findByRole('dialog', { name: 'Create New Alert Rule' });
     await waitFor(() => expect(within(dialog).getByPlaceholderText('e.g. Critical Auth Failure Spike')).toHaveValue('Alert on nginx'));
     expect(within(dialog).getByLabelText('From log')).toHaveValue('Nginx upstream connection timeout');
@@ -912,7 +915,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
           resolve();
         });
         observer.observe(document.body, { childList: true, subtree: true });
-        within(drawer).getByRole('button', { name: /Create Alert Rule/i }).click();
+        chooseCreateRule('Alert Rule', drawer);
       });
     } finally {
       g.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
@@ -925,7 +928,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
 
   it('Create Drop Rule opens on top of the drawer, which stays on the same log', async () => {
     const drawer = await openDrawer('Nginx upstream connection timeout', 101);
-    fireEvent.click(within(drawer).getByRole('button', { name: /Create Drop Rule/i }));
+    chooseCreateRule('Drop Rule', drawer);
     const dialog = await screen.findByRole('dialog', { name: /Drop Rule/i });
     expect(screen.getByRole('dialog', { name: /Log Record #101/ })).toBeInTheDocument();
     // The form is filled in when it opens
@@ -937,7 +940,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
 
   it('Create Drop Rule starts its pattern from the trimmed message and its sample from the stored one', async () => {
     const drawer = await openDrawer('Backup of VM 105 failed', 204);
-    fireEvent.click(within(drawer).getByRole('button', { name: /Create Drop Rule/i }));
+    chooseCreateRule('Drop Rule', drawer);
     const dialog = await screen.findByRole('dialog', { name: /Drop Rule/i });
     // The pattern leaves out the leading level, so later lines with another time or level match too
     await waitFor(() => expect(within(dialog).getByDisplayValue('Backup of VM 105 failed')).toBeInTheDocument());
@@ -945,6 +948,49 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     expect(within(dialog).getByDisplayValue('ERROR: Backup of VM 105 failed')).toBeInTheDocument();
     // The whole-line tip still shows while the pattern is the prefilled text
     expect(within(dialog).getByTestId('whole-line-pattern-hint')).toBeInTheDocument();
+  });
+
+  it('Severity Rule opens a new rule filled in from the line, sent as its severity', async () => {
+    const drawer = await openDrawer('Backup of VM 105 failed', 204);
+    chooseCreateRule('Severity Rule', drawer);
+    const dialog = await screen.findByRole('dialog', { name: 'Create Severity Rule' });
+    expect(screen.getByRole('dialog', { name: /Log Record #204/ })).toBeInTheDocument();
+    // The message as the drop rule takes it, without the leading level
+    await waitFor(() => expect(within(dialog).getByPlaceholderText('e.g. Self Test completed')).toHaveValue('Backup of VM 105 failed'));
+    expect(shownValue(within(dialog).getByRole('button', { name: /^Only When Sent As/ }))).toBe('Error (3)');
+    expect(within(dialog).getByText('homelab-host')).toBeInTheDocument();
+    expect(within(dialog).getByText('nginx')).toBeInTheDocument();
+    // Opened unchanged: Cancel closes it without asking to discard
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create Severity Rule' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: /Log Record #204/ })).toBeInTheDocument();
+  });
+
+  describe('a line a severity rule changed', () => {
+    const rewritten: LogEntry = { ...sampleLogs[0], id: 205, severity: 6, sent_severity: 3, message: 'Backup job finished with warnings', raw: '<11>vzdump: Backup job finished with warnings' };
+    const rule = makeSeverityRule({ id: 9, name: 'Quiet backups', app_pattern: 'nginx', sent_severity: 3, new_severity: 6 });
+    beforeEach(() => {
+      vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [rewritten], total: 1, limit: 500, offset: 0 }));
+      vi.spyOn(severityRulesApi, 'matchSeverityRule').mockResolvedValue({ rule_id: 9, rule_name: 'Quiet backups' });
+    });
+
+    it('offers Modify Severity Rule, which opens that rule to edit', async () => {
+      vi.spyOn(severityRulesApi, 'fetchSeverityRules').mockResolvedValue([makeSeverityRule({ id: 3 }), rule]);
+      const drawer = await openDrawer('Backup job finished with warnings', 205);
+      fireEvent.click(within(drawer).getByRole('button', { name: /Create Rule from Log/i }));
+      fireEvent.click(await within(drawer).findByRole('menuitem', { name: /^Modify Severity Rule/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Severity Rule' });
+      expect(within(dialog).getByPlaceholderText('e.g. UPS self test is not an alert')).toHaveValue('Quiet backups');
+    });
+
+    it('opens a new rule from the line when that rule was deleted since', async () => {
+      vi.spyOn(severityRulesApi, 'fetchSeverityRules').mockResolvedValue([]);
+      const drawer = await openDrawer('Backup job finished with warnings', 205);
+      fireEvent.click(within(drawer).getByRole('button', { name: /Create Rule from Log/i }));
+      fireEvent.click(await within(drawer).findByRole('menuitem', { name: /^Modify Severity Rule/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Create Severity Rule' });
+      expect(shownValue(within(dialog).getByRole('button', { name: /^Only When Sent As/ }))).toBe('Error (3)');
+    });
   });
 
   it('Add Host Alias opens the alias dialog with the address, saves, and reloads the names', async () => {
@@ -1018,9 +1064,8 @@ describe('Log drawer actions open dialogs over the drawer', () => {
       () => new Promise((r) => { release = r; })
     );
     const drawer = await openDrawer('Nginx upstream connection timeout', 101);
-    const button = within(drawer).getByRole('button', { name: /Create Alert Rule/i });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    chooseCreateRule('Alert Rule', drawer);
+    chooseCreateRule('Alert Rule', drawer);
     expect(channels).toHaveBeenCalledTimes(1);
     await act(async () => release([]));
     expect(await screen.findAllByRole('dialog', { name: 'Create New Alert Rule' })).toHaveLength(1);
@@ -1028,7 +1073,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create New Alert Rule' })).toBeNull());
 
     // Pressed, then the drawer steps to an older log before the channels arrive: no dialog
-    fireEvent.click(within(screen.getByRole('dialog', { name: /Log Record #101/ })).getByRole('button', { name: /Create Alert Rule/i }));
+    chooseCreateRule('Alert Rule', screen.getByRole('dialog', { name: /Log Record #101/ }));
     fireEvent.click(within(screen.getByRole('dialog', { name: /Log Record #101/ })).getByRole('button', { name: /Older/ }));
     await screen.findByRole('dialog', { name: /Log Record #102/ });
     await act(async () => release([]));

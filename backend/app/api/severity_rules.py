@@ -1,5 +1,5 @@
 """
-Severity rules API: list, create, update, delete, reorder, counters, preview, export and import.
+Severity rules API: list, create, update, delete, reorder, counters, preview, match, export and import.
 
 A severity rule changes the severity of matching lines before they are stored; the
 engine is services/severity_rules.py. The routes follow the drop rules router.
@@ -34,6 +34,8 @@ from app.models import (
     SeverityRuleExportBundle,
     SeverityRuleExportItem,
     SeverityRuleExportSingle,
+    SeverityRuleMatchRequest,
+    SeverityRuleMatchResponse,
     SeverityRulePreviewRequest,
     SeverityRuleResponse,
     SeverityRuleUpdate,
@@ -431,6 +433,28 @@ async def reset_severity_rule_counter(rule_id: int, user: dict = Depends(get_cur
     result = await run_db_query(_reset)
     get_severity_filter().reset_rule_count(rule_id)
     return result
+
+
+@router.post("/match", response_model=SeverityRuleMatchResponse)
+async def match_severity_rule(
+    payload: SeverityRuleMatchRequest, user: dict = Depends(get_current_user)
+) -> SeverityRuleMatchResponse:
+    """
+    The enabled severity rule that changes a stored line's sent severity into its stored one, so the
+    log drawer can offer to modify it. Day files keep the sent severity but not the rule, so the
+    current rules are matched again, as for the line's sent_severity.
+    """
+    rule = get_severity_filter().rule_that_changed(
+        payload.source_alias,
+        payload.source_ip,
+        payload.app_name,
+        payload.message,
+        payload.sent_severity,
+        payload.severity,
+    )
+    if rule is None:
+        return SeverityRuleMatchResponse()
+    return SeverityRuleMatchResponse(rule_id=rule.id, rule_name=rule.name)
 
 
 @router.post("/preview", response_model=RulePreviewResponse)

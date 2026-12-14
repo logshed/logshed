@@ -38,6 +38,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **The Console chart says Matching logs when a time period narrows it.** A quick range, a From and To, or a zoom into a bar now changes the caption from Logs to Matching logs, as a search or a filter does.
 - **The Settings and Rules & History sub-tabs stay at the top while you scroll** a long page, on screens at least 640 px wide and 500 px tall (not on a phone held sideways), so you can switch section without scrolling back up.
 - **Apprise 2.4**, with more notification services, among them CUPS (`cups://`), CallMeBot, VK, WAHA, Vikunja and WirePusher.
+- **One Create Rule from Log button in the log drawer.** It replaces Create Drop Rule and Create Alert Rule with a menu of Drop Rule, Alert Rule and Severity Rule. A severity rule starts from the line's host, app and message, matching only lines sent with its severity. For a line a severity rule already changed, the option reads Modify Severity Rule and opens that rule.
 
 ### Fixed
 - **Keyboard access to AI answers' code blocks.** A code block in an AI answer that scrolls sideways can be reached with Tab and scrolled with the arrow keys; the maintenance banner is now inside a page landmark for screen readers.

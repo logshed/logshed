@@ -3,6 +3,8 @@ import {
   RulePreviewResponse,
   SeverityRule,
   SeverityRuleCreate,
+  SeverityRuleMatchRequest,
+  SeverityRuleMatchResponse,
   SeverityRulePreviewRequest,
   SeverityRuleUpdate,
 } from '../types.ts';
@@ -21,6 +23,11 @@ export async function updateSeverityRule(id: number, data: SeverityRuleUpdate): 
 
 export async function deleteSeverityRule(id: number): Promise<{ status: string }> {
   return apiFetch<{ status: string }>(`/api/severity-rules/${id}`, { method: 'DELETE' });
+}
+
+/** The enabled severity rule that changed a stored line's sent severity into its stored one (nulls when none does). */
+export async function matchSeverityRule(data: SeverityRuleMatchRequest): Promise<SeverityRuleMatchResponse> {
+  return apiFetch<SeverityRuleMatchResponse>('/api/severity-rules/match', { method: 'POST', body: JSON.stringify(data) });
 }
 
 /** How many stored logs of the last 24 hours the rule would have matched (409 while another check runs). */

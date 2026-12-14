@@ -671,6 +671,21 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/severity-rules\/export$/, () => ({ rules: store.severityRules.items })],
   ['GET', /^\/api\/severity-rules\/(\d+)\/export$/, (m) => ({ rules: [found(store.severityRules.get(Number(m[1])))] })],
   ['POST', /^\/api\/severity-rules\/import$/, (_m, _q, b) => importRules(b, (r) => store.severityRules.add({ ...r, changed_count: 0, created_at: nowIso() }))],
+  // The first enabled rule that matches the line as sent, when it gives the line its stored severity
+  ['POST', /^\/api\/severity-rules\/match$/, (_m, _q, b) => {
+    const sent = Number(b?.sent_severity);
+    const rule = store.severityRules.items.filter((r) => r.is_enabled).find((r) => {
+      const message = messageMatcher(r.message_pattern, r.is_regex, true);
+      return typeof message !== 'string' &&
+        patternListMatches(r.source_pattern, b?.source_alias as string, b?.source_ip as string) &&
+        patternListMatches(r.app_pattern, b?.app_name as string) &&
+        (r.sent_severity === null || r.sent_severity === sent) &&
+        message(String(b?.message ?? ''));
+    });
+    return rule && rule.new_severity === Number(b?.severity) && sent !== rule.new_severity
+      ? { rule_id: rule.id, rule_name: rule.name }
+      : { rule_id: null, rule_name: null };
+  }],
   ['POST', /^\/api\/severity-rules\/preview$/, (_m, _q, b) => {
     const message = messageMatcher(String(b?.message_pattern ?? '*'), Boolean(b?.is_regex), true);
     if (typeof message === 'string') return { ...previewRule(() => false), checked: 0, error: message };

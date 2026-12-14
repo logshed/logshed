@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Plus, Edit2, Layers, Terminal, FilterX, Trash2, AlertTriangle, RefreshCw, AlertCircle, ChevronUp, ChevronDown, BellPlus } from 'lucide-react';
+import { Sparkles, Plus, Edit2, Layers, Terminal, FilterX, Trash2, AlertTriangle, RefreshCw, AlertCircle, ChevronUp, ChevronDown, BellPlus, ArrowDownUp } from 'lucide-react';
 import { LogEntry, DockerEndpoint } from '../../types.ts';
 import { fetchLogContext, deleteSingleLog } from '../../api/logs.ts';
+import { matchSeverityRule } from '../../api/severityRules.ts';
+import { CreateRuleMenu, type CreateRuleOption } from './CreateRuleMenu.tsx';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { severityName } from '../../utils/severityLabels.ts';
 import { SlideOver } from '../common/SlideOver.tsx';
@@ -36,6 +38,11 @@ interface LogDetailModalProps {
   onCreateDropRule?: (log: LogEntry) => void;
   /** Opens Rules & History with a new alert rule prefilled from this log. */
   onCreateAlertRule?: (log: LogEntry) => void;
+  /**
+   * Opens a severity rule for this log: the enabled rule that changed its severity (ruleId), or a new
+   * rule filled in from the log when none did (ruleId null).
+   */
+  onSeverityRule?: (log: LogEntry, ruleId: number | null) => void;
   onDeleteLog?: (log: LogEntry) => void;
   /** Opens the newer log (the row above in the newest-first list). */
   onNavigateNewer?: () => void;
@@ -95,6 +102,7 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   onMakeAlias,
   onCreateDropRule,
   onCreateAlertRule,
+  onSeverityRule,
   onDeleteLog,
   onNavigateNewer,
   onNavigateOlder,
@@ -137,6 +145,32 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
   // Up / K opens the newer log and Down / J the older one, like the list order (newest first).
   // The latest handlers sit in a ref so the listener is not re-bound on every parent render.
   const drawerBodyRef = useRef<HTMLDivElement>(null);
+
+  // A log a severity rule rewrote offers that rule: day files keep the sent severity but not the rule,
+  // so the server matches the current rules again. None found (deleted or changed since) offers a new rule.
+  const [changedBy, setChangedBy] = useState<{ logId: LogEntry['id']; ruleId: number; name: string } | null>(null);
+  const wasRewritten = Boolean(log && log.sent_severity != null && log.sent_severity !== log.severity);
+  useEffect(() => {
+    if (!isOpen || !log || !onSeverityRule || !wasRewritten || log.sent_severity == null) return;
+    let cancelled = false;
+    matchSeverityRule({
+      source_alias: log.source_alias,
+      source_ip: log.source_ip,
+      app_name: log.app_name,
+      message: log.message ?? '',
+      sent_severity: log.sent_severity,
+      severity: log.severity,
+    })
+      .then((res) => {
+        if (!cancelled && res.rule_id != null) setChangedBy({ logId: log.id, ruleId: res.rule_id, name: res.rule_name ?? '' });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- looks the rule up once per log shown, not on each new callback
+  }, [isOpen, log, wasRewritten]);
+  const changingRule = changedBy && log && changedBy.logId === log.id ? changedBy : null;
   const navRef = useRef({ onNavigateNewer, onNavigateOlder, hasNewerLog, hasOlderLog });
 
   useEffect(() => {
@@ -331,6 +365,48 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
 
   if (!log) return null;
 
+  // Only the rule types the place that opened the drawer offers
+  const ruleOptions: CreateRuleOption[] = [];
+  if (onCreateDropRule) {
+    ruleOptions.push({
+      key: 'drop',
+      label: 'Drop Rule',
+      description: 'Stop storing lines like this one.',
+      icon: <FilterX className="w-3.5 h-3.5 text-accent-400" />,
+      onSelect: () => onCreateDropRule(log),
+    });
+  }
+  if (onCreateAlertRule) {
+    ruleOptions.push({
+      key: 'alert',
+      label: 'Alert Rule',
+      description: 'Get notified about this app, with this log to pick a pattern from.',
+      icon: <BellPlus className="w-3.5 h-3.5 text-accent-400" />,
+      onSelect: () => onCreateAlertRule(log),
+    });
+  }
+  if (onSeverityRule) {
+    ruleOptions.push(
+      changingRule
+        ? {
+            key: 'severity',
+            label: 'Modify Severity Rule',
+            description: changingRule.name
+              ? `Edit "${changingRule.name}", which gave this line its severity.`
+              : 'Edit the rule that gave this line its severity.',
+            icon: <Edit2 className="w-3.5 h-3.5 text-accent-400" />,
+            onSelect: () => onSeverityRule(log, changingRule.ruleId),
+          }
+        : {
+            key: 'severity',
+            label: 'Severity Rule',
+            description: 'Store lines like this one with another severity.',
+            icon: <ArrowDownUp className="w-3.5 h-3.5 text-accent-400" />,
+            onSelect: () => onSeverityRule(log, null),
+          },
+    );
+  }
+
   return (
     <SlideOver
       isOpen={isOpen}
@@ -387,8 +463,8 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
             {log.source_alias !== log.source_ip && <span className="text-fg-muted">({log.source_ip})</span>}
           </div>
 
-          {/* Phones: two columns, with Explain with AI across both below them */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+          {/* Phones: two columns (the last action of an odd number spans both), with Explain with AI across both below them */}
+          <div className="grid grid-cols-2 [&>:nth-last-child(2):nth-child(odd)]:col-span-2 sm:flex sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
             {matchedDockerEndpoint && onEditDockerHost ? (
               <Button
                 variant="secondary"
@@ -436,27 +512,7 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
               )
             ) : null}
 
-            {onCreateDropRule && (
-              <Button
-                variant="secondary"
-                onClick={() => onCreateDropRule(log)}
-                title="Create an ingestion drop rule for similar logs"
-                icon={<FilterX className="w-3.5 h-3.5 text-accent-400" />}
-              >
-                <span>Create Drop Rule</span>
-              </Button>
-            )}
-
-            {onCreateAlertRule && (
-              <Button
-                variant="secondary"
-                onClick={() => onCreateAlertRule(log)}
-                title="Create an alert rule for this app, with this log shown for reference"
-                icon={<BellPlus className="w-3.5 h-3.5 text-accent-400" />}
-              >
-                <span>Create Alert Rule</span>
-              </Button>
-            )}
+            {ruleOptions.length > 0 && <CreateRuleMenu options={ruleOptions} />}
 
             {onDeleteLog && (
               <Button

@@ -251,7 +251,7 @@ A reset sets only the count to 0: an alert rule keeps its "Last triggered" time 
 
 ### Creating an Alert Rule from a Log
 
-In the Console, click a log entry to open the Log Detail drawer, then click **Create Alert Rule** (next to **Create Drop Rule**). A new rule dialog opens on top of the drawer, starting with:
+In the Console, click a log entry to open the Log Detail drawer, then click **Create Rule from Log** and choose **Alert Rule**. A new rule dialog opens on top of the drawer, starting with:
 - the name `Alert on <app>` (or `Alert on <host>` for a log with no app), the log's host in the Host Filter (its name as the Console shows it, or its IP address when it has none), and the log's app in the App Filter (when LogShed has seen that app before);
 - an empty Severity Filter and Match Pattern;
 - a **From log** box under the Match Pattern field with the whole stored log message (a copy: editing it changes nothing). Select the part you want to match and click **Use selection as pattern**: it becomes the Match Pattern, as written for plain text, or escaped (so every character means itself) when **Match as a regular expression** is ticked. Ticking or unticking the box afterwards rewrites the pattern to match the same text, until you edit it. Colour codes are stripped from the box, so select text that has none inside it.
@@ -322,7 +322,7 @@ LogShed makes rule creation effortless:
 
 1. **1-Click Creation from Log Detail**:
    - While browsing the live stream or search results, click any log entry to open the Log Detail modal.
-   - Click the **Create Drop Rule** button in the action bar.
+   - Click **Create Rule from Log** in the action bar and choose **Drop Rule**.
    - LogShed fills in a rule name, the host (its alias, or the IP when the host has no alias), the app name and the log message as the Console row shows it, without a leading level or time; the tester's **Sample Log Message** gets the whole stored line. Shorten the message to the part that repeats: while the pattern is still the filled-in line, a tip suggests removing the numbers, times or IDs that change between lines. Or select that part in the tester's **Sample Log Message** box and click **Use selection as pattern**. A drop rule's plain text reads `*` and `?` as wildcards, so a selection holding either is put in as an escaped regular expression (the Regular Expression box is ticked), and it matches only that text.
 
 2. **From a log pattern**:
@@ -442,6 +442,8 @@ Severity rules are under **Rules & History > Severity Rules**.
 | **Store As** | The severity a matching line is stored with. |
 
 A rule must name at least a host, an app, a message pattern or a sent severity, and Only When Sent As cannot equal Store As.
+
+**From a log.** In the Console, click a log entry, then **Create Rule from Log** and **Severity Rule**. The dialog starts with the log's host and app, its message (as for a drop rule) and Only When Sent As set to the severity the line arrived with; choose the severity to store it as. When a severity rule already changed that line, the option reads **Modify Severity Rule** and opens that rule instead.
 
 **How they run.** Severity rules run on every received line (syslog, Docker, the HTTP ingest API and LogShed's own lines) before the drop rules. The first enabled rule in the list that matches decides; drag rules, or use their arrows, to change the order. The new severity is what everything after them sees: drop rules' severity range, alert rules, the Console, the live stream, search and the daily digest. A line that is really an alert, such as `UPS battery failed` from apcupsd, is not changed by a rule for `Self Test completed`.
 

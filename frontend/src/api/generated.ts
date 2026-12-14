@@ -1588,6 +1588,22 @@ export interface SeverityRuleExportSingle {
   severity_rule: SeverityRuleExportItem;
 }
 
+/** A stored line, to find the enabled severity rule that gave it its stored severity. */
+export interface SeverityRuleMatchRequest {
+  source_alias?: string | null;
+  source_ip?: string | null;
+  app_name?: string | null;
+  message?: string;
+  sent_severity: number;
+  severity: number;
+}
+
+/** The enabled severity rule that gives the line its stored severity, or nulls when none does. */
+export interface SeverityRuleMatchResponse {
+  rule_id: number | null;
+  rule_name: string | null;
+}
+
 /** A severity rule's criteria, to count the stored logs of the last 24 hours it would have matched. */
 export interface SeverityRulePreviewRequest {
   source_pattern?: string | null;

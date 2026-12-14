@@ -170,6 +170,8 @@ export type SeverityRuleCreate = G.SeverityRuleCreate;
 export type SeverityRuleUpdate = G.SeverityRuleUpdate;
 
 export type SeverityRulePreviewRequest = G.SeverityRulePreviewRequest;
+export type SeverityRuleMatchRequest = G.SeverityRuleMatchRequest;
+export type SeverityRuleMatchResponse = G.SeverityRuleMatchResponse;
 
 /** How many stored logs of the last 24 hours a rule would have matched ("Check last 24h"). */
 export type RulePreviewResponse = G.RulePreviewResponse;

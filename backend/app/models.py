@@ -1140,6 +1140,22 @@ class SeverityRulePreviewRequest(BaseModel):
     sent_severity: Optional[int] = Field(None, ge=0, le=7)
 
 
+class SeverityRuleMatchRequest(BaseModel):
+    """A stored line, to find the enabled severity rule that gave it its stored severity."""
+    source_alias: Optional[str] = Field(None, max_length=255)
+    source_ip: Optional[str] = Field(None, max_length=255)
+    app_name: Optional[str] = Field(None, max_length=255)
+    message: str = Field("", max_length=65536)
+    sent_severity: int = Field(..., ge=0, le=7)
+    severity: int = Field(..., ge=0, le=7)
+
+
+class SeverityRuleMatchResponse(BaseModel):
+    """The enabled severity rule that gives the line its stored severity, or nulls when none does."""
+    rule_id: Optional[int] = None
+    rule_name: Optional[str] = None
+
+
 class SeverityRuleExportItem(BaseModel):
     """Exportable severity rule definition."""
     model_config = ConfigDict(extra="ignore")

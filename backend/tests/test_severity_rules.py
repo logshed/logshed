@@ -378,6 +378,36 @@ class TestApi:
         assert (log["severity"], log["sent_severity"]) == (3, None)
 
     @pytest.mark.asyncio
+    async def test_match_names_the_rule_that_changed_a_line(self, client, env):
+        first = _add_rule(env, name="first", app="collectd", sent=3, new=6, order=0)
+        _add_rule(env, name="second", app="collectd", new=7, order=1)
+        _add_rule(env, name="off", app="apcupsd", new=6, enabled=False, order=2)
+        get_severity_filter().reload_rules()
+        line = {"source_alias": "flint2", "source_ip": "192.168.1.1", "app_name": "collectd", "message": "plugin_load"}
+
+        async def match(**fields) -> object:
+            res = await client.post("/api/severity-rules/match", json={**line, **fields})
+            assert res.status_code == 200, res.text
+            return res.json()["rule_id"]
+
+        assert await match(sent_severity=3, severity=6) == first
+        res = await client.post("/api/severity-rules/match", json={**line, "sent_severity": 3, "severity": 6})
+        assert res.json() == {"rule_id": first, "rule_name": "first"}
+        assert await match(sent_severity=4, severity=7) != first, "the first rule takes only lines sent as Error"
+        assert await match(sent_severity=3, severity=7) is None, "the first match gives Info, not Debug"
+        assert await match(sent_severity=6, severity=6) is None, "a line kept as sent was not changed"
+        assert await match(app_name="apcupsd", sent_severity=3, severity=6) is None, "a disabled rule is not offered"
+
+    @pytest.mark.asyncio
+    async def test_match_needs_a_session(self, env):
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app()), base_url="http://test",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        ) as anon:
+            res = await anon.post("/api/severity-rules/match", json={"sent_severity": 3, "severity": 6})
+        assert res.status_code == 401
+
+    @pytest.mark.asyncio
     async def test_preview_counts_stored_logs(self, client, env):
         store_logs(env, _stored(_syslog_entry(OPENWRT), KIND_SYSLOG), _stored(_syslog_entry(APCUPSD), KIND_SYSLOG))
         res = await client.post("/api/severity-rules/preview", json={"app_pattern": "collectd", "sent_severity": 3})

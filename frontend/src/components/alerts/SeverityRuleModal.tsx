@@ -19,6 +19,7 @@ import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
+import type { SeverityRulePrefill } from '../../utils/severityRulePrefill.ts';
 
 const LEVEL_OPTIONS: SelectOption[] = SEVERITIES.map((s) => ({ value: String(s.value), label: severityName(s.value) }));
 const SENT_OPTIONS: SelectOption[] = [{ value: '', label: 'Any severity' }, ...LEVEL_OPTIONS];
@@ -32,6 +33,8 @@ interface SeverityRuleModalProps {
   availableSources?: string[];
   availableApps?: string[];
   ruleToEdit?: SeverityRule | null;
+  /** A new rule's starting fields (the log drawer's Create Severity Rule); ignored when editing */
+  prefill?: SeverityRulePrefill | null;
 }
 
 interface FormState {
@@ -45,11 +48,12 @@ interface FormState {
   isEnabled: boolean;
 }
 
-function initialForm(rule: SeverityRule | null): FormState {
+function initialForm(rule: SeverityRule | null, prefill: SeverityRulePrefill | null = null): FormState {
   if (!rule) {
     return {
-      name: '', messagePattern: '', isRegex: false, sources: [], apps: [],
-      sentSeverity: null, newSeverity: DEFAULT_NEW_SEVERITY, isEnabled: true,
+      name: '', messagePattern: prefill?.messagePattern ?? '', isRegex: prefill?.isRegex ?? false,
+      sources: prefill?.sources ?? [], apps: prefill?.apps ?? [],
+      sentSeverity: prefill?.sentSeverity ?? null, newSeverity: DEFAULT_NEW_SEVERITY, isEnabled: true,
     };
   }
   return {
@@ -72,8 +76,9 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
   availableSources = [],
   availableApps = [],
   ruleToEdit = null,
+  prefill = null,
 }) => {
-  const [form, setForm] = useState<FormState>(() => initialForm(ruleToEdit));
+  const [form, setForm] = useState<FormState>(() => initialForm(ruleToEdit, prefill));
   const [currentCount, setCurrentCount] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -91,7 +96,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
     }
     if (openedFor.current === targetKey) return;
     openedFor.current = targetKey;
-    setForm(initialForm(ruleToEdit));
+    setForm(initialForm(ruleToEdit, prefill));
     setCurrentCount(ruleToEdit?.changed_count ?? 0);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fills the form on open or for another rule (targetKey stands for it), not on each new prop object
@@ -110,7 +115,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
 
   const isDirty = useMemo(() => {
     if (!isOpen) return false;
-    const start = initialForm(ruleToEdit);
+    const start = initialForm(ruleToEdit, prefill);
     return (
       form.name !== start.name ||
       form.messagePattern !== start.messagePattern ||
@@ -121,7 +126,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
       form.newSeverity !== start.newSeverity ||
       form.isEnabled !== start.isEnabled
     );
-  }, [isOpen, ruleToEdit, form, sourcePattern, appPattern]);
+  }, [isOpen, ruleToEdit, prefill, form, sourcePattern, appPattern]);
 
   const handleCloseAttempt = () => {
     if (showDiscardConfirm) return;

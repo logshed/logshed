@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LogDetailModal } from '../components/logs/LogDetailModal.tsx';
 import { LogEntry } from '../types.ts';
 import * as logsApi from '../api/logs.ts';
+import * as severityRulesApi from '../api/severityRules.ts';
+import { chooseCreateRule } from './createRuleMenu.ts';
 import * as clipboardModule from '../utils/clipboard.ts';
 import { makeDockerEndpoint, makeLogContextResponse } from './apiFixtures.ts';
 import { getByTooltip, tooltipOf } from './tooltipQueries.ts';
@@ -351,7 +353,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
     expect(transferredLogs.every((l: LogEntry) => l.source_alias === 'proxmox-01')).toBe(true);
   });
 
-  it('renders Create Drop Rule button and calls callback when clicked', () => {
+  it('offers a drop rule from Create Rule from Log and passes the log to the handler', () => {
     const handleCreateDropRule = vi.fn();
 
     render(
@@ -364,10 +366,7 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       />
     );
 
-    const dropRuleBtn = screen.getByRole('button', { name: /Create Drop Rule/i });
-    expect(dropRuleBtn).toBeInTheDocument();
-
-    fireEvent.click(dropRuleBtn);
+    chooseCreateRule('Drop Rule');
     expect(handleCreateDropRule).toHaveBeenCalledWith(sampleLog);
   });
 
@@ -1220,29 +1219,111 @@ describe('LogDetailModal "Create Alert Rule"', () => {
     raw: 'connection failed',
   };
 
-  it('shows "Create Alert Rule" next to "Create Drop Rule" and passes the log to the handler', () => {
+  const renderDrawer = (props: Partial<React.ComponentProps<typeof LogDetailModal>> = {}, shown: LogEntry = log) =>
+    render(<LogDetailModal log={shown} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} {...props} />);
+  const menuLabels = () => screen.getAllByRole('menuitem').map((item) => item.firstElementChild?.nextElementSibling?.firstElementChild?.textContent);
+
+  it('offers drop, alert and severity rules from one button, each passing the log to its handler', () => {
+    const onCreateDropRule = vi.fn();
     const onCreateAlertRule = vi.fn();
-    render(
-      <LogDetailModal
-        log={log}
-        isOpen={true}
-        onClose={vi.fn()}
-        onExplainWithAi={vi.fn()}
-        onCreateDropRule={vi.fn()}
-        onCreateAlertRule={onCreateAlertRule}
-      />
-    );
-    const dropBtn = screen.getByRole('button', { name: /Create Drop Rule/i });
-    const alertBtn = screen.getByRole('button', { name: /Create Alert Rule/i });
-    expect(dropBtn.nextElementSibling).toBe(alertBtn);
-    expect(alertBtn.className).toBe(dropBtn.className);
-    fireEvent.click(alertBtn);
+    const onSeverityRule = vi.fn();
+    const match = vi.spyOn(severityRulesApi, 'matchSeverityRule');
+    renderDrawer({ onCreateDropRule, onCreateAlertRule, onSeverityRule });
+    expect(screen.queryByRole('button', { name: /Create Drop Rule/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Create Alert Rule/i })).toBeNull();
+
+    const button = screen.getByRole('button', { name: /Create Rule from Log/i });
+    expect(button).toHaveAttribute('aria-haspopup', 'menu');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(menuLabels()).toEqual(['Drop Rule', 'Alert Rule', 'Severity Rule']);
+    // Each option has a one-line description in its name
+    expect(screen.getByRole('menuitem', { name: /^Severity Rule.*another severity/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Alert Rule/ }));
     expect(onCreateAlertRule).toHaveBeenCalledWith(log);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    chooseCreateRule('Drop Rule');
+    expect(onCreateDropRule).toHaveBeenCalledWith(log);
+    chooseCreateRule('Severity Rule');
+    expect(onSeverityRule).toHaveBeenCalledWith(log, null);
+    // A line kept at its sent severity needs no lookup
+    expect(match).not.toHaveBeenCalled();
   });
 
-  it('hides "Create Alert Rule" without a handler', () => {
-    render(<LogDetailModal log={log} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: /Create Alert Rule/i })).toBeNull();
+  it('lists only the rule types the drawer was given, and shows no button with none', () => {
+    const { unmount } = renderDrawer({ onCreateDropRule: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: /Create Rule from Log/i }));
+    expect(menuLabels()).toEqual(['Drop Rule']);
+    unmount();
+    renderDrawer();
+    expect(screen.queryByRole('button', { name: /Create Rule from Log/i })).toBeNull();
+  });
+
+  it('offers to modify the severity rule that changed the line', async () => {
+    const rewritten: LogEntry = { ...log, severity: 6, sent_severity: 3 };
+    const match = vi.spyOn(severityRulesApi, 'matchSeverityRule').mockResolvedValue({ rule_id: 7, rule_name: 'pveproxy as Info' });
+    const onSeverityRule = vi.fn();
+    renderDrawer({ onSeverityRule }, rewritten);
+    expect(match).toHaveBeenCalledWith({
+      source_alias: 'proxmox-01', source_ip: '192.168.1.50', app_name: 'pveproxy',
+      message: 'connection failed', sent_severity: 3, severity: 6,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Create Rule from Log/i }));
+    expect(await screen.findByRole('menuitem', { name: /^Modify Severity Rule.*"pveproxy as Info"/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Modify Severity Rule/ }));
+    expect(onSeverityRule).toHaveBeenCalledWith(rewritten, 7);
+  });
+
+  it('offers a new severity rule when no current rule changed the line', async () => {
+    const rewritten: LogEntry = { ...log, severity: 6, sent_severity: 3 };
+    const match = vi.spyOn(severityRulesApi, 'matchSeverityRule').mockResolvedValue({ rule_id: null, rule_name: null });
+    const onSeverityRule = vi.fn();
+    renderDrawer({ onSeverityRule }, rewritten);
+    await act(async () => {});
+    expect(match).toHaveBeenCalledTimes(1);
+    chooseCreateRule('Severity Rule');
+    expect(onSeverityRule).toHaveBeenCalledWith(rewritten, null);
+  });
+
+  it('moves through the menu with the arrow keys, and Escape closes it, not the drawer, returning focus', () => {
+    const onClose = vi.fn();
+    const onNavigateOlder = vi.fn();
+    renderDrawer({ onClose, onNavigateOlder, hasOlderLog: true, onCreateDropRule: vi.fn(), onCreateAlertRule: vi.fn(), onSeverityRule: vi.fn() });
+    const button = screen.getByRole('button', { name: /Create Rule from Log/i });
+    fireEvent.click(button);
+    const items = screen.getAllByRole('menuitem');
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1], { key: 'ArrowUp' });
+    fireEvent.keyDown(items[0], { key: 'ArrowUp' });
+    expect(items[2]).toHaveFocus();
+    // The arrow keys stay in the menu: the drawer does not step to another log
+    expect(onNavigateOlder).not.toHaveBeenCalled();
+    fireEvent.keyDown(items[2], { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('gives focus back to Create Rule before an option opens its dialog, so the dialog returns it there', () => {
+    let focusedOnOpen: Element | null = null;
+    const onCreateAlertRule = vi.fn(() => {
+      focusedOnOpen = document.activeElement;
+    });
+    renderDrawer({ onCreateDropRule: vi.fn(), onCreateAlertRule, onSeverityRule: vi.fn() });
+    chooseCreateRule('Alert Rule');
+    expect(onCreateAlertRule).toHaveBeenCalled();
+    expect(focusedOnOpen).toBe(screen.getByRole('button', { name: /Create Rule from Log/i }));
+  });
+
+  it('closes the menu on a click outside it', () => {
+    renderDrawer({ onCreateDropRule: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: /Create Rule from Log/i }));
+    fireEvent.pointerDown(screen.getByText('Facility'));
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   // jsdom applies no CSS, so these read the order the Tailwind classes give below and above the sm breakpoint
@@ -1256,7 +1337,7 @@ describe('LogDetailModal "Create Alert Rule"', () => {
     const body = facility.closest('.flex-col.gap-4')!;
     const name = (el: Element): string => {
       const text = el.textContent ?? '';
-      if (text.includes('Create Drop Rule')) return 'actions';
+      if (text.includes('Create Rule from Log')) return 'actions';
       if (text.includes('Severity Code')) return 'info';
       if (text.includes('Message Payload')) return 'message';
       if (text.includes('Copy Raw')) return 'raw';
@@ -1277,12 +1358,13 @@ describe('LogDetailModal "Create Alert Rule"', () => {
     expect(sectionNames(true)).toEqual(['actions', 'message', 'raw', 'info', 'context']);
     expect(sectionNames(false)).toEqual(['actions', 'info', 'message', 'raw', 'context']);
 
-    // Four actions in two columns, then Explain with AI across both
+    // Three actions in two columns (the third across both), then Explain with AI across both
     const ai = screen.getByRole('button', { name: /Explain with AI/i });
     expect(ai.parentElement).toHaveClass('grid', 'grid-cols-2', 'sm:flex');
     expect(ai).toHaveClass('col-span-2');
+    expect(ai.parentElement).toHaveClass('[&>:nth-last-child(2):nth-child(odd)]:col-span-2');
     expect(Array.from(ai.parentElement!.children).map((b) => b.textContent)).toEqual([
-      'Modify Host Alias', 'Create Drop Rule', 'Create Alert Rule', 'Delete', 'Explain with AI',
+      'Modify Host Alias', 'Create Rule from Log', 'Delete', 'Explain with AI',
     ]);
   });
 });

@@ -107,6 +107,7 @@ Midnight is built from the local date, so days with a daylight saving change sta
 | `DELETE` | `/api/severity-rules/{rule_id}` | Delete a severity rule (stored lines keep their severity) | None | `MessageResponse` | `200`, `404` |
 | `POST` | `/api/severity-rules/reset` | Reset every severity rule's counter | None | `MessageResponse` | `200` |
 | `POST` | `/api/severity-rules/{rule_id}/reset` | Reset one severity rule's counter | None | `SeverityRuleResponse` | `200`, `404` |
+| `POST` | `/api/severity-rules/match` | The enabled severity rule that gives a stored line its stored severity: the first rule matching the line's host, address, app, message and sent severity, when its new severity is the stored one (day files keep the sent severity but not the rule); the log drawer's Modify Severity Rule | `SeverityRuleMatchRequest` | `SeverityRuleMatchResponse` (`rule_id` and `rule_name`, both null when none) | `200`, `422` |
 | `POST` | `/api/severity-rules/preview` | How many stored logs of the last 24 hours the rule would have matched, compared with their stored severity (as `/api/drop-rules/preview`) | `SeverityRulePreviewRequest` | `RulePreviewResponse` | `200`, `409`, `422` |
 | `GET` | `/api/severity-rules/export` | Export every severity rule | None | `SeverityRuleExportBundle` (`{"version": "1", "exported_at": "...", "severity_rules": [...]}`) | `200` |
 | `GET` | `/api/severity-rules/{rule_id}/export` | Export one severity rule | None | `SeverityRuleExportSingle` (`{"severity_rule": {...}}`) | `200`, `404` |
