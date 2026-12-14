@@ -11,7 +11,8 @@ import { openDialogCount } from '../../utils/dialogStack.ts';
 import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
 import { SEVERITY_BANDS } from '../../utils/severityBands.ts';
 
-// Filter edits wait as long as the list's search does, so typing sends one request
+// Filter edits wait as long as the list's search does, so typing sends one request (the first
+// request, when the chart opens, does not wait)
 export const HISTOGRAM_DEBOUNCE_MS = 300;
 // While the Console follows new logs, the counts are fetched again this long after each answer:
 // a sixth of a bar, between these bounds, so a 24-hour chart of hour bars on a busy day is not
@@ -260,6 +261,8 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
   const live = !filters.to;
+  // Set once the first request has gone out: only later filter edits wait for typing to stop
+  const fetchedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -275,6 +278,7 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
     };
     const load = async () => {
       timer = null;
+      fetchedRef.current = true;
       if (document.visibilityState === 'hidden') {
         skipped = true;
         return;
@@ -314,7 +318,8 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
       if (document.visibilityState === 'visible' && skipped) schedule(0);
     };
 
-    schedule(HISTOGRAM_DEBOUNCE_MS);
+    // The Console's first counts are fetched at once, so the chart appears with the list
+    schedule(fetchedRef.current ? HISTOGRAM_DEBOUNCE_MS : 0);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;

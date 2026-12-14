@@ -81,6 +81,18 @@ describe('VolumeHistogram', () => {
     expect(fetchSpy.mock.calls[0][0]).toEqual({ query: 'disk', apps: ['kernel'] });
   });
 
+  it('fetches the first counts at once, and waits for typing to stop only after a filter edit', async () => {
+    const { rerender } = render(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    rerender(<VolumeHistogram filters={{ query: 'disk' }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS - 1));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toEqual({ query: 'disk' });
+  });
+
   it('says it is counting until the first counts arrive, and while new filters are counted', async () => {
     let answer: (value: LogHistogram) => void = () => {};
     fetchSpy.mockImplementation(() => new Promise<LogHistogram>((resolve) => { answer = resolve; }));
