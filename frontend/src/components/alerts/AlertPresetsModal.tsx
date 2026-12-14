@@ -1,12 +1,13 @@
 import React from 'react';
 import { Sparkles } from 'lucide-react';
+import { Button } from '../common/Button.tsx';
 import { Modal } from '../common/Modal.tsx';
 import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { PresetCard } from './PresetCard.tsx';
 import { PresetCategoryFilter, usePresetCategoryFilter } from './PresetCategoryFilter.tsx';
 import { AlertPreset, AlertRule, NotificationChannel } from '../../types.ts';
 import { formatSilenceWindow } from '../../utils/silenceWindow.ts';
-import { targetChannelOptions } from '../../utils/targetChannel.ts';
+import { parseTargetChannel, targetChannelOptions } from '../../utils/targetChannel.ts';
 
 export interface AlertPresetsModalProps {
   isOpen: boolean;
@@ -33,6 +34,14 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
   installingPresetId,
 }) => {
   const { category, setCategory, options, visible } = usePresetCategoryFilter(presets, isOpen);
+  // With no notification target, a preset installed for All Enabled Channels notifies once one is added
+  const showNoTargetsHint = channels.length === 0 && parseTargetChannel(presetTarget).notify;
+
+  const handleGoToSettings = () => {
+    onClose();
+    window.history.pushState(null, '', '/settings');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
 
   return (
     <Modal
@@ -48,31 +57,38 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
             <p className="text-xs text-fg-soft font-medium">
               Ready-made rules for failing disks, backups, power, network trouble and security events.
             </p>
+            {showNoTargetsHint && (
+              <p className="mt-1 text-[11px] text-warning-300" data-testid="alert-presets-no-channels-warning">
+                No notification targets yet: add one in{' '}
+                <Button variant="link" size="sm" onClick={handleGoToSettings}>
+                  Settings &gt; Notifications
+                </Button>
+                , or install as None (History only).
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center gap-2 shrink-0">
             {presets.length > 0 && (
               <PresetCategoryFilter idPrefix="alert-presets" value={category} options={options} onChange={setCategory} />
             )}
-            {channels.length > 0 && (
-              <div className="flex items-center gap-2 shrink-0">
-                <label id="target-channel-select-label" htmlFor="target-channel-select" className="text-xs text-fg-muted w-24 sm:w-auto">
-                  Target Channel:
-                </label>
-                <div className="w-52">
-                  <SelectDropdown
-                    variant="panel"
-                    fieldClassName="bg-raised border-line rounded-lg px-2.5 py-1.5 text-fg"
-                    id="target-channel-select"
-                    labelledBy="target-channel-select-label"
-                    label="Target Channel"
-                    options={targetChannelOptions(channels)}
-                    value={presetTarget}
-                    onChange={onSelectTarget}
-                  />
-                </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label id="target-channel-select-label" htmlFor="target-channel-select" className="text-xs text-fg-muted w-24 sm:w-auto">
+                Target Channel:
+              </label>
+              <div className="w-52">
+                <SelectDropdown
+                  variant="panel"
+                  fieldClassName="bg-raised border-line rounded-lg px-2.5 py-1.5 text-fg"
+                  id="target-channel-select"
+                  labelledBy="target-channel-select-label"
+                  label="Target Channel"
+                  options={targetChannelOptions(channels)}
+                  value={presetTarget}
+                  onChange={onSelectTarget}
+                />
               </div>
-            )}
+            </div>
           </div>
         </div>
 

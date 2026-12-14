@@ -48,6 +48,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Retrying a per-host or per-app alert's AI analysis reads the logs that fired it.** A retry of a firing from logs with no host (or no app) used to read every host's (or app's) matching logs, and one from a host renamed since found none. Firings recorded before 2.0.0 are retried as before.
 - **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave it with no reason at all.
 - **The Alert Rules tab badge names its rule type.** Its tooltip reads "3 of 5 alert rules active", as the Drop Rules and Severity Rules tabs name theirs.
+- **Alert presets can be installed as History only before you add a notification target.** The Presets dialog shows its Target Channel picker with no target too, offering All Enabled Channels and None (History only). Before, such a preset was installed for All Enabled Channels and began notifying as soon as a target was added.
 
 ### Security
 - **A planted log line can no longer make an AI answer carry your logs away through a link.** The prompt tells the model that log text is untrusted data, and LogShed checks each AI answer, follow-up replies included, before it is saved, shown or sent: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed, and images are removed. Alert notifications with an AI answer turn link previews off on Discord and Telegram.

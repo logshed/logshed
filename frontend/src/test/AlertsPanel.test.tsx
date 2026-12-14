@@ -678,6 +678,26 @@ describe('AlertsPanel Component', () => {
     });
   });
 
+  it('offers None (History only) in the presets modal with no notification target, and installs without notifying', async () => {
+    vi.spyOn(notificationsApi, 'fetchNotificationChannels').mockResolvedValue([]);
+    const installSpy = vi.spyOn(alertsApi, 'installAlertPreset').mockResolvedValue(makeAlertRule({
+      id: 3, name: 'Kernel Out-Of-Memory (OOM) Kill', rule_type: 'pattern', notify: false,
+    }));
+    render(<AlertsPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Presets/i }));
+    await screen.findByText('Alert Presets Library');
+    const channelSelect = screen.getByLabelText(/Target Channel:/i);
+    expect(optionLabels(channelSelect)).toEqual(['All Enabled Channels', 'None (History only)']);
+    // All Enabled Channels with no target: the hint says how to add one
+    expect(screen.getByTestId('alert-presets-no-channels-warning')).toHaveTextContent(/No notification targets yet: add one in Settings > Notifications/);
+    chooseOption(channelSelect, 'None (History only)');
+    expect(screen.queryByTestId('alert-presets-no-channels-warning')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: /Install Rule/i })[0]);
+    await waitFor(() => {
+      expect(installSpy).toHaveBeenCalledWith('oom_killer', null, false);
+    });
+  });
+
   it('displays updated description without QueueConsumer and matches Rule Guide link styling in modal', async () => {
     render(<AlertsPanel />);
 
