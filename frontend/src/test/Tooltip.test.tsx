@@ -210,16 +210,44 @@ describe('HelpTip', () => {
     expect(box()).toBeNull();
 
     fireEvent.click(button);
-    const backdrop = screen.getByTestId('helptip-backdrop');
-    // pointerDown on backdrop does not unmount prematurely (prevents click-through to rows underneath)
-    fireEvent.pointerDown(backdrop);
-    expect(box()).not.toBeNull();
-    fireEvent.click(backdrop);
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
     expect(box()).toBeNull();
 
     fireEvent.click(button);
     fireEvent.keyDown(button, { key: 'Escape' });
     expect(box()).toBeNull();
+  });
+
+  it('a press that closes pinned help does not also click what is under it, and a scroll is not held back', () => {
+    const onRowClick = vi.fn();
+    render(
+      <div>
+        <HelpTip topic="Backups">Archives beside the database.</HelpTip>
+        <button type="button" onClick={onRowClick}>Row</button>
+      </div>
+    );
+    const button = screen.getByRole('button', { name: 'About Backups' });
+    const row = screen.getByRole('button', { name: 'Row' });
+    // Nothing covers the page while the help is open, so a finger on it can scroll the page
+    fireEvent.click(button);
+    expect(document.querySelectorAll('.fixed.inset-0')).toHaveLength(0);
+
+    // A tap away closes the help and its click goes no further
+    fireEvent.pointerDown(row, { pointerType: 'touch' });
+    expect(box()).toBeNull();
+    fireEvent.pointerUp(row, { pointerType: 'touch' });
+    fireEvent.click(row);
+    expect(onRowClick).not.toHaveBeenCalled();
+    // The next tap is the user's own
+    fireEvent.click(row);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+
+    // A press that became a scroll sends no click: the tap after it works
+    fireEvent.click(button);
+    fireEvent.pointerDown(row, { pointerType: 'touch' });
+    fireEvent.pointerCancel(row, { pointerType: 'touch' });
+    fireEvent.click(row);
+    expect(onRowClick).toHaveBeenCalledTimes(2);
   });
 
   it('Esc closes help opened on purpose and stops there, but lets help shown by pointing pass Esc on', () => {

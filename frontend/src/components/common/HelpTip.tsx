@@ -53,18 +53,42 @@ export const HelpTip: React.FC<HelpTipProps> = ({ topic, children }) => {
       setPinned(false);
       setHovered(false);
     };
+    // Help opened on purpose (a tap or Enter): the press that closes it does nothing else, so a
+    // tap away does not also press a row or button underneath. Only its click is swallowed: a
+    // backdrop over the page stopped a phone scrolling while the help was open.
     const onPress = (e: PointerEvent) => {
       if (button && e.target instanceof Node && button.contains(e.target)) return;
+      if (pinned) {
+        const onClick = (c: MouseEvent) => {
+          c.stopPropagation();
+          c.preventDefault();
+          stop();
+        };
+        // A press that becomes a scroll sends no click (pointercancel); a click comes straight
+        // after its release, so one that has not come soon after is not coming
+        let timer = 0;
+        const onRelease = () => {
+          timer = window.setTimeout(stop, 500);
+        };
+        const stop = () => {
+          window.removeEventListener('click', onClick, true);
+          window.removeEventListener('pointercancel', stop, true);
+          window.removeEventListener('pointerup', onRelease, true);
+          window.clearTimeout(timer);
+        };
+        window.addEventListener('click', onClick, true);
+        window.addEventListener('pointercancel', stop, true);
+        window.addEventListener('pointerup', onRelease, true);
+      }
       setPinned(false);
       setHovered(false);
     };
     window.addEventListener('keydown', onKey, true);
-    // When pinned (tap or Enter), a transparent backdrop absorbs the dismissing click so it does
-    // not click through to rows or buttons underneath; when hovered only, pointerdown dismisses.
-    if (!pinned) document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('pointerdown', onPress, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
-      if (!pinned) document.removeEventListener('pointerdown', onPress, true);
+      // The listeners for a closing press's click stay: closing runs this before that click comes
+      document.removeEventListener('pointerdown', onPress, true);
     };
   }, [open, pinned, button]);
 
@@ -100,20 +124,6 @@ export const HelpTip: React.FC<HelpTipProps> = ({ topic, children }) => {
         <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
       {createPortal(<span id={id} hidden data-tooltip-text>{children}</span>, document.body)}
-      {pinned && createPortal(
-        <div
-          aria-hidden="true"
-          data-testid="helptip-backdrop"
-          data-no-pull-refresh
-          className="fixed inset-0 z-9999 bg-transparent"
-          onClick={(e) => {
-            e.stopPropagation();
-            setPinned(false);
-            setHovered(false);
-          }}
-        />,
-        document.body,
-      )}
       {open && button && (
         <TooltipBox anchor={button} wide>
           {children}
