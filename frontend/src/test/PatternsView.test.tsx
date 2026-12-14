@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { PatternsView } from '../components/logs/PatternsView.tsx';
+import { PatternsView, TemplateText } from '../components/logs/PatternsView.tsx';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
 import type { PatternListResponse, PatternSummary } from '../types.ts';
@@ -66,6 +66,21 @@ describe('templateToDropRule', () => {
     );
   });
 
+  it('matches a [<**>] bracketed span and a bare <**> across spaces, while <*> stays one word', () => {
+    const poster = '[Info] MediaCoverService: Downloading Poster for <*> [<**>] <*>';
+    expect(templateToDropRule(poster).pattern).toContain('\\[[^\\]]+\\]');
+    // The miner split the adjacent brackets, so the rule matches them with or without a space
+    expect(drops(poster, '[Info] MediaCoverService: Downloading Poster for [481220][Who The Hell Is Hamish?] https://x/1.jpg')).toBe(true);
+    expect(drops(poster, '[Info] MediaCoverService: Downloading Poster for [12] [Up] https://x/2.jpg')).toBe(true);
+    expect(drops(poster, '[Info] MediaCoverService: Downloading Poster for [12] Up Again https://x/2.jpg')).toBe(false);
+    const removing = 'Removing item, Type: Movie, Path: <**>, Id: <*>';
+    expect(drops(removing, 'Removing item, Type: Movie, Path: /data/movies/Sense and Sensibility (2026)/Sense and Sensibility (2026) - WEBDL-2160p.mkv, Id: 5f3a9c')).toBe(true);
+    expect(drops(removing, 'Removing item, Type: Movie, Path: /data/Heat.mkv, Id: 0a1b')).toBe(true);
+    expect(drops(removing, 'Removing item, Type: Movie, Path: /data/Heat.mkv, Id: 0a1b extra')).toBe(false);
+    expect(drops('Connection from <*> closed', 'Connection from two hosts closed')).toBe(false);
+    expect(templateToDropRule('<**> <*>')).toEqual({ pattern: '*', isRegex: false });
+  });
+
   it('does not match a longer line or a longer last word', () => {
     expect(drops('Connection closed', 'Connection closed by 10.0.0.1 port 22')).toBe(false);
     expect(drops('Connection closed', 'Connection closed: auth failed')).toBe(false);
@@ -100,6 +115,17 @@ describe('templateToDropRule', () => {
     expect(pattern.length).toBeLessThanOrEqual(1000);
     expect(new RegExp(pattern, 'i').test(template)).toBe(true);
     expect(new RegExp(pattern, 'i').test(`${template} and more`)).toBe(true);
+  });
+});
+
+describe('TemplateText', () => {
+  it('shows <*> and <**> as chips, and says what <**> stands for on hover', async () => {
+    render(<TemplateText template="Poster for <*> [<**>] done" />);
+    expect(screen.getByText('<*>')).toBeInTheDocument();
+    const multi = screen.getByText('<**>');
+    expect(multi.textContent).toBe('<**>');
+    fireEvent.pointerEnter(multi, { pointerType: 'mouse' });
+    expect(await screen.findByText(/Several words/)).toBeInTheDocument();
   });
 });
 

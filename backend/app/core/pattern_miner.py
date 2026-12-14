@@ -3,7 +3,10 @@ Online log template miner (Drain) using the Python standard library.
 
 Groups log messages per application into templates by replacing variable tokens
 (numbers, addresses, URLs, paths, UUIDs, hex and long opaque tokens) with ``<*>``
-and clustering tokens of the same length in a fixed-depth prefix tree.
+and clustering tokens of the same length in a fixed-depth prefix tree. Before the line
+is split into words, a bracketed span or a file path that contains spaces (a media
+title, a folder name) becomes one ``<**>`` token, so titles of different lengths share
+one template.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +16,8 @@ import time
 from typing import Optional
 
 WILD = "<*>"
+# One token standing for several words: a bracketed span or a file path with spaces in it
+WILD_MULTI = "<**>"
 DEFAULT_SIMILARITY = 0.4
 DEFAULT_DEPTH = 2
 DEFAULT_CAP_PER_APP = 500
@@ -46,6 +51,21 @@ _RE_QUOTED = re.compile(r'^(".*?"|\'.*?\')([,;:]?)$')
 # Whole words as the day files' full-text index (unicode61) splits them: letters and digits of any
 # script, so a German or French word is one term, not fragments between its accented letters
 _RE_FTS_WORD = re.compile(r"[^\W_]{3,}")
+# A bracketed span with a space inside, with no brackets nested in it
+_RE_SPACED_BRACKET = re.compile(r"\[[^\[\]\s]*\s[^\[\]]*\]")
+# Where a file path starts: a "/" (or "~/", "./", "../") at the start of a word or after "=", a quote or "("
+_RE_PATH_START = re.compile(r"(?<![^\s=\"'(])(?:~|\.\.?)?/[^\s/,;\"']")
+_RE_WORD = re.compile(r"\S+")
+_RE_QUOTE = re.compile(r"[\"']")
+_RE_NEXT_WORD = re.compile(r"\s+(\S+)")
+# A file name's extension, with a letter first so a version number ("v1.2") is not one
+_RE_EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}$")
+# A protocol and version ("HTTP/1.1"): not part of a path before it
+_RE_PROTOCOL_VERSION = re.compile(r"^[A-Za-z]+/[\d.]+$")
+# Host name endings, so "from server.local" does not end a path as a file name would
+_HOST_SUFFIXES = frozenset(("local", "lan", "home", "internal", "localdomain", "arpa", "com", "net", "org", "io"))
+# How many words after its first a spaced path may run to
+_MAX_PATH_WORDS = 30
 
 # JSON keys commonly holding the primary human-readable message (matches frontend formatters.ts)
 _JSON_MSG_KEYS = ("msg", "message", "Message", "text", "error", "err")
@@ -72,6 +92,88 @@ def extract_pattern_text(message: str) -> str:
                 if isinstance(val, str) and val.strip():
                     return val.split("\n", 1)[0][:MAX_LINE_CHARS]
     return first[:MAX_LINE_CHARS]
+
+
+def _is_file_name(word: str) -> bool:
+    """A name with one extension ("Heat Wave (1995).mkv"), not a host ("server.local")."""
+    return word.count(".") == 1 and bool(_RE_EXTENSION.search(word)) and word.rsplit(".", 1)[1].lower() not in _HOST_SUFFIXES
+
+
+def _continues_path(word: str) -> bool:
+    """
+    Whether a word with "/" in it goes on with a path that has spaces: it ends with "/", has two
+    "/" and a letter ("Show/Season 1/"), names a capitalised folder after its "/" ("TV Shows/Dune")
+    or a file ("my media/file.mkv"). Words such as "read/write", "text/html", "3/5" and
+    "12/14/2026" are not, so a path with no spaces keeps the words after it.
+    """
+    if "/" not in word:
+        return False
+    if word.endswith("/") or (word.count("/") >= 2 and any(c.isalpha() for c in word)):
+        return True
+    after = word.rsplit("/", 1)[1]
+    return (after[:1].isupper() and not after.isupper()) or _is_file_name(after)
+
+
+def _mask_spaced_paths(text: str) -> str:
+    """
+    Replace each file path that has spaces in it with ``<**>``. A path runs from its first word
+    over the next words up to the last one that goes on with the path (``_continues_path``), or to a file name with
+    one extension that ends the run ("/data/movies/Sense and Sensibility (2026)/Sense and
+    Sensibility (2026) - WEBDL-2160p.mkv, Id: 5"). A run stops at a comma, ";" or ":" after a
+    word, at a quote (open "/x/My File.txt" gives "<**>"), at the end of the line, at a URL or a
+    protocol version ("HTTP/1.1"), or at a word starting with "/" (the next path). A trailing ",", ";" or ":" stays outside, so
+    "Path: <**>, Id: <*>" keeps its comma. Words after a path with no "/" in them ("/media/tv for
+    new files", "GET /api/items 200 from server.local") stay words.
+    """
+    out: list[str] = []
+    pos = 0
+    i = 0
+    text_end = len(text.rstrip())
+    while True:
+        m = _RE_PATH_START.search(text, i)
+        if m is None:
+            break
+        start = m.start()
+        first = _RE_WORD.match(text, start).group(0)
+        j = start + len(first)
+        i = j
+        if first[-1] in ",;:\"'":
+            continue
+        end = 0
+        for _ in range(_MAX_PATH_WORDS):
+            w = _RE_NEXT_WORD.match(text, j)
+            if w is None:
+                break
+            word = w.group(1)
+            if word.startswith("/"):
+                break
+            quote = _RE_QUOTE.search(word)
+            core = (word[: quote.start()] if quote else word).rstrip(",;:")
+            last = bool(quote) or core != word or w.end() >= text_end
+            if "://" in core or _RE_PROTOCOL_VERSION.match(core):
+                break
+            if _continues_path(core) or (last and _is_file_name(core)):
+                end = w.start(1) + len(core)
+            if last:
+                break
+            j = w.end()
+        if end:
+            out.append(text[pos:start])
+            out.append(WILD_MULTI)
+            pos = i = end
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _premask(text: str) -> str:
+    """Make each spaced bracketed span ``[<**>]`` and each spaced path ``<**>``, before splitting on spaces."""
+    if "[" in text and "]" in text:
+        text = _RE_SPACED_BRACKET.sub("[" + WILD_MULTI + "]", text.replace("][", "] ["))
+    if "/" in text:
+        text = _mask_spaced_paths(text)
+    return text
 
 
 def _is_variable_value(val: str) -> bool:
@@ -103,8 +205,8 @@ def _is_variable_value(val: str) -> bool:
 
 def _mask_token(tok: str) -> str:
     """Mask a single whitespace-delimited token, preserving ``key=`` prefixes."""
-    if tok == WILD:
-        return WILD
+    if tok == WILD or WILD_MULTI in tok:
+        return tok
     # Base64 padding ("...ZQ==") is not a key=value pair
     if tok.endswith("=") and _is_variable_value(tok):
         return WILD
@@ -138,7 +240,7 @@ def tokenize_message(message: str) -> list[str]:
     if not text:
         return []
     out: list[str] = []
-    for raw in text.split():
+    for raw in _premask(text).split():
         out.append(_mask_token(raw))
         if len(out) == MAX_TOKENS:
             break
@@ -149,6 +251,13 @@ def _merge_token(a: str, b: str) -> str:
     """Merge two differing tokens at the same position, preserving a shared key= prefix."""
     if a == b:
         return a
+    if WILD_MULTI in a or WILD_MULTI in b:
+        # "[<**>]" stays as it is when the other word fits it ("[Hamish]"); anything else is "<**>"
+        if WILD_MULTI in a and _token_matches(a, b):
+            return a
+        if WILD_MULTI in b and _token_matches(b, a):
+            return b
+        return WILD_MULTI
     if "=" in a and "=" in b:
         ka, _ = a.split("=", 1)
         kb, _ = b.split("=", 1)
@@ -161,8 +270,12 @@ def _token_matches(tpl_tok: str, msg_tok: str) -> bool:
     """Check whether a single masked message token matches a template token."""
     if tpl_tok == msg_tok:
         return True
-    if tpl_tok == WILD:
+    if tpl_tok == WILD or tpl_tok == WILD_MULTI:
         return True
+    if WILD_MULTI in tpl_tok:
+        # "[<**>]" or "<**>,": the word has the same text around its several words
+        pre, post = tpl_tok.split(WILD_MULTI, 1)
+        return len(msg_tok) > len(pre) + len(post) and msg_tok.startswith(pre) and msg_tok.endswith(post)
     if tpl_tok.endswith(WILD):
         prefix = tpl_tok[: -len(WILD)]
         if msg_tok.startswith(prefix):
@@ -198,7 +311,7 @@ def constant_tokens(template: str, limit: int = 4) -> list[str]:
     words: list[str] = []
     seen: set[str] = set()
     for tok in template.split(" "):
-        if WILD in tok:
+        if WILD in tok or WILD_MULTI in tok:
             continue
         for m in _RE_FTS_WORD.findall(tok):
             low = m.lower()
@@ -218,7 +331,7 @@ def routing_key(token: str) -> str:
     <ip>") meet in one leaf and merge by similarity, rather than each value taking a branch of its
     own until the app's cap is full. The template keeps the word until a merge widens it.
     """
-    if WILD in token:
+    if WILD in token or WILD_MULTI in token:
         return WILD
     core = token.rstrip(".,;:")
     if any(c in _IDENTIFIER_CHARS for c in core):

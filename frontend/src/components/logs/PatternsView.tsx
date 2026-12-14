@@ -65,7 +65,10 @@ function dropRuleLabel(pat: PatternSummary): string {
   return `Drop rule for ${pat.app_name || 'no app'}: ${start}`;
 }
 
-/** Render a Drain template with `<*>` variable placeholders styled as subtle tinted chips. */
+const PLACEHOLDER_CHIP =
+  'inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[10px] leading-tight align-baseline';
+
+/** Render a Drain template with its `<*>` (one word) and `<**>` (several words) placeholders styled as subtle tinted chips. */
 export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> = ({
   template,
   isOverflow = false,
@@ -82,21 +85,20 @@ export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> 
       </span>
     );
   }
-  const parts = template.split(/(<\*>)/g);
+  const parts = template.split(/(<\*\*>|<\*>)/g);
   return (
     <span className="font-mono text-[11px] leading-snug text-fg group-hover:text-accent-300 transition-colors break-words">
-      {parts.map((part, idx) =>
-        part === '<*>' ? (
-          <span
-            key={idx}
-            className="inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[10px] leading-tight align-baseline"
-          >
-            &lt;*&gt;
-          </span>
-        ) : (
-          <React.Fragment key={idx}>{part}</React.Fragment>
-        ),
-      )}
+      {parts.map((part, idx) => {
+        if (part === '<*>') return <span key={idx} className={PLACEHOLDER_CHIP}>&lt;*&gt;</span>;
+        if (part === '<**>') {
+          return (
+            <Tooltip key={idx} content="Several words: a bracketed name or a file path with spaces in it." tapToOpen={false}>
+              <span className={PLACEHOLDER_CHIP}>&lt;**&gt;</span>
+            </Tooltip>
+          );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      })}
     </span>
   );
 };

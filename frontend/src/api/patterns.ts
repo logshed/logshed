@@ -53,6 +53,8 @@ export async function fetchPatternDetail(
 /** Longest message pattern a drop rule takes (DropRuleCreate.message_pattern). */
 const MAX_DROP_PATTERN_LENGTH = 1000;
 const WILDCARD = '<*>';
+/** The miner's placeholder for several words: a bracketed span or a file path with spaces in it. */
+const MULTI_WILDCARD = '<**>';
 
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -61,11 +63,24 @@ function escapeRegex(text: string): string {
 /** The most words the miner keeps from a line (pattern_miner.MAX_TOKENS): a longer line's template has its first words only. */
 const MAX_TEMPLATE_WORDS = 80;
 
+/** One template word as a regular expression: `<*>` is the rest of a word, `[<**>]` a bracketed span, a bare `<**>` several words. */
+function wordToRegex(word: string): string {
+  const raw = word.split(MULTI_WILDCARD);
+  const pieces = raw.map((piece) => piece.split(WILDCARD).map(escapeRegex).join('\\S+'));
+  return pieces.reduce((out, piece, idx) => {
+    const bracketed = raw[idx - 1].endsWith('[') && raw[idx].startsWith(']');
+    return out + (bracketed ? '[^\\]]+' : '.+?') + piece;
+  });
+}
+
 /**
  * The drop rule that matches a Drain template's lines: a regular expression of its words in order,
- * each `<*>` standing for the rest of a word (`\S+`) and any run of spaces or tabs between words
- * (`\s+`). Regular expressions are matched case-insensitively and against the whole message, so
- * `^` is the start of its first line, the line patterns are mined from, and the expression ends
+ * each `<*>` standing for the rest of a word (`\S+`), each `[<**>]` for a bracketed span with
+ * spaces in it (`\[[^\]]+\]`), each other `<**>` for as few words as reach the next fixed word
+ * (`.+?`), and any run of spaces or tabs between words (`\s+`). The miner splits adjacent
+ * brackets (`[481220][Some Title]`) into two words, so a word starting with `[` after a bracket or
+ * a placeholder may follow it with no space (`\s*`). Regular expressions are matched
+ * case-insensitively and against the whole message, so `^` is the start of its first line, the line patterns are mined from, and the expression ends
  * with that line, so a longer line or a longer last word does not match. A JSON line's template
  * comes from its message field, inside the line, so it runs from that field's opening quote to its
  * closing quote or first escaped line break. Words are left off the end while the expression is
@@ -75,14 +90,21 @@ const MAX_TEMPLATE_WORDS = 80;
  */
 export function templateToDropRule(template: string, sampleMessage = ''): { pattern: string; isRegex: boolean } {
   const words = template.split(' ').filter((word) => word !== '');
-  if (!words.some((word) => word.replaceAll(WILDCARD, '') !== '')) return { pattern: '*', isRegex: false };
+  if (!words.some((word) => word.replaceAll(MULTI_WILDCARD, '').replaceAll(WILDCARD, '') !== '')) {
+    return { pattern: '*', isRegex: false };
+  }
   const firstLine = sampleMessage.split('\n', 1)[0].trim();
   const json = firstLine.startsWith('{') && firstLine.endsWith('}');
-  const parts = words.map((word) => word.split(WILDCARD).map(escapeRegex).join('\\S+'));
+  const parts = words.map((word, idx) => {
+    if (idx === 0) return wordToRegex(word);
+    const prev = words[idx - 1];
+    const adjacent = word.startsWith('[') && (prev.endsWith(']') || prev.endsWith(WILDCARD) || prev.endsWith(MULTI_WILDCARD));
+    return (adjacent ? '\\s*' : '\\s+') + wordToRegex(word);
+  });
   const start = json ? '"\\s*' : '^\\s*';
   const end = json ? '\\s*(?=\\\\[nr]|")' : '[^\\S\\n]*(?:\\n|$)';
-  const closed = words.length < MAX_TEMPLATE_WORDS && start.length + parts.join('\\s+').length + end.length <= MAX_DROP_PATTERN_LENGTH;
-  if (closed) return { pattern: start + parts.join('\\s+') + end, isRegex: true };
-  while (parts.length > 1 && start.length + parts.join('\\s+').length > MAX_DROP_PATTERN_LENGTH) parts.pop();
-  return { pattern: start + parts.join('\\s+'), isRegex: true };
+  const closed = words.length < MAX_TEMPLATE_WORDS && start.length + parts.join('').length + end.length <= MAX_DROP_PATTERN_LENGTH;
+  if (closed) return { pattern: start + parts.join('') + end, isRegex: true };
+  while (parts.length > 1 && start.length + parts.join('').length > MAX_DROP_PATTERN_LENGTH) parts.pop();
+  return { pattern: start + parts.join(''), isRegex: true };
 }

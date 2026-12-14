@@ -163,7 +163,7 @@ def build_new_pattern_prompt(rule: Any, redacted_lines: str) -> str:
         f"- Alert Rule: {rule.name}\n"
         "- Rule Type: new_pattern (log line shapes LogShed had never seen before, on any host)\n\n"
         f"{UNTRUSTED_LOGS_NOTICE}\n\n"
-        "### Redacted Patterns (<*> marks a variable part)\n"
+        "### Redacted Patterns (<*> marks a variable word, <**> several words)\n"
         f"```\n{redacted_lines}\n```\n\n"
         "Review these new patterns: say which ones point to a problem and why, and give structured "
         "Summary, Root Cause, and Actionable Remediation."

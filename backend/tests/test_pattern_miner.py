@@ -2,6 +2,7 @@
 
 from app.core.pattern_miner import (
     WILD,
+    WILD_MULTI,
     DrainMiner,
     constant_tokens,
     extract_pattern_text,
@@ -163,3 +164,83 @@ def test_camel_case_exception_names_are_kept():
     assert toks[3] == "HTTPServerErrorHandlerFactory"
     assert tokenize_message("token aZbYcXdWeVfUgThSiRjQkPlO used") == ["token", WILD, "used"]
     assert tokenize_message("key QWxhZGRpbjpvcGVuIHNlc2FtZQ== used") == ["key", WILD, "used"]
+
+
+SONARR_POSTER = "[Info] MediaCoverService: Downloading Poster for [{}][{}] https://image.tmdb.org/t/p/original/{}.jpg"
+EMBY_REMOVE = "Removing item, Type: Movie, Name: {}, Path: {}, Id: {}"
+
+
+def test_spaced_bracketed_titles_of_different_lengths_share_one_pattern():
+    miner = DrainMiner()
+    titles = ("Who The Hell Is Hamish?", "Sense and Sensibility", "Up", "The Lord of the Rings")
+    nodes = [
+        miner.match_or_create("sonarr", SONARR_POSTER.format(100 + i, title, f"abc{i}"))[0]
+        for i, title in enumerate(titles)
+    ]
+    assert {n.pattern_id for n in nodes} == {nodes[0].pattern_id}
+    assert nodes[-1].template == f"[Info] MediaCoverService: Downloading Poster for {WILD} [{WILD_MULTI}] {WILD}"
+
+
+def test_one_word_brackets_stay_literal():
+    assert tokenize_message("2026-12-14 [homeassistant.core] Bus started")[1] == "[homeassistant.core]"
+    assert tokenize_message("[Info] Starting up")[0] == "[Info]"
+    # Adjacent brackets are split before masking, so the one-word level stays readable
+    assert tokenize_message("[2026-12-14 10:00:00][INFO] ready") == [f"[{WILD_MULTI}]", "[INFO]", "ready"]
+
+
+def test_spaced_paths_become_one_token_and_keep_their_comma():
+    sense = "/data/movies/Sense and Sensibility (2026)/Sense and Sensibility (2026) - WEBDL-2160p.mkv"
+    heat = "/data/movies/Heat Wave (1995)/Heat Wave (1995).mkv"
+    for path in (sense, heat):
+        toks = tokenize_message(EMBY_REMOVE.format("Some Title", path, "5f3a9c2e8b7d4e1f"))
+        assert toks[-4:] == ["Path:", f"{WILD_MULTI},", "Id:", WILD]
+    miner = DrainMiner()
+    a = miner.match_or_create("emby", EMBY_REMOVE.format("Some Title", sense, "5f3a9c2e8b7d4e1f"))[0]
+    b = miner.match_or_create("emby", EMBY_REMOVE.format("Other Film", heat, "0a1b2c3d4e5f6a7b"))[0]
+    assert a.pattern_id == b.pattern_id
+    assert b.template == f"Removing item, Type: Movie, Name: {WILD} {WILD} Path: {WILD_MULTI}, Id: {WILD}"
+    assert tokenize_message('open "/config/My File.txt" failed') == ["open", f'"{WILD_MULTI}"', "failed"]
+    assert tokenize_message("Imported /tv/My Show/Season 1/My Show S01E01.mkv") == ["Imported", WILD_MULTI]
+
+
+def test_words_after_a_path_stay_words():
+    assert tokenize_message("Scanning /media/tv for new files") == ["Scanning", WILD, "for", "new", "files"]
+    assert tokenize_message("Copied /a/b to /c/d done") == ["Copied", WILD, "to", WILD, "done"]
+    assert tokenize_message("GET /api/items 200 from server.local") == ["GET", WILD, WILD, "from", "server.local"]
+    assert tokenize_message("GET /api/items 200 from host.example.com")[-1] == "host.example.com"
+    assert tokenize_message("fetch /a/b via http://x/y/z now") == ["fetch", WILD, "via", WILD, "now"]
+    assert tokenize_message('"GET /api/x HTTP/1.1" 200') == ['"GET', WILD, WILD, WILD]
+
+
+def test_a_path_with_no_spaces_keeps_later_words_with_a_slash():
+    # Words such as read/write, a MIME type, a fraction or a date do not carry a path on
+    assert tokenize_message("Mounted /mnt/disk1 read/write") == ["Mounted", WILD, "read/write"]
+    assert tokenize_message("GET /api/items 200 text/html 12ms") == ["GET", WILD, WILD, "text/html", WILD]
+    assert tokenize_message("Request /api/v1 took 5ms 3/5 retries")[-1] == "retries"
+    assert tokenize_message("Started /usr/bin/foo with args a b e/f") == ["Started", WILD, "with", "args", "a", "b", "e/f"]
+    assert tokenize_message("Backup /mnt/x finished 12/14/2026") == ["Backup", WILD, "finished", WILD]
+    # A spaced path still becomes one token: a capitalised folder, a file, or a folder ending in "/"
+    assert tokenize_message("Imported /media/TV Shows/Dune/ep1.mkv, Id: 5") == ["Imported", f"{WILD_MULTI},", "Id:", WILD]
+    assert tokenize_message("Copy /mnt/my media/file.mkv done") == ["Copy", WILD_MULTI, "done"]
+    assert tokenize_message("Scanning /mnt/Movies/The Big Film (2020)/ ok") == ["Scanning", WILD_MULTI, "ok"]
+
+
+def test_multi_word_wildcard_matches_merges_and_routes_as_a_wildcard():
+    tpl = f"Poster for [{WILD_MULTI}] done"
+    assert matches_template("Poster for [Who The Hell Is Hamish?] done", tpl)
+    assert matches_template("Poster for [Up] done", tpl)
+    assert not matches_template("Poster for Up done", tpl)
+    assert routing_key(f"[{WILD_MULTI}]") == WILD
+    assert routing_key(WILD_MULTI) == WILD
+    assert constant_tokens(f"Downloading [{WILD_MULTI}] {WILD_MULTI}, poster") == ["Downloading", "poster"]
+    miner = DrainMiner()
+    node, created, _ = miner.match_or_create("sonarr", "Poster for [Up] done now")
+    assert created and node.template == "Poster for [Up] done now"
+    node, created, changed = miner.match_or_create("sonarr", "Poster for [Up Again] done now")
+    assert not created and changed and node.template == f"Poster for [{WILD_MULTI}] done now"
+    # A one-word title fits "[<**>]", which keeps its brackets
+    node, _, changed = miner.match_or_create("sonarr", "Poster for [Heat] done now")
+    assert not changed and node.template == f"Poster for [{WILD_MULTI}] done now"
+    # A word that does not fit it widens it to a bare "<**>"
+    node, _, changed = miner.match_or_create("sonarr", "Poster for 12 done now")
+    assert changed and node.template == f"Poster for {WILD_MULTI} done now"
