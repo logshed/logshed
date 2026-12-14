@@ -783,10 +783,10 @@ export const LogDetailModal: React.FC<LogDetailModalProps> = ({
                         data-log-id={ctxLog.id}
                         tabIndex={isTarget ? -1 : undefined}
                         onClick={canOpen ? handleContextRowClick(ctxLog) : undefined}
-                        className={`p-2 flex items-start gap-2 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${
+                        className={`p-2 flex items-start gap-2 border-l-2 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${
                           isTarget
-                            ? 'bg-accent-950/40 border-l-2 border-accent-500'
-                            : `hover:bg-surface/50${canOpen ? ' cursor-pointer' : ''}`
+                            ? 'bg-accent-950/40 border-l-accent-500'
+                            : `border-l-transparent hover:bg-surface/50${canOpen ? ' cursor-pointer' : ''}`
                         }`}
                       >
                         {canOpen ? (

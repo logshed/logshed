@@ -912,6 +912,20 @@ describe('LogDetailModal Component (Items #8, #9, #11)', () => {
       expect(onInspectLog).toHaveBeenCalledTimes(2);
     });
 
+    it('marks the drawer\'s own row with a left bar only, and keeps every row\'s text in line', async () => {
+      vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 100, logs: contextLogs }));
+      const { container } = render(<LogDetailModal log={sampleLog} isOpen={true} onClose={vi.fn()} onExplainWithAi={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: /Load Surrounding Context/i }));
+      await screen.findByText('#101');
+      const rows = Array.from(container.ownerDocument.querySelectorAll<HTMLElement>('[data-log-id]'));
+      expect(rows).toHaveLength(contextLogs.length);
+      for (const row of rows) {
+        // A colour on every side would also colour the divider under the row
+        expect(row).not.toHaveClass('border-accent-500');
+        expect(row).toHaveClass('border-l-2', row.dataset.logId === '100' ? 'border-l-accent-500' : 'border-l-transparent');
+      }
+    });
+
     it('steps Newer and Older through the context rows when the log is not in the caller\'s list', async () => {
       vi.spyOn(logsApi, 'fetchLogContext').mockResolvedValue(makeLogContextResponse({ target_id: 100, logs: contextLogs }));
       const onBufferNewer = vi.fn();
