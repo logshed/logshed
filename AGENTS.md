@@ -17,7 +17,6 @@ These are the project rules for any AI coding agent working in this repository (
 - Backend tests: `.venv/bin/pytest backend/tests/ -n auto` (in parallel, one worker per CPU core). One file or one test runs in one process, which is simpler to debug: `.venv/bin/pytest backend/tests/test_schema.py`.
 - Backend lint: `.venv/bin/ruff check backend` (rules in `ruff.toml`; CI runs it).
 - Frontend tests: `cd frontend && npm test`. Lint: `cd frontend && npm run lint` (ESLint with the React hooks rules; rules in `frontend/eslint.config.js`, and CI runs it). Build: `cd frontend && npm run build` (runs `tsc`, then bundles to `backend/app/static`).
-- `test_spa_serves_index_html_for_frontend_routes` needs the frontend built first.
 - After changing a Pydantic model the API sends or receives: `.venv/bin/python backend/tools/api_types.py`, then `npm run build`, which reports each place the frontend or the demo no longer fits. `test_api_types.py` fails while `generated.ts` is out of date, so a model cannot change without the frontend's types.
 - Timing benchmarks (excluded by default; compare figures before and after a change on the same machine): `.venv/bin/pytest backend/tests/ -m benchmark -s`.
 - End-to-end tests: `.venv/bin/pytest backend/tests/ -m e2e`. They cost money or build Docker images; read "Paid API Calls and Secrets" before running them.

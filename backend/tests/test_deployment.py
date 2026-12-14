@@ -103,7 +103,7 @@ class TestSpaStaticServing:
         monkeypatch.setenv("DB_PATH", str(db_file))
         run_migrations(db_file)
 
-        app = create_app()
+        app = _built_frontend_app(tmp_path / "static", monkeypatch)
         transport = ASGITransport(app=app)
         async with AsyncClient(
             transport=transport,
