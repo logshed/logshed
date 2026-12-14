@@ -10,7 +10,7 @@ import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
-import { Badge } from '../common/Badge.tsx';
+import { TemplateText } from './TemplateText.tsx';
 import { ColumnResizeHandle } from './ColumnResizeHandle.tsx';
 import { PATTERN_GRID_COLS, PatternResizableColumn, usePatternColumnWidths } from './usePatternColumnWidths.ts';
 
@@ -64,44 +64,6 @@ function dropRuleLabel(pat: PatternSummary): string {
   const start = pat.template.length > 60 ? `${pat.template.slice(0, 60)}...` : pat.template;
   return `Drop rule for ${pat.app_name || 'no app'}: ${start}`;
 }
-
-const PLACEHOLDER_CHIP =
-  'inline-block px-1 mx-0.5 rounded-sm bg-accent-950/70 text-accent-300 border border-accent-800/50 text-[10px] leading-tight align-baseline';
-
-/** Render a Drain template with its `<*>` (one word) and `<**>` (several words) placeholders styled as subtle tinted chips. */
-export const TemplateText: React.FC<{ template: string; isOverflow?: boolean }> = ({
-  template,
-  isOverflow = false,
-}) => {
-  if (isOverflow) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-fg-muted italic font-sans">
-        <span>Other (ungrouped)</span>
-        <Tooltip content="Lines from this app after it reached the 500-pattern cap." tapToOpen={false}>
-          <span className="inline-flex">
-            <Badge tone="neutral">cap</Badge>
-          </span>
-        </Tooltip>
-      </span>
-    );
-  }
-  const parts = template.split(/(<\*\*>|<\*>)/g);
-  return (
-    <span className="font-mono text-[11px] leading-snug text-fg group-hover:text-accent-300 transition-colors break-words">
-      {parts.map((part, idx) => {
-        if (part === '<*>') return <span key={idx} className={PLACEHOLDER_CHIP}>&lt;*&gt;</span>;
-        if (part === '<**>') {
-          return (
-            <Tooltip key={idx} content="Several words: a bracketed name or a file path with spaces in it." tapToOpen={false}>
-              <span className={PLACEHOLDER_CHIP}>&lt;**&gt;</span>
-            </Tooltip>
-          );
-        }
-        return <React.Fragment key={idx}>{part}</React.Fragment>;
-      })}
-    </span>
-  );
-};
 
 function formatShare(count: number, totalLogs: number): string {
   if (totalLogs <= 0) return '';

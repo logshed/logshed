@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { PatternsView, TemplateText } from '../components/logs/PatternsView.tsx';
+import { PatternsView } from '../components/logs/PatternsView.tsx';
+import { TemplateText } from '../components/logs/TemplateText.tsx';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
 import type { PatternListResponse, PatternSummary } from '../types.ts';
@@ -107,6 +108,19 @@ describe('templateToDropRule', () => {
 
   it('gives the plain * for a template with no fixed word, so the dialog asks first', () => {
     expect(templateToDropRule('<*> <*>')).toEqual({ pattern: '*', isRegex: false });
+  });
+
+  it('matches its own template, which the dialog uses as the sample when a rule is edited', () => {
+    for (const template of [
+      '[Info] MediaCoverService: Downloading <*> for [<**>] [<**>] <*>',
+      'Imported [<**>] from <**>, Id: <*>',
+      'Connection from <*> port=<*> closed',
+      '[homeassistant.mqtt] Publish <*>',
+    ]) {
+      const { pattern, isRegex } = templateToDropRule(template);
+      expect(isRegex).toBe(true);
+      expect(new RegExp(pattern, 'i').test(template)).toBe(true);
+    }
   });
 
   it('stays within the length a rule takes', () => {

@@ -325,7 +325,12 @@ LogShed makes rule creation effortless:
    - Click the **Create Drop Rule** button in the action bar.
    - LogShed fills in a rule name, the host (its alias, or the IP when the host has no alias), the app name and the log message as the Console row shows it, without a leading level or time; the tester's **Sample Log Message** gets the whole stored line. Shorten the message to the part that repeats: while the pattern is still the filled-in line, a tip suggests removing the numbers, times or IDs that change between lines. Or select that part in the tester's **Sample Log Message** box and click **Use selection as pattern**. A drop rule's plain text reads `*` and `?` as wildcards, so a selection holding either is put in as an escaped regular expression (the Regular Expression box is ticked), and it matches only that text.
 
-2. **Dry-Run Test Simulation**:
+2. **From a log pattern**:
+   - In the Console, switch to **Patterns** and click **Drop rule** on a pattern. The dialog shows the pattern itself as the rule's **Log Pattern**, such as `Downloading Poster for <*> [<**>] <*>`: each `<*>` matches one word that changes (a number, an address, an ID), and `<**>` matches several words (a title in brackets or a file path with spaces in it). The rule drops lines with that shape from start to end, and nothing longer (for a very long line, whose pattern keeps only its first 80 words, the rule matches lines that start that way).
+   - The rule is stored as the regular expression made from the pattern; **View regex** shows it. **Edit expression** shows it in the Message Pattern box to change it: saving a changed expression (or one made with **Use selection as pattern**) turns the rule into an ordinary regular expression or text rule, and **Revert to log pattern** before saving puts the pattern back.
+   - In the Drop Rules list such a rule shows its pattern with a **LOG PATTERN** badge; point at the pattern to read it in full. The regular expression is under **View regex** in the rule's dialog.
+
+3. **Dry-Run Test Simulation**:
    - Inside the drop rule creation modal, use the integrated test simulator before saving.
    - Enter a sample log message, test against candidate app names or severities, and receive instant feedback confirming whether the entry would be dropped or kept.
    - Click **Check last 24h** to see how many logs stored in the last 24 hours the rule would have dropped, with the newest five (on a busy server, the newest 200,000 logs or what 5 seconds allow). Only stored logs can be counted: logs that a drop rule already discarded are not, so after you save a rule its own matches no longer appear.

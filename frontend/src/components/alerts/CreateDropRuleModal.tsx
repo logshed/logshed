@@ -17,6 +17,8 @@ import { HelpTip } from '../common/HelpTip.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 import { dropPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
+import { Badge } from '../common/Badge.tsx';
+import { TemplateText } from '../logs/TemplateText.tsx';
 
 const SEVERITY_RANGE_OPTIONS: SelectOption[] = [
   { value: '', label: 'Any severity' },
@@ -44,6 +46,8 @@ interface CreateDropRuleModalProps {
   initialName?: string;
   /** The initial message pattern is a regular expression (a rule made from a pattern) */
   initialIsRegex?: boolean;
+  /** The log pattern the initial regular expression was made from, shown instead of the expression */
+  initialPatternTemplate?: string | null;
   /** Logs the pattern the rule is made from counted in the last 24 hours, shown beside the stored-log check */
   patternCount24h?: number | null;
   availableSources?: string[];
@@ -70,6 +74,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   initialSample,
   initialName = '',
   initialIsRegex = false,
+  initialPatternTemplate = null,
   patternCount24h = null,
   availableSources = [],
   availableApps = [],
@@ -78,6 +83,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   const [ruleName, setRuleName] = useState<string>('');
   const [messagePattern, setMessagePattern] = useState<string>('');
   const [isRegex, setIsRegex] = useState<boolean>(false);
+  // The log pattern a rule made from a pattern keeps, and the expression it was made into: the rule
+  // keeps the pattern while its expression is still that one
+  const [patternTemplate, setPatternTemplate] = useState<string | null>(null);
+  const [templateExpression, setTemplateExpression] = useState<string>('');
+  const [editingExpression, setEditingExpression] = useState<boolean>(false);
+  const [showRegex, setShowRegex] = useState<boolean>(false);
   const [sources, setSources] = useState<string[]>([]);
   const [apps, setApps] = useState<string[]>([]);
   const [severityThreshold, setSeverityThreshold] = useState<number | null>(null);
@@ -140,11 +151,15 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   };
 
   const prevIsOpenRef = React.useRef<boolean>(false);
+  // Edit expression and Revert to log pattern each remove the button pressed, so focus moves to what replaces it
+  const expressionBoxRef = React.useRef<HTMLInputElement>(null);
+  const editExpressionRef = React.useRef<HTMLButtonElement>(null);
+  const focusAfterSwapRef = React.useRef<'expression' | 'edit' | null>(null);
   const prevTargetKeyRef = React.useRef<string>('');
 
   const currentTargetKey = ruleToEdit
     ? `rule:${ruleToEdit.id}`
-    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}:${initialIsRegex}`;
+    : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}:${initialIsRegex}:${initialPatternTemplate ?? ''}`;
 
   // Initialize form state only on open or when target rule / initial values change. A layout effect,
   // so the form is filled before it is first shown and nothing typed at once is overwritten.
@@ -157,7 +172,11 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
       prevTargetKeyRef.current = currentTargetKey;
       selection.reset();
       setTestResult(null);
+      setEditingExpression(false);
+      setShowRegex(false);
       if (ruleToEdit) {
+        setPatternTemplate(ruleToEdit.pattern_template ?? null);
+        setTemplateExpression(ruleToEdit.message_pattern || '');
         setRuleName(ruleToEdit.name || ruleToEdit.app_pattern || ruleToEdit.source_pattern || '');
         setMessagePattern(ruleToEdit.message_pattern || '');
         setIsRegex(ruleToEdit.is_regex || false);
@@ -170,7 +189,15 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         setSources(editSources);
         setApps(editApps);
 
-        setSampleMessage(ruleToEdit.message_pattern || '');
+        // A rule made from a pattern starts from its pattern, which its own expression matches. A
+        // JSON line's expression matches the message inside its quotes, so the pattern goes in a JSON line.
+        setSampleMessage(
+          ruleToEdit.pattern_template
+            ? ruleToEdit.message_pattern.startsWith('"')
+              ? JSON.stringify({ msg: ruleToEdit.pattern_template })
+              : ruleToEdit.pattern_template
+            : ruleToEdit.message_pattern || ''
+        );
         setSampleSource(editSources[0] || '');
         setSampleApp(editApps[0] || '');
         setSampleSeverity(ruleToEdit.severity_threshold != null ? String(ruleToEdit.severity_threshold) : '');
@@ -178,6 +205,8 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         setRuleName(initialName || (initialApp ? `Drop ${initialApp} Chatter` : (initialSource ? `Drop ${initialSource}` : '')));
         setMessagePattern(initialMessage);
         setIsRegex(initialIsRegex);
+        setPatternTemplate(initialIsRegex && initialPatternTemplate ? initialPatternTemplate : null);
+        setTemplateExpression(initialMessage);
         setSeverityThreshold(null);
         setIsEnabled(true);
         setCurrentCount(0);
@@ -305,6 +334,23 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   const matchesEveryMessage = (messagePattern.trim() || '*') === '*' && !isRegex;
   const needsEveryLogConfirm = matchesEveryMessage && (!ruleToEdit || (ruleToEdit.message_pattern || '*') !== '*');
 
+  // Edits that leave the expression as it was made keep the log pattern; any other expression drops it
+  const keepsTemplate = patternTemplate !== null && isRegex && messagePattern.trim() === templateExpression.trim();
+  const showLogPattern = keepsTemplate && !editingExpression;
+  useEffect(() => {
+    const target = focusAfterSwapRef.current;
+    focusAfterSwapRef.current = null;
+    if (target === 'expression') expressionBoxRef.current?.focus();
+    else if (target === 'edit') editExpressionRef.current?.focus();
+  }, [showLogPattern]);
+
+  const revertToLogPattern = () => {
+    setMessagePattern(templateExpression);
+    setIsRegex(true);
+    focusAfterSwapRef.current = 'edit';
+    setEditingExpression(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ruleName.trim()) {
@@ -332,6 +378,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           app_pattern: appPattern || null,
           severity_threshold: severityThreshold,
           is_enabled: isEnabled,
+          pattern_template: keepsTemplate ? patternTemplate : null,
         });
         onSuccess?.(updated);
       } else {
@@ -343,6 +390,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           app_pattern: appPattern || undefined,
           severity_threshold: severityThreshold ?? undefined,
           is_enabled: isEnabled,
+          pattern_template: keepsTemplate ? patternTemplate : undefined,
         });
         onSuccess?.(created);
       }
@@ -392,31 +440,86 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           />
         </div>
 
-        <div>
-          <div className="flex items-center gap-2.5 mb-1">
-            <label className={LABEL_TEXT_CLASS}>
-              Message Pattern <span className="text-fg-muted font-normal text-[11px]">(Optional if Host or App is selected)</span>
-            </label>
-            <HelpTip topic="Message Pattern">
-              Case-insensitive match string. Use * or leave empty to drop all messages matching the selected host or app.
-            </HelpTip>
+        {showLogPattern && patternTemplate ? (
+          <div className="space-y-1" data-testid="log-pattern">
+            <div className="flex flex-wrap items-center gap-2">
+              <span id="log-pattern-label" className={LABEL_TEXT_CLASS}>
+                Log Pattern
+              </span>
+              <Badge tone="accent">FROM PATTERNS</Badge>
+            </div>
+            <div role="group" aria-labelledby="log-pattern-label" className="rounded bg-canvas border border-line px-2.5 py-2">
+              <TemplateText template={patternTemplate} />
+            </div>
+            <p className="text-[11px] text-fg-muted">Matches lines with this shape. Each &lt;*&gt; matches one value; &lt;**&gt; matches several words.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="link"
+                size="sm"
+                aria-expanded={showRegex}
+                aria-controls="log-pattern-regex"
+                onClick={() => setShowRegex((v) => !v)}
+              >
+                {showRegex ? 'Hide regex' : 'View regex'}
+              </Button>
+              <Button
+                size="sm"
+                ref={editExpressionRef}
+                onClick={() => {
+                  focusAfterSwapRef.current = 'expression';
+                  setEditingExpression(true);
+                }}
+              >
+                Edit expression
+              </Button>
+            </div>
+            {showRegex && (
+              <pre
+                id="log-pattern-regex"
+                className="font-mono text-[11px] text-fg-soft whitespace-pre-wrap break-all rounded bg-canvas border border-line-subtle px-2.5 py-1.5"
+              >
+                {messagePattern}
+              </pre>
+            )}
           </div>
-          <TextField
-            type="text"
-            mono
-            value={messagePattern}
-            onChange={(e) => setMessagePattern(e.target.value)}
-            placeholder="e.g. DHCPACK, query\s+from\b, probe, or * to match all messages"
-            maxLength={MESSAGE_PATTERN_MAX_LENGTH}
-          />
-        </div>
+        ) : (
+          <>
+            <div>
+              <div className="flex items-center gap-2.5 mb-1">
+                <label className={LABEL_TEXT_CLASS}>
+                  Message Pattern <span className="text-fg-muted font-normal text-[11px]">(Optional if Host or App is selected)</span>
+                </label>
+                <HelpTip topic="Message Pattern">
+                  Case-insensitive match string. Use * or leave empty to drop all messages matching the selected host or app.
+                </HelpTip>
+              </div>
+              <TextField
+                type="text"
+                mono
+                ref={expressionBoxRef}
+                value={messagePattern}
+                onChange={(e) => setMessagePattern(e.target.value)}
+                placeholder="e.g. DHCPACK, query\s+from\b, probe, or * to match all messages"
+                maxLength={MESSAGE_PATTERN_MAX_LENGTH}
+              />
+            </div>
 
-        <Checkbox
-          id="modal-is-regex-checkbox"
-          label="Interpret message pattern as Regular Expression"
-          checked={isRegex}
-          onChange={(e) => changeIsRegex(e.target.checked)}
-        />
+            <Checkbox
+              id="modal-is-regex-checkbox"
+              label="Interpret message pattern as Regular Expression"
+              checked={isRegex}
+              onChange={(e) => changeIsRegex(e.target.checked)}
+            />
+            {patternTemplate !== null && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
+                <span>{keepsTemplate ? 'The rule keeps its log pattern.' : 'Saving a new expression drops the log pattern.'}</span>
+                <Button variant="link" size="sm" onClick={revertToLogPattern}>
+                  Revert to log pattern
+                </Button>
+              </div>
+            )}
+          </>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Host / IP Filter */}

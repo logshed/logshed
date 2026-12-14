@@ -1728,6 +1728,26 @@ def test_v6_adds_the_alert_history_bucket_columns(tmp_path: Path, monkeypatch):
         ).fetchall() == [("nas", None, None)]
 
 
+def test_v6_adds_the_drop_rule_log_pattern_column(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v5.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 5])
+    m.run_migrations(p)
+    with open_db(p) as conn:
+        conn.execute(
+            "INSERT INTO drop_rules (name, message_pattern, is_regex, created_at) VALUES ('Old', '^x$', 1, '2026-01-01')"
+        )
+        conn.commit()
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        # A rule from before 2.0.0 has no log pattern, so it shows as the expression it is
+        assert conn.execute("SELECT name, message_pattern, pattern_template FROM drop_rules").fetchall() == [
+            ("Old", "^x$", None)
+        ]
+
+
 def test_v6_adds_the_severity_rules_table(tmp_path: Path, monkeypatch):
     from app.core import migrations as m
 

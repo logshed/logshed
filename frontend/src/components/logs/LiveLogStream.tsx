@@ -1581,6 +1581,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
                 : (dropRuleTargetPattern?.sample_message ?? '')
             }
             initialIsRegex={dropRuleTargetLog ? false : (dropPatternRule?.isRegex ?? false)}
+            initialPatternTemplate={
+              !dropRuleTargetLog && dropRuleTargetPattern && dropPatternRule?.isRegex ? dropRuleTargetPattern.template : null
+            }
             patternCount24h={
               dropRuleTargetPattern && dropPatternCount?.id === dropRuleTargetPattern.id ? dropPatternCount.count : null
             }

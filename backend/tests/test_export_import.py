@@ -580,6 +580,7 @@ class TestEveryInsertPathStoresTheWholeRule:
             "severity_threshold": 7,
             "display_order": 3,
             "dropped_count": 0,
+            "pattern_template": None,
         }
 
 

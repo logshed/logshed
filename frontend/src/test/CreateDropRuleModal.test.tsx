@@ -1,3 +1,4 @@
+import { templateToDropRule } from '../api/patterns.ts';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CreateDropRuleModal } from '../components/alerts/CreateDropRuleModal.tsx';
@@ -497,5 +498,118 @@ describe('Saving a drop rule with no message pattern', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
     await waitFor(() => expect(createSpy).toHaveBeenCalled());
     expect(screen.queryByTestId('drop-every-log-confirm')).not.toBeInTheDocument();
+  });
+});
+
+describe('CreateDropRuleModal made from a log pattern', () => {
+  const TEMPLATE = 'Poster for <*> [<**>] done';
+  const REGEX = '^\\s*Poster\\s+for\\s+\\S+\\s*\\[[^\\]]+\\]\\s+done[^\\S\\n]*(?:\\n|$)';
+  const SAMPLE = 'Poster for [481220][Who The Hell Is Hamish?] done';
+  const patternRule = makeDropRule({ id: 20, name: 'Posters', app_pattern: 'sonarr', message_pattern: REGEX, is_regex: true, pattern_template: TEMPLATE });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const messageBox = () => screen.getByPlaceholderText(/e\.g\. DHCPACK/) as HTMLInputElement;
+
+  const renderFromPattern = () =>
+    render(
+      <CreateDropRuleModal
+        isOpen={true}
+        onClose={vi.fn()}
+        initialApp="sonarr"
+        initialMessage={REGEX}
+        initialSample={SAMPLE}
+        initialIsRegex={true}
+        initialPatternTemplate={TEMPLATE}
+      />
+    );
+
+  it('shows the log pattern instead of the expression, with the expression behind View regex', () => {
+    renderFromPattern();
+    const box = screen.getByTestId('log-pattern');
+    expect(within(box).getByText('FROM PATTERNS')).toBeInTheDocument();
+    expect(within(box).getByText('<**>')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Interpret message pattern as Regular Expression/)).toBeNull();
+    const view = within(box).getByRole('button', { name: 'View regex' });
+    expect(view).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(view);
+    expect(within(box).getByRole('button', { name: 'Hide regex' })).toHaveAttribute('aria-expanded', 'true');
+    expect(box.querySelector('#log-pattern-regex')).toHaveTextContent(REGEX);
+  });
+
+  it('creates the rule with its log pattern, and keeps it after Edit expression with no change', async () => {
+    const createSpy = vi.spyOn(dropRulesApi, 'createDropRule').mockResolvedValue({ ...patternRule, id: 21 });
+    renderFromPattern();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit expression' }));
+    expect(messageBox()).toHaveValue(REGEX);
+    expect(screen.getByText('The rule keeps its log pattern.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ message_pattern: REGEX, is_regex: true, pattern_template: TEMPLATE });
+  });
+
+  it('starts the sample from the log pattern when editing, which its own expression matches', () => {
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={patternRule} />);
+    const sample = screen.getByPlaceholderText(/representative log line/) as HTMLTextAreaElement;
+    expect(sample.value).toBe(TEMPLATE);
+    expect(new RegExp(REGEX, 'i').test(sample.value)).toBe(true);
+  });
+
+  it('puts the log pattern in a JSON line when the rule was made from JSON lines, so its expression still matches', () => {
+    const { pattern } = templateToDropRule(TEMPLATE, '{"level":"info","msg":"Poster for x [a b] done"}');
+    const jsonRule = { ...patternRule, message_pattern: pattern };
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={jsonRule} />);
+    const sample = screen.getByPlaceholderText(/representative log line/) as HTMLTextAreaElement;
+    expect(sample.value).toBe(JSON.stringify({ msg: TEMPLATE }));
+    expect(new RegExp(pattern, 'i').test(sample.value)).toBe(true);
+  });
+
+  it('moves focus to the expression on Edit expression, and back to Edit expression on Revert', () => {
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={patternRule} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit expression' }));
+    expect(document.activeElement).toBe(messageBox());
+    fireEvent.change(messageBox(), { target: { value: '^Poster for' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Revert to log pattern' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit expression' }));
+  });
+
+  it('drops the log pattern when the expression is edited, and Revert to log pattern brings both back', async () => {
+    const updateSpy = vi.spyOn(dropRulesApi, 'updateDropRule').mockResolvedValue(patternRule);
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={patternRule} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit expression' }));
+    fireEvent.change(messageBox(), { target: { value: '^Poster for' } });
+    expect(screen.getByText('Saving a new expression drops the log pattern.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revert to log pattern' }));
+    expect(screen.getByTestId('log-pattern')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit expression' }));
+    fireEvent.click(screen.getByLabelText(/Interpret message pattern as Regular Expression/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    expect(updateSpy.mock.calls[0][1]).toMatchObject({ is_regex: false, pattern_template: null });
+  });
+
+  it('drops the log pattern when a selection replaces the expression', async () => {
+    const updateSpy = vi.spyOn(dropRulesApi, 'updateDropRule').mockResolvedValue(patternRule);
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={{ ...patternRule, message_pattern: REGEX }} />);
+    const sample = screen.getByPlaceholderText('Paste a representative log line here...') as HTMLTextAreaElement;
+    fireEvent.change(sample, { target: { value: SAMPLE } });
+    sample.setSelectionRange(0, 10);
+    fireEvent.select(sample);
+    fireEvent.click(screen.getByRole('button', { name: 'Use selection as pattern' }));
+    expect(screen.queryByTestId('log-pattern')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    expect(updateSpy.mock.calls[0][1].pattern_template).toBeNull();
+    expect(updateSpy.mock.calls[0][1].message_pattern).not.toBe(REGEX);
+  });
+
+  it('a rule without a log pattern shows the expression box as before', () => {
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} ruleToEdit={mockRule} />);
+    expect(screen.queryByTestId('log-pattern')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Revert to log pattern' })).toBeNull();
+    expect(messageBox()).toHaveValue('GET /healthz');
   });
 });

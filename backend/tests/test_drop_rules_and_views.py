@@ -1623,3 +1623,103 @@ def test_rule_from_a_pattern_matches_its_lines_only():
     started = rule(r"^\s*INFO\s+\[main\]\s+Started\s+\S+")
     assert started.match_message("info  [main]\tStarted server\nsecond line")
     assert not started.match_message("first line\nINFO [main] Started server")
+
+
+TEMPLATE = "Downloading Poster for <*> [<**>] <*>"
+TEMPLATE_REGEX = r"^\s*Downloading\s+Poster\s+for\s+\S+\s*\[[^\]]+\]\s+\S+[^\S\n]*(?:\n|$)"
+
+
+class TestDropRulePatternTemplate:
+    """A rule made from a pattern keeps the pattern to show, only while its expression is the one made from it."""
+
+    async def _create(self, client: AsyncClient, **extra) -> dict:
+        res = await client.post(
+            "/api/drop-rules",
+            json={"app_pattern": "sonarr", "message_pattern": TEMPLATE_REGEX, "is_regex": True, "pattern_template": TEMPLATE, **extra},
+        )
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    @pytest.mark.asyncio
+    async def test_create_and_list_keep_the_pattern(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        assert rule["pattern_template"] == TEMPLATE
+        listed = (await client.get("/api/drop-rules")).json()
+        assert [r["pattern_template"] for r in listed] == [TEMPLATE]
+
+    @pytest.mark.asyncio
+    async def test_a_plain_text_rule_cannot_have_a_pattern(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        res = await client.post(
+            "/api/drop-rules", json={"message_pattern": "Downloading Poster", "is_regex": False, "pattern_template": TEMPLATE}
+        )
+        assert res.status_code == 422
+        res = await client.post("/api/drop-rules", json={"app_pattern": "x", "is_regex": True, "pattern_template": TEMPLATE})
+        assert res.status_code == 422
+        rule = await self._create(client)
+        res = await client.put(f"/api/drop-rules/{rule['id']}", json={"is_regex": False, "pattern_template": TEMPLATE})
+        assert res.status_code == 422
+        assert (await client.get("/api/drop-rules")).json()[0]["pattern_template"] == TEMPLATE
+        # Without a pattern, an empty one is no pattern
+        res = await client.post("/api/drop-rules", json={"message_pattern": "y", "pattern_template": "  "})
+        assert res.status_code == 201 and res.json()["pattern_template"] is None
+
+    @pytest.mark.asyncio
+    async def test_reset_counter_returns_the_pattern(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        res = await client.post(f"/api/drop-rules/{rule['id']}/reset")
+        assert res.status_code == 200 and res.json()["pattern_template"] == TEMPLATE
+
+    @pytest.mark.asyncio
+    async def test_other_edits_and_the_same_expression_keep_the_pattern(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        res = await client.put(
+            f"/api/drop-rules/{rule['id']}",
+            json={"name": "Posters", "severity_threshold": 6, "message_pattern": TEMPLATE_REGEX, "is_regex": True},
+        )
+        assert res.status_code == 200 and res.json()["pattern_template"] == TEMPLATE
+        assert (await client.get("/api/drop-rules")).json()[0]["pattern_template"] == TEMPLATE
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            # A pattern sent with a new expression is not kept either: it was made for the old one
+            {"message_pattern": r"^Downloading\s+Poster", "pattern_template": TEMPLATE},
+            {"message_pattern": r"^Downloading\s+Poster"},
+            {"is_regex": False},
+            {"pattern_template": None},
+            {"pattern_template": ""},
+        ],
+    )
+    async def test_a_new_expression_or_an_empty_pattern_drops_it(self, client: AsyncClient, auth_cookie: dict, body):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        res = await client.put(f"/api/drop-rules/{rule['id']}", json=body)
+        assert res.status_code == 200, res.text
+        assert res.json()["pattern_template"] is None
+        assert (await client.get("/api/drop-rules")).json()[0]["pattern_template"] is None
+
+    @pytest.mark.asyncio
+    async def test_export_and_import_keep_it_and_drop_it_where_a_rule_cannot_keep_it(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        bundle = (await client.get("/api/drop-rules/export")).json()
+        assert bundle["drop_rules"][0]["pattern_template"] == TEMPLATE
+        single = (await client.get(f"/api/drop-rules/{rule['id']}/export")).json()
+        assert single["drop_rule"]["pattern_template"] == TEMPLATE
+        await client.delete(f"/api/drop-rules/{rule['id']}")
+        bundle["drop_rules"] += [
+            {"app_pattern": "a", "message_pattern": "plain text", "is_regex": False, "pattern_template": TEMPLATE},
+            {"app_pattern": "b", "message_pattern": "^x$", "is_regex": True, "pattern_template": ["not", "text"]},
+            {"app_pattern": "c", "message_pattern": "older export"},
+        ]
+        res = await client.post("/api/drop-rules/import", json=bundle)
+        assert res.json() == {"imported": 4, "skipped": 0, "errors": []}
+        listed = (await client.get("/api/drop-rules")).json()
+        assert [(r["app_pattern"], r["pattern_template"]) for r in listed] == [
+            ("sonarr", TEMPLATE), ("a", None), ("b", None), ("c", None)
+        ]

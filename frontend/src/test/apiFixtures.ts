@@ -34,7 +34,7 @@ export const makeAlertHistoryItem = (fields: Partial<AlertHistoryItem> = {}): Al
 });
 
 export const makeDropRule = (fields: Partial<DropRule> = {}): DropRule => ({
-  id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '',
+  id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '', pattern_template: null,
   ...fields,
 });
 

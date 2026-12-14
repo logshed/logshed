@@ -39,6 +39,9 @@ import { Button, IconButton } from '../../common/Button.tsx';
 import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
 import { HelpTip } from '../../common/HelpTip.tsx';
+import { Badge } from '../../common/Badge.tsx';
+import { Tooltip } from '../../common/Tooltip.tsx';
+import { TemplateText } from '../../logs/TemplateText.tsx';
 
 export interface DropRulesTabProps {
   onRulesChange?: (rules: DropRule[]) => void;
@@ -320,9 +323,15 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
                     {/* The name has a line of its own and wraps anywhere, so the badges always start the next row */}
                     <div className="text-xs font-medium text-fg wrap-anywhere">{ruleDisplayName}</div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono uppercase bg-raised text-fg-soft border border-line-hover">
-                        {rule.is_regex ? 'Regex' : 'Substring'}
-                      </span>
+                      {rule.pattern_template ? (
+                        <Badge tone="accent" code>
+                          LOG PATTERN
+                        </Badge>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono uppercase bg-raised text-fg-soft border border-line-hover">
+                          {rule.is_regex ? 'Regex' : 'Substring'}
+                        </span>
+                      )}
                       {(rule.dropped_count || 0) > 0 && (
                         <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-success-950/40 text-success-300 border border-success-800/40">
                           {(rule.dropped_count || 0).toLocaleString()} dropped
@@ -349,7 +358,13 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
                       </span>
                       <span className="flex items-baseline gap-1 min-w-0 max-w-full">
                         <span className="shrink-0">Pattern:</span>
-                        {rule.message_pattern && rule.message_pattern !== '*' ? (
+                        {rule.pattern_template ? (
+                          <Tooltip content={rule.pattern_template} wide>
+                            <span className="truncate max-w-[16rem] sm:max-w-xs" data-testid={`drop-rule-template-${rule.id}`}>
+                              <TemplateText template={rule.pattern_template} chipTooltips={false} />
+                            </span>
+                          </Tooltip>
+                        ) : rule.message_pattern && rule.message_pattern !== '*' ? (
                           <span title={rule.message_pattern}
                             className="font-mono text-fg-soft truncate max-w-[16rem] sm:max-w-xs"
                           >
@@ -443,7 +458,9 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             {ruleToDelete.app_pattern && (
               <div><span className="text-fg-muted">App:</span> {ruleToDelete.app_pattern}</div>
             )}
-            {ruleToDelete.message_pattern && (
+            {ruleToDelete.pattern_template ? (
+              <div><span className="text-fg-muted">Log pattern:</span> <TemplateText template={ruleToDelete.pattern_template} chipTooltips={false} /></div>
+            ) : ruleToDelete.message_pattern && (
               <div><span className="text-fg-muted">Pattern:</span> {ruleToDelete.message_pattern}</div>
             )}
             {ruleToDelete.severity_threshold != null && (

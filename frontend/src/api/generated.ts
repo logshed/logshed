@@ -624,6 +624,8 @@ export interface DropRuleCreate {
   is_enabled?: boolean;
   /** Drop logs at or below this severity level (0-7, null matches any) */
   severity_threshold?: number | null;
+  /** The log pattern a regular expression rule was made from (shown instead of the expression); only with is_regex */
+  pattern_template?: string | null;
 }
 
 /** Bundle containing multiple exported drop rules. */
@@ -643,6 +645,7 @@ export interface DropRuleExportItem {
   is_enabled: boolean;
   severity_threshold: number | null;
   display_order: number;
+  pattern_template: string | null;
 }
 
 /** Export container for a single drop rule. */
@@ -681,6 +684,7 @@ export interface DropRuleResponse {
   dropped_count: number;
   display_order: number;
   created_at: string;
+  pattern_template: string | null;
 }
 
 /** Payload for testing candidate drop rule patterns against sample log data. */
@@ -718,6 +722,8 @@ export interface DropRuleUpdate {
   is_enabled?: boolean | null;
   severity_threshold?: number | null;
   reset_counter?: boolean | null;
+  /** Null or empty clears it; cleared too when message_pattern or is_regex changes */
+  pattern_template?: string | null;
 }
 
 /** Surrounding context lines for the external API (no combined list). */

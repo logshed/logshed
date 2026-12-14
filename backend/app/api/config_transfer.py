@@ -330,14 +330,30 @@ async def _apply_drop_rules(plan: SectionPlan, result: SectionResult, user: dict
     from app.api.drop_rules import create_drop_rule, update_drop_rule
     from app.models import DropRuleCreate, DropRuleUpdate
 
+    from app.api.drop_rules import imported_pattern_template
+
     names = ("name", "source_pattern", "app_pattern", "message_pattern", "is_regex", "is_enabled", "severity_threshold")
 
     async def one(item: PlanItem) -> None:
         fields = {k: item.data[k] for k in names if k in item.data}
+        # A log pattern a rule could not keep (on a plain text rule, or too long) is left out, not an error
+        message = fields.get("message_pattern")
+        template = imported_pattern_template(
+            item.data.get("pattern_template"),
+            bool(fields.get("is_regex")),
+            message.strip() if isinstance(message, str) and message.strip() else "*",
+        )
         if item.action == "add":
+            if template is not None:
+                fields["pattern_template"] = template
             await create_drop_rule(DropRuleCreate(**fields), user=user)
         else:
+            # A replace takes the file's log pattern, or none: a new expression clears the rule's
+            # pattern, so the file's is set again after it
+            fields["pattern_template"] = template
             await update_drop_rule(item.existing_id, DropRuleUpdate(**fields), user=user)
+            if template is not None:
+                await update_drop_rule(item.existing_id, DropRuleUpdate(pattern_template=template), user=user)
 
     await _apply_items(plan, result, one)
 

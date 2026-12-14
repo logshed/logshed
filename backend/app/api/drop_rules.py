@@ -35,6 +35,7 @@ from app.models import (
     DropRuleTestResponse,
     DropRuleUpdate,
     MessageResponse,
+    PATTERN_TEMPLATE_MAX_LENGTH,
     RuleReorderRequest,
     RulePreviewResponse,
 )
@@ -46,7 +47,38 @@ from app.core.utils import normalize_pattern_list, split_pattern_list
 
 router = APIRouter(prefix="/drop-rules", tags=["Drop Rules"])
 
-_DROP_EXPORT_COLUMNS = "name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order"
+_DROP_EXPORT_COLUMNS = (
+    "name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order, "
+    "pattern_template"
+)
+_DROP_RULE_COLUMNS = (
+    "id, name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, dropped_count, "
+    "display_order, created_at, pattern_template"
+)
+
+
+def _checked_template(template: Optional[str], is_regex: bool, message: str) -> Optional[str]:
+    """
+    The log pattern to keep with a rule, or None. Only a regular expression rule made from a
+    pattern keeps one: with plain text the rule matches differently from what the pattern shows.
+    """
+    template = template.strip() if template else ""
+    if not template:
+        return None
+    if not is_regex or not message or message == "*":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A log pattern (pattern_template) is kept only with a regular expression message pattern.",
+        )
+    return template
+
+
+def imported_pattern_template(raw: Any, is_regex: bool, message: str) -> Optional[str]:
+    """An imported rule's log pattern, left out (not an error) where a rule could not keep it."""
+    if not isinstance(raw, str) or not is_regex or message == "*":
+        return None
+    raw = raw.strip()
+    return raw if raw and len(raw) <= PATTERN_TEMPLATE_MAX_LENGTH else None
 
 
 # Longest rule name the create and update payloads accept
@@ -86,6 +118,7 @@ def _row_to_drop_export_item(r: Any) -> DropRuleExportItem:
         is_enabled=bool(r["is_enabled"]),
         severity_threshold=r["severity_threshold"],
         display_order=r["display_order"] if "display_order" in r.keys() else 0,
+        pattern_template=r["pattern_template"],
     )
 
 
@@ -95,8 +128,9 @@ def _insert_drop_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_at
     cur = conn.execute(
         """
         INSERT INTO drop_rules (
-            name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, dropped_count, display_order, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, dropped_count,
+            display_order, created_at, pattern_template
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
         """,
         (
             rule["name"],
@@ -108,6 +142,7 @@ def _insert_drop_rule(conn: sqlite3.Connection, rule: dict[str, Any], created_at
             rule["severity_threshold"],
             display_order,
             created_at,
+            rule.get("pattern_template"),
         ),
     )
     return cur.lastrowid, display_order
@@ -133,8 +168,7 @@ async def list_drop_rules(user: dict = Depends(get_current_user)) -> list[DropRu
     def _query(conn):
         cur = conn.cursor()
         cur.execute(
-            "SELECT id, name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, dropped_count, display_order, created_at "
-            "FROM drop_rules ORDER BY display_order ASC, id ASC"
+            f"SELECT {_DROP_RULE_COLUMNS} FROM drop_rules ORDER BY display_order ASC, id ASC"
         )
         rows = cur.fetchall()
         results = []
@@ -155,6 +189,7 @@ async def list_drop_rules(user: dict = Depends(get_current_user)) -> list[DropRu
                     dropped_count=live_count,
                     display_order=r["display_order"] if "display_order" in r.keys() else 0,
                     created_at=str(r["created_at"]),
+                    pattern_template=r["pattern_template"],
                 )
             )
         return results
@@ -302,6 +337,7 @@ async def import_drop_rules(
             "is_regex": is_regex,
             "is_enabled": is_enabled,
             "severity_threshold": sev,
+            "pattern_template": imported_pattern_template(raw_item.get("pattern_template"), is_regex, msg),
         })
 
     if to_insert:
@@ -341,6 +377,7 @@ async def create_drop_rule(
     # Validate regex syntax and ReDoS safety if enabled
     if payload.is_regex and msg != "*":
         validate_regex_pattern(msg)
+    template = _checked_template(payload.pattern_template, payload.is_regex, msg)
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     rule = {
@@ -351,6 +388,7 @@ async def create_drop_rule(
         "is_regex": payload.is_regex,
         "is_enabled": payload.is_enabled,
         "severity_threshold": payload.severity_threshold,
+        "pattern_template": template,
     }
 
     def _insert(conn):
@@ -394,8 +432,7 @@ async def update_drop_rule(
     def _update(conn):
         cur = conn.cursor()
         cur.execute(
-            "SELECT id, name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, dropped_count, display_order, created_at "
-            "FROM drop_rules WHERE id = ?",
+            f"SELECT {_DROP_RULE_COLUMNS} FROM drop_rules WHERE id = ?",
             (rule_id,),
         )
         existing = cur.fetchone()
@@ -435,11 +472,22 @@ async def update_drop_rule(
         if new_is_regex and new_message != "*":
             validate_regex_pattern(new_message)
 
+        expression_changed = (
+            (payload.message_pattern is not None and new_message != existing["message_pattern"])
+            or (payload.is_regex is not None and new_is_regex != bool(existing["is_regex"]))
+        )
+        # The log pattern shows what the expression matches, so a new expression drops it: the rule
+        # becomes a plain regular expression or text rule
+        if "pattern_template" in fields:
+            new_template = _checked_template(payload.pattern_template, new_is_regex, new_message)
+        else:
+            new_template = existing["pattern_template"]
+        if expression_changed:
+            new_template = None
         criteria_changed = (
             source_normalized != existing_source
             or app_normalized != existing_app
-            or (payload.message_pattern is not None and new_message != existing["message_pattern"])
-            or (payload.is_regex is not None and new_is_regex != bool(existing["is_regex"]))
+            or expression_changed
             or ("severity_threshold" in fields and new_severity_threshold != existing["severity_threshold"])
         )
         should_reset = (payload.reset_counter is True) or criteria_changed
@@ -453,7 +501,8 @@ async def update_drop_rule(
                 message_pattern = ?,
                 is_regex = ?,
                 is_enabled = ?,
-                severity_threshold = ?
+                severity_threshold = ?,
+                pattern_template = ?
             WHERE id = ?
             """,
             (
@@ -464,6 +513,7 @@ async def update_drop_rule(
                 1 if new_is_regex else 0,
                 1 if new_is_enabled else 0,
                 new_severity_threshold,
+                new_template,
                 rule_id,
             ),
         )
@@ -486,6 +536,7 @@ async def update_drop_rule(
             dropped_count=live_count,
             display_order=existing["display_order"] if "display_order" in existing.keys() else 0,
             created_at=str(existing["created_at"]),
+            pattern_template=new_template,
         )
         return response, should_reset
 
@@ -540,8 +591,8 @@ async def reset_drop_rule_counter(
     def _reset(conn):
         cur = conn.cursor()
         cur.execute(
-            "SELECT id, name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order, created_at "
-            "FROM drop_rules WHERE id = ?",
+            "SELECT id, name, source_pattern, app_pattern, message_pattern, is_regex, is_enabled, severity_threshold, display_order, "
+            "created_at, pattern_template FROM drop_rules WHERE id = ?",
             (rule_id,),
         )
         row = cur.fetchone()
@@ -561,6 +612,7 @@ async def reset_drop_rule_counter(
             dropped_count=0,
             display_order=row["display_order"] if "display_order" in row.keys() else 0,
             created_at=str(row["created_at"]),
+            pattern_template=row["pattern_template"],
         )
 
     result = await run_db_query(_reset)

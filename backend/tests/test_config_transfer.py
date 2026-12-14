@@ -460,6 +460,51 @@ def _store_schedules(db_file: Path, schedules: list) -> None:
 
 class TestImportEdges:
     @pytest.mark.asyncio
+    async def test_a_drop_rules_log_pattern_moves_with_it_where_the_rule_can_keep_it(self, client, auth_headers, tmp_path):
+        template = "Poster for <*> [<**>]"
+        doc = _file({"drop_rules": [
+            {"name": "from a pattern", "message_pattern": r"^\s*Poster\s+for\s+\S+\s*\[[^\]]+\]", "is_regex": True,
+             "pattern_template": template},
+            {"name": "plain", "message_pattern": "Poster for", "is_regex": False, "pattern_template": template},
+            {"name": "older file", "message_pattern": "tick"},
+        ]})
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["drop_rules"]}, headers=auth_headers)
+        result = res.json()["sections"][0]
+        assert result["added"] == 3 and not result["failed"], res.text
+        db = tmp_path / "a" / "logs.db"
+        rows = _rows(db, "SELECT name, pattern_template FROM drop_rules ORDER BY id")
+        assert [tuple(r) for r in rows] == [("from a pattern", template), ("plain", None), ("older file", None)]
+        exported = (await _export(client, auth_headers))["sections"]["drop_rules"]
+        assert [r["pattern_template"] for r in exported] == [template, None, None]
+
+    @pytest.mark.asyncio
+    async def test_a_replace_restores_or_clears_the_log_pattern_and_then_is_unchanged(self, client, auth_headers, tmp_path):
+        template = "Poster for <*> [<**>]"
+        regex = r"^\s*Poster\s+for\s+\S+\s*\[[^\]]+\]"
+        db = tmp_path / "a" / "logs.db"
+        made = {"name": "posters", "message_pattern": regex, "is_regex": True, "pattern_template": template}
+        res = await client.post("/api/config/import", json={"file": _file({"drop_rules": [made]}), "sections": ["drop_rules"]},
+                                headers=auth_headers)
+        assert res.json()["sections"][0]["added"] == 1, res.text
+        rule_id = _rows(db, "SELECT id FROM drop_rules WHERE name = 'posters'")[0][0]
+        exported = (await _export(client, auth_headers))["sections"]["drop_rules"][0]
+        assert exported["pattern_template"] == template
+        # Edited on this server: a new expression, so no pattern
+        res = await client.put(f"/api/drop-rules/{rule_id}", json={"message_pattern": "^Poster"}, headers=auth_headers)
+        assert res.status_code == 200 and res.json()["pattern_template"] is None
+        without = {k: v for k, v in exported.items() if k != "pattern_template"}
+        # The backup puts the expression and its pattern back; a file without a pattern clears it
+        for wanted, doc_rule in ((template, exported), (None, without)):
+            doc = _file({"drop_rules": [doc_rule]})
+            res = await client.post("/api/config/import", json={"file": doc, "sections": ["drop_rules"]}, headers=auth_headers)
+            assert res.json()["sections"][0]["replaced"] == 1, res.text
+            row = _rows(db, f"SELECT message_pattern, pattern_template FROM drop_rules WHERE id = {rule_id}")[0]
+            assert tuple(row) == (regex, wanted)
+            res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+            drops = next(s for s in res.json()["sections"] if s["name"] == "drop_rules")
+            assert (drops["replace"], drops["unchanged"]) == (0, 1), drops
+
+    @pytest.mark.asyncio
     async def test_the_local_docker_host_keeps_this_servers_address(self, client, auth_headers, tmp_path):
         db = tmp_path / "a" / "logs.db"
         before = _rows(db, "SELECT url FROM docker_endpoints WHERE id = 1")[0][0]

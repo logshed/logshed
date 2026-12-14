@@ -957,6 +957,9 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       were sent with where a severity rule gave them the bucket's severity.
     - drop_rule_daily_counts: the lines each drop rule dropped per UTC day (a Storage insights
       chart), added to at each count flush and pruned with the retention period.
+    - drop_rules.pattern_template: the log pattern (a miner template with <*> and <**>) a regular
+      expression rule was made from in the Patterns view, shown instead of the expression; NULL for
+      every other rule, and cleared when the expression changes.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
@@ -965,6 +968,7 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
     _run_script(conn, SEVERITY_RULES_SCHEMA)
     _run_script(conn, LOG_PATTERNS_SCHEMA)
     _run_script(conn, DROP_RULE_DAILY_COUNTS_SCHEMA)
+    _add_column(conn, "drop_rules", "pattern_template", "TEXT")
 
 
 SEVERITY_RULES_SCHEMA = """

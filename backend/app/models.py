@@ -926,6 +926,10 @@ class AiFollowUpResponse(BaseModel):
 # Drop Rules Models
 # ---------------------------------------------------------------------------
 
+# The longest log pattern a drop rule keeps (a miner template is the first 2,000 characters of a line)
+PATTERN_TEMPLATE_MAX_LENGTH = 2000
+
+
 class DropRuleCreate(BaseModel):
     """Payload for creating an ingestion drop rule."""
     name: Optional[str] = Field(None, max_length=100, description="Friendly drop rule name")
@@ -943,6 +947,11 @@ class DropRuleCreate(BaseModel):
     is_regex: bool = Field(False, description="Whether message_pattern should be evaluated as a regular expression")
     is_enabled: bool = Field(True, description="Whether the rule is active")
     severity_threshold: Optional[int] = Field(None, ge=0, le=7, description="Drop logs at or below this severity level (0-7, null matches any)")
+    pattern_template: Optional[str] = Field(
+        None,
+        max_length=PATTERN_TEMPLATE_MAX_LENGTH,
+        description="The log pattern a regular expression rule was made from (shown instead of the expression); only with is_regex",
+    )
 
 
 class DropRuleUpdate(BaseModel):
@@ -955,6 +964,11 @@ class DropRuleUpdate(BaseModel):
     is_enabled: Optional[bool] = None
     severity_threshold: Optional[int] = Field(None, ge=0, le=7)
     reset_counter: Optional[bool] = None
+    pattern_template: Optional[str] = Field(
+        None,
+        max_length=PATTERN_TEMPLATE_MAX_LENGTH,
+        description="Null or empty clears it; cleared too when message_pattern or is_regex changes",
+    )
 
 
 class RuleReorderRequest(BaseModel):
@@ -975,6 +989,7 @@ class DropRuleResponse(BaseModel):
     dropped_count: int = 0
     display_order: int = 0
     created_at: str
+    pattern_template: Optional[str] = None
 
 
 class DropRuleTestRequest(BaseModel):
@@ -1047,6 +1062,7 @@ class DropRuleExportItem(BaseModel):
     is_enabled: bool = True
     severity_threshold: Optional[int] = None
     display_order: int = 0
+    pattern_template: Optional[str] = None
 
 
 class DropRuleExportBundle(BaseModel):

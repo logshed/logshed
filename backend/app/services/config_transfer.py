@@ -309,6 +309,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
             "is_regex": bool(row["is_regex"]),
             "is_enabled": bool(row["is_enabled"]),
             "severity_threshold": row["severity_threshold"],
+            "pattern_template": row["pattern_template"],
         }
         for row in conn.execute("SELECT * FROM drop_rules ORDER BY display_order, id")
     ]

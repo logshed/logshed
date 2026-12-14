@@ -6,6 +6,15 @@ import type {
   LogEntry, MaintenanceSchedule, MaintenanceSessionDetail, NotificationChannel, SavedView, StorageMetricsSnapshot,
 } from '../types.ts';
 import { DEMO_HOSTS } from './generator.ts';
+import { templateToDropRule } from '../api/patterns.ts';
+
+/** A rule made from a pattern in the Patterns view, which keeps its log pattern. */
+const PROXY_STATUS_TEMPLATE = '<*> - - "GET /api/v1/status HTTP/2.0" <*> <*> "-" "Mozilla/5.0"';
+const PROXY_STATUS_RULE = {
+  message_pattern: templateToDropRule(PROXY_STATUS_TEMPLATE).pattern,
+  is_regex: true,
+  pattern_template: PROXY_STATUS_TEMPLATE,
+};
 
 // The real presets, read from the backend's JSON files at build time
 const alertPresetFiles = import.meta.glob('../../../backend/app/presets/alerts/*.json', { eager: true, import: 'default' });
@@ -90,9 +99,10 @@ export const alertRules = new Collection<AlertRule>([
 ]);
 
 export const dropRules = new Collection<DropRule>([
-  { id: 1, name: 'Firewall blocks from the internet', source_pattern: 'opnsense', app_pattern: 'filterlog', message_pattern: 'match,block,in', is_regex: false, is_enabled: true, severity_threshold: 6, dropped_count: 48213, display_order: 0, created_at: ago(38 * DAY) },
-  { id: 2, name: 'Home Assistant state changes', source_pattern: null, app_pattern: 'homeassistant', message_pattern: 'Bus:Handling <Event state_changed', is_regex: false, is_enabled: true, severity_threshold: 7, dropped_count: 12907, display_order: 1, created_at: ago(21 * DAY) },
-  { id: 3, name: 'Proxmox proxy worker restarts', source_pattern: 'pve-node1,pve-node2', app_pattern: 'pveproxy', message_pattern: '^worker \\d+ (?:finished|started)$', is_regex: true, is_enabled: false, severity_threshold: 6, dropped_count: 0, display_order: 2, created_at: ago(3 * DAY) },
+  { id: 1, name: 'Firewall blocks from the internet', source_pattern: 'opnsense', app_pattern: 'filterlog', message_pattern: 'match,block,in', is_regex: false, is_enabled: true, severity_threshold: 6, dropped_count: 48213, display_order: 0, created_at: ago(38 * DAY), pattern_template: null },
+  { id: 2, name: 'Home Assistant state changes', source_pattern: null, app_pattern: 'homeassistant', message_pattern: 'Bus:Handling <Event state_changed', is_regex: false, is_enabled: true, severity_threshold: 7, dropped_count: 12907, display_order: 1, created_at: ago(21 * DAY), pattern_template: null },
+  { id: 3, name: 'Proxmox proxy worker restarts', source_pattern: 'pve-node1,pve-node2', app_pattern: 'pveproxy', message_pattern: '^worker \\d+ (?:finished|started)$', is_regex: true, is_enabled: false, severity_threshold: 6, dropped_count: 0, display_order: 2, created_at: ago(3 * DAY), pattern_template: null },
+  { id: 4, name: 'Proxy status checks', source_pattern: null, app_pattern: 'nginx-proxy', ...PROXY_STATUS_RULE, is_enabled: true, severity_threshold: null, dropped_count: 3307, display_order: 3, created_at: ago(2 * DAY) },
 ]);
 
 export const severityRules = new Collection<SeverityRule>([

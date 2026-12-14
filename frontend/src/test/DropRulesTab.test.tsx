@@ -69,6 +69,31 @@ describe('DropRulesTab Component', () => {
     expect(screen.getByText('10 dropped')).toBeInTheDocument();
   });
 
+  it('shows a rule made from a pattern as its log pattern, with the whole pattern in its tooltip and the delete question', async () => {
+    const regex = '^\\s*Poster\\s+for\\s+\\S+\\s*\\[[^\\]]+\\]';
+    vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([
+      ...mockRules,
+      makeDropRule({ id: 3, name: 'Posters', app_pattern: 'sonarr', message_pattern: regex, is_regex: true, pattern_template: 'Poster for <*> [<**>]' }),
+    ]);
+    render(<DropRulesTab />);
+    const row = await screen.findByTestId('drop-rule-row-3');
+    expect(within(row).getByText('LOG PATTERN')).toBeInTheDocument();
+    expect(within(row).queryByText('Regex')).toBeNull();
+    const template = within(row).getByTestId('drop-rule-template-3');
+    expect(template).toHaveTextContent('Poster for <*> [<**>]');
+    fireEvent.pointerEnter(template, { pointerType: 'mouse' });
+    await waitFor(() => expect(tooltipOf(template)).toBe('Poster for <*> [<**>]'));
+    // A rule with no log pattern keeps its Regex badge and expression
+    const plain = screen.getByTestId('drop-rule-row-2');
+    expect(within(plain).getByText('Regex')).toBeInTheDocument();
+    expect(within(plain).getByText('probe request')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Delete rule 3'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Log pattern:')).toBeInTheDocument();
+    expect(within(dialog).getByText('<**>')).toBeInTheDocument();
+  });
+
   it('toggles rule enabled/disabled status', async () => {
     const updateSpy = vi.spyOn(dropRulesApi, 'updateDropRule').mockResolvedValue({
       ...mockRules[0],
