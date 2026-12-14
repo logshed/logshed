@@ -1204,6 +1204,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             onSortChange={setPatternSort}
             newOnly={patternNewOnly}
             onNewOnlyChange={setPatternNewOnly}
+            showRewriteMarkers={showSeverityRewriteMarkers}
             onSelectPattern={handleSelectPattern}
             onCreateDropRule={setDropRuleTargetPattern}
           />

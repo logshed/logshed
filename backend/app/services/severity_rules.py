@@ -16,7 +16,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import regex
 
@@ -168,17 +168,36 @@ def add_sent_severity(entries: list[LogEntry]) -> list[LogEntry]:
     for entry in entries:
         if entry.sent_severity is not None:
             continue
-        if not severity_filter.has_candidates(entry.source_alias, entry.source_ip, entry.app_name):
-            continue
-        sent = sender_severity(entry.raw, entry.source_kind, entry.source_ip)
-        if sent is None or sent == entry.severity:
-            continue
-        rule = severity_filter._first_match(
-            entry.source_alias, entry.source_ip, entry.app_name, entry.message or "", sent
+        sent = rewritten_from(
+            severity_filter, entry.source_alias, entry.source_ip, entry.app_name, entry.message,
+            lambda e=entry: e.raw, entry.source_kind, entry.severity,
         )
-        if rule is not None and rule.new_severity == entry.severity:
+        if sent is not None:
             entry.sent_severity = sent
     return entries
+
+
+def rewritten_from(
+    severity_filter: "SeverityFilter",
+    source_alias: Optional[str],
+    source_ip: Optional[str],
+    app_name: Optional[str],
+    message: Optional[str],
+    raw: Callable[[], Optional[str]],
+    source_kind: Optional[str],
+    stored_severity: int,
+) -> Optional[int]:
+    """
+    The severity a stored line was sent with when an enabled severity rule gave it its stored one,
+    else None (see add_sent_severity). raw is called only for a host and app a rule names.
+    """
+    if not severity_filter.has_candidates(source_alias, source_ip, app_name):
+        return None
+    sent = sender_severity(raw(), source_kind, source_ip)
+    if sent is None or sent == stored_severity:
+        return None
+    rule = severity_filter._first_match(source_alias, source_ip, app_name, message or "", sent)
+    return sent if rule is not None and rule.new_severity == stored_severity else None
 
 
 # Module-level singleton instance

@@ -1,4 +1,4 @@
-"""Tests for the Console volume chart of one mined pattern (GET /api/logs/histogram?pattern_id=...)."""
+"""Tests for the Console volume chart of one mined pattern (GET /api/logs/histogram?pattern_id=...) and the rewrite marks on patterns."""
 
 import datetime
 from pathlib import Path
@@ -178,3 +178,64 @@ async def test_a_pattern_chart_leaves_the_log_count_cache_alone(mined: Path, cli
     pid = _pid(mined, "Upstream timed out")
     body = await _chart(client, pattern_id=pid, **{"from": _z(BASE), "to": _z(BASE + datetime.timedelta(hours=3))})
     assert sum(_totals(body)) == 4
+
+
+def _rewrite_rule(db: Path) -> None:
+    """A severity rule that stores nginx's errors as info."""
+    with open_db(db) as conn:
+        conn.execute(
+            "INSERT INTO severity_rules (name, app_pattern, message_pattern, sent_severity, new_severity, created_at) "
+            "VALUES ('quiet nginx', 'nginx', '*', 3, 6, '2026-12-01T00:00:00+00:00')"
+        )
+        conn.commit()
+
+
+def _sent_as(row: dict, pri: int) -> dict:
+    return {**row, "raw": f"<{pri}>Dec 14 10:00:00 nas nginx: {row['message']}"}
+
+
+@pytest.fixture
+def rewrites(env: Path, monkeypatch) -> Path:
+    from app.services import severity_rules
+
+    _rewrite_rule(env)
+    monkeypatch.setattr(severity_rules, "get_severity_filter", lambda: severity_rules.SeverityFilter(env))
+    at = BASE + datetime.timedelta(minutes=5)
+    store_logs(
+        env,
+        # Sent as error (PRI 11), stored as info by the rule
+        _sent_as(_row("Upstream timed out", at), 11),
+        # Sent as info (PRI 14): not rewritten
+        _sent_as(_row("Cache warmed", at), 14),
+        # Mixed: one rewritten info log, and a warning nobody changed, the pattern's worst
+        _sent_as(_row("Disk usage high", at), 11),
+        _sent_as(_row("Disk usage high", at, severity=4), 12),
+    )
+    mine_pending_logs(env)
+    return env
+
+
+@pytest.mark.asyncio
+async def test_patterns_name_the_severities_a_rule_changed_at_their_worst(rewrites: Path, client):
+    res = await client.get("/api/patterns", params={"from": _z(BASE), "to": _z(BASE + datetime.timedelta(hours=1))})
+    got = {p["template"]: (p["min_severity"], p["rewritten_from"]) for p in res.json()["patterns"]}
+    assert got == {
+        "Upstream timed out": (6, [3]),
+        "Cache warmed": (6, []),
+        "Disk usage high": (4, []),
+    }
+
+
+def test_folding_a_day_into_hours_keeps_the_rewrite_bits(rewrites: Path):
+    with open_db(rewrites) as conn:
+        conn.execute("UPDATE log_pattern_buckets SET slot = slot + 1 WHERE rewritten_mask != 0")
+        conn.execute(
+            "INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count, rewritten_mask) "
+            "SELECT pattern_id, day, slot + 1, source_id, severity, 1, 32 FROM log_pattern_buckets WHERE rewritten_mask != 0"
+        )
+        day = conn.execute("SELECT day FROM pattern_miner_state").fetchone()[0]
+        pattern_worker._fold_day_to_hours(conn, day)
+        conn.commit()
+        masks = [r[0] for r in conn.execute("SELECT rewritten_mask FROM log_pattern_buckets WHERE rewritten_mask != 0")]
+    # One folded bucket per pattern with a rewrite (Upstream timed out, and Disk usage high at info)
+    assert masks == [8 | 32, 8 | 32]

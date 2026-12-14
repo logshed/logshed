@@ -135,6 +135,8 @@ export interface PatternsViewProps {
   /** Only new patterns (first seen in the last 24 hours on any host). */
   newOnly?: boolean;
   onNewOnlyChange?: (next: boolean) => void;
+  /** Settings > Application > Console: mark badges whose logs a severity rule changed. */
+  showRewriteMarkers?: boolean;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;
 }
@@ -148,6 +150,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   onSortChange,
   newOnly: controlledNewOnly,
   onNewOnlyChange,
+  showRewriteMarkers = true,
   onSelectPattern,
   onCreateDropRule,
 }) => {
@@ -474,7 +477,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       className={`grid ${PATTERN_GRID_COLS} items-center px-3 py-1 text-[11px] leading-tight hover:bg-surface-hover transition-colors cursor-pointer`}
                     >
                       <div className="flex items-center">
-                        <SeverityBadge severity={pat.min_severity} />
+                        <SeverityBadge severity={pat.min_severity} someRewrittenFrom={showRewriteMarkers ? pat.rewritten_from : undefined} />
                       </div>
                       <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={host.title || '(no host)'}>
                         {host.label || <span className="text-fg-muted italic font-sans">(no host)</span>}
@@ -551,7 +554,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <SeverityBadge severity={pat.min_severity} />
+                        <SeverityBadge severity={pat.min_severity} someRewrittenFrom={showRewriteMarkers ? pat.rewritten_from : undefined} />
                         {pat.is_new && <NewChip />}
                         <span className="font-mono text-[11px] text-fg-soft truncate" title={host.title ? `${pat.app_name || '(no app)'} (${host.title})` : (pat.app_name || '(no app)')}>
                           {pat.app_name || '(no app)'}

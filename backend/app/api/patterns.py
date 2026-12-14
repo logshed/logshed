@@ -53,6 +53,9 @@ class PatternSummary(BaseModel):
     sparkline: list[int]
     # First seen on any host in the last 24 hours, after the miner's baseline and the app's warm-up
     is_new: bool = False
+    # The severities a severity rule changed some of the pattern's logs at min_severity from, in
+    # the filter's range (the badge's rewrite marker); empty when none was changed
+    rewritten_from: list[int] = []
 
 
 class PatternListResponse(BaseModel):
@@ -280,6 +283,21 @@ async def list_patterns(
                 idx = SPARKLINE_BUCKETS - 1
             arr[idx] += int(cnt)
 
+        # Rewrite bits of the buckets at each pattern's worst severity in the range
+        min_sev_by_pid = {int(r[0]): int(r[9]) for r in rows}
+        rewritten: dict[int, int] = {}
+        for pid, sev, mask in conn.execute(
+            f"""
+            SELECT b.pattern_id, b.severity, b.rewritten_mask
+            FROM log_pattern_buckets b
+            JOIN log_patterns p ON p.id = b.pattern_id
+            WHERE {page_where} AND b.rewritten_mask != 0
+            """,
+            page_params,
+        ).fetchall():
+            if min_sev_by_pid.get(int(pid)) == int(sev):
+                rewritten[int(pid)] = rewritten.get(int(pid), 0) | int(mask)
+
         patterns = [
             PatternSummary(
                 id=int(r[0]),
@@ -296,6 +314,7 @@ async def list_patterns(
                 hosts=hosts_by_pid.get(int(r[0]), []),
                 sparkline=sparks.get(int(r[0]), [0] * SPARKLINE_BUCKETS),
                 is_new=bool(r[11]),
+                rewritten_from=[bit for bit in range(8) if rewritten.get(int(r[0]), 0) & (1 << bit)],
             )
             for r in rows
         ]

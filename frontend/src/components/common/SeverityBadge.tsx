@@ -4,6 +4,11 @@ interface SeverityBadgeProps {
   severity: number;
   /** Original severity sent by the source when a severity rule rewrote it. */
   rewrittenFrom?: number | null;
+  /**
+   * For a badge over many logs (a pattern's worst severity): the severities a rule changed some of
+   * them from. Marks the badge as rewrittenFrom does, with a tooltip for "some of these logs".
+   */
+  someRewrittenFrom?: number[];
   className?: string;
 }
 
@@ -96,10 +101,12 @@ export function getSeverityInfo(severity: number): SeverityInfo {
   }
 }
 
-export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ severity, rewrittenFrom, className = '' }) => {
+export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ severity, rewrittenFrom, someRewrittenFrom, className = '' }) => {
   const info = getSeverityInfo(severity);
-  const isRewritten = rewrittenFrom != null && rewrittenFrom !== severity;
-  const sentInfo = isRewritten ? getSeverityInfo(rewrittenFrom) : null;
+  const someSent = (someRewrittenFrom ?? []).filter((s) => s !== severity).map((s) => getSeverityInfo(s).label);
+  const isRewritten = (rewrittenFrom != null && rewrittenFrom !== severity) || someSent.length > 0;
+  const sentInfo = rewrittenFrom != null && rewrittenFrom !== severity ? getSeverityInfo(rewrittenFrom) : null;
+  const someText = someSent.length > 0 ? `Set by a severity rule for some of these logs (sent as ${someSent.join(' or ')})` : null;
 
   return (
     <span
@@ -109,21 +116,25 @@ export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ severity, rewritte
       title={
         sentInfo
           ? `${info.label} (Level ${severity}) - Rewritten from ${sentInfo.label} by a severity rule`
-          : `${info.label} (Level ${severity})`
+          : someText
+            ? `${info.label} (Level ${severity}) - ${someText}`
+            : `${info.label} (Level ${severity})`
       }
       className={`inline-flex items-center justify-center px-1.5 py-[3px] text-[10px] leading-none font-mono font-medium rounded-sm border uppercase tracking-wider indent-[0.05em] ${
         isRewritten ? 'relative overflow-hidden ' : ''
       }${info.bgClass} ${info.textClass} ${info.borderClass} ${className}`}
     >
       {info.shortLabel}
-      {sentInfo && (
+      {isRewritten && (
         <>
           <span
             aria-hidden="true"
             data-testid="severity-rewrite-marker"
             className="pointer-events-none absolute top-0 right-0 w-0 h-0 border-t-[5px] border-l-[5px] border-t-accent-400 border-l-transparent"
           />
-          <span className="sr-only"> (severity changed by a rule from {sentInfo.label})</span>
+          <span className="sr-only">
+            {sentInfo ? ` (severity changed by a rule from ${sentInfo.label})` : ` (${someText})`}
+          </span>
         </>
       )}
     </span>

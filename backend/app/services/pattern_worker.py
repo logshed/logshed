@@ -24,6 +24,7 @@ from app.core.pattern_miner import (
     DrainMiner,
     MAX_SAMPLE_CHARS,
 )
+from app.core.day_files import join_raw
 from app.services import log_store
 
 logger = logging.getLogger(__name__)
@@ -211,18 +212,25 @@ def mine_pending_chunk(
         try:
             now_iso = _utc_now_iso()
             day_num = day_number(day)
-            source_ids = _source_ids(conn, {(host, ip) for _i, _u, _t, host, ip, _a, _s, _m in rows})
+            source_ids = _source_ids(conn, {(r[3], r[4]) for r in rows})
+            # The badge marker of severity-rule rewrites (rewritten_mask): only rows of a host and
+            # app an enabled rule names are parsed again
+            from app.services.severity_rules import get_severity_filter, rewritten_from
+
+            severity_filter = get_severity_filter()
             # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count]
             pat_updates: dict[int, list] = {}
             # (pattern_id, slot, source_id, severity) -> delta_count
             bucket_deltas: dict[tuple[int, int, int, int], int] = {}
+            # (pattern_id, slot, source_id, severity) -> bits of the severities rewritten from
+            bucket_masks: dict[tuple[int, int, int, int], int] = {}
             # (pattern_id, source_id) -> first_seen
             host_first: dict[tuple[int, int], str] = {}
             max_id = after_id
             templates_changed = False
             made: list[int] = []
 
-            for row_id, ts_us, ts_iso, host, ip, app, sev, msg in rows:
+            for row_id, ts_us, ts_iso, host, ip, app, sev, msg, raw, raw_kind, kind in rows:
                 if row_id > max_id:
                     max_id = row_id
                 sample = msg[:MAX_SAMPLE_CHARS]
@@ -272,6 +280,12 @@ def mine_pending_chunk(
                     slot = hour_slot(slot)
                 bkey = (pid, slot, sid, sev)
                 bucket_deltas[bkey] = bucket_deltas.get(bkey, 0) + 1
+                sent = rewritten_from(
+                    severity_filter, host or None, ip or None, app or None, msg,
+                    lambda m=msg, r=raw, k=raw_kind: join_raw(m, r, k), kind, sev,
+                )
+                if sent is not None and 0 <= sent <= 7:
+                    bucket_masks[bkey] = bucket_masks.get(bkey, 0) | (1 << sent)
                 hkey = (pid, sid)
                 if hkey not in host_first or ts_iso < host_first[hkey]:
                     host_first[hkey] = ts_iso
@@ -290,12 +304,15 @@ def mine_pending_chunk(
             )
             conn.executemany(
                 """
-                INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count, rewritten_mask)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(pattern_id, day, slot, source_id, severity)
-                DO UPDATE SET count = count + excluded.count
+                DO UPDATE SET count = count + excluded.count, rewritten_mask = rewritten_mask | excluded.rewritten_mask
                 """,
-                [(pid, day_num, slot, sid, sev, cnt) for (pid, slot, sid, sev), cnt in bucket_deltas.items()],
+                [
+                    (pid, day_num, slot, sid, sev, cnt, bucket_masks.get((pid, slot, sid, sev), 0))
+                    for (pid, slot, sid, sev), cnt in bucket_deltas.items()
+                ],
             )
             conn.executemany(
                 """
@@ -409,15 +426,17 @@ def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
     """Add a day's 15-minute buckets into the first slot of their hour, and mark the day hourly."""
     day_num = day_number(day)
     # ((slot % 4) + 4) % 4: SQLite's % keeps the sign, and a clock before 1970 gives negative slots
+    # SQLite has no bitwise OR aggregate: the rewrite bits are ORed one by one (MAX of each bit)
+    mask_or = " | ".join(f"MAX(rewritten_mask & {1 << bit})" for bit in range(8))
     conn.execute(
-        """
-        INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count)
-        SELECT pattern_id, day, slot - ((slot % 4) + 4) % 4, source_id, severity, SUM(count)
+        f"""
+        INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count, rewritten_mask)
+        SELECT pattern_id, day, slot - ((slot % 4) + 4) % 4, source_id, severity, SUM(count), {mask_or}
         FROM log_pattern_buckets
         WHERE day = ? AND ((slot % 4) + 4) % 4 != 0
         GROUP BY pattern_id, slot - ((slot % 4) + 4) % 4, source_id, severity
         ON CONFLICT(pattern_id, day, slot, source_id, severity)
-        DO UPDATE SET count = count + excluded.count
+        DO UPDATE SET count = count + excluded.count, rewritten_mask = rewritten_mask | excluded.rewritten_mask
         """,
         (day_num,),
     )

@@ -403,6 +403,7 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
         hosts: [],
         sparkline: Array(24).fill(0),
         is_new: isNew,
+        rewritten_from: [],
       };
       map.set(key, entry);
     }

@@ -952,7 +952,9 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       pattern_miner_info: per-app Drain templates, counts per pattern, day file, 15-minute slot
       (hourly once a day is 2 days old), host and severity, the first time each pattern was seen
       from each host, and the miner's progress, all written by the background pattern worker;
-      pattern_apps: when each app's first pattern was made (its patterns' warm-up for "new").
+      pattern_apps: when each app's first pattern was made (its patterns' warm-up for "new");
+      log_pattern_buckets.rewritten_mask: the severities (bit n for severity n) the bucket's logs
+      were sent with where a severity rule gave them the bucket's severity.
     - drop_rule_daily_counts: the lines each drop rule dropped per UTC day (a Storage insights
       chart), added to at each count flush and pruned with the retention period.
     """
@@ -1013,6 +1015,7 @@ CREATE TABLE IF NOT EXISTS log_pattern_buckets (
     source_id INTEGER NOT NULL,
     severity INTEGER NOT NULL,
     count INTEGER NOT NULL,
+    rewritten_mask INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (pattern_id, day, slot, source_id, severity),
     FOREIGN KEY (pattern_id) REFERENCES log_patterns(id) ON DELETE CASCADE
 ) WITHOUT ROWID;

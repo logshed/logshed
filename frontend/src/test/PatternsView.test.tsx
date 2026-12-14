@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { PatternsView } from '../components/logs/PatternsView.tsx';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
@@ -240,6 +240,20 @@ describe('PatternsView', () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ new_only: true }), expect.anything()));
     expect(await screen.findByText(/no new patterns match the current filters/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('marks a badge whose worst logs a severity rule changed, naming what they were sent as, unless markers are off', async () => {
+    const rewritten = makePatternSummary({ id: 5, app_name: 'nginx', template: 'Upstream timed out', min_severity: 6, rewritten_from: [3, 4] });
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({ ...mockResponse, patterns: [rewritten, samplePattern] });
+    const { rerender } = render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    const rows = await screen.findAllByTestId('pattern-row');
+    expect(within(rows[0]).getByTestId('severity-rewrite-marker')).toBeInTheDocument();
+    expect(within(rows[0]).getByTestId('severity-badge')).toHaveAttribute(
+      'title', 'Info (Level 6) - Set by a severity rule for some of these logs (sent as Error or Warning)',
+    );
+    expect(within(rows[1]).queryByTestId('severity-rewrite-marker')).toBeNull();
+    rerender(<PatternsView filters={{}} showRewriteMarkers={false} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    expect(within(screen.getAllByTestId('pattern-row')[0]).queryByTestId('severity-rewrite-marker')).toBeNull();
   });
 
   it('Load more drops a repeated row and a page that ends after the filters changed', async () => {

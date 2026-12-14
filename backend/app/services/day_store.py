@@ -1304,12 +1304,13 @@ def read_unmined_batch(
     day: str,
     after_id: int,
     limit: int,
-) -> list[tuple[int, int, str, str, str, str, int, str]]:
+) -> list[tuple[int, int, str, str, str, str, int, str, Optional[str], int, str]]:
     """
     Read up to ``limit`` rows from one day file with ``id > after_id``, ordered by id ascending.
-    Returns ``(id, ts_us, timestamp_iso, host, source_ip, app_name, severity, message)``, with
-    source_ip "" for Docker rows: a host filter given as an address matches syslog and ingest
-    rows only, as in the Logs search (log_query.build_day_where).
+    Returns ``(id, ts_us, timestamp_iso, host, source_ip, app_name, severity, message, raw,
+    raw_kind, source_kind name)``, with source_ip "" for Docker rows: a host filter given as an
+    address matches syslog and ingest rows only, as in the Logs search (log_query.build_day_where).
+    raw is as stored (day_files.join_raw gives the whole raw text).
     """
     db_path = main_path(conn)
     if db_path is None:
@@ -1322,7 +1323,7 @@ def read_unmined_batch(
         SELECT logs.id, logs.ts, {iso_sql("logs.ts")}, hosts.name,
                CASE WHEN logs.source_kind = {day_files.KIND_DOCKER} OR logs.source_ip = 'docker' THEN ''
                     ELSE logs.source_ip END,
-               apps.name, logs.severity, logs.message
+               apps.name, logs.severity, logs.message, logs.raw, logs.raw_kind, logs.source_kind
         FROM logs
         JOIN hosts ON hosts.id = logs.host_id
         JOIN apps ON apps.id = logs.app_id
@@ -1333,7 +1334,10 @@ def read_unmined_batch(
         (after_id, limit),
     ).fetchall()
     return [
-        (int(r[0]), int(r[1]), str(r[2]), str(r[3] or ""), str(r[4] or ""), str(r[5] or ""), int(r[6]), str(r[7] or ""))
+        (
+            int(r[0]), int(r[1]), str(r[2]), str(r[3] or ""), str(r[4] or ""), str(r[5] or ""), int(r[6]),
+            str(r[7] or ""), r[8], int(r[9] or 0), day_files.KIND_NAMES.get(int(r[10] or 0), ""),
+        )
         for r in rows
     ]
 

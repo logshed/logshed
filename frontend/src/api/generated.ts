@@ -1268,6 +1268,7 @@ export interface PatternSummary {
   hosts: string[];
   sparkline: number[];
   is_new: boolean;
+  rewritten_from: number[];
 }
 
 export interface PlanItemResponse {

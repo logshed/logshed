@@ -586,8 +586,8 @@ def read_unmined_batch(
     day: str,
     after_id: int,
     limit: int,
-) -> list[tuple[int, int, str, str, str, str, int, str]]:
-    """Read up to ``limit`` rows from one day file with ``id > after_id`` for pattern mining."""
+) -> list[tuple[int, int, str, str, str, str, int, str, Optional[str], int, str]]:
+    """Read up to ``limit`` rows from one day file with ``id > after_id`` for pattern mining (day_store.read_unmined_batch)."""
     return day_store.read_unmined_batch(conn, day, after_id, limit)
 
 
