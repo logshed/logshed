@@ -51,6 +51,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **A failed update check says why.** The log line now names the step (token or tag list request) and the error type, such as `ConnectError`, where a connection error with no message used to leave it with no reason at all.
 - **The Alert Rules tab badge names its rule type.** Its tooltip reads "3 of 5 alert rules active", as the Drop Rules and Severity Rules tabs name theirs.
 - **The Console's log volume chart appears with the logs.** Its first count waited the 300 ms meant for typing in the search, so the chart showed up a moment after the list; only later filter changes wait now.
+- **The AI analysis dialog's buttons stay put when you switch to the full prompt.** The longer prompt made the dialog scroll, and its scroll bar narrowed the card enough to move the prompt view buttons to a new row. Every dialog now keeps room for its scroll bar, and the AI analysis dialog opens near the top of the window and grows downwards, so a longer prompt or answer no longer moves it.
 - **Alert presets can be installed as History only before you add a notification target.** The Presets dialog shows its Target Channel picker with no target too, offering All Enabled Channels and None (History only). Before, such a preset was installed for All Enabled Channels and began notifying as soon as a target was added.
 
 ### Security

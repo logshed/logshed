@@ -247,4 +247,31 @@ describe('page overscroll while a dialog is open', () => {
     expect(document.documentElement.style.overscrollBehavior).toBe('');
     expect(document.body.style.overscrollBehavior).toBe('');
   });
+
+  it('keeps room for the scroll bar in a dialog body, so its content does not wrap when the bar appears', () => {
+    render(
+      <Modal isOpen onClose={vi.fn()} title="AI Analysis">
+        <p>Prompt</p>
+      </Modal>,
+    );
+    const body = screen.getByText('Prompt').parentElement!;
+    expect(body).toHaveClass('overflow-y-auto', 'scrollbar-gutter-stable');
+  });
+
+  it('keeps a top-aligned dialog where it is while it grows, and centres the others', () => {
+    const { rerender } = render(
+      <Modal isOpen onClose={vi.fn()} title="AI Analysis" align="top">
+        <p>Prompt</p>
+      </Modal>,
+    );
+    const backdrop = () => screen.getByRole('dialog').parentElement!;
+    expect(backdrop()).toHaveClass('items-start');
+    expect(backdrop()).not.toHaveClass('items-center');
+    rerender(
+      <Modal isOpen onClose={vi.fn()} title="AI Analysis">
+        <p>Prompt</p>
+      </Modal>,
+    );
+    expect(backdrop()).toHaveClass('items-center');
+  });
 });

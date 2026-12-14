@@ -16,6 +16,11 @@ interface ModalProps {
   /** False for a dialog that must be ended by a button, such as one showing a secret only once. */
   closeOnEscape?: boolean;
   testId?: string;
+  /**
+   * 'top' keeps the dialog's top edge in place while its content grows (it opens near the top and
+   * grows downwards), for a dialog whose buttons must not move when it changes size.
+   */
+  align?: 'center' | 'top';
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -28,6 +33,7 @@ export const Modal: React.FC<ModalProps> = ({
   zIndex = 'z-50',
   closeOnEscape = true,
   testId,
+  align = 'center',
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -36,7 +42,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   return createPortal(
-    <div data-testid={testId} className={`fixed inset-0 ${zIndex} flex items-center justify-center p-3 sm:p-4 bg-backdrop/75 backdrop-blur-xs`}>
+    <div data-testid={testId} className={`fixed inset-0 ${zIndex} flex ${align === 'top' ? 'items-start sm:pt-[5dvh]' : 'items-center'} justify-center p-3 sm:p-4 bg-backdrop/75 backdrop-blur-xs`}>
       <div
         className={`bg-surface border border-line rounded-lg shadow-2xl w-full ${maxWidth} max-h-[calc(100dvh-2rem)] sm:max-h-[90dvh] flex flex-col overscroll-contain outline-hidden`}
         ref={dialogRef}
@@ -57,7 +63,8 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 overflow-y-auto flex-1">{children}</div>
+        {/* The scroll bar's space is kept, so content does not narrow and wrap when it appears */}
+        <div className="p-4 overflow-y-auto scrollbar-gutter-stable flex-1">{children}</div>
       </div>
     </div>,
     document.body

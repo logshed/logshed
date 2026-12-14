@@ -347,6 +347,8 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
       onClose={onClose}
       title="On-Demand AI Root-Cause Analysis"
       maxWidth="max-w-3xl"
+      // Its top stays put, so the prompt view toggle does not move when the prompt or answer grows
+      align="top"
     >
       <div ref={contentRef} className="space-y-4 text-xs font-sans scroll-mt-4">
         {/* Host & Target Scope Header */}
