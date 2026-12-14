@@ -6,6 +6,8 @@ historical storage in alert_history, DailyDigestWorker background scheduler, and
 import asyncio
 import datetime
 from pathlib import Path
+import re
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -24,6 +26,7 @@ from app.main import create_app
 from app.services.daily_digest import (
     DailyDigestWorker,
     compute_daily_digest_rollup,
+    digest_headline,
     format_digest_body,
     run_daily_digest,
 )
@@ -146,10 +149,10 @@ def test_compute_daily_digest_rollup_empty(tmp_path: Path):
     with open_db(db_file) as conn:
         rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
 
-    assert rollup["total_logs"] == 0
-    assert rollup["total_errors"] == 0
-    assert rollup["top_errors"] == []
-    assert rollup["top_services"] == []
+    assert (rollup["total_logs"], rollup["total_errors"], rollup["sources"]) == (0, 0, 0)
+    assert (rollup["new_error_patterns"], rollup["new_patterns"]) == (0, [])
+    assert rollup["alerts_fired"] == []
+    assert rollup["maintenance"] == []
     assert isinstance(rollup["storage_delta_str"], str)
 
 
@@ -162,126 +165,201 @@ def test_compute_daily_digest_rollup_with_data(tmp_path: Path):
 
     # Total recent logs = 5 (nginx) + 3 (web-app) + 2 (postgres) + 1 (redis) = 11 (old log excluded)
     assert rollup["total_logs"] == 11
-
     # Total errors (severity <= 3): 2 (host-a) + 3 (web-app) + 1 (host-db) = 6
     assert rollup["total_errors"] == 6
-
-    # Top errors: top 3 entities
-    # web-app (docker): 3 errors
-    # host-a: 2 errors
-    # host-db: 1 error
-    top_entities = [e["entity"] for e in rollup["top_errors"]]
-    assert top_entities == ["web-app", "host-a", "host-db"]
-    assert rollup["top_errors"][0]["error_count"] == 3
-    assert rollup["top_errors"][0]["crit_count"] == 3
-    assert rollup["top_errors"][0]["err_count"] == 0
-    assert rollup["top_errors"][1]["error_count"] == 2
-    assert rollup["top_errors"][1]["err_count"] == 2
-    assert rollup["top_errors"][2]["error_count"] == 1
-    assert rollup["top_errors"][2]["err_count"] == 1
-
-    # Top noisy services (app_name):
-    # nginx: 5
-    # web-app: 3
-    # postgres: 2
-    top_services = [s["service"] for s in rollup["top_services"]]
-    assert top_services == ["nginx", "web-app", "postgres"]
-    assert rollup["top_services"][0]["log_count"] == 5
-    assert rollup["top_services"][1]["log_count"] == 3
-    assert rollup["top_services"][2]["log_count"] == 2
+    # host-a, host-db, host-cache and the Docker app web-app; old-host logged before the window
+    assert rollup["sources"] == 4
 
 
-def test_compute_daily_digest_rollup_docker_custom_alias_shows_app(tmp_path: Path):
+def test_compute_daily_digest_rollup_counts_each_docker_app_as_a_source(tmp_path: Path):
     db_file = tmp_path / "logs.db"
-    now = datetime.datetime.now(datetime.timezone.utc)
-    recent_str = (now - datetime.timedelta(hours=1)).isoformat()
-
+    recent_str = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
     with open_db(db_file) as conn:
-        # Ingest error from docker container with custom source_alias (e.g. docker-unraid) and source_ip='docker'
-        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, 'docker', 'docker-unraid', 'seer', 'seer error occurred', 'seer error occurred')",
-            (recent_str, recent_str),
-        )
+        # Docker logs with a custom source_alias (docker-unraid) and source_ip 'docker': one source per app
+        for app in ("seer", "radarr", "radarr"):
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, 'docker', 'docker-unraid', ?, 'x', 'x')",
+                (recent_str, recent_str, app),
+            )
         rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
-
-    assert rollup["top_errors"][0]["entity"] == "seer"
-    assert rollup["top_errors"][0]["error_count"] == 1
+    assert rollup["sources"] == 2
 
 
-def test_compute_daily_digest_rollup_prioritizes_severity_over_error_count(tmp_path: Path):
-    """
-    Verify that an entity with a critical/emergency log (e.g. 1 critical log)
-    is prioritized ahead of entities with higher counts of error logs (e.g. 5 errors).
-    """
-    db_file = tmp_path / "logs.db"
-    now = datetime.datetime.now(datetime.timezone.utc)
-    recent_str = (now - datetime.timedelta(hours=1)).isoformat()
-
-    with open_db(db_file) as conn:
-        # Host 1: 5 error logs (severity 3)
-        for i in range(5):
-            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.10', 'host-err-1', 'app1', 'err', 'err')",
-                (recent_str, recent_str),
-            )
-        # Host 2: 5 error logs (severity 3)
-        for i in range(5):
-            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.20', 'host-err-2', 'app2', 'err', 'err')",
-                (recent_str, recent_str),
-            )
-        # Host 3: 5 error logs (severity 3)
-        for i in range(5):
-            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 3, 1, '10.0.0.30', 'host-err-3', 'app3', 'err', 'err')",
-                (recent_str, recent_str),
-            )
-        # Host 4: 1 critical log (severity 2)
-        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 2, 1, '10.0.0.40', 'host-crit', 'database', 'fatal storage error', 'fatal storage error')",
-            (recent_str, recent_str),
-        )
-
-        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
-
-    top_entities = [e["entity"] for e in rollup["top_errors"]]
-    # The host with 1 critical log must be ranked first despite having fewer total logs
-    assert top_entities[0] == "host-crit"
-    assert rollup["top_errors"][0]["crit_count"] == 1
-    assert rollup["top_errors"][0]["error_count"] == 1
-    # The remaining two slots in the top 3 are taken by the hosts with 5 error logs
-    assert len(rollup["top_errors"]) == 3
-    assert set(top_entities[1:]) == {"host-err-1", "host-err-2"}
-
-
-
-
-def test_format_digest_body_no_em_dashes():
-    top_errors = [{
-        "entity": "api-service",
-        "error_count": 42,
-        "emerg_count": 2,
-        "alert_count": 0,
-        "crit_count": 10,
-        "err_count": 30,
-    }]
-    top_services = [{"service": "frontend", "log_count": 1000}]
-
-    body = format_digest_body(
-        total_logs=5000,
-        storage_delta_str="+1.2 MB",
-        top_errors=top_errors,
-        top_services=top_services,
-        app_url="http://localhost:8000",
-        since_iso="2026-09-30T08:18:32.480Z",
+def _history(conn, rule_id, rule_name, hours_ago: float, event=None, maintenance_session_id=None):
+    at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)).isoformat()
+    conn.execute(
+        "INSERT INTO alert_history (rule_id, rule_name, trigger_count, triggered_at, event, maintenance_session_id)"
+        " VALUES (?, ?, 1, ?, ?, ?)",
+        (rule_id, rule_name, at, event, maintenance_session_id),
     )
 
-    # Typography check: absolutely no em dashes allowed
+
+def test_compute_daily_digest_rollup_lists_alerts_fired_by_rule(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    with open_db(db_file) as conn:
+        # History rows only: the rules themselves are not needed
+        conn.execute("PRAGMA foreign_keys = OFF")
+        _history(conn, 1, "Disk failing", 1)
+        _history(conn, 1, "Disk failing", 3)
+        _history(conn, 1, "Disk failing", 30)  # before the window
+        _history(conn, 2, "Quiet NAS", 5, event="silence")
+        _history(conn, 2, "Quiet NAS", 4, event="recovery")  # logs arriving again is not an alert
+        _history(conn, None, "Daily Digest", 2)
+        _history(conn, None, "Maintenance Window", 2, maintenance_session_id=7)
+        _history(conn, None, "On-Demand Analysis", 2)
+        # A rule deleted since keeps its firings (rule_id is set to NULL on delete), as the metrics count them
+        _history(conn, None, "Old backup check", 6)
+        conn.commit()
+        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+    assert rollup["alerts_fired"] == [
+        {"rule": "Disk failing", "count": 2},
+        {"rule": "Old backup check", "count": 1},
+        {"rule": "Quiet NAS", "count": 1},
+    ]
+
+
+def test_compute_daily_digest_rollup_lists_maintenance_windows_that_ran(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def at(hours: float) -> str:
+        return (now + datetime.timedelta(hours=hours)).isoformat()
+
+    with open_db(db_file) as conn:
+        rows = [
+            # session_id, label, reason, host, app, handling, dropped, created, expires, ended, active
+            ("a", "Nightly backup", None, "nas", None, "drop", 120, at(-6), at(-5), at(-5.5), 0),
+            ("b", None, "Upgrade", None, "plex", "silence_alerts", 0, at(-1), at(2), None, 1),
+            ("c", None, "Old", None, None, "silence_alerts", 0, at(-40), at(-30), at(-30), 0),
+        ]
+        for sid, label, reason, host, app, handling, dropped, created, expires, ended, active in rows:
+            conn.execute(
+                "INSERT INTO maintenance_sessions (session_id, initiated_by, reason, log_handling, target_app, target_host, "
+                "created_at, expires_at, is_active, ended_at, dropped_count, trigger_label) VALUES (?, 'admin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (sid, reason, handling, app, host, created, expires, active, ended, dropped, label),
+            )
+        conn.commit()
+        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+    shown = [(m["name"], m["host"], m["app"], m["active"], m["dropped"]) for m in rollup["maintenance"]]
+    assert shown == [("Nightly backup", "nas", None, False, 120), ("Upgrade", None, "plex", True, None)]
+
+
+def test_compute_daily_digest_rollup_takes_the_new_error_patterns(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    found = (3, [("sshd", "Failed password for <*> from <*>", "2026-12-14T06:00:00Z", 3)])
+    with patch("app.services.pattern_novelty.new_error_patterns", return_value=found) as novelty:
+        with open_db(db_file) as conn:
+            rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+    assert novelty.call_args.kwargs["limit"] == 3
+    assert (rollup["new_error_patterns"], rollup["new_patterns"]) == found
+
+
+def _rollup(**fields) -> dict:
+    base = {
+        "since_iso": "2026-09-30T08:18:32.480Z", "total_logs": 5000, "total_errors": 12, "sources": 14,
+        "new_error_patterns": 0, "new_patterns": [], "alerts_fired": [], "maintenance": [], "storage_delta_str": "+1.2 MB",
+    }
+    return {**base, **fields}
+
+
+def test_format_digest_body_all_clear():
+    body = format_digest_body(_rollup(), [], app_url="http://localhost:8000")
+    assert body.split("\n\n") == [
+        "All 14 sources reporting, no new errors.",
+        "[Link to LogShed (digest filters applied)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)",
+        "5,000 logs, storage +1.2 MB.",
+    ]
+    assert format_digest_body(_rollup(sources=1, total_logs=1), []).startswith("1 source reporting, no new errors.\n\n1 log, storage")
+    # No logs at all is news, not an all-clear
+    assert format_digest_body(_rollup(sources=0, total_logs=0), []).startswith("No logs received in the last 24 hours.")
+
+
+def test_format_digest_body_lists_what_needs_attention():
+    quiet = [
+        SimpleNamespace(name="nas", app="backup", last_seen="2026-12-13T04:10:00+00:00"),
+        SimpleNamespace(name="printer", app=None, last_seen=None),
+    ]
+    rollup = _rollup(
+        new_error_patterns=7,
+        new_patterns=[
+            ("sshd", "Failed password for <*> from <*>", "2026-12-14T06:00:00Z", 3),
+            ("app", "login with AKIAIOSFODNN7EXAMPLE `x` failed", "2026-12-14T05:00:00Z", 2),
+        ],
+        alerts_fired=[{"rule": "Disk failing", "count": 3}, {"rule": "UPS on battery", "count": 1}],
+        maintenance=[
+            {"name": "Nightly backup", "host": "nas", "app": None, "started_at": "2026-12-14T02:00:00+00:00",
+             "ends_at": "2026-12-14T02:45:00+00:00", "active": False, "dropped": 1234},
+            {"name": "Upgrade", "host": None, "app": "plex", "started_at": "2026-12-14T07:00:00+00:00",
+             "ends_at": "2026-12-14T09:00:00+00:00", "active": True, "dropped": None},
+        ],
+    )
+    body = format_digest_body(rollup, quiet)
     assert "\u2014" not in body
-    assert "24-Hour Analytical Rollup" in body
-    assert "5,000" in body
-    assert "api-service" in body
-    # 42 events with breakdown (2 emergs, 10 crits, 30 errors)
-    assert "42 events (2 emergs, 10 crits, 30 errors)" in body
-    assert "Top Apps / Hosts with Errors or Above" in body
-    assert "Top Logging Services" in body
-    assert "Executive Summary" not in body
-    assert "[Link to LogShed (digest filters applied)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)" in body
+    assert "sources reporting" not in body
+    summary, *sections = body.split("\n\n")
+    assert summary == "2 quiet sources, 7 new error patterns, 4 alerts fired."
+    assert [s.split("\n")[0] for s in sections[:4]] == [
+        "### Quiet sources (2)", "### New error patterns (7)", "### Alerts fired (4)", "### Maintenance windows (2)",
+    ]
+    assert re.fullmatch(r"- \*\*nas\*\* \(backup\): last log 2026-12-1\d \d\d:\d0 \S+", sections[0].split("\n")[1])
+    assert sections[0].split("\n")[2] == "- **printer**: no logs seen yet"
+    assert sections[1].split("\n")[1] == "- **sshd** (Error): `Failed password for <*> from <*>`"
+    # Templates are log text: redacted, and a backtick cannot end the code span
+    assert "AKIAIOSFODNN7EXAMPLE" not in body and "`x`" not in body
+    assert sections[1].split("\n")[-1] == "- and 5 more (Console > Patterns, New)"
+    # A long template is cut at a word break, so the message stays short enough to arrive whole
+    long_template = "omfwd: [wrkr <*> we had a generic or IO error with the remote server. The actual error message"
+    line = format_digest_body(_rollup(new_error_patterns=1, new_patterns=[("rsyslogd", long_template, "", 3)]), []).split("\n\n")[1].split("\n")[1]
+    assert line == "- **rsyslogd** (Error): `omfwd: [wrkr <*> we had a generic or IO error with the...`"
+    assert sections[2].split("\n")[1:] == ["- **Disk failing**: 3 times", "- **UPS on battery**: once"]
+    assert re.fullmatch(r"- \*\*Nightly backup\*\* on nas: \S+ \d\d:\d\d \S+ to \d\d:\d\d, 1,234 logs dropped", sections[3].split("\n")[1])
+    assert re.fullmatch(r"- \*\*Upgrade\*\* on plex: \S+ \d\d:\d\d \S+ still running", sections[3].split("\n")[2])
+    assert sections[4] == "5,000 logs, storage +1.2 MB."
+
+
+def test_format_digest_body_stays_within_pushover_on_a_busy_day():
+    """
+    Every section lists at most three rows plus a count, and the link comes straight after the summary
+    line, so a service that cuts a long message (Pushover: 1,024 characters) still delivers both whole.
+    """
+    from apprise import NotifyFormat
+    from apprise.conversion import convert_between
+
+    quiet = [
+        SimpleNamespace(name=f"docker-host-{i:02d}.home.example", app=f"container-name-{i:02d}", last_seen="2026-12-13T04:10:00+00:00")
+        for i in range(12)
+    ]
+    long_template = "omfwd: [wrkr <*> we had a generic or IO error with the remote server <*> <*> again"
+    rollup = _rollup(
+        new_error_patterns=40,
+        new_patterns=[(f"application-{i}", long_template, "", 3) for i in range(3)],
+        alerts_fired=[{"rule": f"A fairly long alert rule name number {i}", "count": 100 + i} for i in range(9)],
+        maintenance=[
+            {"name": f"Scheduled maintenance window {i}", "host": "storage-server.home.example", "app": "backup-agent",
+             "started_at": "2026-12-14T02:00:00+00:00", "ends_at": "2026-12-14T02:45:00+00:00", "active": False,
+             "dropped": 123456}
+            for i in range(6)
+        ],
+    )
+    body = format_digest_body(rollup, quiet, app_url="https://logshed.home.example")
+    summary, link, *sections = body.split("\n\n")
+    assert summary == "12 quiet sources, 40 new error patterns, 936 alerts fired."
+    assert link.startswith("[Link to LogShed (digest filters applied)](https://logshed.home.example/?time=")
+    assert [len(s.split("\n")) for s in sections[:4]] == [5, 5, 5, 5]  # heading, three rows, "and N more"
+    assert sections[0].split("\n")[-1] == "- and 9 more"
+    assert sections[2].split("\n")[-1] == "- and 6 more rules"
+    assert sections[3].split("\n")[-1] == "- and 3 more"
+    assert sections[4] == "5,000 logs, storage +1.2 MB."
+    # What Pushover keeps: the first 1,024 characters of the HTML Apprise makes from the Markdown
+    kept = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, body)[:1024]
+    assert summary in kept
+    assert "Link to LogShed (digest filters applied)</a>" in kept
+
+
+def test_digest_headline_counts_what_needs_attention():
+    assert digest_headline(_rollup(), []) == "All 14 sources reporting, no new errors."
+    rollup = _rollup(new_error_patterns=1, alerts_fired=[{"rule": "a", "count": 2}, {"rule": "b", "count": 1}])
+    assert digest_headline(rollup, [SimpleNamespace(name="nas")]) == "1 quiet source, 1 new error pattern, 3 alerts fired."
+    assert digest_headline(_rollup(new_error_patterns=2), []) == "2 new error patterns."
 
 
 @pytest.mark.asyncio
@@ -309,11 +387,15 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
     # Verify notification body includes the link to LogShed
     sent_body = mock_notifier.send_notification.call_args[1]["body"]
     assert "[Link to LogShed (digest filters applied)](http://localhost:8000/" in sent_body
+    # Nothing quiet, new or fired: the all-clear line, the link, then the totals
+    assert sent_body.startswith("All 4 sources reporting, no new errors.\n\n[Link to LogShed")
+    assert re.search(r"\n\n11 logs, storage [^\n]+$", sent_body)
+    assert (res["sources"], res["quiet_sources"], res["new_error_patterns"], res["alerts_fired"]) == (4, 0, 0, 0)
 
     # Verify alert_history table contains the digest WITHOUT the link to LogShed
     with open_db(db_file) as conn:
         row = conn.execute(
-            "SELECT rule_name, trigger_count, channel_id, incident_summary FROM alert_history WHERE id = ?",
+            "SELECT rule_name, trigger_count, channel_id, incident_summary, sample_log FROM alert_history WHERE id = ?",
             (res["history_id"],),
         ).fetchone()
         assert row is not None
@@ -321,11 +403,31 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
         assert row[1] == 11
         assert row[2] == channel_id
         assert "[Link to LogShed" not in row[3]
+        assert row[4] == "All 4 sources reporting, no new errors."
 
         # Verify daily_digest_last_run was updated in system_settings
         last_run = conn.execute("SELECT value FROM system_settings WHERE key = 'daily_digest_last_run'").fetchone()
         assert last_run is not None
         assert last_run[0] == res["triggered_at"]
+
+
+@pytest.mark.asyncio
+async def test_run_daily_digest_lists_the_quiet_sources(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    _seed_logs(db_file)
+    quiet = [SimpleNamespace(name="nas", app=None, last_seen="2026-12-13T04:10:00+00:00")]
+    mock_notifier = MagicMock()
+    mock_notifier.send_notification = AsyncMock(return_value=True)
+    with patch("app.services.daily_digest.get_notifier", return_value=mock_notifier), \
+            patch("app.services.system_metrics.quiet_sources_now", return_value=quiet):
+        res = await run_daily_digest(db_file, force=True)
+    body = mock_notifier.send_notification.call_args[1]["body"]
+    assert body.startswith("1 quiet source.\n\n### Quiet sources (1)\n- **nas**: last log ")
+    assert "sources reporting" not in body
+    assert res["quiet_sources"] == 1
+    with open_db(db_file) as conn:
+        preview = conn.execute("SELECT sample_log FROM alert_history WHERE id = ?", (res["history_id"],)).fetchone()[0]
+    assert preview == "1 quiet source."
 
 
 @pytest.mark.asyncio

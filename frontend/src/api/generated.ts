@@ -520,8 +520,10 @@ export interface DailyDigestRunResponse {
   history_id: number | null;
   total_logs: number;
   error_count: number;
-  top_errors: (Record<string, unknown>)[];
-  top_services: (Record<string, unknown>)[];
+  sources: number;
+  quiet_sources: number;
+  new_error_patterns: number;
+  alerts_fired: number;
   storage_delta: string;
   channel_id: number | null;
   notification_sent: boolean;

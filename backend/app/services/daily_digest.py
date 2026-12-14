@@ -1,11 +1,13 @@
 """
 Daily Digest Service and Background Worker for LogShed.
 
-Performs a 24-hour analytical rollup:
-- Total logs ingested
-- Error count by top 3 container/host (severity <= 3)
-- Top 3 noisy services
-- System storage delta
+A morning roll-up of what changed in the last 24 hours:
+- sources past their quiet window (the quiet-source rules' list, as in the system metrics)
+- error patterns first seen in the window (new patterns with an error or worse log)
+- alerts fired, by rule
+- maintenance windows that ran
+When none of the first three has anything, one all-clear line says so. Total logs and the storage
+change follow on one trailing line.
 
 Records history to alert_history and dispatches notifications
 to configured target channels.
@@ -21,13 +23,22 @@ import urllib.parse
 
 from app.api.deps import run_db_query
 from app.core.config import get_cached_setting, get_db_path, parse_bool
-from app.core.utils import parse_iso_to_epoch
+from app.core.redactor import redact
+from app.core.utils import get_server_tzinfo, parse_iso_to_epoch
 from app.services import log_store
 from app.services.notifier import get_notifier
 from app.services.retention import get_db_footprint_bytes
 from app.services.system_settings import put_setting
 
 logger = logging.getLogger(__name__)
+
+# The digest's own History rows (no rule); Alerts fired counts rows with a rule only
+DIGEST_RULE_NAME = "Daily Digest"
+# Most new error patterns listed by template, the rest counted, and the longest template shown: a
+# notification service may cut a long message (Pushover keeps about 1,024 characters), losing the end
+NEW_PATTERNS_SHOWN = 3
+TEMPLATE_SHOWN_CHARS = 60
+_SEVERITY_NAMES = ("Emergency", "Alert", "Critical", "Error", "Warning", "Notice", "Info", "Debug")
 
 
 def is_daily_digest_enabled(settings: dict[str, str]) -> bool:
@@ -48,33 +59,85 @@ def format_bytes(num_bytes: Union[int, float]) -> str:
     return f"{num_bytes} B"
 
 
+def _server_time(iso: Optional[str], with_date: bool = True) -> str:
+    """A stored UTC time in the server's zone (TZ), as notifications show times."""
+    if not iso:
+        return "?"
+    try:
+        moment = datetime.datetime.fromtimestamp(parse_iso_to_epoch(iso), tz=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return iso
+    local = moment.astimezone(get_server_tzinfo())
+    return local.strftime("%Y-%m-%d %H:%M %Z" if with_date else "%H:%M")
+
+
+def _alerts_fired(conn: sqlite3.Connection, since_iso: str) -> list[dict[str, Any]]:
+    """
+    Alert rule firings in the window, by rule name, most first: what the metrics count as firings,
+    so a rule deleted since (its rows keep their name, rule_id NULL) is still listed.
+    """
+    from app.services.system_metrics import _ALERT_FIRING_FILTER
+
+    rows = conn.execute(
+        f"""
+        SELECT rule_name, COUNT(*) FROM alert_history
+        WHERE {_ALERT_FIRING_FILTER}
+          AND unixepoch(triggered_at) >= unixepoch(?)
+        GROUP BY rule_name ORDER BY COUNT(*) DESC, rule_name COLLATE NOCASE
+        """,
+        (since_iso,),
+    ).fetchall()
+    return [{"rule": str(r[0] or "(deleted rule)"), "count": int(r[1])} for r in rows]
+
+
+def _maintenance_windows(conn: sqlite3.Connection, since_iso: str, now_iso: str) -> list[dict[str, Any]]:
+    """Maintenance windows that ran in the window (started before now, ended or ending after its start)."""
+    rows = conn.execute(
+        """
+        SELECT COALESCE(NULLIF(trigger_label, ''), NULLIF(reason, ''), 'Maintenance'), target_host, target_app,
+               created_at, COALESCE(ended_at, expires_at), is_active, log_handling, dropped_count
+        FROM maintenance_sessions
+        WHERE unixepoch(created_at) <= unixepoch(?) AND unixepoch(COALESCE(ended_at, expires_at)) >= unixepoch(?)
+        ORDER BY created_at
+        """,
+        (now_iso, since_iso),
+    ).fetchall()
+    return [
+        {
+            "name": str(r[0]), "host": r[1] or None, "app": r[2] or None, "started_at": r[3], "ends_at": r[4],
+            "active": bool(r[5]) and r[4] is not None and parse_iso_to_epoch(r[4]) > parse_iso_to_epoch(now_iso),
+            "dropped": int(r[7] or 0) if r[6] == "drop" else None,
+        }
+        for r in rows
+    ]
+
+
 def compute_daily_digest_rollup(
     conn: sqlite3.Connection,
     window_hours: int = 24,
     db_path: Optional[Union[str, Path]] = None,
 ) -> dict[str, Any]:
     """
-    Query database to compute the 24-hour analytical rollup metrics:
-    - total_logs: total log entries ingested in window
-    - total_errors: total logs with severity <= 3 in window
-    - top_errors: top 3 container/host by error count
-    - top_services: top 3 noisy services by log count
+    What the digest reports for the last window_hours, from the database:
+    - total_logs, total_errors (severity <= 3) and sources (hosts, or Docker apps, that logged)
+    - new_error_patterns (count) and new_patterns (the newest few, as (app, template, first_seen, severity))
+    - alerts_fired: firings by rule; maintenance: the windows that ran
     - storage_delta_bytes & storage_delta_str: database footprint delta
-    - sample_logs: formatted lines for optional AI synthesis
+    The quiet sources are the watcher's, in memory: run_daily_digest adds them.
     """
+    from app.services.pattern_novelty import new_error_patterns
+
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     since_dt = now_utc - datetime.timedelta(hours=window_hours)
     since_iso = since_dt.isoformat()
+    now_iso = now_utc.isoformat()
 
     cursor = conn.cursor()
 
     figures = log_store.digest_figures(conn, since_iso)
-    total_logs = figures.total_logs
-    total_errors = figures.total_errors
-    top_errors = figures.top_errors
-    top_services = figures.top_services
+    new_count, new_patterns = new_error_patterns(conn, limit=NEW_PATTERNS_SHOWN, now=now_utc)
 
-    # 4. Storage delta
+    # Storage delta
     effective_db = Path(db_path) if db_path else get_db_path()
     current_db_bytes = get_db_footprint_bytes(effective_db)
 
@@ -115,88 +178,132 @@ def compute_daily_digest_rollup(
 
     return {
         "since_iso": since_iso,
-        "now_iso": now_utc.isoformat(),
-        "total_logs": total_logs,
-        "total_errors": total_errors,
-        "top_errors": top_errors,
-        "top_services": top_services,
+        "now_iso": now_iso,
+        "total_logs": figures.total_logs,
+        "total_errors": figures.total_errors,
+        "sources": figures.sources,
+        "new_error_patterns": new_count,
+        "new_patterns": new_patterns,
+        "alerts_fired": _alerts_fired(conn, since_iso),
+        "maintenance": _maintenance_windows(conn, since_iso, now_iso),
         "current_db_bytes": current_db_bytes,
         "delta_bytes": delta_bytes,
         "storage_delta_str": storage_delta_str,
     }
 
 
+def _short_template(template: str) -> str:
+    """A template cut to TEMPLATE_SHOWN_CHARS at a word break, with ... where it was cut."""
+    text = " ".join(template.split())
+    if len(text) <= TEMPLATE_SHOWN_CHARS:
+        return text
+    cut = text[:TEMPLATE_SHOWN_CHARS].rsplit(" ", 1)[0] or text[:TEMPLATE_SHOWN_CHARS]
+    return cut.rstrip(" .,:;[(") + "..."
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def needs_attention(rollup: dict[str, Any], quiet: list[Any]) -> bool:
+    """Whether the digest has something to report beyond the all-clear line."""
+    return bool(quiet or rollup["new_error_patterns"] or rollup["alerts_fired"] or not rollup["total_logs"])
+
+
+def digest_headline(rollup: dict[str, Any], quiet: list[Any]) -> str:
+    """The digest in one line: the all-clear line, or a count of each thing that needs a look."""
+    if not rollup["total_logs"]:
+        return "No logs received in the last 24 hours."
+    if not needs_attention(rollup, quiet):
+        n = rollup["sources"]
+        reporting = "1 source reporting" if n == 1 else f"All {n:,} sources reporting"
+        return f"{reporting}, no new errors."
+    parts = []
+    if quiet:
+        parts.append(_plural(len(quiet), "quiet source", "quiet sources"))
+    if rollup["new_error_patterns"]:
+        parts.append(_plural(rollup["new_error_patterns"], "new error pattern", "new error patterns"))
+    if rollup["alerts_fired"]:
+        fired = sum(a["count"] for a in rollup["alerts_fired"])
+        parts.append(_plural(fired, "alert fired", "alerts fired"))
+    return ", ".join(parts) + "."
+
+
+# Rows listed per section, as for the new error patterns: Pushover cuts a message at 1,024
+# characters, so a busy day's lists would push the totals and the link off the end
+ROWS_SHOWN = NEW_PATTERNS_SHOWN
+
+
+def _and_more(lines: list[str], total: int, noun: str = "") -> None:
+    """Close a section cut to ROWS_SHOWN rows with how many it left out (the heading has the total)."""
+    if total > ROWS_SHOWN:
+        lines.append(f"- and {total - ROWS_SHOWN:,} more{' ' + noun if noun else ''}")
+
+
 def format_digest_body(
-    total_logs: int,
-    storage_delta_str: str,
-    top_errors: list[dict[str, Any]],
-    top_services: list[dict[str, Any]],
+    rollup: dict[str, Any],
+    quiet: list[Any],
     app_url: str = "",
-    since_iso: Optional[str] = None,
 ) -> str:
-    """Format markdown body for notification push and alert history storage."""
-    error_lines = []
-    if top_errors:
-        for item in top_errors:
-            cnt = item['error_count']
-            crit_sum = (item.get("emerg_count", 0) or 0) + (item.get("alert_count", 0) or 0) + (item.get("crit_count", 0) or 0)
-            if crit_sum > 0:
-                parts = []
-                if item.get("emerg_count"):
-                    n = item['emerg_count']
-                    parts.append(f"{n:,} {'emerg' if n == 1 else 'emergs'}")
-                if item.get("alert_count"):
-                    n = item['alert_count']
-                    parts.append(f"{n:,} {'alert' if n == 1 else 'alerts'}")
-                if item.get("crit_count"):
-                    n = item['crit_count']
-                    parts.append(f"{n:,} {'crit' if n == 1 else 'crits'}")
-                if item.get("err_count"):
-                    n = item['err_count']
-                    parts.append(f"{n:,} {'error' if n == 1 else 'errors'}")
-                breakdown = f" ({', '.join(parts)})" if parts else ""
-                event_word = "event" if cnt == 1 else "events"
-                error_lines.append(f"- **{item['entity']}**: {cnt:,} {event_word}{breakdown}")
-            else:
-                error_word = "error" if cnt == 1 else "errors"
-                error_lines.append(f"- **{item['entity']}**: {cnt:,} {error_word}")
-    else:
-        error_lines.append("- No errors or critical events recorded in the last 24 hours.")
-
-    service_lines = []
-    if top_services:
-        for item in top_services:
-            lc = item['log_count']
-            log_word = "log" if lc == 1 else "logs"
-            service_lines.append(f"- **{item['service']}**: {lc:,} {log_word}")
-    else:
-        service_lines.append("- No log activity recorded.")
-
-    body_parts = [
-        "### 24-Hour Analytical Rollup",
-        f"- **Total Logs Ingested:** {total_logs:,}",
-        f"- **System Storage Delta:** {storage_delta_str}",
-        "",
-        "### Top Apps / Hosts with Errors or Above",
-        "\n".join(error_lines),
-        "",
-        "### Top Logging Services",
-        "\n".join(service_lines),
-    ]
-
+    """
+    Format markdown body for notification push and alert history storage. quiet is the quiet-source
+    list (system_metrics.quiet_sources_now, each with name, app and last_seen). Pattern templates are
+    log text, so they are redacted before they leave LogShed.
+    """
+    # The summary line first: it is all a phone's notification shows before it is opened
+    body_parts: list[str] = [digest_headline(rollup, quiet)]
+    # The link next: a service that cuts a long message (Pushover, 1,024 characters of HTML) cuts the
+    # end of the lists and the totals, never the link
     if app_url and app_url.strip():
         clean_url = app_url.strip().rstrip("/")
         link_target = f"{clean_url}/"
-        if since_iso:
-            encoded_time = urllib.parse.quote(since_iso)
+        if rollup.get("since_iso"):
+            encoded_time = urllib.parse.quote(rollup["since_iso"])
             link_target = f"{clean_url}/?time={encoded_time}&severity=3"
-        body_parts.extend([
-            "",
-            f"[Link to LogShed (digest filters applied)]({link_target})",
-        ])
+        body_parts.append(f"[Link to LogShed (digest filters applied)]({link_target})")
 
-    return "\n".join(body_parts)
+    if quiet:
+        lines = [f"### Quiet sources ({len(quiet)})"]
+        for q in quiet[:ROWS_SHOWN]:
+            app = f" ({q.app})" if getattr(q, "app", None) else ""
+            last = f"last log {_server_time(q.last_seen)}" if getattr(q, "last_seen", None) else "no logs seen yet"
+            lines.append(f"- **{q.name}**{app}: {last}")
+        _and_more(lines, len(quiet))
+        body_parts.append("\n".join(lines))
 
+    if rollup["new_error_patterns"]:
+        lines = [f"### New error patterns ({rollup['new_error_patterns']:,})"]
+        for app, template, _first_seen, severity in rollup["new_patterns"]:
+            name = _SEVERITY_NAMES[severity] if 0 <= severity < len(_SEVERITY_NAMES) else str(severity)
+            shown = _short_template(str(redact(template))).replace("`", "'")
+            lines.append(f"- **{app or '(no app)'}** ({name}): `{shown}`")
+        more = rollup["new_error_patterns"] - len(rollup["new_patterns"])
+        if more > 0:
+            lines.append(f"- and {more:,} more (Console > Patterns, New)")
+        body_parts.append("\n".join(lines))
+
+    if rollup["alerts_fired"]:
+        fired = sum(a["count"] for a in rollup["alerts_fired"])
+        lines = [f"### Alerts fired ({fired:,})"]
+        for a in rollup["alerts_fired"][:ROWS_SHOWN]:
+            times = "once" if a["count"] == 1 else f"{a['count']:,} times"
+            lines.append(f"- **{a['rule']}**: {times}")
+        _and_more(lines, len(rollup["alerts_fired"]), "rules")
+        body_parts.append("\n".join(lines))
+
+    if rollup["maintenance"]:
+        lines = [f"### Maintenance windows ({len(rollup['maintenance'])})"]
+        for m in rollup["maintenance"][:ROWS_SHOWN]:
+            scope = " on " + ", ".join(x for x in (m["host"], m["app"]) if x) if (m["host"] or m["app"]) else ""
+            end = "still running" if m["active"] else f"to {_server_time(m['ends_at'], with_date=False)}"
+            dropped = f", {_plural(m['dropped'], 'log', 'logs')} dropped" if m["dropped"] else ""
+            lines.append(f"- **{m['name']}**{scope}: {_server_time(m['started_at'])} {end}{dropped}")
+        _and_more(lines, len(rollup["maintenance"]))
+        body_parts.append("\n".join(lines))
+
+    body_parts.append(f"{_plural(rollup['total_logs'], 'log', 'logs')}, storage {rollup['storage_delta_str']}.")
+
+    return "\n\n".join(body_parts)
 
 
 async def run_daily_digest(
@@ -242,37 +349,22 @@ async def run_daily_digest(
 
     rollup = await run_db_query(_compute, custom_db_path=effective_db)
 
+    # The quiet sources live in the watcher's memory, not the database (None without quiet-source rules)
+    from app.services.system_metrics import quiet_sources_now
+
+    quiet = quiet_sources_now() or []
+
     # Format notification body and title
     app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
-    digest_body = format_digest_body(
-        total_logs=rollup["total_logs"],
-        storage_delta_str=rollup["storage_delta_str"],
-        top_errors=rollup["top_errors"],
-        top_services=rollup["top_services"],
-        app_url=app_url,
-        since_iso=rollup.get("since_iso"),
-    )
-    history_body = format_digest_body(
-        total_logs=rollup["total_logs"],
-        storage_delta_str=rollup["storage_delta_str"],
-        top_errors=rollup["top_errors"],
-        top_services=rollup["top_services"],
-        app_url="",
-        since_iso=rollup.get("since_iso"),
-    )
+    digest_body = format_digest_body(rollup, quiet, app_url=app_url)
+    history_body = format_digest_body(rollup, quiet, app_url="")
     notification_title = "LogShed: Daily Digest"
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     now_iso = now_utc.isoformat()
 
-    # Sample log snippet for table preview
-    sample_preview = None
-    if rollup["top_errors"]:
-        top_err = rollup["top_errors"][0]
-        sample_preview = f"Top error entity: {top_err['entity']} ({top_err['error_count']} errors)"
-    elif rollup["top_services"]:
-        top_svc = rollup["top_services"][0]
-        sample_preview = f"Top service: {top_svc['service']} ({top_svc['log_count']} logs)"
+    # The History table's one-line preview
+    sample_preview = digest_headline(rollup, quiet)
 
     # Record in alert_history table
     def _insert_history(conn: sqlite3.Connection) -> int:
@@ -281,9 +373,10 @@ async def run_daily_digest(
             """
             INSERT INTO alert_history
             (rule_id, rule_name, channel_id, trigger_count, sample_log, incident_summary, ai_enrichment, ai_model, ai_audit_id, triggered_at)
-            VALUES (NULL, 'Daily Digest', ?, ?, ?, ?, 0, NULL, NULL, ?)
+            VALUES (NULL, ?, ?, ?, ?, ?, 0, NULL, NULL, ?)
             """,
             (
+                DIGEST_RULE_NAME,
                 effective_channel_id,
                 rollup["total_logs"],
                 sample_preview,
@@ -312,7 +405,8 @@ async def run_daily_digest(
 
     logger.info(
         f"Daily digest completed: total_logs={rollup['total_logs']}, "
-        f"errors={rollup['total_errors']}, history_id={history_id}, "
+        f"errors={rollup['total_errors']}, quiet_sources={len(quiet)}, "
+        f"new_error_patterns={rollup['new_error_patterns']}, history_id={history_id}, "
         f"notification_sent={send_success}"
     )
 
@@ -321,8 +415,10 @@ async def run_daily_digest(
         "history_id": history_id,
         "total_logs": rollup["total_logs"],
         "error_count": rollup["total_errors"],
-        "top_errors": rollup["top_errors"],
-        "top_services": rollup["top_services"],
+        "sources": rollup["sources"],
+        "quiet_sources": len(quiet),
+        "new_error_patterns": rollup["new_error_patterns"],
+        "alerts_fired": sum(a["count"] for a in rollup["alerts_fired"]),
         "storage_delta": rollup["storage_delta_str"],
         "channel_id": effective_channel_id,
         "notification_sent": send_success,

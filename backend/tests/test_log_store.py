@@ -383,6 +383,4 @@ def test_error_and_digest_figures(db):
     assert (counts["count_24h"], counts["count_1h"], counts["count_warning"]) == (2, 1, 1)
     assert [(r["app_name"], r["cnt"]) for r in errors.top_apps] == [("smbd", 2)]
     assert [(r["host_val"], r["cnt"]) for r in errors.top_hosts] == [("nas", 2)]
-    assert (digest.total_logs, digest.total_errors) == (3, 1)
-    assert digest.top_errors[0]["entity"] == "nas" and digest.top_errors[0]["crit_count"] == 1
-    assert digest.top_services == [{"service": "dnsmasq", "log_count": 2}, {"service": "smbd", "log_count": 1}]
+    assert (digest.total_logs, digest.total_errors, digest.sources) == (3, 1, 2)

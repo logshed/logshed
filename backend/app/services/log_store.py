@@ -1753,15 +1753,10 @@ _DAY_ERROR_HOSTS_SQL = (
 
 # A day file's errors per host, address and app since a time, for the digest; +host_id for the
 # same reason (a whole-index scan, 19 times slower on a 300k-row day)
-_DAY_DIGEST_ERRORS_SQL = """
-    SELECT (SELECT name FROM hosts WHERE hosts.id = g.host_id), g.source_ip,
-           (SELECT name FROM apps WHERE apps.id = g.app_id), g.cnt, g.e0, g.e1, g.e2, g.e3, g.low
-    FROM (
-        SELECT host_id, source_ip, app_id, COUNT(*) AS cnt, SUM(severity = 0) AS e0,
-               SUM(severity = 1) AS e1, SUM(severity = 2) AS e2, SUM(severity = 3) AS e3,
-               MIN(severity) AS low
-        FROM logs WHERE severity <= 3 AND ts >= ? GROUP BY +host_id, source_ip, app_id
-    ) AS g
+# Each host (with its address) and app that logged since a time, for the digest's count of sources
+_DAY_DIGEST_SOURCES_SQL = """
+    SELECT (SELECT name FROM hosts WHERE hosts.id = g.host_id), g.source_ip, (SELECT name FROM apps WHERE apps.id = g.app_id)
+    FROM (SELECT host_id, source_ip, app_id FROM logs WHERE ts >= ? GROUP BY +host_id, source_ip, app_id) AS g
 """
 
 
@@ -1786,50 +1781,23 @@ class DigestFigures:
 
     total_logs: int
     total_errors: int
-    top_errors: list[dict]
-    top_services: list[dict]
+    # Hosts, and Docker apps (one host, "docker", holds every container), that logged in the window
+    sources: int
 
 
 def digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
-    """
-    Logs and errors (severity 3 or lower) since since_iso, the three hosts (or Docker apps) with
-    the most severe and most errors, and the three apps with most logs.
-    """
+    """Logs, errors (severity 3 or lower) and sources (hosts, or Docker apps) since since_iso."""
     since_us = _bound_us(since_iso)
     found = [p for p in day_store.parts(conn) if p.overlaps(since_us, None)]
     total_logs = total_errors = 0
-    # entity -> [errors, emergency, alert, critical, error, lowest severity]
-    entities: dict[Any, list[int]] = {}
-    services: dict[str, int] = {}
+    sources: set[str] = set()
     for part in found:
-        error_rows = []
-        for alias, ip, app, *figures in part.conn.execute(_DAY_DIGEST_ERRORS_SQL, (since_us,)).fetchall():
-            docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
-            error_rows.append((app if docker else (alias or ip), *figures))
-        service_rows = part.conn.execute(
-            "SELECT COALESCE(NULLIF((SELECT name FROM apps WHERE apps.id = g.app_id), ''), 'unknown'), g.cnt FROM "
-            "(SELECT app_id, COUNT(*) AS cnt FROM logs WHERE ts >= ? GROUP BY app_id) AS g",
-            (since_us,),
-        ).fetchall()
         total_logs += part.conn.execute("SELECT COUNT(*) FROM logs WHERE ts >= ?", (since_us,)).fetchone()[0]
         total_errors += part.conn.execute("SELECT COUNT(*) FROM logs WHERE severity <= 3 AND ts >= ?", (since_us,)).fetchone()[0]
-        for entity, cnt, e0, e1, e2, e3, low in error_rows:
-            figures = entities.setdefault(entity, [0, 0, 0, 0, 0, low])
-            for i, value in enumerate((cnt, e0, e1, e2, e3)):
-                figures[i] += value or 0
-            figures[5] = min(figures[5], low)
-        for service, cnt in service_rows:
-            services[service] = services.get(service, 0) + cnt
-
-    ranked = sorted(entities.items(), key=lambda kv: (kv[1][5], -kv[1][0], "" if kv[0] is None else kv[0]))[:3]
-    top_errors = [
-        {"entity": entity, "error_count": f[0], "emerg_count": f[1], "alert_count": f[2], "crit_count": f[3], "err_count": f[4]}
-        for entity, f in ranked
-    ]
-    top_services = [
-        {"service": s, "log_count": c} for s, c in sorted(services.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-    ]
-    return DigestFigures(total_logs, total_errors, top_errors, top_services)
+        for alias, ip, app in part.conn.execute(_DAY_DIGEST_SOURCES_SQL, (since_us,)).fetchall():
+            docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
+            sources.add(f"app:{(app or '').lower()}" if docker else f"host:{(alias or ip or '').lower()}")
+    return DigestFigures(total_logs, total_errors, len(sources))
 
 
 @dataclass(frozen=True)

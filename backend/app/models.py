@@ -1278,8 +1278,11 @@ class DailyDigestRunResponse(BaseModel):
     history_id: Optional[int] = None
     total_logs: int = 0
     error_count: int = 0
-    top_errors: list[dict[str, Any]] = Field(default_factory=list)
-    top_services: list[dict[str, Any]] = Field(default_factory=list)
+    # Hosts (or Docker apps) that logged, quiet sources, new error patterns and alert firings in the window
+    sources: int = 0
+    quiet_sources: int = 0
+    new_error_patterns: int = 0
+    alerts_fired: int = 0
     storage_delta: str = "0 B"
     channel_id: Optional[int] = None
     notification_sent: bool = False

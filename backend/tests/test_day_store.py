@@ -362,10 +362,10 @@ def test_error_figures_and_the_digest_read_only_the_time_range_of_a_sealed_day(t
     assert sum(r["cnt"] for r in found.top_hosts) == 5 * 250  # errors are every fifth row: 8 hosts of 250
     day_conn = sqlite3.connect(day_files.day_path(path, "2026-11-13"))
     try:
-        # The daily digest's errors per host, address and app had the same plan
+        # The daily digest's hosts, addresses and apps read the time range by an index too
         plans = [
             [r[3] for r in day_conn.execute("EXPLAIN QUERY PLAN " + sql, (iso_to_us(since),))]
-            for sql in (log_store._DAY_ERROR_HOSTS_SQL, log_store._DAY_DIGEST_ERRORS_SQL)
+            for sql in (log_store._DAY_ERROR_HOSTS_SQL, log_store._DAY_DIGEST_SOURCES_SQL)
         ]
     finally:
         day_conn.close()

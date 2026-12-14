@@ -156,7 +156,7 @@ export const makeDropPreset = (fields: Partial<DropPreset> = {}): DropPreset => 
 });
 
 export const makeDailyDigestRunResponse = (fields: Partial<DailyDigestRunResponse> = {}): DailyDigestRunResponse => ({
-  status: 'ok', history_id: null, total_logs: 0, error_count: 0, top_errors: [], top_services: [], storage_delta: '0 B', channel_id: null, notification_sent: false, triggered_at: null,
+  status: 'ok', history_id: null, total_logs: 0, error_count: 0, sources: 0, quiet_sources: 0, new_error_patterns: 0, alerts_fired: 0, storage_delta: '0 B', channel_id: null, notification_sent: false, triggered_at: null,
   ...fields,
 });
 

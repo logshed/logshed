@@ -245,7 +245,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
         **get_loop_lag(),
         sources=sources,
         last_backup=last_backup,
-        quiet_sources=_quiet_sources(),
+        quiet_sources=quiet_sources_now(),
         new_error_patterns=new_patterns,
     )
 
@@ -291,7 +291,7 @@ def _sources_last_seen(
     return sources
 
 
-def _quiet_sources() -> Optional[list[QuietSource]]:
+def quiet_sources_now() -> Optional[list[QuietSource]]:
     """
     The sources the enabled quiet-source rules have reported quiet and that are still quiet, one
     entry per source with every rule that reported it; None when no such rule is enabled, or in a
