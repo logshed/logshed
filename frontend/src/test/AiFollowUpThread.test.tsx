@@ -154,6 +154,61 @@ describe('AiFollowUpThread', () => {
     expect(screen.getByText('Partial answer')).toBeInTheDocument();
   });
 
+  it('explains a silent wait for a thinking model after five seconds, until text arrives', async () => {
+    vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
+    let emit: (evt: AiFollowUpStreamEvent) => void = () => {};
+    vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation((_id, _req, onEvent) => {
+      emit = onEvent!;
+      return new Promise(() => {});
+    });
+
+    render(<AiFollowUpThread auditId={7} />);
+    const input = await screen.findByLabelText('Follow-up question');
+    fireEvent.change(input, { target: { value: 'q' } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
+      const hint = 'Waiting for model-a: thinking models can take a minute before they write.';
+      act(() => {
+        emit({ stage: 'calling', model: 'model-a' });
+      });
+      act(() => { vi.advanceTimersByTime(4900); });
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      act(() => {
+        emit({ stage: 'delta', content: 'Partial answer' });
+      });
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the thinking hint for a calling event that names no model', async () => {
+    vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
+    let emit: (evt: AiFollowUpStreamEvent) => void = () => {};
+    vi.spyOn(aiApi, 'sendAiFollowUp').mockImplementation((_id, _req, onEvent) => {
+      emit = onEvent!;
+      return new Promise(() => {});
+    });
+
+    render(<AiFollowUpThread auditId={7} />);
+    const input = await screen.findByLabelText('Follow-up question');
+    fireEvent.change(input, { target: { value: 'q' } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(getByTooltip(document.body, 'Send (Ctrl+Enter or Cmd+Enter)'));
+      act(() => {
+        emit({ stage: 'calling', model: '' });
+      });
+      act(() => { vi.advanceTimersByTime(5100); });
+      expect(screen.getByText('Waiting for the model: thinking models can take a minute before they write.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the error and restores the question when sending fails', async () => {
     vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({ audit_id: 7, messages: [], turn_count: 0, max_turns: 10 });
     vi.spyOn(aiApi, 'sendAiFollowUp').mockRejectedValue(

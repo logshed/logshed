@@ -7,6 +7,7 @@ import { LoadingSpinner } from '../common/LoadingSpinner.tsx';
 import { AI_FOLLOW_UP_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { Button } from '../common/Button.tsx';
 import { TextArea } from '../common/Field.tsx';
+import { thinkingHintText, useThinkingHint } from './useThinkingHint.ts';
 
 const DEFAULT_MAX_TURNS = 10;
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40;
@@ -32,6 +33,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [streamText, setStreamText] = useState<string>('');
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [streamModel, setStreamModel] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
   const [confirmClear, setConfirmClear] = useState<boolean>(false);
@@ -41,6 +43,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
   const stickToBottomRef = useRef<boolean>(true);
   const sendAbortRef = useRef<AbortController | null>(null);
   const onSendingChangeRef = useRef(onSendingChange);
+  const showThinkingHint = useThinkingHint(isSending && streamModel !== null && streamText === '');
 
   useEffect(() => {
     onSendingChangeRef.current = onSendingChange;
@@ -111,6 +114,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
     setPendingQuestion(question);
     setStreamText('');
     setStreamStatus(null);
+    setStreamModel(null);
     setDraft('');
 
     sendAbortRef.current?.abort();
@@ -126,6 +130,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
         } else if (evt.stage === 'calling') {
           setStreamText('');
           setStreamStatus(`Querying ${evt.model}...`);
+          setStreamModel(evt.model ?? '');
         }
       }, { signal: controller.signal });
       if (aborted()) return;
@@ -161,6 +166,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
       setPendingQuestion(null);
       setStreamText('');
       setStreamStatus(null);
+      setStreamModel(null);
     }
   };
 
@@ -302,10 +308,15 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
                 {streamText ? (
                   <MarkdownRenderer content={streamText} linksAsText />
                 ) : (
-                  <div className="flex items-center gap-2 text-fg-muted font-mono text-[11px]">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-500" />
-                    <span>{streamStatus || 'Waiting for reply...'}</span>
-                  </div>
+                  <>
+                    <div className="flex items-center gap-2 text-fg-muted font-mono text-[11px]">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-500" />
+                      <span>{streamStatus || 'Waiting for reply...'}</span>
+                    </div>
+                    {showThinkingHint && (
+                      <p className="text-fg-muted text-[11px] leading-relaxed">{thinkingHintText(streamModel ?? undefined)}</p>
+                    )}
+                  </>
                 )}
               </div>
             </>

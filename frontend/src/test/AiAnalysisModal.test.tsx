@@ -919,6 +919,32 @@ describe('AiAnalysisModal Component (Items #10, #23, #26, #27, #28)', () => {
       return held;
     };
 
+    it('explains a silent wait for a thinking model after five seconds, until text arrives', async () => {
+      render(<AiAnalysisModal isOpen={true} onClose={vi.fn()} selectedLogs={sampleLogs} />);
+      await screen.findByPlaceholderText('Redacted prompt...');
+      const held = holdDiagnosis();
+      fireEvent.click(screen.getByRole('button', { name: /Run AI Analysis/i }));
+      await waitFor(() => expect(aiApi.diagnoseLogs).toHaveBeenCalledTimes(1));
+      vi.useFakeTimers();
+      try {
+        const hint = /Waiting for gemini-4-hydrogen: thinking models can take a minute before they write\./;
+        await act(async () => held.send({ stage: 'calling', model: 'gemini-4-hydrogen' }));
+        await act(async () => { vi.advanceTimersByTime(4900); });
+        expect(screen.queryByText(hint)).not.toBeInTheDocument();
+        await act(async () => { vi.advanceTimersByTime(200); });
+        expect(screen.getByText(hint)).toBeInTheDocument();
+        // In a live region that was there before it, so a screen reader announces it
+        expect(screen.getByText(hint).parentElement).toHaveAttribute('aria-live', 'polite');
+        // The elapsed timer keeps running beside it
+        expect(screen.getByText(/^Elapsed: /)).toBeInTheDocument();
+
+        await send(held, '## Summary\n', 'Text at last');
+        expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('fills the cards in order as their headings arrive, then shows the saved result', async () => {
       const held = await startRun();
       // Nothing has arrived yet: the form stays, with its progress line

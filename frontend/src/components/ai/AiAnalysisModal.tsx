@@ -21,6 +21,7 @@ import { AI_USER_CONTEXT_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { usePromptPreview } from './usePromptPreview.ts';
 import { TokenUsage } from './TokenUsage.tsx';
+import { thinkingHintText, useThinkingHint } from './useThinkingHint.ts';
 import { Button } from '../common/Button.tsx';
 import { SegmentedControl } from '../common/SegmentedControl.tsx';
 import { splitStreamedDiagnosis } from '../../utils/aiDiagnosis.ts';
@@ -106,6 +107,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
   const isStreamingAnswer = !analysisResult && streamText !== '';
   const showResult = analysisResult !== null || isStreamingAnswer;
+  const showThinkingHint = useThinkingHint(isDiagnosing && streamProgress.stage === 'calling' && streamText === '');
 
   // The result replaces the form in the same scrolling dialog body, which keeps its scroll position,
   // so on a phone the user would land part way down the result. Show it from the top instead, once,
@@ -560,6 +562,14 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                     <Clock className="w-3.5 h-3.5 text-accent-400" />
                     <span>Elapsed: {formatElapsed(elapsedSeconds)}</span>
                   </div>
+                </div>
+                {/* Rendered empty from the start, so a screen reader announces the hint when it appears */}
+                <div aria-live="polite">
+                  {showThinkingHint && (
+                    <p className="mt-2 text-fg-muted text-[11px] leading-relaxed">
+                      {thinkingHintText(streamProgress.currentModel || model)}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
