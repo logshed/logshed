@@ -30,7 +30,12 @@ from app.models import (
 )
 from app.core.utils import AliasIndex, format_fts_query_with_reason, get_server_tzinfo, parse_multi_values
 from app.services.log_facets import get_facets
-from app.services.log_histogram import HISTOGRAM_TIME_LIMIT_DETAIL, HISTOGRAM_TIME_LIMIT_SECONDS, build_histogram
+from app.services.log_histogram import (
+    HISTOGRAM_TIME_LIMIT_DETAIL,
+    HISTOGRAM_TIME_LIMIT_SECONDS,
+    build_histogram,
+    build_pattern_histogram,
+)
 from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
 from app.services.log_export import check_export_ids, export_logs
 from app.core.day_files import iso_to_us
@@ -138,15 +143,20 @@ async def log_histogram(
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start or relative duration; none: the last hour"),
     to: Optional[str] = Query(None, description="ISO datetime end or relative duration; none: now"),
+    pattern_id: Optional[int] = Query(None, ge=1, description="Count one mined pattern's logs (not with query)"),
     request: Request = None,  # type: ignore[assignment]
     user: dict = Depends(get_current_user),
 ) -> LogHistogramResponse:
     """
     Log counts per time bucket, by severity group (error and worse, warning, notice and info,
     debug), for the Console's volume histogram. Takes the same filters as GET /api/logs. About
-    60 buckets on the server's clock; the first and last are cut to the range.
+    60 buckets on the server's clock; the first and last are cut to the range. With pattern_id,
+    the counts come from the pattern miner's 15-minute (or hourly) counts of that pattern.
     """
     check_ui_filter_value_counts(source=source, app_name=app_name)
+    if pattern_id is not None and query and query.strip():
+        # The pattern counts cannot apply a text search (it would match templates, not lines)
+        raise HTTPException(status_code=422, detail="A pattern chart cannot be combined with a text search.")
     try:
         log_filter = LogFilter.parse(
             query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to
@@ -154,6 +164,8 @@ async def log_histogram(
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     tz = get_server_tzinfo()
+    if pattern_id is not None:
+        return await _pattern_histogram(log_filter, pattern_id, tz, request)
 
     try:
         result = await run_search_query(
@@ -172,6 +184,39 @@ async def log_histogram(
         buckets=[
             LogHistogramBucket(start=_iso(b.start), end=_iso(b.end), **b.counts) for b in result.buckets
         ],
+    )
+
+
+async def _pattern_histogram(
+    log_filter: LogFilter, pattern_id: int, tz: datetime.tzinfo, request: Request
+) -> LogHistogramResponse:
+    """GET /api/logs/histogram for one pattern (build_pattern_histogram); the log count cache is not used."""
+
+    def _build(conn: sqlite3.Connection):
+        expanded = AliasIndex.load(conn).expand(list(log_filter.sources)) if log_filter.sources else None
+        return build_pattern_histogram(conn, log_filter, pattern_id, tz, expanded_sources=expanded)
+
+    try:
+        result, coverage = await run_search_query(
+            _build,
+            request,
+            time_limit=HISTOGRAM_TIME_LIMIT_SECONDS,
+            limit_detail=HISTOGRAM_TIME_LIMIT_DETAIL,
+            what="Pattern volume chart count",
+        )
+    except sqlite3.OperationalError as exc:
+        raise db_busy_exception(exc, "counting a pattern's logs for the histogram")
+    return LogHistogramResponse(
+        range_from=_iso(result.range_from),
+        range_to=_iso(result.range_to),
+        bucket_seconds=result.bucket_seconds,
+        buckets=[
+            LogHistogramBucket(start=_iso(b.start), end=_iso(b.end), **b.counts) for b in result.buckets
+        ],
+        min_bucket_seconds=coverage.min_bucket_seconds,
+        counted_from=_iso(coverage.counted_from) if coverage.counted_from is not None else None,
+        counted_to=_iso(coverage.counted_to) if coverage.counted_to is not None else None,
+        uncounted_days=coverage.uncounted_days,
     )
 
 

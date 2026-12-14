@@ -39,6 +39,7 @@ describe('Console volume histogram', () => {
     vi.spyOn(logsApi, 'fetchLogHistogram').mockResolvedValue({
       range_from: '2026-03-28T11:00:00+00:00',
       range_to: '2026-03-28T12:00:00+00:00',
+      min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
       bucket_seconds: 1800,
       buckets: [
         { start: '2026-03-28T11:00:00+00:00', end: '2026-03-28T11:30:00+00:00', error: 3, warning: 0, info: 0, debug: 0 },

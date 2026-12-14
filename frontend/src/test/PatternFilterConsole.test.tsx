@@ -23,12 +23,26 @@ describe('Console with a pattern filter', () => {
     window.localStorage.clear();
   });
 
-  it('shows a note in place of the volume chart', async () => {
+  it('shows the pattern\'s volume chart when no text search is on', async () => {
+    const histogram = vi.spyOn(logsApi, 'fetchLogHistogram');
     window.localStorage.setItem('logshed.console.histogram.v1', 'true');
     window.history.replaceState(null, '', '/?pattern=7');
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
-    expect(await screen.findByTestId('histogram-pattern-note')).toBeInTheDocument();
-    expect(screen.queryByTestId('volume-histogram-placeholder')).toBeNull();
+    expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
+    await waitFor(() => expect(histogram).toHaveBeenCalledWith(expect.objectContaining({ pattern_id: 7 }), expect.anything()));
+    expect(screen.queryByTestId('histogram-pattern-note')).toBeNull();
+  });
+
+  it('shows a note in place of the chart with a text search too, and Clear search brings the chart back', async () => {
+    window.localStorage.setItem('logshed.console.histogram.v1', 'true');
+    window.history.replaceState(null, '', '/?q=timeout&pattern=7');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    const note = await screen.findByTestId('histogram-pattern-note');
+    expect(note).toHaveTextContent('cannot combine a text search with a pattern filter');
+    expect(screen.queryByTestId('volume-histogram')).toBeNull();
+    fireEvent.click(within(note).getByRole('button', { name: 'Clear search' }));
+    expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('q')).toBeNull());
   });
 
   it('reads further from the cursor when a page stopped at its scan limit', async () => {

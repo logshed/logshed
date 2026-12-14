@@ -104,6 +104,13 @@ class LogHistogramResponse(BaseModel):
     range_to: str
     bucket_seconds: int
     buckets: list[LogHistogramBucket]
+    # Set for a pattern chart only (pattern_id): its smallest bar (900 or 3600 seconds), the start
+    # of the oldest day the miner counted, the newest log it has counted, and the day files
+    # (YYYY-MM-DD, UTC) emptied for counting again and not started yet
+    min_bucket_seconds: Optional[int] = None
+    counted_from: Optional[str] = None
+    counted_to: Optional[str] = None
+    uncounted_days: Optional[list[str]] = None
 
 
 class ExternalLogListResponse(BaseModel):

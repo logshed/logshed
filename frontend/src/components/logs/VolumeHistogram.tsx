@@ -177,14 +177,41 @@ const CountingNote: React.FC = () => (
   </span>
 );
 
-/** A search, severity, host or app filter, or a time period (a quick range, From and To, a zoom), narrows the count. */
+/** A search, severity, host, app or pattern filter, or a time period (a quick range, From and To, a zoom), narrows the count. */
 const hasNarrowingFilter = (f: LogFilterParams) =>
   !!f.query?.trim() || (f.severity_max !== undefined && f.severity_max !== null) || hostFilterList(f).length > 0 || appFilterList(f).length > 0 ||
-  !!f.from || !!f.to;
+  !!f.from || !!f.to || (f.pattern_id !== undefined && f.pattern_id !== null);
 
 /** Only the parts of the filters the counts depend on, as a key that changes when they do. */
 const filterKey = (f: LogFilterParams) =>
-  JSON.stringify([f.query ?? '', f.severity_max ?? null, f.sources ?? f.source ?? [], f.apps ?? f.app_name ?? [], f.from ?? '', f.to ?? '']);
+  JSON.stringify([f.query ?? '', f.severity_max ?? null, f.sources ?? f.source ?? [], f.apps ?? f.app_name ?? [], f.from ?? '', f.to ?? '', f.pattern_id ?? null]);
+
+/** The smallest bars' wording in the hint, by their length in seconds. */
+const SMALLEST_BARS: Record<number, string> = { 1: '1-second bars', 900: '15-minute bars', 3600: '1-hour bars' };
+
+/**
+ * The spans (ms) of a pattern chart the miner has not counted: after counted_to when it is more
+ * than a bar behind the range's end, and each day emptied for counting again, cut to the range.
+ */
+export function uncountedSpans(data: LogHistogram): { start: number; end: number }[] {
+  const from = Date.parse(data.range_from);
+  const to = Date.parse(data.range_to);
+  const spans: { start: number; end: number }[] = [];
+  for (const day of data.uncounted_days ?? []) {
+    const start = Date.parse(`${day}T00:00:00Z`);
+    const s = Math.max(start, from);
+    const e = Math.min(start + DAY_MS, to);
+    if (e > s) spans.push({ start: s, end: e });
+  }
+  if (data.counted_to) {
+    const counted = Math.max(Date.parse(data.counted_to), from);
+    if (to - counted > data.bucket_seconds * 1000) spans.push({ start: counted, end: to });
+  } else if (data.min_bucket_seconds) {
+    // Nothing counted at all yet
+    spans.push({ start: from, end: to });
+  }
+  return spans;
+}
 
 /**
  * A small bar chart of how many logs the Console's filters select per time bucket, stacked by
@@ -331,8 +358,12 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
   );
   const stale = data !== null && dataKey !== key;
   const withSeconds = data !== null && data.bucket_seconds < 60;
-  // 1-second bars are the smallest: zooming into one would show a single bar
-  const canZoom = data !== null && data.bucket_seconds > 1 && !stale;
+  // 1-second bars are the smallest (15-minute or 1-hour bars for a pattern): zooming into one would show a single bar
+  const smallestBar = data?.min_bucket_seconds ?? 1;
+  const canZoom = data !== null && data.bucket_seconds > smallestBar && !stale;
+  const notCounted = useMemo(() => (data?.min_bucket_seconds ? uncountedSpans(data) : []), [data]);
+  const countedFrom = data?.counted_from ? Date.parse(data.counted_from) : null;
+  const startsBeforeCounted = countedFrom !== null && data !== null && Date.parse(data.range_from) < countedFrom;
   const total = bars.reduce((sum, b) => sum + b.total, 0);
   const rangeFrom = data ? Date.parse(data.range_from) : 0;
   const rangeTo = data ? Date.parse(data.range_to) : 0;
@@ -379,14 +410,15 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
     else setPinnedStart(null);
   };
   let hint: string | null = null;
-  if (data && !canZoom && !stale) hint = '1-second bars, the smallest';
+  if (data && !canZoom && !stale) hint = `${SMALLEST_BARS[smallestBar] ?? `${smallestBar}-second bars`}, the smallest`;
   else if (data && !isMobile) hint = touchUsed ? 'Tap a bar for its counts' : 'Click a bar to zoom in';
   const busiest = bars.reduce<VolumeBar | null>((top, b) => (!top || b.total > top.total ? b : top), null);
   const errors = bars.reduce((sum, b) => sum + b.error, 0);
   const summary = data
     ? `${caption}: ${total.toLocaleString()}${errors > 0 ? `, ${errors.toLocaleString()} of them ${errors === 1 ? 'an error' : 'errors'}` : ''}, from ${formatTimePoint(rangeFrom, timeZone, withSeconds)} to ${formatTimePoint(rangeTo, timeZone, withSeconds)}` +
       (busiest && busiest.total > 0 ? `, most between ${spanLabel(busiest, timeZone, withSeconds)} (${busiest.total.toLocaleString()})` : '') +
-      (scale === 'log' ? ', on a log scale' : '')
+      (scale === 'log' ? ', on a log scale' : '') +
+      notCounted.map((span) => `, not counted yet from ${formatTimePoint(span.start, timeZone, false)} to ${formatTimePoint(span.end, timeZone, false)}`).join('')
     : `${caption}: loading`;
 
   return (
@@ -510,6 +542,22 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
             </BarChart>
           </ResponsiveContainer>
         )}
+        {data && notCounted.map((span) => (
+          // Hatched: the miner has not counted these logs yet, so an empty stretch is not a quiet one
+          <div
+            key={`${span.start}-${span.end}`}
+            data-testid="histogram-not-counted"
+            aria-hidden="true"
+            className="absolute pointer-events-none border-x border-line-strong"
+            style={{
+              top: CHART_MARGIN.top,
+              bottom: AXIS_HEIGHT,
+              left: CHART_MARGIN.left + ((span.start - domain[0]) / Math.max(domain[1] - domain[0], 1)) * plotWidth,
+              width: Math.max(1, ((span.end - span.start) / Math.max(domain[1] - domain[0], 1)) * plotWidth),
+              backgroundImage: 'repeating-linear-gradient(135deg, var(--color-line-strong) 0 1px, transparent 1px 5px)',
+            }}
+          />
+        ))}
         {!data && !tooSlow && !error && (
           <div className="absolute inset-0 flex items-center justify-center">
             <CountingNote />
@@ -526,6 +574,13 @@ export const VolumeHistogram: React.FC<VolumeHistogramProps> = ({
           </div>
         )}
       </div>
+      {data && !stale && (notCounted.length > 0 || startsBeforeCounted) && (
+        <p data-testid="histogram-pattern-coverage" className="text-[10px] font-mono text-fg-muted pb-0.5">
+          {notCounted.length > 0 && 'Hatched: not counted yet. '}
+          {startsBeforeCounted && countedFrom !== null &&
+            `Patterns are counted from ${formatTimePoint(countedFrom, timeZone, false)}: the logs below can go back further.`}
+        </p>
+      )}
       {pinned && !stale && (
         // Below the chart (over the top of the log list), under its bar, so the bars stay in view and
         // another can be tapped. Anchored by the edge nearer its bar, never past the band's padding:

@@ -169,6 +169,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   // The pattern id the server no longer has (a link to a pattern pruned or mined again)
   const [missingPatternId, setMissingPatternId] = useState<number | null>(null);
   const hasPatternFilter = filters.pattern_id !== undefined && filters.pattern_id !== null;
+  // A pattern's chart counts the miner's figures, which a text search (read against log lines) cannot narrow
+  const patternChartBlocked = hasPatternFilter && !!filters.query?.trim();
   // The other dialogs the drawer opens on top of itself
   const [drawerDialog, setDrawerDialog] = useState<DrawerDialog | null>(null);
   const drawerDialogKeyRef = useRef(0);
@@ -1099,16 +1101,19 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <HistogramBanner onShowChart={toggleHistogram} onDismiss={dismissHistogramCallout} />
         )}
 
-        {viewMode === 'logs' && histogramShown && hasPatternFilter && (
+        {viewMode === 'logs' && histogramShown && patternChartBlocked && (
           <p
             data-testid="histogram-pattern-note"
             className="shrink-0 bg-surface border-b border-line px-3 py-1 text-[11px] text-fg-muted"
           >
-            The volume chart is off while a pattern filter is on: it would count every log of the search.
+            The volume chart cannot combine a text search with a pattern filter.{' '}
+            <Button variant="link" size="sm" onClick={() => setFilters((prev) => ({ ...prev, query: '' }))}>
+              Clear search
+            </Button>
           </p>
         )}
 
-        {viewMode === 'logs' && histogramShown && !hasPatternFilter && (
+        {viewMode === 'logs' && histogramShown && !patternChartBlocked && (
           <React.Suspense
             fallback={
               <div

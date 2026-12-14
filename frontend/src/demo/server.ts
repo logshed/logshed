@@ -156,7 +156,10 @@ export function demoHistogram(q: URLSearchParams, now: number = Date.now()) {
   const to = demoTime(q.get('to'), now) ?? now;
   const from = demoTime(q.get('from'), now) ?? to - 3_600_000;
   const span = Math.max(to - from, 1000) / 1000;
-  const size = HISTOGRAM_BUCKETS.find((s) => !(s < 3600 && span > 43200) && span / s <= 60) ?? 604800;
+  // A pattern's chart: its logs only, in bars of 15 minutes or more, as the miner counts them
+  const patternId = q.get('pattern_id') ? Number(q.get('pattern_id')) : null;
+  const minSize = patternId ? 900 : 1;
+  const size = HISTOGRAM_BUCKETS.find((s) => s >= minSize && !(s < 3600 && span > 43200) && span / s <= 60) ?? 604800;
   const sizeMs = size * 1000;
   const first = Math.floor(from / sizeMs) * sizeMs;
   const params = new URLSearchParams(q);
@@ -169,6 +172,7 @@ export function demoHistogram(q: URLSearchParams, now: number = Date.now()) {
   }
   for (const log of logs) {
     if (!match(log)) continue;
+    if (patternId && demoPatternId(`${log.app_name}\0${demoTemplateFor(log.message)}`) !== patternId) continue;
     const b = buckets[Math.floor((Date.parse(log.timestamp) - first) / sizeMs)];
     if (!b) continue;
     const s = log.severity;
@@ -183,6 +187,11 @@ export function demoHistogram(q: URLSearchParams, now: number = Date.now()) {
     range_to: iso(to),
     bucket_seconds: size,
     buckets: buckets.map((b) => ({ ...b, start: iso(b.start), end: iso(b.end) })),
+    // The demo's patterns are worked out from every log, so all of them are counted
+    min_bucket_seconds: patternId ? minSize : null,
+    counted_from: null,
+    counted_to: patternId ? iso(now) : null,
+    uncounted_days: patternId ? [] : null,
   };
 }
 

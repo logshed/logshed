@@ -6,6 +6,7 @@ Console's All Time lists everything kept), cut into about 60 buckets on the serv
 day's counts come from the catalogue instead of its file (log_store.histogram).
 """
 
+import bisect
 import datetime
 import math
 import sqlite3
@@ -201,3 +202,102 @@ def build_histogram(
         for group, cnt in empty.counts.items():
             buckets[-1].counts[group] += cnt
     return Histogram(range_from=range_from, range_to=range_to, bucket_seconds=size, buckets=buckets)
+
+
+# A pattern chart's smallest bars: the miner's 15-minute slots, or whole hours once any day in the
+# range is folded into hours (pattern_worker.HOURLY_AFTER_DAYS)
+PATTERN_MIN_BUCKET = 900
+PATTERN_MIN_BUCKET_HOURLY = HOUR
+
+
+@dataclass(frozen=True)
+class PatternCoverage:
+    """What the pattern miner has counted, for a pattern chart's notes and shading."""
+    min_bucket_seconds: int
+    # UTC epoch seconds: the start of the oldest mined day, and the newest mined log's time
+    counted_from: Optional[int]
+    counted_to: Optional[int]
+    # Day files (YYYY-MM-DD, UTC) emptied for mining again and not started yet
+    uncounted_days: list[str]
+
+
+def _day_start(day: str) -> int:
+    return int(datetime.datetime.fromisoformat(day).replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def build_pattern_histogram(
+    conn: sqlite3.Connection,
+    log_filter: LogFilter,
+    pattern_id: int,
+    tz: datetime.tzinfo,
+    expanded_sources: Optional[list[str]] = None,
+    now: Optional[datetime.datetime] = None,
+) -> tuple[Histogram, PatternCoverage]:
+    """
+    Counts by severity group of one mined pattern in each bucket of the filter's range, from
+    log_pattern_buckets rather than the logs (the filter's text query is not applied: it matches
+    templates, not lines). Bars are at least 15 minutes, and at least an hour when any day of the
+    range is folded into hours. With no From, the range starts at the later of the oldest stored
+    log and the oldest mined day. A pattern that is not there, or not of the filter's apps, gives
+    empty buckets.
+    """
+    from app.services.pattern_filters import build_bucket_filters
+    from app.services.pattern_worker import REMINE_KEY, SLOT_SECONDS, day_number
+
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    state = conn.execute("SELECT day, last_mined_id, hourly FROM pattern_miner_state").fetchall()
+    mined_days = sorted(str(r[0]) for r in state)
+    hourly_days = {day_number(str(r[0])) for r in state if int(r[2])}
+    counted_from = _day_start(mined_days[0]) if mined_days else None
+    newest = conn.execute("SELECT MAX(last_seen) FROM log_patterns").fetchone()[0]
+    counted_to = _epoch(str(newest).replace("Z", "+00:00")) if newest else None
+    remining = conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None
+    uncounted = sorted(str(r[0]) for r in state if remining and int(r[1]) == 0)
+
+    oldest = None
+    if not log_filter.from_ts:
+        oldest_us = log_store.stored_time_span(conn)[0]
+        oldest = oldest_us // 1_000_000 if oldest_us is not None else None
+        if oldest is not None and counted_from is not None:
+            oldest = max(oldest, counted_from)
+    range_from, range_to = clamp_to_stored(conn, *histogram_range(log_filter, now, oldest), int(now.timestamp()))
+    first_day = datetime.datetime.fromtimestamp(range_from, datetime.timezone.utc).date()
+    last_day = datetime.datetime.fromtimestamp(range_to, datetime.timezone.utc).date()
+    span_days = range(day_number(first_day.isoformat()), day_number(last_day.isoformat()) + 1)
+    min_size = PATTERN_MIN_BUCKET_HOURLY if any(d in hourly_days for d in span_days) else PATTERN_MIN_BUCKET
+    size = max(choose_bucket(range_to - range_from), min_size)
+    edges = bucket_edges(range_from, range_to, size, tz)
+
+    bounded = LogFilter(
+        sources=log_filter.sources,
+        apps=log_filter.apps,
+        severity_max=log_filter.severity_max,
+        from_ts=log_filter.from_ts or datetime.datetime.fromtimestamp(range_from, datetime.timezone.utc).isoformat(),
+        to_ts=log_filter.to_ts,
+    )
+    clauses, params = build_bucket_filters(bounded, expanded_sources=expanded_sources, hourly_days=sorted(hourly_days))
+    where = " AND ".join(["b.pattern_id = ?", *clauses])
+    rows = conn.execute(
+        f"""
+        SELECT b.slot, b.severity, SUM(b.count) FROM log_pattern_buckets b
+        JOIN log_patterns p ON p.id = b.pattern_id
+        WHERE {where} GROUP BY b.slot, b.severity
+        """,
+        [pattern_id, *params],
+    ).fetchall()
+    counts = [dict.fromkeys(SEVERITY_GROUPS, 0) for _ in range(len(edges) - 1)]
+    for slot, severity, cnt in rows:
+        # A slot counts in the bucket its start falls in (a folded hour's slot is the hour's first)
+        i = bisect.bisect_right(edges, int(slot) * SLOT_SECONDS) - 1
+        i = min(max(i, 0), len(counts) - 1)
+        counts[i][severity_group(int(severity))] += int(cnt)
+    buckets = [
+        Bucket(start=max(edges[i], range_from), end=min(edges[i + 1], range_to), counts=c)
+        for i, c in enumerate(counts)
+    ]
+    while len(buckets) > 1 and buckets[-1].start >= buckets[-1].end:
+        empty = buckets.pop()
+        for group, cnt in empty.counts.items():
+            buckets[-1].counts[group] += cnt
+    histogram = Histogram(range_from=range_from, range_to=range_to, bucket_seconds=size, buckets=buckets)
+    return histogram, PatternCoverage(min_size, counted_from, counted_to, uncounted)

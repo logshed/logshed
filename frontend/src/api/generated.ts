@@ -1054,6 +1054,10 @@ export interface LogHistogramResponse {
   range_to: string;
   bucket_seconds: number;
   buckets: LogHistogramBucket[];
+  min_bucket_seconds: number | null;
+  counted_from: string | null;
+  counted_to: string | null;
+  uncounted_days: string[] | null;
 }
 
 /** Paginated logs response. */

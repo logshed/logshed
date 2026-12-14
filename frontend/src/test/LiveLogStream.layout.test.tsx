@@ -425,6 +425,7 @@ describe('Console empty states', () => {
       vi.spyOn(logsApi, 'fetchLogHistogram').mockResolvedValue({
         range_from: '2026-03-28T11:00:00+00:00',
         range_to: '2026-03-28T12:00:00+00:00',
+        min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
         bucket_seconds: 1800,
         buckets: [],
       });
@@ -450,6 +451,7 @@ describe('Console empty states', () => {
       vi.spyOn(logsApi, 'fetchLogHistogram').mockResolvedValue({
         range_from: '2026-03-28T11:00:00+00:00',
         range_to: '2026-03-28T12:00:00+00:00',
+        min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
         bucket_seconds: 1800,
         buckets: [],
       });

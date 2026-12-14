@@ -41,6 +41,7 @@ const bucket = (start: string, end: string, counts: Partial<Record<'error' | 'wa
 const HOUR: LogHistogram = {
   range_from: '2026-03-28T11:00:00+00:00',
   range_to: '2026-03-28T12:00:00+00:00',
+  min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
   bucket_seconds: 1800,
   buckets: [
     bucket('2026-03-28T11:00:00+00:00', '2026-03-28T11:30:00+00:00', { error: 2, info: 5 }),
@@ -228,6 +229,7 @@ describe('VolumeHistogram', () => {
     fetchSpy.mockResolvedValue({
       range_from: '2026-03-28T11:00:02+00:00',
       range_to: '2026-03-28T11:00:03+00:00',
+      min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
       bucket_seconds: 1,
       buckets: [bucket('2026-03-28T11:00:02+00:00', '2026-03-28T11:00:03+00:00', { info: 8 })],
     });
@@ -241,6 +243,61 @@ describe('VolumeHistogram', () => {
     expect(rects).toHaveLength(1);
     clickChartAt(400);
     expect(onZoom).not.toHaveBeenCalled();
+  });
+
+  it('a pattern chart does not zoom into its smallest bars, says which, and is captioned Matching logs', async () => {
+    fetchSpy.mockResolvedValue({
+      ...HOUR,
+      bucket_seconds: 900,
+      min_bucket_seconds: 900,
+      counted_from: '2026-03-21T00:00:00+00:00',
+      counted_to: '2026-03-28T12:00:00+00:00',
+      uncounted_days: [],
+      buckets: [
+        bucket('2026-03-28T11:00:00+00:00', '2026-03-28T11:15:00+00:00', { info: 2 }),
+        bucket('2026-03-28T11:15:00+00:00', '2026-03-28T11:30:00+00:00', { info: 1 }),
+      ],
+    });
+    const onZoom = vi.fn();
+    render(<VolumeHistogram filters={{ pattern_id: 7 }} timeZone="UTC" isMobile={false} onZoom={onZoom} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ pattern_id: 7 }), expect.anything());
+    expect(screen.getByText('15-minute bars, the smallest')).toBeInTheDocument();
+    expect(screen.getByTestId('volume-histogram')).toHaveTextContent('Matching logs: 3');
+    clickChartAt(100);
+    expect(onZoom).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('histogram-not-counted')).toBeNull();
+    expect(screen.queryByTestId('histogram-pattern-coverage')).toBeNull();
+  });
+
+  it('hatches what the miner has not counted and notes a range older than its counts', async () => {
+    fetchSpy.mockResolvedValue({
+      range_from: '2026-03-20T00:00:00+00:00',
+      range_to: '2026-03-28T12:00:00+00:00',
+      bucket_seconds: 21600,
+      min_bucket_seconds: 3600,
+      counted_from: '2026-03-21T00:00:00+00:00',
+      counted_to: '2026-03-28T00:00:00+00:00',
+      uncounted_days: ['2026-03-24'],
+      buckets: [bucket('2026-03-20T00:00:00+00:00', '2026-03-20T06:00:00+00:00', { info: 1 })],
+    });
+    render(<VolumeHistogram filters={{ pattern_id: 7 }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(screen.getAllByTestId('histogram-not-counted')).toHaveLength(2);
+    const note = screen.getByTestId('histogram-pattern-coverage');
+    expect(note).toHaveTextContent('Hatched: not counted yet.');
+    expect(note).toHaveTextContent('Patterns are counted from 21 Mar');
+    expect(chartBox().getAttribute('aria-label')).toContain('not counted yet from');
+  });
+
+  it('refetches when the pattern changes or is cleared', async () => {
+    const { rerender } = render(<VolumeHistogram filters={{ pattern_id: 7 }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    rerender(<VolumeHistogram filters={{ pattern_id: 8 }} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    rerender(<VolumeHistogram filters={{}} timeZone="UTC" isMobile={false} onZoom={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(HISTOGRAM_DEBOUNCE_MS));
+    expect(fetchSpy.mock.calls.map((c: unknown[]) => (c[0] as { pattern_id?: number }).pattern_id)).toEqual([7, 8, undefined]);
   });
 
   it('dims the old bars and ignores clicks while new filters load', async () => {
@@ -259,6 +316,7 @@ describe('VolumeHistogram', () => {
     fetchSpy.mockResolvedValue({
       range_from: '2026-03-28T11:00:00+00:00',
       range_to: '2026-03-28T11:00:30+00:00',
+      min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
       bucket_seconds: 15,
       buckets: [
         bucket('2026-03-28T11:00:00+00:00', '2026-03-28T11:00:15+00:00', { info: 3 }),
