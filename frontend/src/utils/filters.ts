@@ -164,21 +164,10 @@ export function parsePatternSortFromUrl(): PatternSortChoice {
   }
 }
 
-/** The Patterns view's New toggle (`pnew=1`): only patterns first seen in the last 24 hours. */
-export function parsePatternNewOnlyFromUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return new URLSearchParams(window.location.search).get('pnew') === '1';
-  } catch {
-    return false;
-  }
-}
-
 export function syncFiltersToUrl(
   filters: LogFilterParams,
   viewMode?: 'logs' | 'patterns',
   patternSort?: PatternSortChoice,
-  patternNewOnly?: boolean,
 ) {
   if (typeof window === 'undefined') return;
   try {
@@ -235,15 +224,9 @@ export function syncFiltersToUrl(
       } else {
         params.delete('psort');
       }
-      if (patternNewOnly) {
-        params.set('pnew', '1');
-      } else {
-        params.delete('pnew');
-      }
     } else if (viewMode === 'logs') {
       params.delete('view');
       params.delete('psort');
-      params.delete('pnew');
     }
 
     const newQuery = params.toString();

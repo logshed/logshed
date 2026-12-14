@@ -4,13 +4,10 @@ import datetime
 from pathlib import Path
 
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
 
 from app.core.day_files import KIND_SYSLOG
 from app.core.migrations import run_migrations
-from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
-from app.main import create_app
+from app.core.security import get_or_create_master_key, reset_crypto_cache
 from app.services.pattern_novelty import new_error_patterns, new_pattern_ids
 from app.services.pattern_worker import BASELINE_KEY, mine_pending_logs
 from app.services.system_metrics import _new_error_patterns
@@ -28,17 +25,6 @@ def env(tmp_path: Path, monkeypatch):
     run_migrations(db_file)
     get_or_create_master_key(tmp_path / ".secret_key")
     return db_file
-
-
-@pytest_asyncio.fixture
-async def client(env):
-    async with AsyncClient(
-        transport=ASGITransport(app=create_app()),
-        base_url="http://test",
-        headers={"X-Requested-With": "XMLHttpRequest"},
-        cookies={SESSION_COOKIE_NAME: create_session_token(user_id=1)},
-    ) as ac:
-        yield ac
 
 
 def _ago(**kwargs) -> str:
@@ -147,19 +133,6 @@ def test_prune_keeps_the_apps_warm_up_start(mined: Path):
     with open_db(mined) as conn:
         assert conn.execute("SELECT first_created_at FROM pattern_apps WHERE app_name = 'nginx'").fetchone()[0] == before
     assert _new(mined) == {"Disk quota exceeded for volume"}
-
-
-@pytest.mark.asyncio
-async def test_api_lists_only_new_patterns_and_flags_them(mined: Path, client):
-    store_logs(mined, _row("Disk quota exceeded for volume", _ago(minutes=5)))
-    mine_pending_logs(mined)
-    res = await client.get("/api/patterns")
-    flags = {p["template"]: p["is_new"] for p in res.json()["patterns"]}
-    assert len(flags) == 3 and flags["Disk quota exceeded for volume"] is True and sum(flags.values()) == 1
-    res = await client.get("/api/patterns", params={"new_only": "true"})
-    body = res.json()
-    assert [p["template"] for p in body["patterns"]] == ["Disk quota exceeded for volume"]
-    assert body["total"] == 1 and body["total_logs"] == 1
 
 
 def test_new_error_patterns_count_errors_only_and_are_redacted(mined: Path):

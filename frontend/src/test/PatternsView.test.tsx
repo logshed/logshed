@@ -213,35 +213,6 @@ describe('PatternsView', () => {
     });
   });
 
-  it('New asks for new patterns only, marks new rows, and explains an empty list', async () => {
-    const fresh = makePatternSummary({ id: 7, app_name: 'nginx', template: 'Disk quota exceeded', count: 2, is_new: true, hosts: ['nas'], host_count: 1 });
-    const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
-      ...mockResponse,
-      patterns: [samplePattern, fresh],
-    });
-    const onNewOnlyChange = vi.fn();
-    const { rerender } = render(
-      <PatternsView filters={{}} newOnly={false} onNewOnlyChange={onNewOnlyChange} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />,
-    );
-    const rows = await screen.findAllByTestId('pattern-row');
-    expect(rows[0]).not.toHaveTextContent('New');
-    expect(rows[1]).toHaveTextContent('New');
-    expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ new_only: false }), expect.anything());
-
-    const toggle = screen.getByRole('button', { name: 'New' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(toggle);
-    expect(onNewOnlyChange).toHaveBeenCalledWith(true);
-
-    fetchSpy.mockResolvedValue({ ...mockResponse, patterns: [], total: 0, total_logs: 0 });
-    rerender(
-      <PatternsView filters={{}} newOnly onNewOnlyChange={onNewOnlyChange} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />,
-    );
-    await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ new_only: true }), expect.anything()));
-    expect(await screen.findByText(/no new patterns match the current filters/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
-  });
-
   it('marks a badge whose worst logs a severity rule changed, naming what they were sent as, unless markers are off', async () => {
     const rewritten = makePatternSummary({ id: 5, app_name: 'nginx', template: 'Upstream timed out', min_severity: 6, rewritten_from: [3, 4] });
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({ ...mockResponse, patterns: [rewritten, samplePattern] });

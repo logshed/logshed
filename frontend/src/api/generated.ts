@@ -1267,7 +1267,6 @@ export interface PatternSummary {
   host_count: number;
   hosts: string[];
   sparkline: number[];
-  is_new: boolean;
   rewritten_from: number[];
 }
 

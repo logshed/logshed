@@ -371,21 +371,11 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
   let totalLogs = 0;
   const nowMs = Date.now();
   const startMs = nowMs - 24 * 3600 * 1000;
-  // New: first seen (in any log, whatever the filter) in the last 24 hours, as the server counts it
-  const firstSeenAll = new Map<string, string>();
-  for (const log of logs) {
-    const key = `${log.app_name}\0${demoTemplateFor(log.message)}`;
-    const seen = firstSeenAll.get(key);
-    if (!seen || log.timestamp < seen) firstSeenAll.set(key, log.timestamp);
-  }
-  const newOnly = q.get('new_only') === 'true';
   for (const log of logs) {
     if (!match(log)) continue;
+    totalLogs++;
     const tpl = demoTemplateFor(log.message);
     const key = `${log.app_name}\0${tpl}`;
-    const isNew = Date.parse(firstSeenAll.get(key) || log.timestamp) >= startMs;
-    if (newOnly && !isNew) continue;
-    totalLogs++;
     let entry = map.get(key);
     if (!entry) {
       entry = {
@@ -402,7 +392,6 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
         host_count: 0,
         hosts: [],
         sparkline: Array(24).fill(0),
-        is_new: isNew,
         rewritten_from: [],
       };
       map.set(key, entry);

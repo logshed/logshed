@@ -11,8 +11,6 @@ export type PatternSortField = 'count' | 'last_seen' | 'first_seen' | 'severity'
 export interface FetchPatternsParams extends LogFilterParams {
   sort?: PatternSortField;
   order?: 'asc' | 'desc';
-  /** Only patterns first seen on any host in the last 24 hours. */
-  new_only?: boolean;
 }
 
 export async function fetchPatterns(
@@ -32,7 +30,6 @@ export async function fetchPatterns(
   if (params.to) sp.set('to', params.to);
   if (params.sort) sp.set('sort', params.sort);
   if (params.order) sp.set('order', params.order);
-  if (params.new_only) sp.set('new_only', 'true');
   if (params.limit !== undefined) sp.set('limit', String(params.limit));
   if (params.offset !== undefined) sp.set('offset', String(params.offset));
 

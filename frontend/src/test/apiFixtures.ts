@@ -19,7 +19,7 @@ export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateRespons
 });
 
 export const makePatternSummary = (fields: Partial<PatternSummary> = {}): PatternSummary => ({
-  id: 1, app_name: '', template: '', sample_message: '', is_overflow: false, count: 0, total_count: 0, first_seen: '', last_seen: '', min_severity: 6, host_count: 0, hosts: [], sparkline: Array(24).fill(0), is_new: false, rewritten_from: [],
+  id: 1, app_name: '', template: '', sample_message: '', is_overflow: false, count: 0, total_count: 0, first_seen: '', last_seen: '', min_severity: 6, host_count: 0, hosts: [], sparkline: Array(24).fill(0), rewritten_from: [],
   ...fields,
 });
 
