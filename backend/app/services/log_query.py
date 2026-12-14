@@ -39,6 +39,16 @@ INVALID_DATETIME_DETAIL = (
 
 DB_BUSY_DETAIL = "The database is busy. Try again in a moment."
 
+# The name every app filter reads, and Storage insights list, for logs stored without one (app name "").
+# Syslog tags and Docker container names cannot hold it, but an HTTP ingest app_name or a Docker
+# label could: such an app is listed and filtered with the logs without a name
+NO_APP_NAME = "(no app name)"
+
+
+def parse_app_names(values: Optional[list[str]]) -> list[str]:
+    """Repeated or comma-separated app names (parse_multi_values), with NO_APP_NAME read as the stored ""."""
+    return ["" if name == NO_APP_NAME else name for name in parse_multi_values(values)]
+
 # Uncorrelated subquery: FTS5 evaluates the MATCH exactly once. A JOIN lets the planner
 # drive from a relational index (e.g. app_name) and re-run the MATCH per candidate row,
 # rebuilding the full doclist of auto-prefixed terms each time (quadratic cost).
@@ -115,6 +125,9 @@ class LogFilter:
     from_ts: Optional[str] = None
     to_ts: Optional[str] = None
     log_ids: tuple[int, ...] = ()
+    # Hosts and apps left out (the Console's "Not" chip): every log but theirs
+    exclude_sources: tuple[str, ...] = ()
+    exclude_apps: tuple[str, ...] = ()
 
     @classmethod
     def parse(
@@ -128,10 +141,13 @@ class LogFilter:
         from_: Optional[str] = None,
         to: Optional[str] = None,
         log_ids: Optional[list[int]] = None,
+        exclude_sources: Optional[list[str]] = None,
+        exclude_apps: Optional[list[str]] = None,
     ) -> "LogFilter":
         """
         Read a filter from route values: repeated or comma-separated sources and apps, ISO or
-        relative time bounds. A blank query or bound means no criterion. Raises InvalidTimeBound.
+        relative time bounds, NO_APP_NAME as the logs stored without an app name. A blank query or
+        bound means no criterion. Raises InvalidTimeBound.
         """
         try:
             from_ts = to_utc_bound(from_)
@@ -141,12 +157,14 @@ class LogFilter:
         return cls(
             query=query if query and query.strip() else None,
             sources=tuple(parse_multi_values(sources)),
-            apps=tuple(parse_multi_values(apps)),
+            apps=tuple(parse_app_names(apps)),
             severity_max=severity_max,
             severities=tuple(sorted(set(severities))) if severities else (),
             from_ts=from_ts,
             to_ts=to_ts,
             log_ids=tuple(log_ids or ()),
+            exclude_sources=tuple(parse_multi_values(exclude_sources)),
+            exclude_apps=tuple(parse_app_names(exclude_apps)),
         )
 
     @property
@@ -155,14 +173,20 @@ class LogFilter:
         return not (
             self.query or self.sources or self.apps or self.log_ids or self.severities
             or self.severity_max is not None or self.from_ts or self.to_ts
+            or self.exclude_sources or self.exclude_apps
         )
 
 
 def expand_sources(conn: sqlite3.Connection, f: LogFilter) -> LogFilter:
     """f with its host names and addresses expanded through the configured host aliases (as build_day_where expects)."""
-    if not f.sources:
+    if not (f.sources or f.exclude_sources):
         return f
-    return replace(f, sources=tuple(AliasIndex.load(conn).expand(list(f.sources))))
+    aliases = AliasIndex.load(conn)
+    return replace(
+        f,
+        sources=tuple(aliases.expand(list(f.sources))) if f.sources else (),
+        exclude_sources=tuple(aliases.expand(list(f.exclude_sources))) if f.exclude_sources else (),
+    )
 
 
 def docker_aliases(conn: sqlite3.Connection) -> list[str]:
@@ -197,16 +221,21 @@ def build_day_where(f: LogFilter, docker_names: list[str]) -> tuple[str, dict[st
 
     add_fts_filter(where_clauses, params, f.query)
 
-    if f.sources:
-        source_placeholders = ", ".join(f":src_{i}" for i in range(len(f.sources)))
+    if f.sources or f.exclude_sources:
         docker_placeholders = ", ".join(f":docker_{i}" for i in range(len(docker_names)))
+        params.update({f"docker_{i}": s for i, s in enumerate(docker_names)})
+    for names, prefix, negate in ((f.sources, "src", False), (f.exclude_sources, "xsrc", True)):
+        if not names:
+            continue
+        source_placeholders = ", ".join(f":{prefix}_{i}" for i in range(len(names)))
         # A host name, or the address of syslog and ingest rows (never Docker rows, which share it)
-        where_clauses.append(
+        clause = (
             f"(logs.host_id IN (SELECT id FROM hosts WHERE name IN ({source_placeholders}))"
             f" OR (logs.source_ip IN ({source_placeholders}) AND NOT {day_docker_sql(docker_placeholders)}))"
         )
-        params.update({f"src_{i}": s for i, s in enumerate(f.sources)})
-        params.update({f"docker_{i}": s for i, s in enumerate(docker_names)})
+        # A row without a host id is not IN the host list, so NOT keeps it (NULL would drop it)
+        where_clauses.append(f"NOT COALESCE({clause}, 0)" if negate else clause)
+        params.update({f"{prefix}_{i}": s for i, s in enumerate(names)})
 
     if len(f.apps) == 1 and not f.query:
         # One app as "=" to a single id: with IN (SELECT ...) SQLite cannot read idx_logs_app_time
@@ -220,6 +249,14 @@ def build_day_where(f: LogFilter, docker_names: list[str]) -> tuple[str, dict[st
         app_placeholders = ", ".join(f":app_{i}" for i in range(len(f.apps)))
         where_clauses.append(f"logs.app_id IN (SELECT id FROM apps WHERE name IN ({app_placeholders}))")
         params.update({f"app_{i}": a for i, a in enumerate(f.apps)})
+
+    if f.exclude_apps:
+        xapp_placeholders = ", ".join(f":xapp_{i}" for i in range(len(f.exclude_apps)))
+        # A row without an app id is not one of the excluded apps
+        where_clauses.append(
+            f"NOT COALESCE(logs.app_id IN (SELECT id FROM apps WHERE name IN ({xapp_placeholders})), 0)"
+        )
+        params.update({f"xapp_{i}": a for i, a in enumerate(f.exclude_apps)})
 
     if f.severity_max is not None:
         where_clauses.append("logs.severity <= :severity_max")

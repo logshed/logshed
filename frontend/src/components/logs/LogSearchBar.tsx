@@ -12,7 +12,7 @@ import {
   startOfTodayIso,
   timeInputZoneLabel,
 } from '../../utils/formatters.ts';
-import { hostFilterList, appFilterList, withHosts, withApps } from '../../utils/filters.ts';
+import { hostFilterList, appFilterList, withHosts, withApps, excludedHostList, excludedAppList } from '../../utils/filters.ts';
 import { SavedViewsMenu, SaveViewModal } from './SavedViewsMenu.tsx';
 import { SavedViewsState, useSavedViews, findActiveView } from './useSavedViews.ts';
 import { Button } from '../common/Button.tsx';
@@ -269,6 +269,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
 
   const activeSources = useMemo(() => hostFilterList(filters), [filters]);
   const activeApps = useMemo(() => appFilterList(filters), [filters]);
+  const excludedHosts = excludedHostList(filters);
+  const excludedApps = excludedAppList(filters);
 
   const active = activeFilterControls(filters, timePreset);
 
@@ -279,7 +281,9 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     Number(active.time) +
     Number(active.pattern) +
     activeSources.length +
-    activeApps.length;
+    activeApps.length +
+    Number(excludedHosts.length > 0) +
+    Number(excludedApps.length > 0);
 
   const hasActiveFilters = activeFilterCount > 0;
 
@@ -344,6 +348,20 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   for (const app of activeApps) {
     filterPills.push({ key: `a:${app}`, label: app, mono: true, remove: () => onFilterChange(withApps(filters, activeApps.filter((a) => a !== app))) });
   }
+  // Hosts or apps left out (Storage Insights' Other row): one chip each, removed whole
+  const exclusionPills = [
+    { key: 'not-hosts', names: excludedHosts, what: 'hosts', field: 'exclude_sources' as const },
+    { key: 'not-apps', names: excludedApps, what: 'apps', field: 'exclude_apps' as const },
+  ]
+    .filter((x) => x.names.length > 0)
+    .map((x) => ({
+      key: x.key,
+      label: `Not: ${x.names.join(', ')}`,
+      title: `Every ${x.what.slice(0, -1)} but ${x.names.join(', ')}`,
+      mono: true,
+      remove: () => onFilterChange({ ...filters, [x.field]: undefined }),
+    }));
+  filterPills.push(...exclusionPills);
 
   const handleResetFilters = useCallback(() => {
     setCustomTimeRequested(false);
@@ -704,6 +722,21 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             </span>
           </div>
         )}
+
+        {exclusionPills.map((pill) => (
+          <FilterPill
+            key={pill.key}
+            variant="removable"
+            mono
+            data-testid="exclusion-filter-pill"
+            onClick={pill.remove}
+            aria-label={`Remove filter ${pill.label}`}
+            title={`${pill.title}. Click to remove.`}
+          >
+            <span className="max-w-56 overflow-x-clip text-ellipsis whitespace-nowrap text-trim">{pill.label}</span>
+            <X className="w-3 h-3 text-accent-400" aria-hidden="true" />
+          </FilterPill>
+        ))}
 
         {viewsError && (
           <span role="alert" className="text-danger-400 text-[11px]">

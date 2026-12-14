@@ -20,6 +20,9 @@ interface QuickFilterChipsOptions {
   rerankRef: MutableRefObject<boolean>;
 }
 
+const withoutNames = (names: string[], left: string[] | undefined) =>
+  left && left.length > 0 ? names.filter((n) => !left.includes(n)) : names;
+
 /**
  * The host and app chips of the Quick Filters bar. Chips are ranked by volume in the loaded buffer.
  * The counts are a snapshot taken when the filters change (once their results load) and at most
@@ -64,19 +67,22 @@ export function useQuickFilterChips({
     if (firstRanking || selectedApps === 0) setAppChipCounts(counts.apps);
   }, [logs, rerankRef]);
 
+  // Hosts and apps left out (the "Not" chip) are not offered: choosing one would show nothing
+  const excludedHosts = filters.exclude_sources;
+  const excludedApps = filters.exclude_apps;
   const hostChips = useMemo(
-    () => rankQuickFilterChips(allAvailableSources, chipCounts.hosts, activeHosts),
-    [allAvailableSources, chipCounts.hosts, activeHosts],
+    () => rankQuickFilterChips(withoutNames(allAvailableSources, excludedHosts), chipCounts.hosts, activeHosts),
+    [allAvailableSources, excludedHosts, chipCounts.hosts, activeHosts],
   );
 
   const appChips = useMemo(
     () =>
       rankQuickFilterChips(
-        activeHosts.length > 0 ? availableAppsForSelectedHosts : allAvailableApps,
+        withoutNames(activeHosts.length > 0 ? availableAppsForSelectedHosts : allAvailableApps, excludedApps),
         appChipCounts,
         activeApps,
       ),
-    [activeHosts.length, availableAppsForSelectedHosts, allAvailableApps, appChipCounts, activeApps],
+    [activeHosts.length, availableAppsForSelectedHosts, allAvailableApps, excludedApps, appChipCounts, activeApps],
   );
 
   // Hosts that the selected apps leave selectable; the others show disabled

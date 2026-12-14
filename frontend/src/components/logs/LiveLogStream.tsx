@@ -439,6 +439,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
 
   const sourcesKey = activeSources.join(',');
   const appsKey = activeApps.join(',');
+  const notSourcesKey = (filters.exclude_sources ?? []).join(',');
+  const notAppsKey = (filters.exclude_apps ?? []).join(',');
 
   const streamRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamRetryAttemptRef = useRef<number>(0);
@@ -553,6 +555,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     if (filters.severity_max !== undefined) params.set('severity_max', filters.severity_max.toString());
     if (sourcesKey) params.set('source', sourcesKey);
     if (appsKey) params.set('app_name', appsKey);
+    if (notSourcesKey) params.set('exclude_source', notSourcesKey);
+    if (notAppsKey) params.set('exclude_app', notAppsKey);
     if (filters.pattern_id !== undefined && filters.pattern_id !== null) {
       params.set('pattern_id', String(filters.pattern_id));
     }
@@ -652,7 +656,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       eventSourceRef.current = null;
       dropQueuedLiveLogs();
     };
-  }, [filters.severity_max, filters.to, filters.pattern_id, sourcesKey, appsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped]);
+  }, [filters.severity_max, filters.to, filters.pattern_id, sourcesKey, appsKey, notSourcesKey, notAppsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped]);
 
   // Keep activePattern metadata in sync when pattern_id comes from the URL or changes
   useEffect(() => {

@@ -7,10 +7,27 @@ import { LogFilterParams } from '../types.ts';
  * and withHostAppLists turns any filters into the list form at the Console's edges.
  */
 
+/**
+ * The name the app filters and Storage insights give logs stored without one; the server reads it
+ * as the empty name. Syslog tags and container names cannot hold it, but an HTTP ingest app
+ * name or a Docker label could, and would be listed with the logs without a name.
+ */
+export const NO_APP_NAME = '(no app name)';
+
 function splitNames(value: string | string[] | undefined): string[] {
   if (value === undefined) return [];
   const parts = Array.isArray(value) ? value : value.split(',');
   return parts.map((s) => s.trim()).filter(Boolean);
+}
+
+/** The hosts a filter leaves out (`exclude_sources`). */
+export function excludedHostList(filters: LogFilterParams): string[] {
+  return filters.exclude_sources ?? [];
+}
+
+/** The apps a filter leaves out (`exclude_apps`). */
+export function excludedAppList(filters: LogFilterParams): string[] {
+  return filters.exclude_apps ?? [];
 }
 
 /** The hosts a filter selects: `sources` when it lists any, otherwise `source`. */
@@ -54,10 +71,15 @@ export function toggleListValue(list: string[], value: string): string[] {
  * whose alias was renamed or removed. Returns the same object when no selected host is renamed.
  */
 export function renameFilterHosts(filters: LogFilterParams, replacements: Record<string, string>): LogFilterParams {
-  if (!filters.sources) return filters;
-  const mapped = filters.sources.map((s) => replacements[s] || s);
-  if (mapped.every((s, i) => s === filters.sources![i])) return filters;
-  return { ...filters, sources: mapped };
+  const rename = (list: string[] | undefined) => {
+    if (!list) return list;
+    const mapped = list.map((s) => replacements[s] || s);
+    return mapped.every((s, i) => s === list[i]) ? list : mapped;
+  };
+  const sources = rename(filters.sources);
+  const excluded = rename(filters.exclude_sources);
+  if (sources === filters.sources && excluded === filters.exclude_sources) return filters;
+  return { ...filters, sources, exclude_sources: excluded };
 }
 
 export function parseFiltersFromUrl(): LogFilterParams {
@@ -82,6 +104,12 @@ export function parseFiltersFromUrl(): LogFilterParams {
 
     const sources = splitNames(params.get('source') ?? undefined);
     if (sources.length > 0) initial.sources = sources;
+
+    // Hosts and apps left out (Storage Insights' Other row)
+    const notSources = splitNames(params.get('not_source') ?? undefined);
+    if (notSources.length > 0) initial.exclude_sources = notSources;
+    const notApps = splitNames(params.get('not_app') ?? undefined);
+    if (notApps.length > 0) initial.exclude_apps = notApps;
 
     const time = params.get('time');
     if (time) {
@@ -199,6 +227,20 @@ export function syncFiltersToUrl(
       params.delete('source');
     }
 
+    const notSources = excludedHostList(filters);
+    if (notSources.length > 0) {
+      params.set('not_source', notSources.join(','));
+    } else {
+      params.delete('not_source');
+    }
+
+    const notApps = excludedAppList(filters);
+    if (notApps.length > 0) {
+      params.set('not_app', notApps.join(','));
+    } else {
+      params.delete('not_app');
+    }
+
     if (filters.from) {
       params.set('time', filters.from);
     } else {
@@ -239,13 +281,15 @@ export function syncFiltersToUrl(
   }
 }
 
-/** True when any Console filter (search, severity, host, app or time) is set. */
+/** True when any Console filter (search, severity, host, app, left-out host or app, or time) is set. */
 export function hasActiveLogFilters(filters: LogFilterParams): boolean {
   return Boolean(
     (filters.query && filters.query.trim()) ||
       (filters.severity_max !== undefined && filters.severity_max !== null) ||
       hostFilterList(filters).length > 0 ||
       appFilterList(filters).length > 0 ||
+      excludedHostList(filters).length > 0 ||
+      excludedAppList(filters).length > 0 ||
       filters.from ||
       filters.to ||
       (filters.pattern_id !== undefined && filters.pattern_id !== null)

@@ -113,14 +113,15 @@ def _rename_in_pattern_list(pattern_list: str, old_key: str, new_alias: str) -> 
 
 
 def _rename_in_view(params: dict[str, Any], old_key: str, new_alias: str) -> bool:
-    """Rename the host in a saved view's sources list and source field (comma separated). True when changed."""
+    """Rename the host in a saved view's sources and exclude_sources lists and source field (comma separated). True when changed."""
     changed = False
-    sources = params.get("sources")
-    if isinstance(sources, list):
-        renamed = _rename_in_list(sources, old_key, new_alias)
-        if renamed is not None:
-            params["sources"] = renamed
-            changed = True
+    for key in ("sources", "exclude_sources"):
+        listed = params.get(key)
+        if isinstance(listed, list):
+            renamed = _rename_in_list(listed, old_key, new_alias)
+            if renamed is not None:
+                params[key] = renamed
+                changed = True
     source = params.get("source")
     if isinstance(source, str):
         renamed = _rename_in_list(source.split(","), old_key, new_alias)

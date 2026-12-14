@@ -16,6 +16,7 @@ def build_bucket_filters(
     log_filter: LogFilter,
     expanded_sources: Optional[list[str]] = None,
     hourly_days: Optional[list[int]] = None,
+    expanded_excluded_sources: Optional[list[str]] = None,
 ) -> tuple[list[str], list[object]]:
     """
     Build WHERE clauses and params for log_pattern_buckets (alias b) joined with log_patterns (alias p).
@@ -49,6 +50,17 @@ def build_bucket_filters(
         placeholders = ",".join("?" * len(log_filter.apps))
         clauses.append(f"p.app_name IN ({placeholders})")
         params.extend(log_filter.apps)
+    if log_filter.exclude_sources:
+        names = expanded_excluded_sources if expanded_excluded_sources is not None else list(log_filter.exclude_sources)
+        clauses.append(
+            f"b.source_id NOT IN (SELECT id FROM pattern_sources WHERE name IN ({','.join('?' * len(names))})"
+            f" OR source_ip IN ({','.join('?' * len(log_filter.exclude_sources))}))"
+        )
+        params.extend([*names, *log_filter.exclude_sources])
+    if log_filter.exclude_apps:
+        placeholders = ",".join("?" * len(log_filter.exclude_apps))
+        clauses.append(f"p.app_name NOT IN ({placeholders})")
+        params.extend(log_filter.exclude_apps)
     if log_filter.severity_max is not None:
         clauses.append("b.severity <= ?")
         params.append(log_filter.severity_max)

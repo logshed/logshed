@@ -38,6 +38,7 @@ from app.core.utils import (
 )
 from app.services import day_store
 from app.services.log_query import (
+    NO_APP_NAME,
     LogFilter,
     build_day_where,
     day_docker_sql,
@@ -837,7 +838,10 @@ class _PartQuery:
 
     @classmethod
     def prepare(cls, conn: sqlite3.Connection, log_filter: LogFilter) -> "_PartQuery":
-        return cls(expand_sources(conn, log_filter), docker_aliases(conn) if log_filter.sources else [])
+        return cls(
+            expand_sources(conn, log_filter),
+            docker_aliases(conn) if log_filter.sources or log_filter.exclude_sources else [],
+        )
 
     def where(self, part: day_store.Part) -> tuple[str, dict[str, Any]]:
         return build_day_where(self.log_filter, self.docker_names)
@@ -1030,6 +1034,9 @@ def count(
         for key, cnt in (groups if groups is not None else _part_groups(part, query, label, on_fts_fallback)).items():
             merged[key] = merged.get(key, 0) + cnt
     total = sum(merged.values())
+    if label == "app" and "" in merged:
+        # Under the name the app filters read for logs without one
+        merged[NO_APP_NAME] = merged.get(NO_APP_NAME, 0) + merged.pop("")
     if label == "severity":
         return total, label, {format_severity_label(sev): merged[sev] for sev in sorted(merged)}, False
     ordered = sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -1050,6 +1057,7 @@ def _catalogue_groups(
     if (
         log_filter.query or log_filter.sources or log_filter.apps or log_filter.log_ids
         or log_filter.severities or log_filter.severity_max is not None
+        or log_filter.exclude_sources or log_filter.exclude_apps
     ):
         return None
     from_us, to_us = _bound_us(log_filter.from_ts), _bound_us(log_filter.to_ts)
@@ -1175,7 +1183,11 @@ def histogram(conn: sqlite3.Connection, log_filter: LogFilter, edges: list[int])
             counted.append((start_s, severity, cnt))
             add(start_s, severity, cnt)
 
-        if use_catalogue and part.sealed and _catalogue_hosts_exact(conn, part, query.log_filter.sources):
+        if (
+            use_catalogue and part.sealed
+            and _catalogue_hosts_exact(conn, part, query.log_filter.sources)
+            and _catalogue_hosts_exact(conn, part, query.log_filter.exclude_sources)
+        ):
             _histogram_from_catalogue(conn, part, query, add_part)
         elif bounded.query:
             _histogram_part(part, query, step, add_part)
@@ -1339,6 +1351,11 @@ def _histogram_from_catalogue(
     for column, names in (("host", log_filter.sources), ("app", log_filter.apps)):
         if names:
             criteria += f" AND {column} IN ({', '.join('?' * len(names))})"
+            values.extend(names)
+    for column, names in (("host", log_filter.exclude_sources), ("app", log_filter.exclude_apps)):
+        if names:
+            # A count without a host or app name is not one of the excluded
+            criteria += f" AND ({column} IS NULL OR {column} NOT IN ({', '.join('?' * len(names))}))"
             values.extend(names)
     if whole_to > whole_from:
         rows = conn.execute(
@@ -1820,8 +1837,11 @@ def source_counts(conn: sqlite3.Connection, since_us: int) -> SourceCounts:
     apps: dict[str, int] = {}
 
     def add(into: dict[str, int], rows) -> None:
+        # A log without an app name under the name the app filters read for it (hosts without a
+        # name are counted by address before they get here)
+        missing = NO_APP_NAME if into is apps else "unknown"
         for name, cnt in rows:
-            key = name or "unknown"
+            key = name or missing
             into[key] = into.get(key, 0) + cnt
 
     for part in day_store.parts(conn):

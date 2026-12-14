@@ -206,6 +206,33 @@ class TestLogQuerying:
         assert res_combined.json()["logs"][0]["app_name"] == "nginx"
         assert res_combined.json()["logs"][0]["source_alias"] == "homelab-host"
 
+        # 10. Leaving hosts and apps out (Storage Insights' Other row), alone, with the other
+        # filters and with a word search, in the list and in the volume chart
+        async def total(**params) -> int:
+            res = await client.get("/api/logs", params=params)
+            assert res.status_code == 200, res.text
+            return res.json()["total"]
+
+        async def charted(**params) -> int:
+            params |= {"from": "2026-08-29T00:00:00Z", "to": "2026-08-30T00:00:00Z"}
+            res = await client.get("/api/logs/histogram", params=params)
+            assert res.status_code == 200, res.text
+            return sum(sum(v for k, v in b.items() if k not in ("start", "end")) for b in res.json()["buckets"])
+
+        for params, expected in [
+            ({"exclude_source": "pve-node1"}, 2),
+            ({"exclude_source": "192.168.1.50"}, 1),
+            ({"exclude_app": "nginx,kernel"}, 1),
+            ({"exclude_app": ["nginx", "kernel"]}, 1),
+            ({"source": "homelab-host", "exclude_app": "nginx"}, 1),
+            ({"exclude_source": "homelab-host", "exclude_app": "kernel"}, 0),
+            ({"query": "upstream", "exclude_source": "homelab-host"}, 0),
+            ({"query": "upstream", "exclude_source": "pve-node1"}, 1),
+            ({"severity_max": 3, "exclude_app": "kernel"}, 1),
+        ]:
+            assert await total(**params) == expected, params
+            assert await charted(**params) == expected, params
+
     @pytest.mark.asyncio
     async def test_native_fts5_syntax_and_syntax_error_fallback(
         self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
@@ -600,7 +627,10 @@ class TestLogStreamAndFacets:
         await broadcast_task
 
     @pytest.mark.asyncio
-    async def test_log_stream_sse_multi_filter(self, client: AsyncClient, auth_cookie: dict):
+    @pytest.mark.parametrize(
+        "filters", ["source=homelab-host,pve-node1", "exclude_source=other-node", "exclude_app=other-app"]
+    )
+    async def test_log_stream_sse_multi_filter(self, client: AsyncClient, auth_cookie: dict, filters: str):
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
         entry1 = {
@@ -651,7 +681,7 @@ class TestLogStreamAndFacets:
 
         broadcast_task = asyncio.create_task(_trigger_broadcast())
 
-        async with client.stream("GET", "/api/logs/stream?source=homelab-host,pve-node1&max_events=2") as response:
+        async with client.stream("GET", f"/api/logs/stream?{filters}&max_events=2") as response:
             assert response.status_code == 200
             lines = []
             async for line in response.aiter_lines():

@@ -98,7 +98,10 @@ def test_history_search_matches_the_case(db, case):
 @pytest.mark.parametrize("case", CASES["filters"], ids=_case_id)
 def test_history_filter_matches_the_case(db, case):
     f = case["filter"]
-    log_filter = LogFilter.parse(sources=f.get("sources"), apps=f.get("apps"), severity_max=f.get("severity_max"))
+    log_filter = LogFilter.parse(
+        sources=f.get("sources"), apps=f.get("apps"), severity_max=f.get("severity_max"),
+        exclude_sources=f.get("exclude_sources"), exclude_apps=f.get("exclude_apps"),
+    )
     assert _stored_matches(db, log_filter) == sorted(case["matches"])
 
 
@@ -111,7 +114,10 @@ def alias_index(tmp_path_factory) -> AliasIndex:
 @pytest.mark.parametrize("case", CASES["filters"], ids=_case_id)
 def test_live_stream_filter_matches_the_case(alias_index, case):
     f = case["filter"]
-    accept = live_stream_filter(alias_index, f.get("severity_max"), f.get("sources"), f.get("apps"))
+    accept = live_stream_filter(
+        alias_index, f.get("severity_max"), f.get("sources"), f.get("apps"),
+        exclude_source=f.get("exclude_sources"), exclude_app=f.get("exclude_apps"),
+    )
     assert accept is not None
     events = {r["_name"]: SSELogEvent.from_entry({k: v for k, v in r.items() if k != "_name"}) for r in _rows()}
     assert sorted(name for name, event in events.items() if accept(event)) == sorted(case["matches"])

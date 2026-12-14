@@ -178,14 +178,15 @@ const CountingNote: React.FC = () => (
   </span>
 );
 
-/** A search, severity, host, app or pattern filter, or a time period (a quick range, From and To, a zoom), narrows the count. */
+/** A search, severity, host, app, left-out host or app, or pattern filter, or a time period (a quick range, From and To, a zoom), narrows the count. */
 const hasNarrowingFilter = (f: LogFilterParams) =>
   !!f.query?.trim() || (f.severity_max !== undefined && f.severity_max !== null) || hostFilterList(f).length > 0 || appFilterList(f).length > 0 ||
+  !!f.exclude_sources?.length || !!f.exclude_apps?.length ||
   !!f.from || !!f.to || (f.pattern_id !== undefined && f.pattern_id !== null);
 
 /** Only the parts of the filters the counts depend on, as a key that changes when they do. */
 const filterKey = (f: LogFilterParams) =>
-  JSON.stringify([f.query ?? '', f.severity_max ?? null, f.sources ?? f.source ?? [], f.apps ?? f.app_name ?? [], f.from ?? '', f.to ?? '', f.pattern_id ?? null]);
+  JSON.stringify([f.query ?? '', f.severity_max ?? null, f.sources ?? f.source ?? [], f.apps ?? f.app_name ?? [], f.exclude_sources ?? [], f.exclude_apps ?? [], f.from ?? '', f.to ?? '', f.pattern_id ?? null]);
 
 /** The smallest bars' wording in the hint, by their length in seconds. */
 const SMALLEST_BARS: Record<number, string> = { 1: '1-second bars', 900: '15-minute bars', 3600: '1-hour bars' };

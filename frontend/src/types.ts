@@ -130,6 +130,9 @@ export interface LogFilterParams {
   sources?: string[];
   app_name?: string | string[];
   apps?: string[];
+  /** Hosts and apps left out: every log but theirs (Storage Insights' Other row, the "Not" chip). */
+  exclude_sources?: string[];
+  exclude_apps?: string[];
   from?: string;
   to?: string;
   pattern_id?: number;

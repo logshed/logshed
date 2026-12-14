@@ -658,6 +658,25 @@ describe('LogSearchBar phone toolbar slot', () => {
     expect(afterApp).not.toHaveProperty('app_name');
   });
 
+  it('shows left-out hosts and apps as one "Not" chip each, removed whole, on phones and wider screens', async () => {
+    const onFilterChange = vi.fn();
+    await renderBar(<button type="button">Scroll</button>, { exclude_sources: ['nas', 'pve'], exclude_apps: ['kernel'] }, onFilterChange);
+    expect(screen.getAllByTestId('active-filter-pill').map((p) => p.getAttribute('aria-label'))).toEqual([
+      'Remove filter Not: nas, pve',
+      'Remove filter Not: kernel',
+    ]);
+    const wide = screen.getAllByTestId('exclusion-filter-pill');
+    expect(wide.map((p) => p.textContent)).toEqual(['Not: nas, pve', 'Not: kernel']);
+    // The name holds the visible text, for voice control
+    expect(wide[0]).toHaveAttribute('aria-label', 'Remove filter Not: nas, pve');
+    // Two filters for the Reset count
+    expect(within(screen.getByTestId('search-bar-filter-row')).getByText(/2 active filters/)).toBeInTheDocument();
+    fireEvent.click(wide[0]);
+    expect(onFilterChange.mock.lastCall![0]).toEqual(expect.objectContaining({ exclude_sources: undefined, exclude_apps: ['kernel'] }));
+    fireEvent.click(screen.getAllByTestId('active-filter-pill')[1]);
+    expect(onFilterChange.mock.lastCall![0]).toEqual(expect.objectContaining({ exclude_sources: ['nas', 'pve'], exclude_apps: undefined }));
+  });
+
   it('does not quote a query that is already a quoted phrase', async () => {
     await renderBar(<button type="button">Scroll</button>, { query: '"disk full"' });
     expect(screen.getByRole('button', { name: 'Remove filter "disk full"' })).toBeInTheDocument();

@@ -335,7 +335,8 @@ def create_mcp_server(*, stdio: bool = False) -> LogShedMcpServer:
             "Very fast and token-efficient for checking error volume, trends, or verifying issue presence. "
             "Accepts relative time ('1h', '24h', 'since_midnight') and named severity ('error', 'warning', 'info'). "
             "group_by supports 'severity' (alias 'level'), 'app' (alias 'app_name'), or "
-            "'source' (aliases 'source_alias', 'host'). "
+            "'source' (aliases 'source_alias', 'host'). Logs without an app name group as '(no app name)', "
+            "a name the apps filter also accepts. "
             "For 'app' and 'source' grouping at most group_limit groups (default 25, max 200) are returned; "
             "the response sets truncated=true when more groups exist, while total still counts all matching logs."
         ),

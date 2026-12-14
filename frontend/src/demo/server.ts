@@ -5,6 +5,7 @@ import type {
   AiDiagnosisStreamEvent, AiFollowUpStreamEvent, AlertRule, MaintenanceSchedule, SystemSettings,
 } from '../types.ts';
 import type * as G from '../api/generated.ts';
+import { NO_APP_NAME } from '../utils/filters.ts';
 import { matchesSearchQuery } from '../utils/searchQuery.ts';
 import { makeHistory, makeLog } from './generator.ts';
 import * as store from './store.ts';
@@ -119,18 +120,24 @@ export function subscribe(fn: (log: LogEntry) => void): () => void {
 }
 
 const list = (v: string | null) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
+// App names as the server reads them: NO_APP_NAME is a log stored without one
+const appList = (v: string | null) => list(v).map((name) => (name === NO_APP_NAME ? '' : name));
 
 export function logFilter(params: URLSearchParams): (log: LogEntry) => boolean {
   const sevMax = params.get('severity_max');
   const sources = list(params.get('source'));
-  const apps = list(params.get('app_name'));
+  const apps = appList(params.get('app_name'));
+  const notSources = list(params.get('exclude_source'));
+  const notApps = appList(params.get('exclude_app'));
   const from = params.get('from') ? Date.parse(params.get('from')!) : null;
   const to = params.get('to') ? Date.parse(params.get('to')!) : null;
   const query = params.get('query') || undefined;
   return (log) => {
     if (sevMax !== null && log.severity > Number(sevMax)) return false;
     if (sources.length && !sources.includes(log.source_alias) && !sources.includes(log.source_ip)) return false;
-    if (apps.length && !apps.includes(log.app_name)) return false;
+    if (apps.length && !apps.includes(log.app_name ?? '')) return false;
+    if (notSources.includes(log.source_alias) || notSources.includes(log.source_ip)) return false;
+    if (notApps.includes(log.app_name ?? '')) return false;
     const t = Date.parse(log.timestamp);
     if (from !== null && t < from) return false;
     if (to !== null && t > to) return false;

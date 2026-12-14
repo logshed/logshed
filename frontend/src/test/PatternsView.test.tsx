@@ -267,6 +267,22 @@ describe('PatternsView', () => {
     });
   });
 
+  it('fetches again when the Not chip changes, as for the other filters', async () => {
+    const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const { rerender } = render(<PatternsView filters={{ exclude_apps: ['a', 'b'] }} {...props} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(fetchSpy.mock.calls[0][0]).toMatchObject({ exclude_apps: ['a', 'b'] });
+
+    rerender(<PatternsView filters={{}} {...props} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    expect(fetchSpy.mock.calls[1][0]?.exclude_apps).toBeUndefined();
+
+    rerender(<PatternsView filters={{ exclude_sources: ['pve-node1'] }} {...props} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+    expect(fetchSpy.mock.calls[2][0]).toMatchObject({ exclude_sources: ['pve-node1'] });
+  });
+
   it('marks a badge whose worst logs a severity rule changed, naming what they were sent as, unless markers are off', async () => {
     const rewritten = makePatternSummary({ id: 5, app_name: 'nginx', template: 'Upstream timed out', min_severity: 6, rewritten_from: [3, 4] });
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({ ...mockResponse, patterns: [rewritten, samplePattern] });

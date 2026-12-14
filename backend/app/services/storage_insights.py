@@ -23,6 +23,7 @@ from typing import Optional, Union
 from app.core.migrations import get_connection
 from app.core.utils import get_server_timezone_name, get_server_tzinfo
 from app.services import log_store
+from app.services.log_query import NO_APP_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,8 @@ def _fold(rows: list[log_store.HourlyCount], local: _LocalHours) -> _Folded:
     for hour_s, host, app, severity, count in rows:
         day, week_hour = local(hour_s)
         host = host or "unknown"
-        app = app or "unknown"
+        # As the app filters name them (an untagged syslog line is stored as "unknown", not here)
+        app = app or NO_APP_NAME
         sev = min(max(int(severity), 0), 7)
         out.by_severity.setdefault(day, [0] * 8)[sev] += count
         out.hosts[(day, host)] = out.hosts.get((day, host), 0) + count

@@ -4,6 +4,7 @@ import { StorageInsights } from '../components/storage/StorageInsights.tsx';
 import * as systemApi from '../api/system.ts';
 import * as settingsApi from '../api/settings.ts';
 import { makeStorageInsights, makeSystemSettings } from './apiFixtures.ts';
+import { NO_APP_NAME, parseFiltersFromUrl } from '../utils/filters.ts';
 
 const D1 = '2026-03-27';
 const D2 = '2026-03-28';
@@ -46,16 +47,45 @@ describe('StorageInsights', () => {
     expect(topSources.compareDocumentPosition(perDay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('lines the Other count up with the counts above it, behind hidden copies of their buttons', async () => {
+  it('lines the Other count up with the counts above it, behind a hidden copy of the drop rule button', async () => {
     vi.spyOn(systemApi, 'fetchStorageInsights').mockResolvedValue(FIGURES);
     render(<StorageInsights />);
     const card = await screen.findByTestId('insights-top-hosts');
     const spacer = within(card).getByTestId('other-spacer');
     expect(spacer).toHaveClass('invisible');
     expect(spacer).toHaveAttribute('aria-hidden', 'true');
-    expect(spacer.querySelectorAll('button')).toHaveLength(2);
-    // Hidden from keyboards too: only the shown rows' buttons are reachable
-    expect(within(card).getAllByRole('button', { name: /Show the logs of/ })).toHaveLength(2);
+    expect(spacer.querySelectorAll('button')).toHaveLength(1);
+    // Hidden from keyboards too: Other has a Filter in Console button but no drop rule
+    expect(within(card).getAllByRole('button', { name: /Show the logs of/ })).toHaveLength(3);
+    expect(within(card).getAllByRole('button', { name: /Create a drop rule/ })).toHaveLength(2);
+  });
+
+  it('filters the Console by Other: every host but the named ones, over All time', async () => {
+    vi.spyOn(systemApi, 'fetchStorageInsights').mockResolvedValue(FIGURES);
+    render(<StorageInsights />);
+    const card = await screen.findByTestId('insights-top-hosts');
+    fireEvent.click(within(card).getByRole('button', { name: 'Show the logs of every other host in the Console' }));
+    expect(window.location.search).toBe(`?not_source=${encodeURIComponent('nas,pve')}`);
+  });
+
+  it('filters the Console by logs without an app name, apart from an app called unknown, but makes no drop rule for them', async () => {
+    vi.spyOn(systemApi, 'fetchStorageInsights').mockResolvedValue({
+      ...FIGURES,
+      apps: { names: [NO_APP_NAME, 'unknown'], days: [{ day: D1, counts: [12, 6], other: 3 }, { day: D2, counts: [10, 0], other: 0 }] },
+    });
+    render(<StorageInsights />);
+    const card = await screen.findByTestId('insights-top-apps');
+    expect(within(card).queryByRole('button', { name: `Create a drop rule for ${NO_APP_NAME}` })).not.toBeInTheDocument();
+    expect(within(card).getByTestId('no-app-spacer')).toHaveClass('invisible');
+    expect(within(card).getByRole('button', { name: 'Create a drop rule for unknown' })).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole('button', { name: `Show the logs of ${NO_APP_NAME} in the Console` }));
+    expect(window.location.search).toBe(`?${new URLSearchParams({ app: NO_APP_NAME })}`);
+    expect(parseFiltersFromUrl().apps).toEqual([NO_APP_NAME]);
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Show the logs of every other app in the Console' }));
+    expect(window.location.search).toBe(`?${new URLSearchParams({ not_app: `${NO_APP_NAME},unknown` })}`);
+    expect(parseFiltersFromUrl().exclude_apps).toEqual([NO_APP_NAME, 'unknown']);
   });
 
   it('shows a card per chart with its summary', async () => {

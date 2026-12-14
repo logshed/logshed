@@ -301,6 +301,7 @@ async def test_saved_view_sources_follow(client, headers, env):
     dup = _add_view(env, "dup", {"sources": ["nas", "storage"], "source": "nas,storage"})
     other = _add_view(env, "other", {"sources": ["router"], "source": "router"})
     other_raw = _view_params(env, other)
+    left_out = _add_view(env, "left out", {"exclude_sources": ["router", "nas", "pve"], "exclude_apps": ["nas"]})
     broken = _add_view(env, "broken", "{not json")
 
     await _rename_syslog(client, headers, IP, "storage")
@@ -311,6 +312,8 @@ async def test_saved_view_sources_follow(client, headers, env):
     assert json.loads(_view_params(env, single)) == {"sources": ["storage"], "source": "storage"}
     assert json.loads(_view_params(env, dup)) == {"sources": ["storage"], "source": "storage"}
     assert _view_params(env, other) == other_raw
+    # Left-out hosts follow too; an app of the same name does not
+    assert json.loads(_view_params(env, left_out)) == {"exclude_sources": ["router", "storage", "pve"], "exclude_apps": ["nas"]}
     assert _view_params(env, broken) == "{not json"
 
 

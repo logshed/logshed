@@ -35,6 +35,7 @@ from app.mcp.server import McpAccess, McpRefusal, create_mcp_server, mcp_access_
 from app.services.drop_filter import init_drop_filter
 from app.services.alert_evaluator import init_alert_evaluator
 from app.services.fts_indexer import index_pending_logs
+from app.services.log_query import NO_APP_NAME
 import app.services.system_metrics as metrics_mod
 import app.api.mcp as mcp_api_mod
 import app.cli as cli_mod
@@ -620,6 +621,25 @@ class TestMCPServer:
         assert query_tool is not None
         res_q_fallback = await query_tool.fn(query='"unbalanced')
         assert res_q_fallback["query_fallback_reason"] == "unbalanced quotes"
+
+    @pytest.mark.asyncio
+    async def test_mcp_count_logs_names_logs_without_an_app_name_by_the_label_its_filter_reads(self, tmp_path: Path):
+        db_path = tmp_path / "logs.db"
+        seed_sample_data(db_path)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with open_db(db_path) as conn:
+            insert_logs_sql(conn, """
+                INSERT INTO logs (id, timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+                VALUES (4, ?, ?, '192.168.1.9', 'lab', '', 1, 6, 'link eth0 is up', 'raw4')
+                """,
+                (now_iso, now_iso),
+            )
+        server = create_mcp_server(stdio=True)
+        count_tool = server._tool_manager._tools.get("count_logs")
+
+        res = await count_tool.fn(group_by="app")
+        assert res["breakdown"] == {"traefik": 2, NO_APP_NAME: 1, "zfs": 1}
+        assert (await count_tool.fn(apps=[NO_APP_NAME]))["total"] == 1
 
     @pytest.mark.asyncio
     async def test_mcp_count_logs_group_limit_and_truncated(self, tmp_path: Path):

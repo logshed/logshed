@@ -341,6 +341,10 @@ class TestLogFilter:
         assert f.to_ts is None
         assert not f.is_empty
 
+    def test_the_no_app_label_reads_as_logs_without_an_app_name(self):
+        f = log_query.LogFilter.parse(apps=[log_query.NO_APP_NAME, "web"], exclude_apps=[log_query.NO_APP_NAME])
+        assert (f.apps, f.exclude_apps) == (("", "web"), ("",))
+
     @pytest.mark.parametrize("values", [{}, {"query": "  "}, {"sources": [" , "]}, {"from_": " "}, {"to": None}, {"log_ids": []}])
     def test_blank_values_are_no_criterion(self, values):
         f = log_query.LogFilter.parse(**values)

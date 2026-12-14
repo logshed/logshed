@@ -493,6 +493,8 @@ export const SaveViewModal: React.FC<SaveViewModalProps> = ({
     currentFilters.source ||
     (currentFilters.apps && currentFilters.apps.length > 0) ||
     currentFilters.app_name ||
+    (currentFilters.exclude_sources && currentFilters.exclude_sources.length > 0) ||
+    (currentFilters.exclude_apps && currentFilters.exclude_apps.length > 0) ||
     currentFilters.from ||
     currentFilters.to
   );
@@ -539,6 +541,12 @@ export const SaveViewModal: React.FC<SaveViewModalProps> = ({
               )}
               {((currentFilters.apps && currentFilters.apps.length > 0) || currentFilters.app_name) && (
                 <li>Apps: <span className="text-fg font-mono">{(currentFilters.apps || [currentFilters.app_name]).join(', ')}</span></li>
+              )}
+              {currentFilters.exclude_sources && currentFilters.exclude_sources.length > 0 && (
+                <li>Not sources: <span className="text-fg font-mono">{currentFilters.exclude_sources.join(', ')}</span></li>
+              )}
+              {currentFilters.exclude_apps && currentFilters.exclude_apps.length > 0 && (
+                <li>Not apps: <span className="text-fg font-mono">{currentFilters.exclude_apps.join(', ')}</span></li>
               )}
               {currentFilters.from && <li>From: <span className="text-fg font-mono">{currentFilters.from}</span></li>}
               {currentFilters.to && <li>To: <span className="text-fg font-mono">{currentFilters.to}</span></li>}

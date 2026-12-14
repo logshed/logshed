@@ -27,6 +27,8 @@ export function savedViewParamsFromFilters(filters: LogFilterParams): Record<str
   } else if (filters.app_name) {
     params.app_name = filters.app_name;
   }
+  if (filters.exclude_sources && filters.exclude_sources.length > 0) params.exclude_sources = filters.exclude_sources;
+  if (filters.exclude_apps && filters.exclude_apps.length > 0) params.exclude_apps = filters.exclude_apps;
   if (filters.from) params.from = filters.from;
   if (filters.to) params.to = filters.to;
   return params;

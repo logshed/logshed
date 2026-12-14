@@ -17,6 +17,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_
 from app.main import create_app
 from app.services import day_store, log_store, top_sources
 from app.services.fts_indexer import index_pending_logs
+from app.services.log_query import NO_APP_NAME
 from tests.db_helpers import open_db
 
 _UTC = datetime.timezone.utc
@@ -87,6 +88,14 @@ class TestCounts:
         with open_db(db) as conn:
             day_store.seal_finished_days(conn, now_us=_us(D2, 0, 5))
         assert _counts(db, _us(D1, 0)).hosts == {"10.0.0.7": 2, "10.0.0.8": 1}
+
+
+    def test_logs_without_an_app_name_are_counted_apart_from_an_app_called_unknown(self, db):
+        _write(db, [_row(D1, 10, app=""), _row(D1, 11, app="unknown"), _row(D2, 1, app="")])
+        index_pending_logs(db)
+        with open_db(db) as conn:
+            day_store.seal_finished_days(conn, now_us=_us(D2, 0, 5))
+        assert _counts(db, _us(D1, 0)).apps == {NO_APP_NAME: 2, "unknown": 1}
 
 
 class TestWindow:

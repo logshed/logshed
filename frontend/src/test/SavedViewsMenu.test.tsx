@@ -224,6 +224,20 @@ describe('SavedViewsMenu Component', () => {
   });
 
   describe('SaveViewModal', () => {
+    it('lists the Not chip among the filters it saves, alone or with others', () => {
+      const { rerender } = render(
+        <SaveViewModal isOpen={true} onClose={vi.fn()} currentFilters={{ exclude_apps: ['plex', 'sonarr'] }} onSave={vi.fn()} />
+      );
+      expect(screen.queryByText(/No active filters/)).not.toBeInTheDocument();
+      expect(screen.getByText('plex, sonarr').closest('li')).toHaveTextContent('Not apps: plex, sonarr');
+
+      rerender(
+        <SaveViewModal isOpen={true} onClose={vi.fn()} currentFilters={{ query: 'error', exclude_sources: ['pve-node1'] }} onSave={vi.fn()} />
+      );
+      expect(screen.getByText('pve-node1').closest('li')).toHaveTextContent('Not sources: pve-node1');
+      expect(screen.getByText('error')).toBeInTheDocument();
+    });
+
     it('validates name input and submits new view details', async () => {
       const handleSave = vi.fn().mockResolvedValue(undefined);
       const handleClose = vi.fn();

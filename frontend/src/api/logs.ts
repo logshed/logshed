@@ -59,6 +59,8 @@ function filterSearchParams(params: LogFilterParams): URLSearchParams {
   if (apps.length > 0) {
     searchParams.set('app_name', apps.join(','));
   }
+  if (params.exclude_sources?.length) searchParams.set('exclude_source', params.exclude_sources.join(','));
+  if (params.exclude_apps?.length) searchParams.set('exclude_app', params.exclude_apps.join(','));
   if (params.from) searchParams.set('from', params.from);
   if (params.to) searchParams.set('to', params.to);
   if (params.pattern_id !== undefined && params.pattern_id !== null) {
@@ -111,6 +113,8 @@ export async function downloadLogs(request: LogDownloadRequest, signal?: AbortSi
     if (f.query) body.query = f.query;
     if (sources.length > 0) body.sources = sources;
     if (apps.length > 0) body.apps = apps;
+    if (f.exclude_sources?.length) body.exclude_sources = f.exclude_sources;
+    if (f.exclude_apps?.length) body.exclude_apps = f.exclude_apps;
     if (f.severity_max !== undefined && f.severity_max !== null) body.severity_max = f.severity_max;
     if (f.from) body.from = f.from;
     if (f.to) body.to = f.to;

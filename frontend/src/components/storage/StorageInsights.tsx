@@ -16,6 +16,7 @@ import { AlertTriangle, BarChart3, CalendarClock, Filter, FilterX, HardDrive, La
 import { fetchStorageInsights } from '../../api/system.ts';
 import { InsightSeries, StorageInsights as Insights } from '../../types.ts';
 import { formatBytes, formatLocalTimestamp } from '../../utils/formatters.ts';
+import { NO_APP_NAME } from '../../utils/filters.ts';
 import { SEVERITY_BANDS } from '../../utils/severityBands.ts';
 import {
   OTHER_COLOR,
@@ -35,7 +36,7 @@ import { useServerTimezone } from '../../utils/hooks.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { DisclosureButton, IconButton } from '../common/Button.tsx';
 import { TableColumn, TableHead } from '../common/Table.tsx';
-import { TopSourcesCard } from './TopSourcesCard.tsx';
+import { DropRuleSpacer, TopSourcesCard } from './TopSourcesCard.tsx';
 
 const CreateDropRuleModal = React.lazy(() =>
   import('../alerts/CreateDropRuleModal.tsx').then((m) => ({ default: m.CreateDropRuleModal }))
@@ -253,6 +254,12 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
     // No time: the Console's All Time, as the chart counts every stored day
     goToConsole(`/?${params.toString()}`);
   };
+  // Other is every host or app but the five named: the Console leaves them out
+  const filterOtherInConsole = () => {
+    const params = new URLSearchParams();
+    params.set(kind === 'host' ? 'not_source' : 'not_app', series.names.join(','));
+    goToConsole(`/?${params.toString()}`);
+  };
   return (
     <Card data-testid={`insights-top-${kind}s`}>
       <CardHeader
@@ -303,9 +310,14 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
                   <IconButton size="sm" onClick={() => filterInConsole(name)} title="Filter in Console" label={`Show the logs of ${name} in the Console`}>
                     <Filter className="w-3.5 h-3.5" />
                   </IconButton>
-                  <IconButton size="sm" onClick={() => setDropRule(name)} title="Create Drop Rule" label={`Create a drop rule for ${name}`}>
-                    <FilterX className="w-3.5 h-3.5" />
-                  </IconButton>
+                  {kind === 'app' && name === NO_APP_NAME ? (
+                    // A drop rule names an app: logs without one have none to match
+                    <DropRuleSpacer testId="no-app-spacer" />
+                  ) : (
+                    <IconButton size="sm" onClick={() => setDropRule(name)} title="Create Drop Rule" label={`Create a drop rule for ${name}`}>
+                      <FilterX className="w-3.5 h-3.5" />
+                    </IconButton>
+                  )}
                 </span>
               </li>
             ))}
@@ -317,15 +329,11 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   <span className="font-mono tabular-nums">{count(other)}</span>
-                  {/* Hidden copies of the buttons above, so the count lines up with theirs and the row is as tall */}
-                  <span className="invisible flex items-center gap-1" aria-hidden="true" data-testid="other-spacer">
-                    <IconButton size="sm" tabIndex={-1} onClick={() => undefined} label="">
-                      <Filter className="w-3.5 h-3.5" />
-                    </IconButton>
-                    <IconButton size="sm" tabIndex={-1} onClick={() => undefined} label="">
-                      <FilterX className="w-3.5 h-3.5" />
-                    </IconButton>
-                  </span>
+                  <IconButton size="sm" onClick={filterOtherInConsole} title="Filter in Console" label={`Show the logs of every other ${kind} in the Console`}>
+                    <Filter className="w-3.5 h-3.5" />
+                  </IconButton>
+                  {/* No drop rule for Other */}
+                  <DropRuleSpacer testId="other-spacer" />
                 </span>
               </li>
             )}

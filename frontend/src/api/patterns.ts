@@ -26,6 +26,8 @@ export async function fetchPatterns(
   if (hosts.length > 0) sp.set('source', hosts.join(','));
   const apps = appFilterList(params);
   if (apps.length > 0) sp.set('app_name', apps.join(','));
+  if (params.exclude_sources?.length) sp.set('exclude_source', params.exclude_sources.join(','));
+  if (params.exclude_apps?.length) sp.set('exclude_app', params.exclude_apps.join(','));
   if (params.from) sp.set('from', params.from);
   if (params.to) sp.set('to', params.to);
   if (params.sort) sp.set('sort', params.sort);

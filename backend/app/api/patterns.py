@@ -107,6 +107,8 @@ async def list_patterns(
     query: Optional[str] = Query(None, description="Search bar text read against patterns: words and phrases match the template or app, app: host: msg: filters, NOT, OR"),
     source: Optional[list[str]] = Query(None, description="Filter by host name (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    exclude_source: Optional[list[str]] = Query(None, description="Leave out these hosts (source_alias or source_ip, multi-value supported)"),
+    exclude_app: Optional[list[str]] = Query(None, description="Leave out these applications (multi-value supported)"),
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start filter or relative duration"),
     to: Optional[str] = Query(None, description="ISO datetime end filter or relative duration"),
@@ -118,10 +120,11 @@ async def list_patterns(
     user: dict = Depends(get_current_user),
 ) -> PatternListResponse:
     """List mined log patterns matching the active Console filters, with counts, hosts, and sparklines."""
-    check_ui_filter_value_counts(source=source, app_name=app_name)
+    check_ui_filter_value_counts(source=source, app_name=app_name, exclude_source=exclude_source, exclude_app=exclude_app)
     try:
         log_filter = LogFilter.parse(
-            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to
+            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to,
+            exclude_sources=exclude_source, exclude_apps=exclude_app,
         )
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -133,13 +136,17 @@ async def list_patterns(
 
     def _query_db(conn: sqlite3.Connection) -> PatternListResponse:
         expanded_sources: Optional[list[str]] = None
+        expanded_excluded: Optional[list[str]] = None
         if log_filter.sources:
             expanded_sources = AliasIndex.load(conn).expand(list(log_filter.sources))
+        if log_filter.exclude_sources:
+            expanded_excluded = AliasIndex.load(conn).expand(list(log_filter.exclude_sources))
         hourly_days = [
             day_number(str(r[0])) for r in conn.execute("SELECT day FROM pattern_miner_state WHERE hourly = 1")
         ]
         where_clauses, params = build_bucket_filters(
-            log_filter, expanded_sources=expanded_sources, hourly_days=hourly_days
+            log_filter, expanded_sources=expanded_sources, hourly_days=hourly_days,
+            expanded_excluded_sources=expanded_excluded,
         )
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         summary_row = conn.execute(

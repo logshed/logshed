@@ -7,6 +7,7 @@ import { formatTimePoint } from '../../utils/timeAxis.ts';
 import { usePolling, useServerTimezone } from '../../utils/hooks.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { IconButton } from '../common/Button.tsx';
+import { NO_APP_NAME } from '../../utils/filters.ts';
 
 const CreateDropRuleModal = React.lazy(() =>
   import('../alerts/CreateDropRuleModal.tsx').then((m) => ({ default: m.CreateDropRuleModal }))
@@ -32,6 +33,15 @@ function share(count: number, total: number): string {
   const pct = (count / total) * 100;
   return pct >= 10 || pct === 0 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
 }
+
+/** A hidden copy of the drop rule button, for a row without one, so its count lines up with the rows around it. */
+export const DropRuleSpacer: React.FC<{ testId: string }> = ({ testId }) => (
+  <span className="invisible flex items-center" aria-hidden="true" data-testid={testId}>
+    <IconButton size="sm" tabIndex={-1} onClick={() => undefined} label="">
+      <FilterX className="w-3.5 h-3.5" />
+    </IconButton>
+  </span>
+);
 
 const SourceList: React.FC<{
   kind: Kind;
@@ -63,14 +73,19 @@ const SourceList: React.FC<{
                 >
                   <Filter className="w-3.5 h-3.5" />
                 </IconButton>
-                <IconButton
-                  size="sm"
-                  onClick={() => onDropRule(kind, row.name)}
-                  title="Create Drop Rule"
-                  label={`Create a drop rule for ${row.name}`}
-                >
-                  <FilterX className="w-3.5 h-3.5" />
-                </IconButton>
+                {kind === 'app' && row.name === NO_APP_NAME ? (
+                  // A drop rule names an app: logs without one have none to match
+                  <DropRuleSpacer testId="no-app-spacer" />
+                ) : (
+                  <IconButton
+                    size="sm"
+                    onClick={() => onDropRule(kind, row.name)}
+                    title="Create Drop Rule"
+                    label={`Create a drop rule for ${row.name}`}
+                  >
+                    <FilterX className="w-3.5 h-3.5" />
+                  </IconButton>
+                )}
               </span>
             </div>
             <div className="mt-1 h-1.5 bg-canvas rounded-full overflow-hidden border border-line" aria-hidden="true">

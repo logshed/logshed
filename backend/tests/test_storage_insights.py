@@ -17,6 +17,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_
 from app.main import create_app
 from app.services import day_store, log_store, storage_insights
 from app.services.fts_indexer import index_pending_logs
+from app.services.log_query import NO_APP_NAME
 from tests.db_helpers import open_db
 
 _UTC = datetime.timezone.utc
@@ -139,6 +140,14 @@ class TestSources:
         found = _work_out(db)
         assert found.hosts.names == ["10.0.0.7", "10.0.0.8"]
         assert found.hosts.days == [(D1, [1, 1], 0), (D2, [1, 0], 0)]
+
+    def test_logs_without_an_app_name_are_shown_apart_from_an_app_called_unknown(self, db):
+        _write(db, [_row(D1, 10, app=""), _row(D1, 11, app=""), _row(D1, 12, app="unknown")])
+        _seal_d1(db)
+        found = _work_out(db)
+        # The name the Console's app filter reads for them
+        assert found.apps.names == [NO_APP_NAME, "unknown"]
+        assert found.apps.days[0] == (D1, [2, 1], 0)
 
     def test_errors_and_warnings_per_host_per_day(self, db):
         _write(db, [

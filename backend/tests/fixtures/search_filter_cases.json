@@ -15,7 +15,9 @@
     "disk_error": {"source_ip": "10.0.0.7", "source_alias": "10.0.0.7", "source_kind": "syslog", "app_name": "kernel", "severity": 3, "message": "error(5): disk full on /dev/sda1"},
     "docker_mqtt": {"source_ip": "10.0.0.5", "source_alias": "docker", "source_kind": "docker", "app_name": "homeassistant", "severity": 4, "message": "Timeout while connecting to MQTT broker"},
     "token_expired": {"source_ip": "192.168.1.20", "source_alias": "router", "source_kind": "ingest", "app_name": "auth_service", "severity": 3, "message": "ERROR auth: token expired for user alice"},
-    "tokens_refreshed": {"source_ip": "192.168.1.20", "source_alias": "router", "source_kind": "ingest", "app_name": "auth_service", "severity": 5, "message": "warning: tokens refreshed"}
+    "tokens_refreshed": {"source_ip": "192.168.1.20", "source_alias": "router", "source_kind": "ingest", "app_name": "auth_service", "severity": 5, "message": "warning: tokens refreshed"},
+    "no_app": {"source_ip": "10.0.0.9", "source_alias": "lab", "source_kind": "syslog", "app_name": "", "severity": 6, "message": "link eth0 is up"},
+    "unknown_app": {"source_ip": "10.0.0.8", "source_alias": "proxy", "source_kind": "syslog", "app_name": "unknown", "severity": 6, "message": "proxy health check ok"}
   },
   "searches": [
     {"query": "timeout", "matches": ["nginx_timeout", "docker_mqtt"]},
@@ -102,6 +104,19 @@
     {"filter": {"apps": ["NGINX"]}, "matches": []},
     {"filter": {"severity_max": 3}, "matches": ["disk_error", "token_expired"]},
     {"filter": {"severity_max": 4, "sources": ["nas"]}, "matches": ["ssh_failed"]},
-    {"filter": {"severity_max": 4, "apps": ["homeassistant"], "sources": ["docker"]}, "matches": ["docker_mqtt"]}
+    {"filter": {"severity_max": 4, "apps": ["homeassistant"], "sources": ["docker"]}, "matches": ["docker_mqtt"]},
+    {"filter": {"exclude_sources": ["nas"]}, "matches": ["nginx_timeout", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed", "no_app", "unknown_app"]},
+    {"filter": {"exclude_sources": ["NAS"]}, "matches": ["nginx_timeout", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed", "no_app", "unknown_app"]},
+    {"filter": {"exclude_sources": ["10.0.0.5"]}, "matches": ["ssh_failed", "cron_run", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed", "no_app", "unknown_app"]},
+    {"filter": {"exclude_sources": ["pve-node2", "router", "10.0.0.7"]}, "matches": ["ssh_failed", "cron_run", "docker_mqtt", "no_app", "unknown_app"]},
+    {"filter": {"exclude_apps": ["auth_service", "kernel"]}, "matches": ["nginx_timeout", "ssh_failed", "cron_run", "accents", "docker_mqtt", "no_app", "unknown_app"]},
+    {"filter": {"sources": ["nas", "router"], "exclude_apps": ["cron"]}, "matches": ["ssh_failed", "token_expired", "tokens_refreshed"]},
+    {"filter": {"severity_max": 4, "exclude_sources": ["docker"]}, "matches": ["ssh_failed", "disk_error", "token_expired"]},
+    {"filter": {"apps": ["(no app name)"]}, "matches": ["no_app"]},
+    {"filter": {"apps": ["unknown"]}, "matches": ["unknown_app"]},
+    {"filter": {"apps": ["(no app name)", "nginx"]}, "matches": ["no_app", "nginx_timeout"]},
+    {"filter": {"exclude_apps": ["(no app name)"]}, "matches": ["nginx_timeout", "ssh_failed", "cron_run", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed", "unknown_app"]},
+    {"filter": {"exclude_apps": ["unknown", "(no app name)"]}, "matches": ["nginx_timeout", "ssh_failed", "cron_run", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed"]},
+    {"filter": {"exclude_apps": ["unknown"]}, "matches": ["nginx_timeout", "ssh_failed", "cron_run", "accents", "disk_error", "docker_mqtt", "token_expired", "tokens_refreshed", "no_app"]}
   ]
 }

@@ -19,7 +19,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_
 from app.main import create_app
 from app.services import day_store, log_histogram, log_store
 from app.services.fts_indexer import index_pending_logs
-from app.services.log_query import LogFilter
+from app.services.log_query import NO_APP_NAME, LogFilter
 from tests.db_helpers import open_db
 
 _UTC = datetime.timezone.utc
@@ -199,6 +199,35 @@ class TestCounting:
             conn.execute("UPDATE log_file_counts SET count = 10 WHERE day = ?", (D1,))
         # The filter expands to the alias and its address; every row from the address is "nas"
         assert _histogram(db, LogFilter(sources=("nas",)), [_s(D1, 10), _s(D1, 11)]) == [{6: 10}]
+
+    def test_left_out_hosts_and_apps_use_the_catalogue(self, db):
+        _write(db, [_row(D1, 10), _row(D1, 10, 5, host="pve", app="cron"), _row(D1, 10, 6, host="pve")])
+        _seal_d1(db)
+        with open_db(db) as conn:
+            conn.execute("UPDATE log_file_counts SET count = count * 10 WHERE day = ?", (D1,))
+        edges = [_s(D1, 10), _s(D1, 11)]
+        assert _histogram(db, LogFilter(exclude_apps=("cron",)), edges) == [{6: 20}]
+        assert _histogram(db, LogFilter(exclude_sources=("pve",)), edges) == [{6: 10}]
+        assert _histogram(db, LogFilter(exclude_sources=("nas",), exclude_apps=("cron",)), edges) == [{6: 10}]
+        assert _histogram(db, LogFilter(sources=("pve",), exclude_apps=("kernel",)), edges) == [{6: 10}]
+
+    def test_logs_without_an_app_name_are_chosen_or_left_out_apart_from_an_app_called_unknown(self, db):
+        _write(db, [_row(D1, 10), _row(D1, 10, 5, app=""), _row(D1, 10, 6, app="unknown")])
+        _seal_d1(db)
+        with open_db(db) as conn:
+            conn.execute("UPDATE log_file_counts SET count = count * 10 WHERE day = ?", (D1,))
+        edges = [_s(D1, 10), _s(D1, 11)]
+        assert _histogram(db, LogFilter.parse(apps=[NO_APP_NAME]), edges) == [{6: 10}]
+        assert _histogram(db, LogFilter.parse(exclude_apps=[NO_APP_NAME]), edges) == [{6: 20}]
+        assert _histogram(db, LogFilter.parse(exclude_apps=["unknown", NO_APP_NAME]), edges) == [{6: 10}]
+
+    def test_a_left_out_address_reads_the_file_when_its_rows_carry_other_names(self, db):
+        # Every row is from 10.0.0.1, stored under "nas" and "pve": the catalogue cannot see the address
+        _write(db, [_row(D1, 10), _row(D1, 10, 5, host="pve")])
+        _seal_d1(db)
+        with open_db(db) as conn:
+            conn.execute("UPDATE log_file_counts SET count = 10 WHERE day = ?", (D1,))
+        assert _histogram(db, LogFilter(exclude_sources=("10.0.0.1",)), [_s(D1, 10), _s(D1, 11)]) == [{}]
 
     def test_buckets_under_an_hour_read_the_files(self, db):
         _write(db, [_row(D1, 10, 10), _row(D1, 10, 40)])

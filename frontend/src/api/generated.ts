@@ -1005,6 +1005,10 @@ export interface LogExportRequest {
   sources?: string[] | null;
   /** Filter by app_name */
   apps?: string[] | null;
+  /** Leave out these hosts (source_alias or source_ip) */
+  exclude_sources?: string[] | null;
+  /** Leave out these app names */
+  exclude_apps?: string[] | null;
   /** Max severity (0-7, lower is more severe) */
   severity_max?: number | null;
   /** ISO datetime start filter or relative duration */

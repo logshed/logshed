@@ -91,6 +91,20 @@ def read_ndjson(text: str) -> list[dict]:
 
 class TestConsoleExport:
     @pytest.mark.asyncio
+    async def test_left_out_hosts_and_apps_are_not_downloaded(self, client, session_headers, tmp_path):
+        store_logs(
+            tmp_path / "logs.db",
+            entry(1), entry(2, source_alias="nas", source_ip="192.168.1.11"), entry(3, app_name="caddy"),
+        )
+        res = await client.post(
+            "/api/logs/export",
+            json={"format": "ndjson", "exclude_sources": ["nas"], "exclude_apps": ["caddy"]},
+            headers=session_headers,
+        )
+        assert res.status_code == 200
+        assert [r["message"] for r in read_ndjson(res.text)] == ["line 1"]
+
+    @pytest.mark.asyncio
     async def test_csv_has_every_field_newest_first(self, client, session_headers, tmp_path):
         store_logs(tmp_path / "logs.db", entry(1), entry(2, severity=3, app_name="caddy"))
         res = await client.post("/api/logs/export", json={"format": "csv"}, headers=session_headers)

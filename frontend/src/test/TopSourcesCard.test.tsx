@@ -5,6 +5,7 @@ import * as systemApi from '../api/system.ts';
 import * as settingsApi from '../api/settings.ts';
 import { TopSources } from '../types.ts';
 import { makeSystemSettings } from './apiFixtures.ts';
+import { NO_APP_NAME } from '../utils/filters.ts';
 import { helpText } from './tooltipQueries.ts';
 
 const FIGURES: TopSources = {
@@ -74,6 +75,19 @@ describe('Top sources card', () => {
 
     expect(await screen.findByText('Create Ingestion Drop Rule')).toBeInTheDocument();
     expect(await screen.findByDisplayValue('Drop nginx Chatter')).toBeInTheDocument();
+  });
+
+  it('filters the Console by logs without an app name, but makes no drop rule for them', async () => {
+    vi.spyOn(systemApi, 'fetchTopSources').mockResolvedValue({ ...FIGURES, apps: [{ name: NO_APP_NAME, count: 300 }, { name: 'unknown', count: 20 }] });
+    render(<TopSourcesCard />);
+
+    await screen.findByRole('button', { name: `Show the logs of ${NO_APP_NAME} in the Console` });
+    expect(screen.queryByRole('button', { name: `Create a drop rule for ${NO_APP_NAME}` })).not.toBeInTheDocument();
+    expect(screen.getByTestId('no-app-spacer')).toHaveClass('invisible');
+    expect(screen.getByRole('button', { name: 'Create a drop rule for unknown' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: `Show the logs of ${NO_APP_NAME} in the Console` }));
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ app: NO_APP_NAME, time: '24h' });
   });
 
   it('says when the server has not worked the figures out yet, or no logs arrived', async () => {

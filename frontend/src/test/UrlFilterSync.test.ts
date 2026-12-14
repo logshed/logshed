@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   DEFAULT_PATTERN_SORT,
+  hasActiveLogFilters,
   parseFiltersFromUrl,
   parsePatternSortFromUrl,
   syncFiltersToUrl,
@@ -31,6 +32,18 @@ describe('URL Filter Deep-Linking and Synchronization', () => {
 
     const filters = parseFiltersFromUrl();
     expect(filters).toEqual({ apps: ['traefik'], sources: ['router'] });
+  });
+
+  it('reads and writes the hosts and apps left out (not_source, not_app)', () => {
+    window.history.replaceState(null, '', '/?not_source=nas,pve&not_app=kernel');
+    const filters = parseFiltersFromUrl();
+    expect(filters).toEqual({ exclude_sources: ['nas', 'pve'], exclude_apps: ['kernel'] });
+    expect(hasActiveLogFilters(filters)).toBe(true);
+
+    syncFiltersToUrl({ exclude_sources: ['router'] });
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('not_source')).toBe('router');
+    expect(params.get('not_app')).toBeNull();
   });
 
   it('handles empty or malformed URL search strings gracefully', () => {

@@ -194,6 +194,8 @@ class LogExportRequest(BaseModel):
     log_ids: Optional[list[int]] = Field(None, max_length=20_000, description="The ticked rows (at most 20,000), sent without filters")
     sources: Optional[list[str]] = Field(None, max_length=500, description="Filter by source_alias or source_ip")
     apps: Optional[list[str]] = Field(None, max_length=500, description="Filter by app_name")
+    exclude_sources: Optional[list[str]] = Field(None, max_length=500, description="Leave out these hosts (source_alias or source_ip)")
+    exclude_apps: Optional[list[str]] = Field(None, max_length=500, description="Leave out these app names")
     severity_max: Optional[int] = Field(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)")
     from_: Optional[str] = Field(None, alias="from", description="ISO datetime start filter or relative duration")
     to: Optional[str] = Field(None, description="ISO datetime end filter or relative duration")

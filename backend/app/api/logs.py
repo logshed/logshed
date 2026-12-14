@@ -28,7 +28,7 @@ from app.models import (
     LogHistogramResponse,
     LogListResponse,
 )
-from app.core.utils import AliasIndex, format_fts_query_with_reason, get_server_tzinfo, parse_multi_values
+from app.core.utils import AliasIndex, format_fts_query_with_reason, get_server_tzinfo
 from app.services.log_facets import get_facets
 from app.services.log_histogram import (
     HISTOGRAM_TIME_LIMIT_DETAIL,
@@ -48,6 +48,7 @@ from app.services.log_query import (
     LogFilter,
     check_ui_filter_value_counts,
     db_busy_exception,
+    parse_app_names,
     row_to_log_entry,
     run_search_query,
 )
@@ -67,6 +68,8 @@ async def list_logs(
     query: Optional[str] = Query(None, description="Full-text search query (FTS5)"),
     source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    exclude_source: Optional[list[str]] = Query(None, description="Leave out these hosts (source_alias or source_ip, multi-value supported)"),
+    exclude_app: Optional[list[str]] = Query(None, description="Leave out these applications (multi-value supported)"),
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start filter or relative duration (e.g. '1h')"),
     to: Optional[str] = Query(None, description="ISO datetime end filter or relative duration"),
@@ -84,10 +87,11 @@ async def list_logs(
     and automatic prefix matching for search-as-you-type. Time bounds accept ISO-8601
     strings with any offset or relative durations such as '1h', and are compared in UTC.
     """
-    check_ui_filter_value_counts(source=source, app_name=app_name)
+    check_ui_filter_value_counts(source=source, app_name=app_name, exclude_source=exclude_source, exclude_app=exclude_app)
     try:
         log_filter = LogFilter.parse(
-            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to
+            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to,
+            exclude_sources=exclude_source, exclude_apps=exclude_app,
         )
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -140,6 +144,8 @@ async def log_histogram(
     query: Optional[str] = Query(None, description="Full-text search query (FTS5)"),
     source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    exclude_source: Optional[list[str]] = Query(None, description="Leave out these hosts (source_alias or source_ip, multi-value supported)"),
+    exclude_app: Optional[list[str]] = Query(None, description="Leave out these applications (multi-value supported)"),
     severity_max: Optional[int] = Query(None, ge=0, le=7, description="Max severity (0-7, lower is more severe)"),
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start or relative duration; none: the last hour"),
     to: Optional[str] = Query(None, description="ISO datetime end or relative duration; none: now"),
@@ -153,13 +159,14 @@ async def log_histogram(
     60 buckets on the server's clock; the first and last are cut to the range. With pattern_id,
     the counts come from the pattern miner's 15-minute (or hourly) counts of that pattern.
     """
-    check_ui_filter_value_counts(source=source, app_name=app_name)
+    check_ui_filter_value_counts(source=source, app_name=app_name, exclude_source=exclude_source, exclude_app=exclude_app)
     if pattern_id is not None and query and query.strip():
         # The pattern counts cannot apply a text search (it would match templates, not lines)
         raise HTTPException(status_code=422, detail="A pattern chart cannot be combined with a text search.")
     try:
         log_filter = LogFilter.parse(
-            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to
+            query=query, sources=source, apps=app_name, severity_max=severity_max, from_=from_, to=to,
+            exclude_sources=exclude_source, exclude_apps=exclude_app,
         )
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -193,8 +200,12 @@ async def _pattern_histogram(
     """GET /api/logs/histogram for one pattern (build_pattern_histogram); the log count cache is not used."""
 
     def _build(conn: sqlite3.Connection):
-        expanded = AliasIndex.load(conn).expand(list(log_filter.sources)) if log_filter.sources else None
-        return build_pattern_histogram(conn, log_filter, pattern_id, tz, expanded_sources=expanded)
+        aliases = AliasIndex.load(conn)
+        expanded = aliases.expand(list(log_filter.sources)) if log_filter.sources else None
+        excluded = aliases.expand(list(log_filter.exclude_sources)) if log_filter.exclude_sources else None
+        return build_pattern_histogram(
+            conn, log_filter, pattern_id, tz, expanded_sources=expanded, expanded_excluded_sources=excluded
+        )
 
     try:
         result, coverage = await run_search_query(
@@ -266,7 +277,11 @@ def _query_logs_by_pattern(
     full-text index, and read in chunks up to PATTERN_SCAN_LIMIT logs a request.
     """
     membership = PatternMembership.load(conn, pattern_id)
-    if membership is None or (log_filter.apps and membership.app_name not in log_filter.apps):
+    if (
+        membership is None
+        or (log_filter.apps and membership.app_name not in log_filter.apps)
+        or membership.app_name in log_filter.exclude_apps
+    ):
         return PatternPage([], 0, False, None, None)
 
     fts_query = log_filter.query
@@ -277,6 +292,7 @@ def _query_logs_by_pattern(
     narrowed = LogFilter(
         query=fts_query,
         sources=log_filter.sources,
+        exclude_sources=log_filter.exclude_sources,
         apps=(membership.app_name,),
         severity_max=log_filter.severity_max,
         from_ts=log_filter.from_ts,
@@ -328,6 +344,8 @@ def live_stream_filter(
     source: Optional[list[str]],
     app_name: Optional[list[str]],
     pattern: Optional[PatternMembership] = None,
+    exclude_source: Optional[list[str]] = None,
+    exclude_app: Optional[list[str]] = None,
 ) -> Optional[Callable[[dict], bool]]:
     """
     The live stream's filter for these query values, or None when they filter nothing. It selects
@@ -335,26 +353,36 @@ def live_stream_filter(
     events rather than stored rows, and runs in the broadcaster's worker thread.
     """
     parsed_sources = set(alias_index.expand(source))
-    parsed_apps = set(parse_multi_values(app_name))
+    parsed_apps = set(parse_app_names(app_name))
+    excluded_sources = set(alias_index.expand(exclude_source))
+    excluded_apps = set(parse_app_names(exclude_app))
+
+    def from_hosts(entry: dict, hosts: set[str]) -> bool:
+        entry_alias = (entry.get("source_alias") or "").strip()
+        entry_ip = (entry.get("source_ip") or "").strip()
+        if alias_index.is_docker(entry_alias, entry_ip, entry.get("source_kind")):
+            return entry_alias in hosts
+        return entry_alias in hosts or entry_ip in hosts
 
     def accept(entry: dict) -> bool:
         if severity_max is not None and entry.get("severity", 6) > severity_max:
             return False
-        if parsed_sources:
-            entry_alias = (entry.get("source_alias") or "").strip()
-            entry_ip = (entry.get("source_ip") or "").strip()
-            if alias_index.is_docker(entry_alias, entry_ip, entry.get("source_kind")):
-                if entry_alias not in parsed_sources:
-                    return False
-            elif entry_alias not in parsed_sources and entry_ip not in parsed_sources:
-                return False
-        if parsed_apps and entry.get("app_name") not in parsed_apps:
+        if parsed_sources and not from_hosts(entry, parsed_sources):
+            return False
+        if excluded_sources and from_hosts(entry, excluded_sources):
+            return False
+        if parsed_apps and (entry.get("app_name") or "") not in parsed_apps:
+            return False
+        if excluded_apps and (entry.get("app_name") or "") in excluded_apps:
             return False
         if pattern is not None and not pattern.contains(entry.get("app_name") or "", entry.get("message") or ""):
             return False
         return True
 
-    filtered = severity_max is not None or bool(parsed_sources) or bool(parsed_apps) or pattern is not None
+    filtered = (
+        severity_max is not None or bool(parsed_sources) or bool(parsed_apps) or pattern is not None
+        or bool(excluded_sources) or bool(excluded_apps)
+    )
     return accept if filtered else None
 
 
@@ -368,6 +396,8 @@ async def stream_logs(
     severity_max: Optional[int] = Query(None, ge=0, le=7),
     source: Optional[list[str]] = Query(None, description="Filter by source_alias or source_ip (multi-value supported)"),
     app_name: Optional[list[str]] = Query(None, description="Filter by application name (multi-value supported)"),
+    exclude_source: Optional[list[str]] = Query(None, description="Leave out these hosts (source_alias or source_ip, multi-value supported)"),
+    exclude_app: Optional[list[str]] = Query(None, description="Leave out these applications (multi-value supported)"),
     pattern_id: Optional[int] = Query(None, ge=1, description="Filter live stream to a mined pattern"),
     max_events: Optional[int] = Query(None, description="Max events to stream before closing (useful for tests/bounded streams)"),
     user: dict = Depends(get_current_user),
@@ -375,7 +405,7 @@ async def stream_logs(
     """
     Server-Sent Events (SSE) endpoint to stream real-time incoming logs to the browser.
     """
-    check_ui_filter_value_counts(source=source, app_name=app_name)
+    check_ui_filter_value_counts(source=source, app_name=app_name, exclude_source=exclude_source, exclude_app=exclude_app)
     alias_index = await run_db_query(AliasIndex.load)
     accept: Optional[Callable[[dict], bool]]
     if pattern_id is not None:
@@ -386,9 +416,14 @@ async def stream_logs(
             # Unknown pattern_id: match nothing
             accept = _accept_nothing
         else:
-            accept = live_stream_filter(alias_index, severity_max, source, app_name, pattern=membership)
+            accept = live_stream_filter(
+                alias_index, severity_max, source, app_name, pattern=membership,
+                exclude_source=exclude_source, exclude_app=exclude_app,
+            )
     else:
-        accept = live_stream_filter(alias_index, severity_max, source, app_name)
+        accept = live_stream_filter(
+            alias_index, severity_max, source, app_name, exclude_source=exclude_source, exclude_app=exclude_app
+        )
     try:
         queue = await sse_manager.subscribe(accept=accept)
     except SSESubscriberLimitError as exc:
@@ -573,9 +608,14 @@ async def export_logs_route(
     first, at most 100,000. X-LogShed-Export-Rows says how many follow, and
     X-LogShed-Export-Capped whether the search matched more.
     """
-    has_filters = bool(body.query or body.sources or body.apps or body.severity_max is not None or body.from_ or body.to)
+    has_filters = bool(
+        body.query or body.sources or body.apps or body.severity_max is not None or body.from_ or body.to
+        or body.exclude_sources or body.exclude_apps
+    )
     check_export_ids(body.log_ids, has_filters)
-    check_ui_filter_value_counts(source=body.sources, app_name=body.apps)
+    check_ui_filter_value_counts(
+        source=body.sources, app_name=body.apps, exclude_source=body.exclude_sources, exclude_app=body.exclude_apps
+    )
     try:
         log_filter = LogFilter.parse(
             query=body.query,
@@ -585,6 +625,8 @@ async def export_logs_route(
             from_=body.from_,
             to=body.to,
             log_ids=body.log_ids,
+            exclude_sources=body.exclude_sources,
+            exclude_apps=body.exclude_apps,
         )
     except InvalidTimeBound as exc:
         raise HTTPException(status_code=422, detail=str(exc))

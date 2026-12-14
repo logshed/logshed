@@ -11,6 +11,7 @@ from app.api.logs import live_stream_filter
 from app.core.migrations import run_migrations
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.core.utils import AliasIndex
+from app.services.log_query import NO_APP_NAME
 from app.main import create_app
 from app.services import log_store
 from app.services.fts_indexer import index_pending_logs
@@ -215,10 +216,49 @@ async def test_pattern_filter_handles_fts_operators_and_json_and_alias_expansion
     assert cfg_logs.status_code == 200
     assert cfg_logs.json()["total"] == 2
 
+    # Leaving a host out by its address leaves out its alias's patterns too; leaving an app out, its own
+    res = await client.get("/api/patterns", params={"exclude_source": ["10.0.0.50"]})
+    assert res.json()["patterns"] == []
+    res = await client.get("/api/patterns", params={"exclude_app": ["caddy"]})
+    assert [p["app_name"] for p in res.json()["patterns"]] == ["cfg"]
+    res = await client.get("/api/logs", params={"pattern_id": cfg_pat["id"], "exclude_app": "cfg"})
+    assert res.json()["total"] == 0
+    res = await client.get("/api/logs", params={"pattern_id": cfg_pat["id"], "exclude_source": "router"})
+    assert res.json()["total"] == 0
+    res = await client.get("/api/logs", params={"pattern_id": cfg_pat["id"], "exclude_app": "caddy"})
+    assert res.json()["total"] == 2
+    for left_out, charted in (({}, 2), ({"exclude_source": "10.0.0.50"}, 0), ({"exclude_app": "cfg"}, 0)):
+        res = await client.get("/api/logs/histogram", params={"pattern_id": cfg_pat["id"], "from": "24h", **left_out})
+        assert res.status_code == 200
+        assert sum(sum(v for k, v in b.items() if k not in ("start", "end")) for b in res.json()["buckets"]) == charted
+
     # JSON message with escaped quotes must still match
     caddy_logs = await client.get("/api/logs", params={"pattern_id": caddy_pat["id"]})
     assert caddy_logs.status_code == 200
     assert caddy_logs.json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_logs_without_an_app_name_are_chosen_or_left_out_by_their_label(env: Path, client: AsyncClient):
+    t1 = _now_iso(hours_ago=1)
+    _insert_logs(
+        env,
+        [
+            {"timestamp": t1, "source_ip": "10.0.0.9", "source_alias": "lab", "app_name": "", "severity": 6, "message": f"link eth{i} is up"}
+            for i in range(2)
+        ] + [{"timestamp": t1, "source_ip": "10.0.0.9", "source_alias": "lab", "app_name": "unknown", "severity": 6, "message": "health check ok"}],
+    )
+    index_pending_logs(env)
+    mine_pending_logs(env, backfill_days=7)
+    res = await client.get("/api/patterns", params={"app_name": NO_APP_NAME})
+    pats = res.json()["patterns"]
+    assert [p["app_name"] for p in pats] == [""]
+    res = await client.get("/api/patterns", params={"exclude_app": NO_APP_NAME})
+    assert [p["app_name"] for p in res.json()["patterns"]] == ["unknown"]
+    res = await client.get("/api/logs", params={"pattern_id": pats[0]["id"], "app_name": NO_APP_NAME})
+    assert res.json()["total"] == 2
+    res = await client.get("/api/logs", params={"pattern_id": pats[0]["id"], "exclude_app": NO_APP_NAME})
+    assert res.json()["total"] == 0
 
 
 @pytest.mark.asyncio

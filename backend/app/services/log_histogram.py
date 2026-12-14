@@ -181,6 +181,8 @@ def build_histogram(
         query=log_filter.query,
         sources=log_filter.sources,
         apps=log_filter.apps,
+        exclude_sources=log_filter.exclude_sources,
+        exclude_apps=log_filter.exclude_apps,
         severity_max=log_filter.severity_max,
         from_ts=log_filter.from_ts or datetime.datetime.fromtimestamp(range_from, datetime.timezone.utc).isoformat(),
         to_ts=log_filter.to_ts,
@@ -231,6 +233,7 @@ def build_pattern_histogram(
     pattern_id: int,
     tz: datetime.tzinfo,
     expanded_sources: Optional[list[str]] = None,
+    expanded_excluded_sources: Optional[list[str]] = None,
     now: Optional[datetime.datetime] = None,
 ) -> tuple[Histogram, PatternCoverage]:
     """
@@ -271,11 +274,16 @@ def build_pattern_histogram(
     bounded = LogFilter(
         sources=log_filter.sources,
         apps=log_filter.apps,
+        exclude_sources=log_filter.exclude_sources,
+        exclude_apps=log_filter.exclude_apps,
         severity_max=log_filter.severity_max,
         from_ts=log_filter.from_ts or datetime.datetime.fromtimestamp(range_from, datetime.timezone.utc).isoformat(),
         to_ts=log_filter.to_ts,
     )
-    clauses, params = build_bucket_filters(bounded, expanded_sources=expanded_sources, hourly_days=sorted(hourly_days))
+    clauses, params = build_bucket_filters(
+        bounded, expanded_sources=expanded_sources, hourly_days=sorted(hourly_days),
+        expanded_excluded_sources=expanded_excluded_sources,
+    )
     where = " AND ".join(["b.pattern_id = ?", *clauses])
     rows = conn.execute(
         f"""
