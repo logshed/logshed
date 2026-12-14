@@ -497,7 +497,7 @@ def remine_days(
     *,
     renamed_host: Optional[tuple[Optional[Collection[str]], str, str]] = None,
     mined_past_id: Optional[int] = None,
-    clear_baseline: bool = False,
+    warm_up_app: Optional[str] = None,
 ) -> None:
     """
     Stored logs of these day files changed (a delete, a host or Docker app rename): take their
@@ -507,8 +507,9 @@ def remine_days(
 
     renamed_host (old names or None, address, new name): first move the per-host first-seen rows of
     the old names (or, with None, of every other name the address had) to the new name.
-    clear_baseline: patterns the re-mine creates count as baseline, not new (a Docker app rename
-    makes new patterns under the new name).
+    warm_up_app: an app whose warm-up starts again now (a Docker app rename makes its patterns
+    again under the new name: none of them is news), so its patterns are not new for a day while
+    every other app's novelty and the baseline stay.
 
     Run after the change has committed: this takes the lock the worker holds for a whole chunk,
     so a chunk read before the change cannot write its buckets after this.
@@ -558,8 +559,12 @@ def remine_days(
                         )
                     ]
                 _merge_sources(conn, old_ids, new_name)
-            if clear_baseline:
-                conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (BASELINE_KEY,))
+            if warm_up_app is not None and redo:
+                conn.execute(
+                    "INSERT INTO pattern_apps (app_name, first_created_at) VALUES (?, ?)"
+                    " ON CONFLICT(app_name) DO UPDATE SET first_created_at = excluded.first_created_at",
+                    (warm_up_app, _utc_now_iso()),
+                )
             conn.commit()
         except BaseException:
             conn.rollback()

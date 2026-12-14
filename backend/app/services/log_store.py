@@ -374,8 +374,8 @@ def relabel_docker_app(
             finally:
                 day_store.refresh_figures(conn, day)
     finally:
-        # The re-mine makes the app's patterns again under target_name: baseline, not new
-        _remine(conn, changed_days, clear_baseline=True)
+        # The re-mine makes the app's patterns again under target_name: a fresh warm-up, not news
+        _remine(conn, changed_days, warm_up_app=target_name)
 
 
 # ---------------------------------------------------------------------------

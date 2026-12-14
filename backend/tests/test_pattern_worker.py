@@ -16,6 +16,7 @@ from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_
 from app.main import create_app
 from app.services import log_store, pattern_worker
 from app.services.log_query import LogFilter
+from app.services.pattern_novelty import new_pattern_ids
 from app.services.pattern_worker import PatternWorker, baseline_complete_at, mine_pending_logs, slot_of
 from tests.db_helpers import open_db, store_logs
 
@@ -177,7 +178,7 @@ def _relabelled(env: Path) -> bool:
     return len(rows) == 2
 
 
-def test_docker_app_rename_moves_counts_and_new_patterns_are_baseline(env: Path):
+def test_docker_app_rename_moves_counts_and_warms_up_only_that_app(env: Path):
     ts = _ago(hours=1)
     store_logs(
         env,
@@ -186,16 +187,21 @@ def test_docker_app_rename_moves_counts_and_new_patterns_are_baseline(env: Path)
     )
     mine_pending_logs(env)
     with open_db(env) as conn:
-        assert baseline_complete_at(conn) is not None
+        baseline = baseline_complete_at(conn)
+        assert baseline is not None
         log_store.relabel_docker_app(conn, "abc123", "web")
-        assert baseline_complete_at(conn) is None
+        # Other apps' novelty stays: the baseline is kept
+        assert baseline_complete_at(conn) == baseline
+        warm_up = conn.execute("SELECT first_created_at FROM pattern_apps WHERE app_name = 'web'").fetchone()[0]
     mine_pending_logs(env)
     with open_db(env) as conn:
         assert _totals(conn) == {("web", "Job <*> done"): 2}
         assert {k[0] for k in _bucket_sums(conn)} == {"web"}
-        baseline = baseline_complete_at(conn)
-        created = conn.execute("SELECT created_at FROM log_patterns WHERE app_name = 'web'").fetchone()[0]
-        assert baseline is not None and created <= baseline
+        web_id = conn.execute("SELECT id FROM log_patterns WHERE app_name = 'web'").fetchone()[0]
+        created = conn.execute("SELECT created_at FROM log_patterns WHERE id = ?", (web_id,)).fetchone()[0]
+        assert warm_up >= baseline and created >= warm_up
+        # Made again under the new name during its fresh warm-up: not news
+        assert new_pattern_ids(conn, [web_id]) == set()
 
 
 def test_a_day_mined_again_does_not_hold_back_live_logs(env: Path):
