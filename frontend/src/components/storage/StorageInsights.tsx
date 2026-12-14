@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, BarChart3, CalendarClock, Filter, HardDrive, Layers, Server, ShieldOff } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarClock, Filter, FilterX, HardDrive, Layers, Server } from 'lucide-react';
 import { fetchStorageInsights } from '../../api/system.ts';
 import { InsightSeries, StorageInsights as Insights } from '../../types.ts';
 import { formatBytes, formatLocalTimestamp } from '../../utils/formatters.ts';
@@ -304,7 +304,7 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
                     <Filter className="w-3.5 h-3.5" />
                   </IconButton>
                   <IconButton size="sm" onClick={() => setDropRule(name)} title="Create Drop Rule" label={`Create a drop rule for ${name}`}>
-                    <ShieldOff className="w-3.5 h-3.5" />
+                    <FilterX className="w-3.5 h-3.5" />
                   </IconButton>
                 </span>
               </li>
@@ -323,7 +323,7 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
                       <Filter className="w-3.5 h-3.5" />
                     </IconButton>
                     <IconButton size="sm" tabIndex={-1} onClick={() => undefined} label="">
-                      <ShieldOff className="w-3.5 h-3.5" />
+                      <FilterX className="w-3.5 h-3.5" />
                     </IconButton>
                   </span>
                 </span>
@@ -477,7 +477,7 @@ const DropsCard: React.FC<{ data: Insights }> = ({ data }) => {
   return (
     <Card data-testid="insights-drops">
       <CardHeader
-        icon={<ShieldOff />}
+        icon={<FilterX />}
         title="What Drop Rules Saved"
         description={total > 0 ? `${count(total)} logs dropped` : undefined}
         help="Logs each drop rule dropped per UTC day (the five that dropped most, and the rest), counted since LogShed 2.0.0 and kept for the retention period. Dropped logs take no space."

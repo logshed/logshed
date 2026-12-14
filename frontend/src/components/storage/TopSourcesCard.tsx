@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Filter, ShieldOff } from 'lucide-react';
+import { BarChart3, Filter, FilterX } from 'lucide-react';
 import { fetchTopSources } from '../../api/system.ts';
 import { SourceCount, TopSources } from '../../types.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
@@ -69,7 +69,7 @@ const SourceList: React.FC<{
                   title="Create Drop Rule"
                   label={`Create a drop rule for ${row.name}`}
                 >
-                  <ShieldOff className="w-3.5 h-3.5" />
+                  <FilterX className="w-3.5 h-3.5" />
                 </IconButton>
               </span>
             </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Ban, Layers, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, FilterX, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
@@ -482,7 +482,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                             title="Create a drop rule from this pattern"
                             aria-label={dropRuleLabel(pat)}
                           >
-                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Drop rule</span>
                           </Button>
                         )}
@@ -550,7 +550,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                           }}
                           aria-label={dropRuleLabel(pat)}
                         >
-                          <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                          <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Drop rule</span>
                         </Button>
                       )}
