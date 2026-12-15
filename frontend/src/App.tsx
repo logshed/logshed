@@ -35,7 +35,7 @@ export const pathToTab = (pathname: string): AppTab => {
 // The page's <h1>, read by screen readers; the navbar shows the same names
 const PAGE_TITLES: Record<AppTab, string> = {
   stream: 'Console',
-  rules: 'Rules & History',
+  rules: 'Rules & Operations',
   storage: 'Storage',
   settings: 'Settings',
 };

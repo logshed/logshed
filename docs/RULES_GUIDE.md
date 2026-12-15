@@ -256,11 +256,11 @@ In the Console, click a log entry to open the Log Detail drawer, then click **Cr
 - an empty Severity Filter and Match Pattern;
 - a **From log** box under the Match Pattern field with the whole stored log message (a copy: editing it changes nothing). Select the part you want to match and click **Use selection as pattern**: it becomes the Match Pattern, as written for plain text, or escaped (so every character means itself) when **Match as a regular expression** is ticked. Ticking or unticking the box afterwards rewrites the pattern to match the same text, until you edit it. Colour codes are stripped from the box, so select text that has none inside it.
 
-Remove the host from the Host Filter to watch the app on every host. Saving or closing the dialog takes you back to the same log in the drawer; the new rule is listed in **Rules & History > Alert Rules**.
+Remove the host from the Host Filter to watch the app on every host. Saving or closing the dialog takes you back to the same log in the drawer; the new rule is listed in **Rules & Operations > Alert Rules**.
 
 ### Inspecting an Incident in the Console
 
-In **Rules & History > History**, open an alert raised by a rule and click **Inspect in Console** (or **View in Console** next to the triggering log snippet). The Console opens on the alert's host, from 1 minute before the alert (or the rule's window, when that is longer and the rule still exists) to 1 minute after it, scrolled to the log that triggered the alert, which is highlighted in amber. Alerts recorded before LogShed kept that log open the same range without a highlight. You can widen the range with the time pickers. **Same app only** also filters to the alert's app. Daily Digest and On-Demand Analysis items have no Console link.
+In **Rules & Operations > History**, open an alert raised by a rule and click **Inspect in Console** (or **View in Console** next to the triggering log snippet). The Console opens on the alert's host, from 1 minute before the alert (or the rule's window, when that is longer and the rule still exists) to 1 minute after it, scrolled to the log that triggered the alert, which is highlighted in amber. Alerts recorded before LogShed kept that log open the same range without a highlight. You can widen the range with the time pickers. **Same app only** also filters to the alert's app. Daily Digest and On-Demand Analysis items have no Console link.
 
 ---
 
@@ -431,7 +431,7 @@ JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the s
 
 Some senders mark lines with a severity their text does not mean: an OpenWrt router sends many routine messages as errors (`<27>... collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.` arrives as Error), apcupsd sends `UPS Self Test completed: Battery OK` as Alert, and Supervisor writes `[CRIT]` before a warning about its own settings. A severity rule stores such lines with the severity they mean, so they stop raising alerts and showing red in the Console.
 
-Severity rules are under **Rules & History > Severity Rules**.
+Severity rules are under **Rules & Operations > Severity Rules**.
 
 | Field | Description |
 |---|---|
@@ -456,7 +456,7 @@ Severity rules are exported and imported like drop rules (**Export All**, **Impo
 <a id="maintenance-windows"></a>
 ## Maintenance Windows
 
-**Rules & History > Maintenance** holds back alerts while you work on a machine: start a window on demand (for 1, 4, 8 or 24 hours, or until a time you choose) or on a daily, weekly or monthly schedule. Home Assistant, the REST API (`POST /api/v1/maintenance/enable`) and MCP start the same windows.
+**Rules & Operations > Maintenance** holds back alerts while you work on a machine: start a window on demand (for 1, 4, 8 or 24 hours, or until a time you choose) or on a daily, weekly or monthly schedule. Home Assistant, the REST API (`POST /api/v1/maintenance/enable`) and MCP start the same windows.
 
 Each window can optionally target a **Host**, an **App**, or both:
 - **No target**: every alert notification is held back while the window runs (alerts are still recorded in History).

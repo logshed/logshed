@@ -36,7 +36,7 @@ interface LogDetailModalProps {
   /** Saves a reported host name as its address's alias (the note's one-click button) */
   onMakeAlias?: (ip: string, name: string) => Promise<void>;
   onCreateDropRule?: (log: LogEntry) => void;
-  /** Opens Rules & History with a new alert rule prefilled from this log. */
+  /** Opens Rules & Operations with a new alert rule prefilled from this log. */
   onCreateAlertRule?: (log: LogEntry) => void;
   /**
    * Opens a severity rule for this log: the enabled rule that changed its severity (ruleId), or a new

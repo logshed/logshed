@@ -421,7 +421,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
               <ShieldAlert className="w-5 h-5 text-accent-500" />
-              <span>Rules & History</span>
+              <span>Rules & Operations</span>
             </h2>
           </div>
         }
@@ -446,7 +446,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         }
         nav={
           <Tabs
-            label="Rules & History sections"
+            label="Rules & Operations sections"
             active={activeSubTab}
             onSelect={handleSubTabChange}
             items={[

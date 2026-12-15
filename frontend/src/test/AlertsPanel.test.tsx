@@ -131,10 +131,10 @@ describe('AlertsPanel Component', () => {
     vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
-  it('renders Rules & History heading, subtitle with drop rules, and enabled drop rules tab count', async () => {
+  it('renders Rules & Operations heading, subtitle with drop rules, and enabled drop rules tab count', async () => {
     render(<AlertsPanel />);
 
-    expect(screen.getByRole('heading', { level: 2, name: /Rules & History/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Rules & Operations/i })).toBeInTheDocument();
     // The page opens on its controls: no subtitle under the heading
     expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 
@@ -1763,9 +1763,9 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('orders Rules & History sub-tabs with History last', async () => {
+  it('orders Rules & Operations sub-tabs with History last', async () => {
     render(<AlertsPanel />);
-    const nav = await screen.findByRole('navigation', { name: 'Rules & History sections' });
+    const nav = await screen.findByRole('navigation', { name: 'Rules & Operations sections' });
     const labels = Array.from(nav.querySelectorAll('button')).map((b) =>
       b.textContent?.replace(/\d+\/\d+|\d+|Active/g, '').trim()
     );

@@ -157,12 +157,16 @@ describe('Navbar Component', () => {
     });
 
     const consoleBtn = screen.getByRole('button', { name: /Console View/i });
-    const rulesBtn = screen.getByRole('button', { name: /Rules & History/i });
+    const rulesBtn = screen.getByRole('button', { name: /Rules & Operations/i });
     const storageBtn = screen.getByRole('button', { name: /Storage/i });
     const settingsBtn = screen.getByRole('button', { name: /^Settings$/i });
 
     expect(consoleBtn).toBeInTheDocument();
     expect(rulesBtn).toBeInTheDocument();
+    // "Rules" alone below 1024 px, the whole name from 1024 px; screen readers always hear the whole name
+    expect(rulesBtn).toHaveAccessibleName('Rules & Operations');
+    expect(within(rulesBtn).getByText('Rules').className).toContain('lg:hidden');
+    expect(within(rulesBtn).getByText('Rules & Operations').className).toContain('max-lg:hidden');
     expect(storageBtn).toBeInTheDocument();
     expect(settingsBtn).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Host Aliases/i })).toBeNull();

@@ -140,7 +140,7 @@ describe('Tabs', () => {
   it('heads each group once, before its first tab, shown in the wide rail only', () => {
     render(
       <Tabs
-        label="Rules & History sections"
+        label="Rules & Operations sections"
         active="history"
         onSelect={vi.fn()}
         items={[
@@ -151,7 +151,7 @@ describe('Tabs', () => {
         ]}
       />
     );
-    const nav = screen.getByRole('navigation', { name: 'Rules & History sections' });
+    const nav = screen.getByRole('navigation', { name: 'Rules & Operations sections' });
     expect(Array.from(nav.children).map((child) => child.textContent)).toEqual([
       'Rules',
       'Alert Rules',

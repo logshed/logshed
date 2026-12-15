@@ -256,8 +256,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Console View</span>
             </button>
 
+            {/* "Rules" alone below 1024 px, where the full name crowds Logout off the bar; the name stays whole for screen readers */}
             <button
               onClick={() => onTabChange('rules')}
+              aria-label="Rules & Operations"
               className={`flex items-center gap-x-1.5 px-3 py-1 text-xs font-medium rounded-md transition-all ${
                 activeTab === 'rules'
                   ? 'bg-raised-strong text-fg-strong shadow-xs'
@@ -265,7 +267,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <Bell className="w-3.5 h-3.5" />
-              <span>Rules & History</span>
+              <span className="lg:hidden">Rules</span>
+              <span className="max-lg:hidden">Rules & Operations</span>
             </button>
 
             <button
@@ -417,7 +420,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <Bell className="w-4 h-4 mb-0.5" />
-            <span>Rules & History</span>
+            <span>Rules</span>
           </button>
 
           <button

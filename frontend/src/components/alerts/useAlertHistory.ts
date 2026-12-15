@@ -13,7 +13,7 @@ import type { Feedback } from './useMaintenance.ts';
 const HISTORY_PAGE_SIZE = 50;
 
 /**
- * The incident history on Rules & History: one page of records and the total, the record open in
+ * The incident history on Rules & Operations: one page of records and the total, the record open in
  * the detail dialog (from a click or a notification link), and deleting records. The page refreshes
  * every 10 seconds while isShown. Errors go to onFeedback.
  */

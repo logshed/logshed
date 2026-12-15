@@ -1,4 +1,4 @@
-/** The Rules & History sub-tabs and their paths. */
+/** The Rules & Operations sub-tabs and their paths. */
 export type AlertViewTab = 'rules' | 'drop-rules' | 'severity-rules' | 'history' | 'maintenance';
 
 export const pathToAlertSubTab = (pathname: string): AlertViewTab => {

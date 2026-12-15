@@ -148,8 +148,8 @@ describe('URL Routing and History API Synchronization', () => {
       render(<App />);
       expect(screen.getByTestId('live-log-stream')).toBeInTheDocument();
 
-      // Click Rules & History tab
-      const rulesBtn = screen.getByRole('button', { name: /^Rules & History$/i });
+      // Click Rules & Operations tab
+      const rulesBtn = screen.getByRole('button', { name: /^Rules & Operations$/i });
       await act(async () => {
         fireEvent.click(rulesBtn);
       });
