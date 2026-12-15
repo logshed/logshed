@@ -120,6 +120,9 @@ def compute_daily_digest_rollup(
     """
     What the digest reports for the last window_hours, from the database:
     - total_logs, total_errors (severity <= 3) and sources (hosts, or Docker apps, that logged)
+    - sources_before: the sources that logged in the window_hours before the window (None when no
+      log did); stopped_sources: the names of those that logged then and not since; started_sources:
+      the names of those that logged since and not then (none when nothing logged then)
     - new_error_patterns (count) and new_patterns (the newest few, as (app, template, first_seen, severity))
     - alerts_fired: firings by rule; maintenance: the windows that ran
     - storage_delta_bytes & storage_delta_str: database footprint delta
@@ -135,6 +138,8 @@ def compute_daily_digest_rollup(
     cursor = conn.cursor()
 
     figures = log_store.digest_figures(conn, since_iso)
+    # The window before, counted the same way from the stored logs, so a manual send compares alike
+    before = log_store.digest_sources(conn, (since_dt - datetime.timedelta(hours=window_hours)).isoformat(), since_iso)
     new_count, new_patterns = new_error_patterns(conn, limit=NEW_PATTERNS_SHOWN, now=now_utc)
 
     # Storage delta
@@ -182,6 +187,12 @@ def compute_daily_digest_rollup(
         "total_logs": figures.total_logs,
         "total_errors": figures.total_errors,
         "sources": figures.sources,
+        "sources_before": len(before) or None,
+        "stopped_sources": sorted((name for key, name in before.items() if key not in figures.source_names), key=str.lower),
+        # Every source would be new on a first day, so only a day with logs before it lists any
+        "started_sources": sorted(
+            (name for key, name in figures.source_names.items() if key not in before), key=str.lower,
+        ) if before else [],
         "new_error_patterns": new_count,
         "new_patterns": new_patterns,
         "alerts_fired": _alerts_fired(conn, since_iso),
@@ -216,8 +227,13 @@ def digest_headline(rollup: dict[str, Any], quiet: list[Any]) -> str:
         return "No logs received in the last 24 hours."
     if not needs_attention(rollup, quiet):
         n = rollup["sources"]
-        reporting = "1 source reporting" if n == 1 else f"All {n:,} sources reporting"
-        return f"{reporting}, no new error patterns."
+        logged = _plural(n, "source logged", "sources logged")
+        # Only quiet-source rules say a source is missing, so the line says what was counted and how
+        # that changed, not that every source reported
+        before = rollup.get("sources_before")
+        if before and before != n:
+            logged += f" ({abs(n - before):,} {'fewer' if n < before else 'more'} than the day before)"
+        return f"{logged}, no new error patterns."
     parts = []
     if quiet:
         parts.append(_plural(len(quiet), "quiet source", "quiet sources"))
@@ -261,6 +277,19 @@ def format_digest_body(
             encoded_time = urllib.parse.quote(rollup["since_iso"])
             link_target = f"{clean_url}/?time={encoded_time}&severity=3"
         body_parts.append(f"[Link to LogShed (Last 24h, Error+)]({link_target})")
+
+    # On an all-clear day, which sources make up the change from the day before (with something to
+    # look at, the quiet-source rules' list says which sources matter)
+    if not needs_attention(rollup, quiet):
+        for heading, names in (
+            ("Stopped logging since the day before", rollup.get("stopped_sources") or []),
+            ("Started logging since the day before", rollup.get("started_sources") or []),
+        ):
+            if names:
+                lines = [f"### {heading} ({len(names):,})"]
+                lines.extend(f"- {name}" for name in names[:ROWS_SHOWN])
+                _and_more(lines, len(names))
+                body_parts.append("\n".join(lines))
 
     if quiet:
         lines = [f"### Quiet sources ({len(quiet)})"]

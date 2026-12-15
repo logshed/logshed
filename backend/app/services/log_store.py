@@ -1773,8 +1773,10 @@ _DAY_ERROR_HOSTS_SQL = (
 # Each host (with its address) and app that logged since a time, for the digest's count of sources
 _DAY_DIGEST_SOURCES_SQL = """
     SELECT (SELECT name FROM hosts WHERE hosts.id = g.host_id), g.source_ip, (SELECT name FROM apps WHERE apps.id = g.app_id)
-    FROM (SELECT host_id, source_ip, app_id FROM logs WHERE ts >= ? GROUP BY +host_id, source_ip, app_id) AS g
+    FROM (SELECT host_id, source_ip, app_id FROM logs WHERE ts >= ? AND ts < ? GROUP BY +host_id, source_ip, app_id) AS g
 """
+# The end of a window that has none: later than any stored time
+_NO_END_US = 2**63 - 1
 
 
 # The error totals and per-severity counts (warning included) share one pass over the
@@ -1798,8 +1800,33 @@ class DigestFigures:
 
     total_logs: int
     total_errors: int
-    # Hosts, and Docker apps (one host, "docker", holds every container), that logged in the window
-    sources: int
+    # Hosts, and Docker apps (one host, "docker", holds every container), that logged in the window,
+    # as digest_sources gives them
+    source_names: dict[str, str]
+
+    @property
+    def sources(self) -> int:
+        return len(self.source_names)
+
+
+def digest_sources(conn: sqlite3.Connection, since_iso: str, until_iso: Optional[str]) -> dict[str, str]:
+    """
+    The sources that logged from since_iso up to (not including) until_iso, or with no end when
+    until_iso is None: hosts, and Docker apps (one host, "docker", holds every container), keyed by
+    kind and lower-case name (so a name in another case is the same source), each with its name
+    as first seen.
+    """
+    since_us = _bound_us(since_iso)
+    until_us = _bound_us(until_iso)
+    sources: dict[str, str] = {}
+    for part in day_store.parts(conn):
+        if not part.overlaps(since_us, until_us):
+            continue
+        for alias, ip, app in part.conn.execute(_DAY_DIGEST_SOURCES_SQL, (since_us, _NO_END_US if until_us is None else until_us)).fetchall():
+            docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
+            name = (app or NO_APP_NAME) if docker else (alias or ip or "unknown")
+            sources.setdefault(f"app:{(app or '').lower()}" if docker else f"host:{(alias or ip or '').lower()}", name)
+    return sources
 
 
 def digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
@@ -1807,14 +1834,10 @@ def digest_figures(conn: sqlite3.Connection, since_iso: str) -> DigestFigures:
     since_us = _bound_us(since_iso)
     found = [p for p in day_store.parts(conn) if p.overlaps(since_us, None)]
     total_logs = total_errors = 0
-    sources: set[str] = set()
     for part in found:
         total_logs += part.conn.execute("SELECT COUNT(*) FROM logs WHERE ts >= ?", (since_us,)).fetchone()[0]
         total_errors += part.conn.execute("SELECT COUNT(*) FROM logs WHERE severity <= 3 AND ts >= ?", (since_us,)).fetchone()[0]
-        for alias, ip, app in part.conn.execute(_DAY_DIGEST_SOURCES_SQL, (since_us,)).fetchall():
-            docker = (ip or "").lower() == "docker" or (alias or "").lower() == "docker"
-            sources.add(f"app:{(app or '').lower()}" if docker else f"host:{(alias or ip or '').lower()}")
-    return DigestFigures(total_logs, total_errors, len(sources))
+    return DigestFigures(total_logs, total_errors, digest_sources(conn, since_iso, None))
 
 
 @dataclass(frozen=True)

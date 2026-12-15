@@ -384,3 +384,21 @@ def test_error_and_digest_figures(db):
     assert [(r["app_name"], r["cnt"]) for r in errors.top_apps] == [("smbd", 2)]
     assert [(r["host_val"], r["cnt"]) for r in errors.top_hosts] == [("nas", 2)]
     assert (digest.total_logs, digest.total_errors, digest.sources) == (3, 1, 2)
+    assert digest.source_names == {"host:nas": "nas", "host:router": "router"}
+
+
+def test_digest_sources_in_a_window(db):
+    store_logs(
+        db,
+        _row("2026-11-01T09:00:00+00:00", alias="nas", app="smbd"),
+        _row("2026-11-01T09:30:00+00:00", alias="Router", app="dnsmasq"),
+        _row("2026-11-01T10:00:00+00:00", alias="router", app="dnsmasq"),
+        _row("2026-11-01T11:00:00+00:00", alias="printer", app="cups"),
+    )
+    with open_db(db, sqlite3.Row) as conn:
+        # From the start, up to and not including the end
+        names = log_store.digest_sources(conn, "2026-11-01T09:00:00+00:00", "2026-11-01T11:00:00+00:00")
+        later = log_store.digest_sources(conn, "2026-11-01T10:00:00+00:00", None)
+    # One source per name in any case, shown as first seen
+    assert names == {"host:nas": "nas", "host:router": "Router"}
+    assert sorted(later) == ["host:printer", "host:router"]

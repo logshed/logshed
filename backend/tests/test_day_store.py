@@ -249,6 +249,7 @@ def test_figures_are_the_same(layouts):
         hour = (datetime.datetime.fromisoformat(since) + datetime.timedelta(hours=1)).isoformat()
         _assert_same(_each(layouts, lambda c: log_store.error_figures(c, hour, since)))
         _assert_same(_each(layouts, lambda c: log_store.digest_figures(c, since)))
+        _assert_same(_each(layouts, lambda c: log_store.digest_sources(c, since, hour)))
 
 
 def test_a_search_does_not_open_older_files_once_its_page_is_full(layouts, monkeypatch):
@@ -364,7 +365,7 @@ def test_error_figures_and_the_digest_read_only_the_time_range_of_a_sealed_day(t
     try:
         # The daily digest's hosts, addresses and apps read the time range by an index too
         plans = [
-            [r[3] for r in day_conn.execute("EXPLAIN QUERY PLAN " + sql, (iso_to_us(since),))]
+            [r[3] for r in day_conn.execute("EXPLAIN QUERY PLAN " + sql, (iso_to_us(since), log_store._NO_END_US)[:sql.count("?")])]
             for sql in (log_store._DAY_ERROR_HOSTS_SQL, log_store._DAY_DIGEST_SOURCES_SQL)
         ]
     finally:

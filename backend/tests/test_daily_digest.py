@@ -150,6 +150,7 @@ def test_compute_daily_digest_rollup_empty(tmp_path: Path):
         rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
 
     assert (rollup["total_logs"], rollup["total_errors"], rollup["sources"]) == (0, 0, 0)
+    assert (rollup["sources_before"], rollup["stopped_sources"], rollup["started_sources"]) == (None, [], [])
     assert (rollup["new_error_patterns"], rollup["new_patterns"]) == (0, [])
     assert rollup["alerts_fired"] == []
     assert rollup["maintenance"] == []
@@ -169,6 +170,10 @@ def test_compute_daily_digest_rollup_with_data(tmp_path: Path):
     assert rollup["total_errors"] == 6
     # host-a, host-db, host-cache and the Docker app web-app; old-host logged before the window
     assert rollup["sources"] == 4
+    # old-host logged 30 hours ago: in the 24 hours before the window, and no longer
+    assert rollup["sources_before"] == 1
+    assert rollup["stopped_sources"] == ["old-host"]
+    assert rollup["started_sources"] == ["host-a", "host-cache", "host-db", "web-app"]
 
 
 def test_compute_daily_digest_rollup_counts_each_docker_app_as_a_source(tmp_path: Path):
@@ -256,6 +261,7 @@ def test_compute_daily_digest_rollup_takes_the_new_error_patterns(tmp_path: Path
 def _rollup(**fields) -> dict:
     base = {
         "since_iso": "2026-09-30T08:18:32.480Z", "total_logs": 5000, "total_errors": 12, "sources": 14,
+        "sources_before": None, "stopped_sources": [], "started_sources": [],
         "new_error_patterns": 0, "new_patterns": [], "alerts_fired": [], "maintenance": [], "storage_delta_str": "+1.2 MB",
     }
     return {**base, **fields}
@@ -264,17 +270,107 @@ def _rollup(**fields) -> dict:
 def test_format_digest_body_all_clear():
     body = format_digest_body(_rollup(), [], app_url="http://localhost:8000")
     assert body.split("\n\n") == [
-        "All 14 sources reporting, no new error patterns.",
+        "14 sources logged, no new error patterns.",
         "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)",
         "Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB.",
     ]
     # Known errors still arrive on an all-clear day: the line says no new error patterns, and the last
     # line counts them, one or none in the singular form
     one = format_digest_body(_rollup(sources=1, total_logs=1, total_errors=1), [])
-    assert one == "1 source reporting, no new error patterns.\n\nLast 24h: 1 log, 1 error or worse, storage +1.2 MB."
+    assert one == "1 source logged, no new error patterns.\n\nLast 24h: 1 log, 1 error or worse, storage +1.2 MB."
     assert format_digest_body(_rollup(total_errors=0), []).endswith("\n\nLast 24h: 5,000 logs, 0 errors or worse, storage +1.2 MB.")
     # No logs at all is news, not an all-clear
     assert format_digest_body(_rollup(sources=0, total_logs=0), []).startswith("No logs received in the last 24 hours.")
+
+
+def test_compute_daily_digest_rollup_compares_with_the_day_before(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def log(hours_ago: float, alias: str, app: str, ip: str = "10.0.0.5"):
+        at = (now - datetime.timedelta(hours=hours_ago)).isoformat()
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, ?, ?, ?, 'x', 'x')",
+            (at, at, ip, alias, app),
+        )
+
+    with open_db(db_file) as conn:
+        # In both windows: nas (as NAS the day before, one source), and the Docker app plex
+        log(2, "nas", "smbd")
+        log(30, "NAS", "smbd")
+        log(3, "docker", "plex", ip="docker")
+        log(40, "docker", "Plex", ip="docker")
+        # Only since: a host and a Docker app
+        log(1, "camera", "motion")
+        log(5, "docker", "Immich", ip="docker")
+        # Only the day before: two hosts and a Docker app; older than 48 hours: not counted
+        log(25, "printer", "cups")
+        log(47, "router", "dnsmasq")
+        log(26, "docker", "sonarr", ip="docker")
+        log(50, "old-host", "cron")
+        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+    assert (rollup["sources"], rollup["sources_before"]) == (4, 5)
+    assert rollup["stopped_sources"] == ["printer", "router", "sonarr"]
+    assert rollup["started_sources"] == ["camera", "Immich"]
+    assert digest_headline(rollup, []) == "4 sources logged (1 fewer than the day before), no new error patterns."
+
+
+def test_compute_daily_digest_rollup_lists_no_started_sources_on_a_first_day(tmp_path: Path):
+    db_file = tmp_path / "logs.db"
+    at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
+    with open_db(db_file) as conn:
+        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.5', 'nas', 'smbd', 'x', 'x')",
+            (at, at),
+        )
+        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+    assert (rollup["sources"], rollup["sources_before"], rollup["started_sources"]) == (1, None, [])
+
+
+def test_digest_headline_says_how_the_sources_changed():
+    assert digest_headline(_rollup(sources=28, sources_before=33), []) == (
+        "28 sources logged (5 fewer than the day before), no new error patterns."
+    )
+    assert digest_headline(_rollup(sources=33, sources_before=31), []) == (
+        "33 sources logged (2 more than the day before), no new error patterns."
+    )
+    # The same count, or no logs the day before (a new install): no comparison
+    assert digest_headline(_rollup(sources=28, sources_before=28), []) == "28 sources logged, no new error patterns."
+    assert digest_headline(_rollup(sources=28, sources_before=None), []) == "28 sources logged, no new error patterns."
+    assert digest_headline(_rollup(sources=1, sources_before=2), []) == (
+        "1 source logged (1 fewer than the day before), no new error patterns."
+    )
+    assert digest_headline(_rollup(sources=1_204, sources_before=1), []) == (
+        "1,204 sources logged (1,203 more than the day before), no new error patterns."
+    )
+    # A digest with something to look at still gives counts only
+    assert digest_headline(_rollup(sources=28, sources_before=33, new_error_patterns=2), []) == "2 new error patterns."
+
+
+def test_format_digest_body_names_the_sources_that_stopped_and_started_logging():
+    rollup = _rollup(
+        sources=10, sources_before=14,
+        stopped_sources=["nas", "printer", "router", "sonarr", "ups"], started_sources=["camera"],
+    )
+    parts = format_digest_body(rollup, [], app_url="http://localhost:8000").split("\n\n")
+    assert parts[0] == "10 sources logged (4 fewer than the day before), no new error patterns."
+    # After the link, so a cut message keeps the link
+    assert parts[1].startswith("[Link to LogShed")
+    assert parts[2] == "### Stopped logging since the day before (5)\n- nas\n- printer\n- router\n- and 2 more"
+    assert parts[3] == "### Started logging since the day before (1)\n- camera"
+    assert parts[4].startswith("Last 24h:")
+    # One more overall can be many stopped and more started
+    parts = format_digest_body(_rollup(
+        sources=15, sources_before=14, stopped_sources=["nas"], started_sources=["a", "b"],
+    ), []).split("\n\n")
+    assert parts[0] == "15 sources logged (1 more than the day before), no new error patterns."
+    assert parts[1:3] == [
+        "### Stopped logging since the day before (1)\n- nas",
+        "### Started logging since the day before (2)\n- a\n- b",
+    ]
+    # Nothing changed: no section
+    assert "logging since" not in format_digest_body(_rollup(sources_before=14), [])
+    # With something to look at, the quiet-source rules say which sources went quiet
+    body = format_digest_body(_rollup(stopped_sources=["nas"], started_sources=["a"], new_error_patterns=1), [])
+    assert "logging since" not in body
 
 
 def test_format_digest_body_lists_what_needs_attention():
@@ -298,7 +394,7 @@ def test_format_digest_body_lists_what_needs_attention():
     )
     body = format_digest_body(rollup, quiet)
     assert "\u2014" not in body
-    assert "sources reporting" not in body
+    assert "sources logged" not in body
     summary, *sections = body.split("\n\n")
     assert summary == "2 quiet sources, 7 new error patterns, 4 alerts fired."
     assert [s.split("\n")[0] for s in sections[:4]] == [
@@ -360,7 +456,7 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
 
 
 def test_digest_headline_counts_what_needs_attention():
-    assert digest_headline(_rollup(), []) == "All 14 sources reporting, no new error patterns."
+    assert digest_headline(_rollup(), []) == "14 sources logged, no new error patterns."
     rollup = _rollup(new_error_patterns=1, alerts_fired=[{"rule": "a", "count": 2}, {"rule": "b", "count": 1}])
     assert digest_headline(rollup, [SimpleNamespace(name="nas")]) == "1 quiet source, 1 new error pattern, 3 alerts fired."
     assert digest_headline(_rollup(new_error_patterns=2), []) == "2 new error patterns."
@@ -392,7 +488,7 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
     sent_body = mock_notifier.send_notification.call_args[1]["body"]
     assert "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/" in sent_body
     # Nothing quiet, new or fired: the all-clear line, the link, then the totals
-    assert sent_body.startswith("All 4 sources reporting, no new error patterns.\n\n[Link to LogShed")
+    assert sent_body.startswith("4 sources logged (3 more than the day before), no new error patterns.\n\n[Link to LogShed")
     assert re.search(r"\n\nLast 24h: 11 logs, 6 errors or worse, storage [^\n]+$", sent_body)
     assert (res["sources"], res["quiet_sources"], res["new_error_patterns"], res["alerts_fired"]) == (4, 0, 0, 0)
 
@@ -407,7 +503,7 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
         assert row[1] == 11
         assert row[2] == channel_id
         assert "[Link to LogShed" not in row[3]
-        assert row[4] == "All 4 sources reporting, no new error patterns."
+        assert row[4] == "4 sources logged (3 more than the day before), no new error patterns."
 
         # Verify daily_digest_last_run was updated in system_settings
         last_run = conn.execute("SELECT value FROM system_settings WHERE key = 'daily_digest_last_run'").fetchone()
@@ -427,7 +523,7 @@ async def test_run_daily_digest_lists_the_quiet_sources(tmp_path: Path):
         res = await run_daily_digest(db_file, force=True)
     body = mock_notifier.send_notification.call_args[1]["body"]
     assert body.startswith("1 quiet source.\n\n### Quiet sources (1)\n- **nas**: last log ")
-    assert "sources reporting" not in body
+    assert "sources logged" not in body
     assert res["quiet_sources"] == 1
     with open_db(db_file) as conn:
         preview = conn.execute("SELECT sample_log FROM alert_history WHERE id = ?", (res["history_id"],)).fetchone()[0]
