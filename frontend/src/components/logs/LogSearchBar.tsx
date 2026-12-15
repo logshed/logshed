@@ -135,6 +135,8 @@ const timeOptions = (customLabel: string): SelectOption[] => [
 // custom time fields.
 /** How long the search help stays open after a hovering pointer leaves '?' or the popover: time to cross the gap between them. */
 const HELP_HOVER_CLOSE_DELAY_MS = 200;
+/** How long a mouse rests on '?' before the search help opens: a pointer passing over it (to the clear button) opens nothing. */
+const HELP_HOVER_OPEN_DELAY_MS = 150;
 const ACTIVE_BORDER = 'border-accent-600/60';
 const IDLE_BORDER = 'border-line';
 
@@ -232,13 +234,14 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     await createView(name, filters, isPinned);
   }, [createView, filters]);
 
-  // Search syntax help popover. A mouse resting on '?' opens it ('hover') until the pointer leaves both '?'
+  // Search syntax help popover. A mouse resting on '?' for a moment opens it ('hover') until the pointer leaves both '?'
   // and the popover; a click, tap or Enter pins it open ('pinned') until Esc, a click outside, '?' again or
   // focus leaving it.
   const [helpMode, setHelpMode] = useState<'closed' | 'hover' | 'pinned'>('closed');
   const isHelpOpen = helpMode !== 'closed';
   const helpRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  // The pending hover change: opening after the pointer rests on '?', or closing after it leaves
   const helpCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set when the popover closes under a resting pointer, so it does not reopen at once: cleared when the pointer leaves '?'
   const helpHoverBlocked = useRef<boolean>(false);
@@ -256,8 +259,11 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   const handleHelpPointerEnter = useCallback((e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
     cancelHelpClose();
-    if (e.currentTarget === helpButtonRef.current && helpHoverBlocked.current) return;
-    setHelpMode((mode) => (mode === 'closed' ? 'hover' : mode));
+    if (e.currentTarget !== helpButtonRef.current || helpHoverBlocked.current) return;
+    helpCloseTimer.current = setTimeout(() => {
+      helpCloseTimer.current = null;
+      setHelpMode((mode) => (mode === 'closed' ? 'hover' : mode));
+    }, HELP_HOVER_OPEN_DELAY_MS);
   }, [cancelHelpClose]);
   const handleHelpPointerLeave = useCallback((e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
@@ -291,14 +297,15 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
       if (event.key === 'Escape') {
         helpHoverBlocked.current = helpButtonRef.current?.matches(':hover') ?? false;
         closeHelp();
-        helpButtonRef.current?.focus();
+        // Focus goes back to '?' from a popover opened with it; one opened by hovering leaves focus where it is
+        if (helpMode === 'pinned') helpButtonRef.current?.focus();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isHelpOpen, closeHelp]);
+  }, [isHelpOpen, helpMode, closeHelp]);
   const handleHelpBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeHelp();
   }, [closeHelp]);
