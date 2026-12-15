@@ -112,3 +112,23 @@ describe('MultiSelectDropdown: Enter in the search box', () => {
     expect(nameSpan?.textContent).toBe('changedetection.io');
   });
 });
+
+describe('MultiSelectDropdown: trigger focus', () => {
+  const ringOnlyOnKeyboardFocus = (button: HTMLElement) => {
+    const classes = button.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['focus-visible:border-accent-500', 'focus-visible:ring-1', 'focus-visible:ring-accent-500/20']));
+    expect(classes.filter((c) => c.startsWith('focus:') && c !== 'focus:outline-hidden')).toEqual([]);
+  };
+
+  it('marks only keyboard focus on the filter and form triggers, so a mouse pick leaves no bright border behind', () => {
+    render(<Harness />);
+    ringOnlyOnKeyboardFocus(screen.getByRole('button', { name: /^Apps/ }));
+    render(
+      <>
+        <span id="src-label">Sources</span>
+        <MultiSelectDropdown variant="form" labelledBy="src-label" label="Sources" options={APPS} selected={[]} onChange={() => {}} />
+      </>,
+    );
+    ringOnlyOnKeyboardFocus(screen.getByRole('button', { name: /^Sources/ }));
+  });
+});

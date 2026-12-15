@@ -77,6 +77,25 @@ describe('SelectDropdown', () => {
     expect(trigger()).toHaveAccessibleName('Time: Today');
   });
 
+  it('marks only keyboard focus on the trigger, so a mouse pick settles straight to the active border', () => {
+    // A focus: border would stay bright on the trigger, which keeps focus after a mouse pick, until a click elsewhere
+    const classes = () => trigger().className.split(/\s+/);
+    render(<Harness />);
+    fireEvent.click(trigger());
+    expect(classes()).toEqual(expect.arrayContaining(['border-accent-500', 'ring-1']));
+    fireEvent.click(screen.getByRole('option', { name: 'Today' }));
+    expect(trigger()).toHaveFocus();
+    expect(classes()).toContain('border-accent-600/60');
+    expect(classes()).toEqual(expect.arrayContaining(['focus-visible:border-accent-500', 'focus-visible:ring-1', 'focus-visible:ring-accent-500/20']));
+    expect(classes().filter((c) => c.startsWith('focus:') && c !== 'focus:outline-hidden')).toEqual([]);
+
+    const { unmount } = render(<SelectDropdown variant="panel" label="Rule Type" options={OPTIONS} value="all" onChange={vi.fn()} />);
+    const panel = screen.getByRole('button', { name: /^Rule Type/ }).className.split(/\s+/);
+    expect(panel).toEqual(expect.arrayContaining(['focus-visible:border-accent-500', 'focus-visible:ring-1', 'focus-visible:ring-accent-500/20']));
+    expect(panel.filter((c) => c.startsWith('focus:') && c !== 'focus:outline-hidden')).toEqual([]);
+    unmount();
+  });
+
   it.each([['Enter'], [' '], ['ArrowDown'], ['ArrowUp']])('opens with %j on the trigger', (k) => {
     render(<Harness initial="15m" />);
     trigger().focus();
