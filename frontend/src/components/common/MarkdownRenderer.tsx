@@ -417,6 +417,10 @@ export function parseMarkdownBlocks(content: string, depth = 0): BlockNode[] {
   return blocks;
 }
 
+// A list marker's box is one line of the item's text tall (1lh) and centres the marker in it,
+// so a bullet or number sits on the middle of the first line, also when the item wraps
+const MARKER_LINE_CLASS = 'shrink-0 flex items-center h-[1lh]';
+
 interface MarkdownRendererProps {
   content: string;
   className?: string;
@@ -429,7 +433,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
   const blocks = parseMarkdownBlocks(content);
 
-  const renderBlock = (block: BlockNode, index: number): React.ReactNode => {
+  // inListItem: the block is inside a list item, whose space-y-1 spaces its blocks, so a paragraph adds no margin of its own
+  const renderBlock = (block: BlockNode, index: number, inListItem = false): React.ReactNode => {
     switch (block.type) {
       case 'code_block':
         return <CodeBlock key={`block-${index}`} language={block.language} code={block.code} />;
@@ -452,12 +457,14 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
         return (
           <div key={`ol-${index}`} className="space-y-2.5 my-2">
             {block.items.map((item, itemIdx) => (
-              <div key={`item-${itemIdx}`} className="flex items-start gap-2.5">
-                <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full bg-raised border border-line text-accent-400 font-mono text-[11px] font-semibold mt-0.5">
-                  {item.num}
+              <div key={`item-${itemIdx}`} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                <span className={MARKER_LINE_CLASS}>
+                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-raised border border-line text-accent-400 font-mono text-[11px] leading-none font-semibold">
+                    {item.num}
+                  </span>
                 </span>
-                <div className="flex-1 min-w-0 text-fg text-xs leading-relaxed space-y-1">
-                  {item.blocks.map((subBlock, subIdx) => renderBlock(subBlock, subIdx))}
+                <div className="flex-1 min-w-0 text-fg space-y-1">
+                  {item.blocks.map((subBlock, subIdx) => renderBlock(subBlock, subIdx, true))}
                 </div>
               </div>
             ))}
@@ -468,10 +475,12 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
         return (
           <div key={`ul-${index}`} className="space-y-1 my-1.5">
             {block.items.map((item, itemIdx) => (
-              <div key={`uitem-${itemIdx}`} className="flex items-start gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent-400 shrink-0 mt-1.5" />
-                <div className="flex-1 min-w-0 text-fg text-xs leading-relaxed space-y-1">
-                  {item.blocks.map((subBlock, subIdx) => renderBlock(subBlock, subIdx))}
+              <div key={`uitem-${itemIdx}`} className="flex items-start gap-2 text-xs leading-relaxed">
+                <span className={MARKER_LINE_CLASS}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent-400" />
+                </span>
+                <div className="flex-1 min-w-0 text-fg space-y-1">
+                  {item.blocks.map((subBlock, subIdx) => renderBlock(subBlock, subIdx, true))}
                 </div>
               </div>
             ))}
@@ -480,7 +489,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
       case 'paragraph':
         return (
-          <p key={`para-${index}`} className="text-fg text-xs leading-relaxed my-1">
+          <p key={`para-${index}`} className={`text-fg text-xs leading-relaxed${inListItem ? '' : ' my-1'}`}>
             {block.lines.map((pLine, lineIdx) => (
               <React.Fragment key={lineIdx}>
                 {lineIdx > 0 && ' '}

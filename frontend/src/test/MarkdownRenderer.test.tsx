@@ -44,6 +44,40 @@ describe('MarkdownRenderer Component', () => {
     expect(container.firstElementChild?.className).toContain('wrap-anywhere');
   });
 
+  it('gives list item paragraphs no margin of their own and keeps the margin on top-level paragraphs', () => {
+    // A list item's paragraph had my-1, which put its text 4 px below the marker and opened a 12 px gap between one-line items
+    const { container } = render(
+      <MarkdownRenderer content={'Intro text.\n\n- **web**: stopped\n- **db**: stopped\n\n1. First step\n2. Second step\n\nClosing text.'} />
+    );
+    const paragraphs = [...container.querySelectorAll('p')];
+    const byText = (text: string) => paragraphs.find((p) => p.textContent === text);
+    expect(byText('Intro text.')?.className).toContain('my-1');
+    expect(byText('Closing text.')?.className).toContain('my-1');
+    for (const text of ['web: stopped', 'db: stopped', 'First step', 'Second step']) {
+      const p = byText(text);
+      expect(p, text).toBeDefined();
+      expect(p?.className.split(' ')).not.toContain('my-1');
+      expect(p?.className).toContain('leading-relaxed');
+    }
+  });
+
+  it('centres each list marker on the first line of its item, wrapped or not', () => {
+    const { container } = render(
+      <MarkdownRenderer content={'- A bullet item long enough to wrap onto a second line on a phone\n\n1. A numbered item'} />
+    );
+    const bulletItem = container.querySelector('p')?.parentElement?.parentElement;
+    const numberItem = screen.getByText('1').parentElement?.parentElement;
+    for (const item of [bulletItem, numberItem]) {
+      // The row sets the text's line height, and the marker's box is one such line tall, at the row's top
+      expect(item?.className).toContain('items-start');
+      expect(item?.className).toContain('leading-relaxed');
+      const markerBox = item?.firstElementChild;
+      expect(markerBox?.className).toContain('h-[1lh]');
+      expect(markerBox?.className).toContain('items-center');
+      expect(markerBox?.firstElementChild?.className).not.toMatch(/\bmt-/);
+    }
+  });
+
   it('renders numbered lists with bold step titles and fenced code blocks', () => {
     const markdown = `1. **Inspect Document 33 in Paperless-ngx:**
    Verify whether the tag \`paperless-gpt-failed\` was applied.
