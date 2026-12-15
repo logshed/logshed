@@ -508,6 +508,93 @@ describe('LogSearchBar search button, drawer and syntax help', () => {
     expect(screen.queryByRole('dialog', { name: 'Search syntax' })).toBeNull();
   });
 
+  it('opens the help on mouse hover, keeps it open across the gap into it, and closes when the pointer leaves both', async () => {
+    await renderBar();
+    vi.useFakeTimers();
+    try {
+      const help = screen.getByRole('button', { name: 'Search syntax help' });
+      const dialog = () => screen.queryByRole('dialog', { name: 'Search syntax' });
+      // The popover is the help: no separate hover tooltip over the button
+      expect(queryByTooltip(document.body, 'Search syntax')).toBeNull();
+
+      fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+      expect(help).toHaveAttribute('aria-expanded', 'true');
+      // A hover adds no click-outside layer, which would cover the button and end the hover at once
+      expect(screen.queryByTestId('search-syntax-help-backdrop')).toBeNull();
+      // Crossing the gap into the popover keeps it open
+      fireEvent.pointerLeave(help, { pointerType: 'mouse' });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      fireEvent.pointerEnter(dialog()!, { pointerType: 'mouse' });
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(dialog()).toBeInTheDocument();
+      // Leaving the popover (and not coming back) closes it
+      fireEvent.pointerLeave(dialog()!, { pointerType: 'mouse' });
+      await act(() => vi.advanceTimersByTimeAsync(250));
+      expect(dialog()).toBeNull();
+      expect(help).toHaveAttribute('aria-expanded', 'false');
+
+      // A touch does not open it: the tap's click does
+      fireEvent.pointerEnter(help, { pointerType: 'touch' });
+      expect(dialog()).toBeNull();
+      fireEvent.click(help);
+      expect(dialog()).toBeInTheDocument();
+      fireEvent.pointerLeave(help, { pointerType: 'touch' });
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(dialog()).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('search-syntax-help-backdrop'));
+      expect(dialog()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pins the help open on a click while hovering, until Esc or a click outside', async () => {
+    await renderBar();
+    vi.useFakeTimers();
+    try {
+      const help = screen.getByRole('button', { name: 'Search syntax help' });
+      const dialog = () => screen.queryByRole('dialog', { name: 'Search syntax' });
+      fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+      fireEvent.click(help);
+      expect(dialog()).toBeInTheDocument();
+      expect(screen.getByTestId('search-syntax-help-backdrop')).toBeInTheDocument();
+      fireEvent.pointerLeave(help, { pointerType: 'mouse' });
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(dialog()).toBeInTheDocument();
+      // A click outside closes it, and the pointer coming back over the button opens it again on hover
+      fireEvent.click(screen.getByTestId('search-syntax-help-backdrop'), { clientX: -100, clientY: -100 });
+      expect(dialog()).toBeNull();
+      fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+      expect(dialog()).toBeInTheDocument();
+      fireEvent.click(help);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(help);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not reopen the help under a pointer still resting on the button after a click closed it', async () => {
+    await renderBar();
+    const help = screen.getByRole('button', { name: 'Search syntax help' });
+    const dialog = () => screen.queryByRole('dialog', { name: 'Search syntax' });
+    fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+    fireEvent.click(help);
+    // The click-outside layer now covers the button: the browser reports the pointer leaving it
+    fireEvent.pointerLeave(help, { pointerType: 'mouse' });
+    // A second click on '?' lands on the layer, over the button, and closes the help
+    vi.spyOn(help, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 300, y: 10, width: 28, height: 30 }));
+    fireEvent.click(screen.getByTestId('search-syntax-help-backdrop'), { clientX: 314, clientY: 25 });
+    expect(dialog()).toBeNull();
+    // With the layer gone the button is under the pointer again: it stays closed until the pointer leaves and returns
+    fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+    expect(dialog()).toBeNull();
+    fireEvent.pointerLeave(help, { pointerType: 'mouse' });
+    fireEvent.pointerEnter(help, { pointerType: 'mouse' });
+    expect(dialog()).toBeInTheDocument();
+  });
+
   it('places the help button left of the clear button when there is a query', async () => {
     await renderBar({ query: 'disk' });
     const help = screen.getByRole('button', { name: 'Search syntax help' });

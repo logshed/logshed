@@ -133,6 +133,8 @@ const timeOptions = (customLabel: string): SelectOption[] => [
 
 // The active border of the filter dropdowns (dropdownStyles.ts), reused for the search box and the
 // custom time fields.
+/** How long the search help stays open after a hovering pointer leaves '?' or the popover: time to cross the gap between them. */
+const HELP_HOVER_CLOSE_DELAY_MS = 200;
 const ACTIVE_BORDER = 'border-accent-600/60';
 const IDLE_BORDER = 'border-line';
 
@@ -230,10 +232,43 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     await createView(name, filters, isPinned);
   }, [createView, filters]);
 
-  // Search syntax help popover: closes on Esc, a click outside, or focus leaving it
-  const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
+  // Search syntax help popover. A mouse resting on '?' opens it ('hover') until the pointer leaves both '?'
+  // and the popover; a click, tap or Enter pins it open ('pinned') until Esc, a click outside, '?' again or
+  // focus leaving it.
+  const [helpMode, setHelpMode] = useState<'closed' | 'hover' | 'pinned'>('closed');
+  const isHelpOpen = helpMode !== 'closed';
   const helpRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const helpCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set when the popover closes under a resting pointer, so it does not reopen at once: cleared when the pointer leaves '?'
+  const helpHoverBlocked = useRef<boolean>(false);
+  const cancelHelpClose = useCallback(() => {
+    if (helpCloseTimer.current !== null) {
+      clearTimeout(helpCloseTimer.current);
+      helpCloseTimer.current = null;
+    }
+  }, []);
+  useEffect(() => cancelHelpClose, [cancelHelpClose]);
+  const closeHelp = useCallback(() => {
+    cancelHelpClose();
+    setHelpMode('closed');
+  }, [cancelHelpClose]);
+  const handleHelpPointerEnter = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    cancelHelpClose();
+    if (e.currentTarget === helpButtonRef.current && helpHoverBlocked.current) return;
+    setHelpMode((mode) => (mode === 'closed' ? 'hover' : mode));
+  }, [cancelHelpClose]);
+  const handleHelpPointerLeave = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    if (e.currentTarget === helpButtonRef.current) helpHoverBlocked.current = false;
+    cancelHelpClose();
+    // A short grace, so the pointer can cross the gap between '?' and the popover
+    helpCloseTimer.current = setTimeout(() => {
+      helpCloseTimer.current = null;
+      setHelpMode((mode) => (mode === 'hover' ? 'closed' : mode));
+    }, HELP_HOVER_CLOSE_DELAY_MS);
+  }, [cancelHelpClose]);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Press '/' outside form fields and dialogs to jump straight to the search box
@@ -254,7 +289,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     if (!isHelpOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsHelpOpen(false);
+        helpHoverBlocked.current = helpButtonRef.current?.matches(':hover') ?? false;
+        closeHelp();
         helpButtonRef.current?.focus();
       }
     };
@@ -262,10 +298,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isHelpOpen]);
+  }, [isHelpOpen, closeHelp]);
   const handleHelpBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsHelpOpen(false);
-  }, []);
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeHelp();
+  }, [closeHelp]);
 
   const activeSources = useMemo(() => hostFilterList(filters), [filters]);
   const activeApps = useMemo(() => appFilterList(filters), [filters]);
@@ -409,21 +445,26 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
             {/* Search syntax help, left of the clear button. The wrapper is not positioned, so the
                 popover is placed against the input (full input width on phones), not the icon. */}
             <div ref={helpRef} onBlur={handleHelpBlur}>
-              <Tooltip content="Search syntax">
-                {/* eslint-disable-next-line no-restricted-syntax -- bespoke search-box inner help trigger */}
-                <button
-                  ref={helpButtonRef}
-                  type="button"
-                  onClick={() => setIsHelpOpen((prev) => !prev)}
-                  className={`absolute inset-y-0 ${filters.query ? 'right-7' : 'right-0 rounded-r-sm'} w-7 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
-                  aria-label="Search syntax help"
-                  aria-expanded={isHelpOpen}
-                  aria-controls="search-syntax-help"
-                >
-                  <CircleHelp className="w-3.5 h-3.5" />
-                </button>
-              </Tooltip>
-              {isHelpOpen && (
+              {/* eslint-disable-next-line no-restricted-syntax -- bespoke search-box inner help trigger */}
+              <button
+                ref={helpButtonRef}
+                type="button"
+                onClick={() => {
+                  cancelHelpClose();
+                  // A click on a popover opened by hovering keeps it open; otherwise it toggles
+                  setHelpMode((mode) => (mode === 'pinned' ? 'closed' : 'pinned'));
+                }}
+                onPointerEnter={handleHelpPointerEnter}
+                onPointerLeave={handleHelpPointerLeave}
+                className={`absolute inset-y-0 ${filters.query ? 'right-7' : 'right-0 rounded-r-sm'} w-7 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${isHelpOpen ? 'text-accent-400' : 'text-fg-subtle hover:text-fg-soft'}`}
+                aria-label="Search syntax help"
+                aria-expanded={isHelpOpen}
+                aria-controls="search-syntax-help"
+              >
+                <CircleHelp className="w-3.5 h-3.5" />
+              </button>
+              {/* Only a pinned popover has the click-outside layer: over '?', it would end a hover at once */}
+              {helpMode === 'pinned' && (
                 <div
                   aria-hidden="true"
                   data-testid="search-syntax-help-backdrop"
@@ -431,7 +472,10 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   className="fixed inset-0 z-40 bg-transparent"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsHelpOpen(false);
+                    // The layer covers '?': a click there closes it, and the pointer resting on '?' must not reopen it
+                    const rect = helpButtonRef.current?.getBoundingClientRect();
+                    helpHoverBlocked.current = !!rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+                    closeHelp();
                   }}
                 />
               )}
@@ -441,6 +485,8 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
                   role="dialog"
                   aria-label="Search syntax"
                   tabIndex={-1}
+                  onPointerEnter={handleHelpPointerEnter}
+                  onPointerLeave={handleHelpPointerLeave}
                   className="absolute inset-x-0 md:left-auto md:w-80 top-full mt-2 max-h-[calc(100dvh-8rem)] overflow-y-auto bg-surface border border-line rounded-md shadow-xl p-3 z-50 font-sans text-xs select-text focus:outline-hidden"
                 >
                   <p className="font-semibold text-fg mb-2">Search syntax</p>
