@@ -216,6 +216,21 @@ class LogDeletePreviewResponse(BaseModel):
     matched_count: int
 
 
+class LogDeletePreviewLogsRequest(LogDeleteRequest):
+    """A delete request's criteria, and which page of the logs it matches to return, newest first."""
+    limit: int = Field(50, ge=1, le=100, description="Max logs to return (at most 100)")
+    before_ts: Optional[str] = Field(None, description="Return logs older than this position (the response's next_before_ts)")
+    before_id: Optional[int] = Field(None, description="The id of the before_ts position (the response's next_before_id)")
+
+
+class LogDeletePreviewLogsResponse(BaseModel):
+    """One page of the logs a delete request matches, newest first."""
+    logs: list[LogEntry]
+    # Where the next page starts (pass as before_ts and before_id); None when this page is the last
+    next_before_ts: Optional[str] = None
+    next_before_id: Optional[int] = None
+
+
 class LogCountResponse(BaseModel):
     """Aggregated log count matching criteria."""
     total: int

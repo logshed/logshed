@@ -30,6 +30,8 @@ export type LogDeleteResponse = G.LogDeleteResponse;
 
 export type LogDeletePreviewResponse = G.LogDeletePreviewResponse;
 
+export type LogDeletePreviewLogsResponse = Narrow<G.LogDeletePreviewLogsResponse, { logs: LogEntry[] }>;
+
 
 export type HostAlias = G.HostAliasResponse;
 

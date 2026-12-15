@@ -5,6 +5,7 @@ import {
   LogContextResponse,
   LogDeleteParams,
   LogDeleteResponse,
+  LogDeletePreviewLogsResponse,
   LogDeletePreviewResponse,
   Narrow,
 } from '../types.ts';
@@ -172,6 +173,17 @@ export async function previewDeleteLogs(params: LogDeleteParams): Promise<LogDel
   return apiFetch<LogDeletePreviewResponse>('/api/logs/delete/preview', {
     method: 'POST',
     body: JSON.stringify(params),
+  });
+}
+
+/** One page of the logs a delete would remove, newest first; pass the last page's next position for the next. */
+export async function previewDeleteLogRows(
+  params: LogDeleteParams,
+  page: { limit?: number; before_ts?: string; before_id?: number } = {},
+): Promise<LogDeletePreviewLogsResponse> {
+  return apiFetch<LogDeletePreviewLogsResponse>('/api/logs/delete/preview/logs', {
+    method: 'POST',
+    body: JSON.stringify({ ...params, ...page }),
   });
 }
 

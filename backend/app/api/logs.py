@@ -19,6 +19,8 @@ from app.core.config import get_db_path
 from app.core.sse import SSESubscriberLimitError, sse_manager
 from app.models import (
     LogContextResponse,
+    LogDeletePreviewLogsRequest,
+    LogDeletePreviewLogsResponse,
     LogDeletePreviewResponse,
     LogDeleteRequest,
     LogDeleteResponse,
@@ -36,7 +38,7 @@ from app.services.log_histogram import (
     build_histogram,
     build_pattern_histogram,
 )
-from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async
+from app.services.log_deletion import count_matching_logs_async, execute_delete_logs_async, matching_logs_page
 from app.services.log_export import check_export_ids, export_logs
 from app.core.day_files import iso_to_us
 from app.core.pattern_miner import constant_tokens
@@ -595,6 +597,41 @@ async def preview_delete_logs(
         )
     except sqlite3.OperationalError as exc:
         raise db_busy_exception(exc, "counting logs to delete")
+
+
+@router.post("/delete/preview/logs", response_model=LogDeletePreviewLogsResponse)
+async def preview_delete_logs_rows(
+    request: LogDeletePreviewLogsRequest,
+    http_request: Request,
+    user: dict = Depends(get_current_user),
+) -> LogDeletePreviewLogsResponse:
+    """
+    One page of the logs matching deletion criteria, newest first, without deleting them: the
+    rows the delete would remove, read with the same filter as its count. Pass the response's
+    next_before_ts and next_before_id to get the next page.
+    """
+    before = None
+    if request.before_ts is not None and request.before_id is not None:
+        try:
+            iso_to_us(request.before_ts)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="before_ts must be an ISO 8601 time")
+        before = (request.before_ts, request.before_id)
+    try:
+        logs, next_before = await run_search_query(
+            lambda conn: matching_logs_page(conn, request, request.limit, before), http_request,
+        )
+    except InvalidTimeBound as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except sqlite3.OperationalError as exc:
+        raise db_busy_exception(exc, "listing logs to delete")
+    return LogDeletePreviewLogsResponse(
+        logs=logs,
+        next_before_ts=next_before[0] if next_before else None,
+        next_before_id=next_before[1] if next_before else None,
+    )
 
 
 @router.post("/export")

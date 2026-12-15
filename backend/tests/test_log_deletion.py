@@ -487,6 +487,117 @@ async def test_preview_delete_logs(client: AsyncClient, auth_cookie: dict):
     assert len(check_res.json()["logs"]) == 5
 
 
+async def _preview_log_pages(client: AsyncClient, body: dict, limit: int) -> list[list[dict]]:
+    """Every page of the preview's matching logs, following its next position to the end."""
+    pages: list[list[dict]] = []
+    request = {**body, "limit": limit}
+    while True:
+        res = await client.post("/api/logs/delete/preview/logs", json=request)
+        assert res.status_code == 200, res.text
+        data = res.json()
+        pages.append(data["logs"])
+        if data["next_before_ts"] is None:
+            assert data["next_before_id"] is None
+            return pages
+        request = {**request, "before_ts": data["next_before_ts"], "before_id": data["next_before_id"]}
+        assert len(pages) < 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    {"severities": [6, 7]},
+    {"severities": [2, 3]},
+    {"sources": ["pve2"]},
+    {"apps": ["nginx", "sshd"]},
+    {"from": "2026-09-02T18:00:00", "to": "2026-09-04T18:00:00"},
+    {"from": "2026-09-04T00:00:00"},
+    {"query": "nginx"},
+    {"sources": ["pve1"], "severities": [4, 6], "query": "password"},
+    {"delete_all": True},
+])
+async def test_preview_logs_are_the_logs_the_count_and_the_delete_select(client: AsyncClient, auth_cookie: dict, body: dict):
+    client.cookies = auth_cookie
+    db_path = get_db_path()
+    _seed_test_logs(db_path)
+
+    pages = await _preview_log_pages(client, body, limit=2)
+    previewed = [log["id"] for page in pages for log in page]
+    count = (await client.post("/api/logs/delete/preview", json=body)).json()["matched_count"]
+    assert count > 0
+    assert len(previewed) == count == len(set(previewed))
+    # Newest first, and no page is empty unless nothing matches
+    stamps = [log["timestamp"] for page in pages for log in page]
+    assert stamps == sorted(stamps, reverse=True)
+    assert all(pages)
+    # Message and the badge's fields, but not the raw line
+    first = pages[0][0]
+    assert first["message"] and first["severity"] is not None and first["raw"] is None
+
+    before = {row["id"] for row in stored_logs(db_path)}
+    res = await client.post("/api/logs/delete", json=body)
+    assert res.status_code == 200
+    removed = before - {row["id"] for row in stored_logs(db_path)}
+    assert sorted(previewed) == sorted(removed)
+
+
+@pytest.mark.asyncio
+async def test_preview_logs_page_through_logs_with_the_same_time(client: AsyncClient, auth_cookie: dict):
+    client.cookies = auth_cookie
+    db_path = get_db_path()
+    ids = [_insert_log(db_path, "same moment")]
+    # Three more logs at the first one's time, so only the id orders them
+    rows = stored_logs(db_path)
+    with open_db(db_path) as conn:
+        for _ in range(3):
+            ids.append(insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)"
+                " VALUES (?, ?, '192.168.1.30', 'pve3', 'late', 1, 6, 'same moment', 'same moment')",
+                (rows[0]["timestamp"], rows[0]["received_at"]),
+            ).lastrowid)
+
+    pages = await _preview_log_pages(client, {"apps": ["late"]}, limit=3)
+    assert [[log["id"] for log in page] for page in pages] == [sorted(ids, reverse=True)[:3], [min(ids)]]
+
+    # A page that ends exactly at the last match says there is nothing after it
+    pages = await _preview_log_pages(client, {"apps": ["late"]}, limit=4)
+    assert [len(page) for page in pages] == [4]
+
+
+@pytest.mark.asyncio
+async def test_preview_logs_default_to_50_and_delete_nothing(client: AsyncClient, auth_cookie: dict):
+    client.cookies = auth_cookie
+    db_path = get_db_path()
+    _seed_test_logs(db_path)
+
+    res = await client.post("/api/logs/delete/preview/logs", json={"apps": ["nginx"]})
+    assert res.status_code == 200
+    assert [log["app_name"] for log in res.json()["logs"]] == ["nginx", "nginx"]
+    assert len(stored_logs(db_path)) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body, status_code", [
+    ({}, 400),
+    ({"delete_all": False}, 400),
+    ({"apps": ["nginx"], "limit": 0}, 422),
+    ({"apps": ["nginx"], "limit": 101}, 422),
+    ({"apps": ["nginx"], "before_ts": "yesterday", "before_id": 3}, 422),
+    ({"from": "not a time"}, 422),
+])
+async def test_preview_logs_refuse_what_the_count_refuses(client: AsyncClient, auth_cookie: dict, body: dict, status_code: int):
+    client.cookies = auth_cookie
+    _seed_test_logs(get_db_path())
+    res = await client.post("/api/logs/delete/preview/logs", json=body)
+    assert res.status_code == status_code, res.text
+    if status_code == 400:
+        assert "must specify at least one filter criterion" in res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_preview_logs_need_a_session(client: AsyncClient):
+    res = await client.post("/api/logs/delete/preview/logs", json={"delete_all": True})
+    assert res.status_code == 401
+
+
 # ===================================================================
 # 5. Safety Validation & Guardrails
 # ===================================================================
@@ -636,7 +747,7 @@ async def test_delete_logs_with_complex_fts_query_fallback(client: AsyncClient, 
 # ===================================================================
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["/api/logs/delete", "/api/logs/delete/preview"])
+@pytest.mark.parametrize("route", ["/api/logs/delete", "/api/logs/delete/preview", "/api/logs/delete/preview/logs"])
 async def test_delete_request_lists_are_capped(client: AsyncClient, auth_cookie: dict, route: str):
     """Above the caps the request is refused with 422, not a misleading 'database busy' 503."""
     client.cookies = auth_cookie

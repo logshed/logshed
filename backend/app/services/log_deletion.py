@@ -15,9 +15,9 @@ from typing import Any, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pipeline import wait_for_ingest_write
-from app.models import LogDeleteRequest
+from app.models import LogDeleteRequest, LogEntry
 from app.services import log_store
-from app.services.log_query import LogFilter
+from app.services.log_query import LogFilter, row_to_log_entry
 from app.services.operation_guard import OperationInProgressError, start_exclusive
 from app.services.storage_metrics import note_logs_deleted
 
@@ -64,6 +64,26 @@ def count_matching_logs(db_path: Union[str, Path], criteria: LogDeleteRequest) -
         return log_store.count_matching(conn, log_filter)
     finally:
         conn.close()
+
+
+def matching_logs_page(
+    conn: sqlite3.Connection,
+    criteria: LogDeleteRequest,
+    limit: int,
+    before: Optional[tuple[str, int]] = None,
+) -> tuple[list[LogEntry], Optional[tuple[str, int]]]:
+    """
+    Up to limit of the logs a delete request matches, newest first, older than before (a
+    (timestamp, id) position) when given, for the Log Deletion card's preview. The rows come from
+    the same filter the count and the delete use. Returns the logs and where the next page starts
+    (None when there are no more). Raises as checked_deletion_filter does.
+    """
+    log_filter = checked_deletion_filter(criteria)
+    # One row more than shown tells whether there is a next page, without counting
+    _count, rows = log_store.search(conn, log_filter, fetch=limit + 1, count_limit=0, before=before, include_raw=False)
+    entries = [row_to_log_entry(row, include_raw=False) for row in rows[:limit]]
+    next_before = (entries[-1].timestamp, entries[-1].id) if len(rows) > limit else None
+    return entries, next_before
 
 
 async def count_matching_logs_async(db_path: Union[str, Path], criteria: LogDeleteRequest) -> int:

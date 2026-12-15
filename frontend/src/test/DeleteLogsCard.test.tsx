@@ -4,7 +4,7 @@ import { DeleteLogsCard, PREVIEW_DEBOUNCE_MS } from '../components/storage/Delet
 import * as logsApi from '../api/logs.ts';
 import * as settingsApi from '../api/settings.ts';
 import { setBrowserTimeZone } from './browserTimeZone.ts';
-import { makeLogFacetsResponse, makeSystemSettings } from './apiFixtures.ts';
+import { makeLogEntry, makeLogFacetsResponse, makeSystemSettings } from './apiFixtures.ts';
 import { getAllByTooltip } from './tooltipQueries.ts';
 
 // Runs the preview debounce at once instead of waiting it out
@@ -283,5 +283,104 @@ describe('DeleteLogsCard Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reset Criteria/i }));
     expect(infoBtn).toHaveAttribute('aria-pressed', 'false');
     expect(debugBtn).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  describe('Preview logs', () => {
+    // Picks the search box's text, the quickest criterion to set
+    const searchFor = async (text: string) => {
+      fireEvent.change(screen.getByPlaceholderText(/e\.g\. timeout/i), { target: { value: text } });
+      await passPreviewDebounce();
+    };
+    const rows = (start: number, n: number) => Array.from({ length: n }, (_, i) => makeLogEntry({
+      id: start - i,
+      timestamp: '2026-10-13T10:00:00Z',
+      source_alias: 'pve1',
+      app_name: 'nginx',
+      severity: 6,
+      message: `line ${start - i}`,
+    }));
+
+    it('is offered only when logs match', async () => {
+      vi.spyOn(logsApi, 'previewDeleteLogs')
+        .mockResolvedValueOnce({ matched_count: 0 })
+        .mockResolvedValueOnce({ matched_count: 2 });
+      render(<DeleteLogsCard />);
+      expect(screen.queryByRole('button', { name: 'Preview logs' })).not.toBeInTheDocument();
+
+      await searchFor('nothing');
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('0'));
+      expect(screen.queryByRole('button', { name: 'Preview logs' })).not.toBeInTheDocument();
+
+      await searchFor('timeout');
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('2'));
+      expect(screen.getByRole('button', { name: 'Preview logs' })).toBeInTheDocument();
+    });
+
+    it('lists the newest matching logs, loads more and keeps the criteria when closed', async () => {
+      vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 1234 });
+      const rowsSpy = vi.spyOn(logsApi, 'previewDeleteLogRows')
+        .mockResolvedValueOnce({ logs: rows(1234, 50), next_before_ts: '2026-10-13T10:00:00Z', next_before_id: 1185 })
+        .mockResolvedValueOnce({ logs: rows(1184, 50), next_before_ts: '2026-10-13T10:00:00Z', next_before_id: 1135 });
+      render(<DeleteLogsCard />);
+      fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+      await searchFor('timeout');
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('1,234'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Preview logs' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Logs to Delete' });
+      await waitFor(() => expect(screen.getByTestId('delete-preview-summary'))
+        .toHaveTextContent('Showing 50 of 1,234 matching logs, newest first.'));
+      // The card's own criteria, unchanged
+      expect(rowsSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: 'timeout', severities: [6], delete_all: undefined }),
+        { limit: 50 },
+      );
+      const shown = screen.getAllByTestId('delete-preview-row');
+      expect(shown).toHaveLength(50);
+      expect(shown[0]).toHaveTextContent('line 1234');
+      expect(shown[0]).toHaveTextContent('pve1 / nginx');
+      expect(shown[0]).toHaveTextContent('INFO');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(screen.getAllByTestId('delete-preview-row')).toHaveLength(100));
+      expect(rowsSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: 'timeout' }),
+        { limit: 50, before_ts: '2026-10-13T10:00:00Z', before_id: 1185 },
+      );
+      expect(screen.getAllByTestId('delete-preview-row')[50]).toHaveTextContent('line 1184');
+      expect(screen.getByTestId('delete-preview-summary')).toHaveTextContent('Showing 100 of 1,234');
+      expect(dialog).toBeInTheDocument();
+
+      // Close: the criteria, the count and the typed confirmation stay as they were
+      fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DEL' } });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getByPlaceholderText(/e\.g\. timeout/i)).toHaveValue('timeout');
+      expect(screen.getByRole('button', { name: 'Info' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('matched-count-display')).toHaveTextContent('1,234');
+      expect(screen.getByLabelText('Type DELETE to confirm')).toHaveValue('DEL');
+    });
+
+    it('has no Load more on the last page and shows a failed page', async () => {
+      vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 3 });
+      vi.spyOn(logsApi, 'previewDeleteLogRows')
+        .mockResolvedValueOnce({ logs: rows(3, 3), next_before_ts: null, next_before_id: null })
+        .mockRejectedValueOnce(new Error('Database is busy'));
+      render(<DeleteLogsCard />);
+      await searchFor('timeout');
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('3'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Preview logs' }));
+      await waitFor(() => expect(screen.getAllByTestId('delete-preview-row')).toHaveLength(3));
+      expect(screen.getByTestId('delete-preview-summary')).toHaveTextContent('Showing 3 of 3 matching logs');
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+      // Opening again asks again, from the newest
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Preview logs' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Database is busy');
+      expect(screen.queryAllByTestId('delete-preview-row')).toHaveLength(0);
+    });
   });
 });

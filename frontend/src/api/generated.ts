@@ -941,6 +941,41 @@ export interface LogCountResponse {
   query_fallback_reason: string | null;
 }
 
+/** A delete request's criteria, and which page of the logs it matches to return, newest first. */
+export interface LogDeletePreviewLogsRequest {
+  /** Specific log IDs to delete (at most 20,000) */
+  log_ids?: number[] | null;
+  /** Filter by source_alias or source_ip (multi-value supported, at most 500) */
+  sources?: string[] | null;
+  /** Filter by app_name (multi-value supported, at most 500) */
+  apps?: string[] | null;
+  /** Max severity (0-7, lower is more severe) */
+  severity_max?: number | null;
+  /** Exact severities to match (0-7, multi-value) */
+  severities?: number[] | null;
+  /** ISO datetime start filter */
+  from?: string | null;
+  /** ISO datetime end filter */
+  to?: string | null;
+  /** FTS5 search query to filter deletions */
+  query?: string | null;
+  /** Explicit confirmation flag required if deleting without filters */
+  delete_all?: boolean;
+  /** Max logs to return (at most 100) */
+  limit?: number;
+  /** Return logs older than this position (the response's next_before_ts) */
+  before_ts?: string | null;
+  /** The id of the before_ts position (the response's next_before_id) */
+  before_id?: number | null;
+}
+
+/** One page of the logs a delete request matches, newest first. */
+export interface LogDeletePreviewLogsResponse {
+  logs: LogEntry[];
+  next_before_ts: string | null;
+  next_before_id: number | null;
+}
+
 /** Preview count of logs matching deletion criteria. */
 export interface LogDeletePreviewResponse {
   matched_count: number;

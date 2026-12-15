@@ -10,6 +10,7 @@ import {
   RefreshCw,
   CheckCircle2,
   RotateCcw,
+  Eye,
 } from 'lucide-react';
 import { previewDeleteLogs, deleteLogs, fetchLogFacets } from '../../api/logs.ts';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
@@ -20,6 +21,8 @@ import { ToggleChip } from '../common/ToggleChip.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { TextField } from '../common/Field.tsx';
 import { SEVERITIES } from '../common/SeverityBadge.tsx';
+import type { LogDeleteParams } from '../../types.ts';
+import { DeletePreviewModal } from './DeletePreviewModal.tsx';
 
 /** How long the criteria must stay unchanged before the matching count is asked for. */
 export const PREVIEW_DEBOUNCE_MS = 250;
@@ -45,6 +48,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
   const [confirmText, setConfirmText] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [isRowPreviewOpen, setIsRowPreviewOpen] = useState<boolean>(false);
   // The custom range is read in the server's time zone, like the Console's date pickers
   const serverTimezone = useServerTimezone();
   const zoneLabel = timeInputZoneLabel(serverTimezone);
@@ -123,6 +127,17 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
 
   const isHighRisk = isAllLogsTargeted || (matchedCount !== null && matchedCount >= 500);
 
+  // What the count, the delete and the row preview send, so all three select the same logs
+  const criteria = useMemo<LogDeleteParams>(() => ({
+    sources: selectedSources.length > 0 ? selectedSources : undefined,
+    apps: selectedApps.length > 0 ? selectedApps : undefined,
+    severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
+    from: derivedFrom,
+    to: derivedTo,
+    query: query.trim() || undefined,
+    delete_all: isAllLogsTargeted ? true : undefined,
+  }), [selectedSources, selectedApps, selectedSeverities, derivedFrom, derivedTo, query, isAllLogsTargeted]);
+
   // Debounced preview query
   const fetchPreview = useCallback(async () => {
     if (!hasActiveCriteria) {
@@ -134,15 +149,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     setIsPreviewLoading(true);
     setErrorMsg(null);
     try {
-      const res = await previewDeleteLogs({
-        sources: selectedSources.length > 0 ? selectedSources : undefined,
-        apps: selectedApps.length > 0 ? selectedApps : undefined,
-        severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
-        from: derivedFrom,
-        to: derivedTo,
-        query: query.trim() || undefined,
-        delete_all: isAllLogsTargeted ? true : undefined,
-      });
+      const res = await previewDeleteLogs(criteria);
       setMatchedCount(res.matched_count);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to calculate matching log count.');
@@ -150,7 +157,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     } finally {
       setIsPreviewLoading(false);
     }
-  }, [selectedSources, selectedApps, selectedSeverities, derivedFrom, derivedTo, query, isAllLogsTargeted, hasActiveCriteria]);
+  }, [criteria, hasActiveCriteria]);
 
   useEffect(() => {
     if (!hasActiveCriteria) {
@@ -192,15 +199,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
       setErrorMsg(null);
       setSuccessMsg(null);
 
-      const res = await deleteLogs({
-        sources: selectedSources.length > 0 ? selectedSources : undefined,
-        apps: selectedApps.length > 0 ? selectedApps : undefined,
-        severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
-        from: derivedFrom,
-        to: derivedTo,
-        query: query.trim() || undefined,
-        delete_all: isAllLogsTargeted ? true : undefined,
-      });
+      const res = await deleteLogs(criteria);
 
       setSuccessMsg(`Successfully deleted ${res.deleted_count} logs.`);
       setConfirmText('');
@@ -398,6 +397,17 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
               >
                 {matchedCount.toLocaleString()}
               </span>
+              {matchedCount > 0 && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => setIsRowPreviewOpen(true)}
+                  disabled={isDeleting}
+                  icon={<Eye className="w-3.5 h-3.5" />}
+                >
+                  Preview logs
+                </Button>
+              )}
             </div>
           ) : (
             <span className="text-fg-muted">
@@ -466,6 +476,15 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
             : `Delete Matching Logs ${matchedCount !== null && matchedCount > 0 ? `(${matchedCount.toLocaleString()})` : ''}`.trim()}
         </Button>
       </div>
+      {matchedCount !== null && (
+        <DeletePreviewModal
+          isOpen={isRowPreviewOpen}
+          onClose={() => setIsRowPreviewOpen(false)}
+          criteria={criteria}
+          matchedCount={matchedCount}
+          timeZone={serverTimezone}
+        />
+      )}
     </Card>
   );
 };
