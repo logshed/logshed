@@ -184,23 +184,24 @@ describe('Tabs', () => {
       />
     );
     const nav = screen.getByRole('navigation', { name: 'Rules & Operations sections' });
-    // One equal column per tab below 640 px, a row of pills from 640 px.
+    // One equal column per tab below 768 px, a row of pills from 768 px.
     expect(nav.className).toMatch(/(^| )grid( |$)/);
-    expect(nav.className).toContain('max-sm:grid-cols-4');
-    expect(nav.className).toContain('sm:flex');
+    expect(nav.className).toContain('max-md:grid-cols-4');
+    expect(nav.className).toContain('md:flex');
+    expect(nav.className).not.toMatch(/(^| )(max-)?sm:/);
 
-    // The short label is shown below 640 px only and hidden from screen readers; the full label is the name.
+    // The short label is shown below 768 px only and hidden from screen readers; the full label is the name.
     const alerts = screen.getByRole('button', { name: /^Alert Rules/ });
     const short = within(alerts).getByText('Alerts');
     expect(short).toHaveAttribute('aria-hidden', 'true');
-    expect(short.className).toContain('sm:hidden');
-    expect(within(alerts).getByText('Alert Rules').className).toContain('max-sm:sr-only');
+    expect(short.className).toContain('md:hidden');
+    expect(within(alerts).getByText('Alert Rules').className).toContain('max-md:sr-only');
     expect(screen.getByRole('button', { name: 'Maintenance' })).toBeInTheDocument();
 
-    // The count is hidden below 640 px and laid out as before from 640 px.
+    // The count is hidden below 768 px and laid out as before from 768 px.
     const count = within(alerts).getByText('2/3').parentElement!;
-    expect(count.className).toContain('max-sm:hidden');
-    expect(count.className).toContain('sm:contents');
+    expect(count.className).toContain('max-md:hidden');
+    expect(count.className).toContain('md:contents');
 
     // Without a short label, or with the same word, the label is shown once at every width.
     for (const name of ['History', 'Severity']) {
