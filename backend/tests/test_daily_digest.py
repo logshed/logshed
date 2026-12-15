@@ -264,11 +264,15 @@ def _rollup(**fields) -> dict:
 def test_format_digest_body_all_clear():
     body = format_digest_body(_rollup(), [], app_url="http://localhost:8000")
     assert body.split("\n\n") == [
-        "All 14 sources reporting, no new errors.",
-        "[Link to LogShed (digest filters applied)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)",
-        "5,000 logs, storage +1.2 MB.",
+        "All 14 sources reporting, no new error patterns.",
+        "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)",
+        "Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB.",
     ]
-    assert format_digest_body(_rollup(sources=1, total_logs=1), []).startswith("1 source reporting, no new errors.\n\n1 log, storage")
+    # Known errors still arrive on an all-clear day: the line says no new error patterns, and the last
+    # line counts them, one or none in the singular form
+    one = format_digest_body(_rollup(sources=1, total_logs=1, total_errors=1), [])
+    assert one == "1 source reporting, no new error patterns.\n\nLast 24h: 1 log, 1 error or worse, storage +1.2 MB."
+    assert format_digest_body(_rollup(total_errors=0), []).endswith("\n\nLast 24h: 5,000 logs, 0 errors or worse, storage +1.2 MB.")
     # No logs at all is news, not an all-clear
     assert format_digest_body(_rollup(sources=0, total_logs=0), []).startswith("No logs received in the last 24 hours.")
 
@@ -313,7 +317,7 @@ def test_format_digest_body_lists_what_needs_attention():
     assert sections[2].split("\n")[1:] == ["- **Disk failing**: 3 times", "- **UPS on battery**: once"]
     assert re.fullmatch(r"- \*\*Nightly backup\*\* on nas: \S+ \d\d:\d\d \S+ to \d\d:\d\d, 1,234 logs dropped", sections[3].split("\n")[1])
     assert re.fullmatch(r"- \*\*Upgrade\*\* on plex: \S+ \d\d:\d\d \S+ still running", sections[3].split("\n")[2])
-    assert sections[4] == "5,000 logs, storage +1.2 MB."
+    assert sections[4] == "Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB."
 
 
 def test_format_digest_body_stays_within_pushover_on_a_busy_day():
@@ -343,20 +347,20 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
     body = format_digest_body(rollup, quiet, app_url="https://logshed.home.example")
     summary, link, *sections = body.split("\n\n")
     assert summary == "12 quiet sources, 40 new error patterns, 936 alerts fired."
-    assert link.startswith("[Link to LogShed (digest filters applied)](https://logshed.home.example/?time=")
+    assert link.startswith("[Link to LogShed (Last 24h, Error+)](https://logshed.home.example/?time=")
     assert [len(s.split("\n")) for s in sections[:4]] == [5, 5, 5, 5]  # heading, three rows, "and N more"
     assert sections[0].split("\n")[-1] == "- and 9 more"
     assert sections[2].split("\n")[-1] == "- and 6 more rules"
     assert sections[3].split("\n")[-1] == "- and 3 more"
-    assert sections[4] == "5,000 logs, storage +1.2 MB."
+    assert sections[4] == "Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB."
     # What Pushover keeps: the first 1,024 characters of the HTML Apprise makes from the Markdown
     kept = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, body)[:1024]
     assert summary in kept
-    assert "Link to LogShed (digest filters applied)</a>" in kept
+    assert "Link to LogShed (Last 24h, Error+)</a>" in kept
 
 
 def test_digest_headline_counts_what_needs_attention():
-    assert digest_headline(_rollup(), []) == "All 14 sources reporting, no new errors."
+    assert digest_headline(_rollup(), []) == "All 14 sources reporting, no new error patterns."
     rollup = _rollup(new_error_patterns=1, alerts_fired=[{"rule": "a", "count": 2}, {"rule": "b", "count": 1}])
     assert digest_headline(rollup, [SimpleNamespace(name="nas")]) == "1 quiet source, 1 new error pattern, 3 alerts fired."
     assert digest_headline(_rollup(new_error_patterns=2), []) == "2 new error patterns."
@@ -386,10 +390,10 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
 
     # Verify notification body includes the link to LogShed
     sent_body = mock_notifier.send_notification.call_args[1]["body"]
-    assert "[Link to LogShed (digest filters applied)](http://localhost:8000/" in sent_body
+    assert "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/" in sent_body
     # Nothing quiet, new or fired: the all-clear line, the link, then the totals
-    assert sent_body.startswith("All 4 sources reporting, no new errors.\n\n[Link to LogShed")
-    assert re.search(r"\n\n11 logs, storage [^\n]+$", sent_body)
+    assert sent_body.startswith("All 4 sources reporting, no new error patterns.\n\n[Link to LogShed")
+    assert re.search(r"\n\nLast 24h: 11 logs, 6 errors or worse, storage [^\n]+$", sent_body)
     assert (res["sources"], res["quiet_sources"], res["new_error_patterns"], res["alerts_fired"]) == (4, 0, 0, 0)
 
     # Verify alert_history table contains the digest WITHOUT the link to LogShed
@@ -403,7 +407,7 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
         assert row[1] == 11
         assert row[2] == channel_id
         assert "[Link to LogShed" not in row[3]
-        assert row[4] == "All 4 sources reporting, no new errors."
+        assert row[4] == "All 4 sources reporting, no new error patterns."
 
         # Verify daily_digest_last_run was updated in system_settings
         last_run = conn.execute("SELECT value FROM system_settings WHERE key = 'daily_digest_last_run'").fetchone()

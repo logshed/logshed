@@ -32,7 +32,7 @@ describe('IncidentHistoryDetail Component', () => {
 ### Top Logging Services
 - **frontend**: 1,000 logs
 
-[Link to LogShed (digest filters applied)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)`,
+[Link to LogShed (Last 24h, Error+)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)`,
       ai_enrichment: false,
       ai_model: null,
       ai_audit_id: null,
@@ -51,7 +51,7 @@ describe('IncidentHistoryDetail Component', () => {
     expect(screen.getByText(/api-service/i)).toBeInTheDocument();
 
     // The link to LogShed must be hidden in the history detail view
-    expect(screen.queryByText(/Link to LogShed \(digest filters applied\)/i)).toBeNull();
+    expect(screen.queryByText(/Link to LogShed \(Last 24h, Error\+\)/i)).toBeNull();
     expect(screen.queryByRole('link', { name: /Link to LogShed/i })).toBeNull();
   });
 

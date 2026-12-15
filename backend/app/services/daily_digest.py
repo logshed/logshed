@@ -217,7 +217,7 @@ def digest_headline(rollup: dict[str, Any], quiet: list[Any]) -> str:
     if not needs_attention(rollup, quiet):
         n = rollup["sources"]
         reporting = "1 source reporting" if n == 1 else f"All {n:,} sources reporting"
-        return f"{reporting}, no new errors."
+        return f"{reporting}, no new error patterns."
     parts = []
     if quiet:
         parts.append(_plural(len(quiet), "quiet source", "quiet sources"))
@@ -260,7 +260,7 @@ def format_digest_body(
         if rollup.get("since_iso"):
             encoded_time = urllib.parse.quote(rollup["since_iso"])
             link_target = f"{clean_url}/?time={encoded_time}&severity=3"
-        body_parts.append(f"[Link to LogShed (digest filters applied)]({link_target})")
+        body_parts.append(f"[Link to LogShed (Last 24h, Error+)]({link_target})")
 
     if quiet:
         lines = [f"### Quiet sources ({len(quiet)})"]
@@ -301,7 +301,11 @@ def format_digest_body(
         _and_more(lines, len(rollup["maintenance"]))
         body_parts.append("\n".join(lines))
 
-    body_parts.append(f"{_plural(rollup['total_logs'], 'log', 'logs')}, storage {rollup['storage_delta_str']}.")
+    body_parts.append(
+        f"Last 24h: {_plural(rollup['total_logs'], 'log', 'logs')}, "
+        f"{_plural(rollup['total_errors'], 'error or worse', 'errors or worse')}, "
+        f"storage {rollup['storage_delta_str']}."
+    )
 
     return "\n\n".join(body_parts)
 
