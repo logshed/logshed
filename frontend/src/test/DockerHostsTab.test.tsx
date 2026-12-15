@@ -120,7 +120,7 @@ describe('DockerHostsTab Component', () => {
 
     const note = await screen.findByRole('note');
     expect(note).toHaveTextContent('Client certificate key is Ed25519');
-    expect(note).toHaveTextContent('LogShed still connects with this key.');
+    expect(note).toHaveTextContent('LogShed does not refuse this key.');
     expect(screen.getByText(/Connection verified successfully/i)).toBeInTheDocument();
   });
 

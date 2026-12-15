@@ -246,6 +246,53 @@ class TestSyslogTLSListener:
         assert dispatched == []
 
     @on_both_loops
+    async def test_a_port_check_that_connects_and_closes_is_not_a_warning(self, db_path, pki, dispatched, caplog):
+        async with _Running(_server(db_path, pki)) as server:
+            await wait_until(lambda: server.tls_listening)
+            with caplog.at_level(logging.DEBUG, logger="app.collectors.syslog_tls"):
+                _, writer = await asyncio.open_connection("127.0.0.1", _tls_port(server))
+                await wait_until(lambda: server.active_tcp_connections == 1)
+                writer.close()
+                await wait_until(lambda: server.active_tcp_connections == 0)
+        closed = [r for r in caplog.records if "closed before the handshake finished" in r.getMessage()]
+        assert [r.levelno for r in closed] == [logging.DEBUG]
+        assert not [r for r in caplog.records if r.name == "app.collectors.syslog_tls" and r.levelno >= logging.WARNING]
+
+    @on_both_loops
+    async def test_accept_failures_back_off_warn_once_and_keep_listening(
+        self, db_path, pki, dispatched, monkeypatch, caplog
+    ):
+        monkeypatch.setattr(syslog_mod, "TLS_ACCEPT_RETRY_DELAY", 0.01)
+        async with _Running(_server(db_path, pki)) as server:
+            await wait_until(lambda: server.tls_listening)
+            loop = asyncio.get_running_loop()
+            real_accept = loop.sock_accept
+            failures = [OSError(24, "Too many open files"), RuntimeError("unexpected"), ConnectionAbortedError()]
+
+            async def flaky_accept(sock):
+                if failures:
+                    raise failures.pop(0)
+                return await real_accept(sock)
+
+            with caplog.at_level(logging.WARNING, logger="app.collectors.syslog"):
+                monkeypatch.setattr(loop, "sock_accept", flaky_accept)
+                # The accept loop is already waiting in the real sock_accept: one connection wakes it
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", _tls_port(server), ssl=_client_context(pki), server_hostname="localhost"
+                )
+                writer.close()
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", _tls_port(server), ssl=_client_context(pki), server_hostname="localhost"
+                )
+                writer.write(b"<14>after the failures\n")
+                await writer.drain()
+                await wait_until(lambda: any(b"after the failures" in d for d, _ in dispatched))
+                writer.close()
+        warnings = [r for r in caplog.records if "could not accept a connection" in r.getMessage()]
+        assert len(warnings) == 1  # EMFILE warned; the RuntimeError within the minute was not
+        assert failures == []
+
+    @on_both_loops
     async def test_per_ip_cap_applies_before_the_handshake(self, db_path, pki, dispatched):
         async with _Running(_server(db_path, pki, max_tcp_connections_per_ip=1)) as server:
             await wait_until(lambda: server.tls_listening)

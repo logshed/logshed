@@ -511,7 +511,7 @@ def _sync_send_notification(
                 body=body,
                 body_format=body_format,
             )
-        hint = None if success else notification_hybrid_only_hint(apprise_warnings)
+        hint = None if success else notification_hybrid_only_hint(apprise_warnings, len(safe_urls) > 1)
         if hint:
             logger.warning(f"Notification delivery failed. {hint}")
         return bool(success)

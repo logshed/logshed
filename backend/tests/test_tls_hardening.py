@@ -269,6 +269,14 @@ class TestNotificationHint:
         assert notification_hybrid_only_hint(logged) == HYBRID_ONLY_HINT
         assert notification_hybrid_only_hint(["Failed to send Pushover notification: 401 Unauthorized."]) is None
 
+    def test_a_failed_send_to_several_targets_gets_the_hint_while_on(self, monkeypatch):
+        # Apprise logs from its own worker threads then, which this thread's capture cannot see
+        monkeypatch.delenv("TLS_HYBRID_ONLY", raising=False)
+        assert notification_hybrid_only_hint([], several_targets=True) is None
+        monkeypatch.setenv("TLS_HYBRID_ONLY", "true")
+        assert notification_hybrid_only_hint([], several_targets=True) == HYBRID_ONLY_HINT
+        assert notification_hybrid_only_hint([]) is None
+
     def test_test_channel_reports_the_hint(self, monkeypatch):
         import apprise
 

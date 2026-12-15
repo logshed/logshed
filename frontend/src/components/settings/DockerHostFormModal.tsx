@@ -358,7 +358,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
               {(modalTestResult.key_warnings ?? []).map((warning) => (
                 <p key={warning}>{warning}</p>
               ))}
-              <p>LogShed still connects with this key.</p>
+              <p>LogShed does not refuse this key.</p>
             </div>
           </div>
         )}

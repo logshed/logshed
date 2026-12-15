@@ -56,6 +56,11 @@ logger = logging.getLogger(__name__)
 # Appended to a syslog message cut down to MAX_MESSAGE_BYTES characters.
 TRUNCATION_MARKER = " [truncated]"
 
+# The TLS accept loop: pause after a failed accept (asyncio's own servers wait 1 s on EMFILE),
+# and warn at most once a minute while it keeps failing.
+TLS_ACCEPT_RETRY_DELAY = 1.0
+TLS_ACCEPT_WARNING_INTERVAL = 60.0
+
 _MONTH_MAP = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
@@ -1432,6 +1437,7 @@ class SyslogServer:
         # The TLS listening sockets, their accept loops and the handshakes in progress
         self.tls_sockets: list[socket.socket] = []
         self._tls_tasks: set[asyncio.Task] = set()
+        self._tls_accept_warned_at = float("-inf")
         self._tls_reload_task: Optional[asyncio.Task] = None
         self.alias_cache = AliasCache(db_path, preload=False)
         # One parse queue and worker for the UDP listener and every TCP connection
@@ -1654,12 +1660,17 @@ class SyslogServer:
                 conn, addr = await loop.sock_accept(sock)
             except asyncio.CancelledError:
                 raise
-            except OSError as e:
+            except ConnectionAbortedError:
+                continue  # reset by the sender before accept, as asyncio's own servers ignore it
+            except Exception as e:
                 if sock.fileno() == -1:  # closed by stop()
                     return
-                # Out of file descriptors, or a connection reset before accept: try again shortly
-                logger.warning(f"Syslog TLS listener could not accept a connection: {e}")
-                await asyncio.sleep(0.5)
+                # Out of file descriptors, or something unexpected: keep the listener, warn once a minute
+                now = time.monotonic()
+                if now - self._tls_accept_warned_at >= TLS_ACCEPT_WARNING_INTERVAL:
+                    self._tls_accept_warned_at = now
+                    logger.warning(f"Syslog TLS listener could not accept a connection: {e!r}")
+                await asyncio.sleep(TLS_ACCEPT_RETRY_DELAY)
                 continue
             proto = self._create_tcp_protocol()
             proto.peername = addr

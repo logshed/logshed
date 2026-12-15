@@ -113,10 +113,16 @@ def capture_thread_warnings(logger_name: str) -> Iterator[list[str]]:
         target.removeHandler(handler)
 
 
-def notification_hybrid_only_hint(messages: list[str]) -> Optional[str]:
-    """The hybrid-only hint for a notification send whose library logged a connection error."""
+def notification_hybrid_only_hint(messages: list[str], several_targets: bool = False) -> Optional[str]:
+    """
+    The hybrid-only hint for a failed notification send whose library logged a connection error.
+    Apprise sends to several targets from its own worker threads, whose warnings this thread's
+    capture never sees, so a failed send to several targets always gets the hint.
+    """
     if not hybrid_only_enabled():
         return None
+    if several_targets:
+        return HYBRID_ONLY_HINT
     if any("connection error" in m.lower() or is_key_exchange_failure(m) for m in messages):
         return HYBRID_ONLY_HINT
     return None

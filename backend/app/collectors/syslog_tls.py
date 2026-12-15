@@ -23,6 +23,10 @@ TLS_HANDSHAKE_TIMEOUT = 10.0
 CERT_RELOAD_INTERVAL = 300.0
 # At most one handshake failure warning per sender address in this many seconds
 HANDSHAKE_WARNING_INTERVAL = 60.0
+
+# The sender closed or reset the connection before the handshake finished (a handshake
+# timeout is a ConnectionAbortedError, which stays a warning).
+_HUNG_UP = (ConnectionResetError, BrokenPipeError)
 _HANDSHAKE_WARNING_MAX_ADDRESSES = 1024
 
 
@@ -134,6 +138,10 @@ class SyslogTLSState:
     def log_handshake_failure(self, peer_ip: Optional[str], exc: BaseException) -> None:
         """A rate-limited warning naming the sender and why its TLS handshake failed."""
         key = peer_ip or "unknown"
+        if isinstance(exc, _HUNG_UP):
+            # A port check, monitor or scan connects and closes without a handshake: nothing to act on
+            logger.debug(f"Syslog TLS connection from {key} closed before the handshake finished.")
+            return
         now = time.monotonic()
         last = self._last_warned.get(key)
         if last is not None and now - last < HANDSHAKE_WARNING_INTERVAL:

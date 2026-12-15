@@ -93,7 +93,7 @@ Plain syslog crosses the network readable, and anything that can reach the port 
    On Unraid, fill in the advanced **Syslog over TLS (TCP)** port and add the two variables with **Add another Path, Port, Variable, Label or Device**.
 3. Restart LogShed. Its log says `Started Syslog TLS server on 0.0.0.0:6514 ...`, and the Console's first-run card names the port. When a certificate file is missing or unreadable, the log has an error and plain syslog runs on without TLS.
 
-LogShed checks the certificate files every 5 minutes, so a renewed certificate is used for new connections without a restart. A sender whose handshake fails (wrong CA, no client certificate, a plain-text sender on the TLS port) is logged as a warning with its address, at most once a minute per address.
+LogShed checks the certificate files every 5 minutes, so a renewed certificate is used for new connections without a restart. A sender whose handshake fails (wrong CA, no client certificate, a plain-text sender on the TLS port) is logged as a warning with its address, at most once a minute per address. A connection closed before any handshake, such as a port check from an uptime monitor, is not a warning.
 
 ### Who can send
 
