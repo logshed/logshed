@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 
 export interface TabItem<T extends string> {
   id: T;
@@ -32,10 +32,19 @@ const GROUP_HEADING =
  * the top of the page's scroll area (main) while the page scrolls under it; on a phone, upright or sideways, it wraps to two or
  * three rows and scrolls away. The 8 px top padding, taken back by the negative margin, keeps the stuck bar off the navbar's edge.
  * From 1280 px (`xl`) they are a sticky left rail in `TabsLayout`, one tab per row, under the headings of their groups.
+ * The page's scroll area (main) is shared by every tab, so a newly shown tab (a click, Back or Forward, or after the
+ * unsaved-changes prompt) would open at the old tab's scroll position: each change of `active`, and showing the page,
+ * brings it back to the top.
  */
 export function Tabs<T extends string>({ label, items, active, onSelect }: TabsProps<T>) {
+  const navRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = navRef.current?.closest('main');
+    if (main && main.scrollTop > 0) main.scrollTop = 0;
+  }, [active]);
   return (
     <nav
+      ref={navRef}
       aria-label={label}
       className="flex flex-wrap items-center gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas xl:flex-col xl:flex-nowrap xl:items-stretch xl:gap-1 xl:border-b-0 xl:pb-0"
     >

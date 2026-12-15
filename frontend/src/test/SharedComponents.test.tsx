@@ -170,6 +170,34 @@ describe('Tabs', () => {
   });
 });
 
+describe('Tabs scroll position', () => {
+  it('brings the page back to the top when another tab is shown, and leaves it alone otherwise', () => {
+    const items = [
+      { id: 'overview', label: 'Overview', icon: <svg /> },
+      { id: 'insights', label: 'Insights', icon: <svg /> },
+    ];
+    const { container, rerender } = render(
+      <main>
+        <Tabs label="Storage sections" active="insights" onSelect={vi.fn()} items={items} />
+      </main>
+    );
+    const main = container.querySelector('main') as HTMLElement;
+    main.scrollTop = 800;
+    rerender(
+      <main>
+        <Tabs label="Storage sections" active="insights" onSelect={vi.fn()} items={items} />
+      </main>
+    );
+    expect(main.scrollTop).toBe(800);
+    rerender(
+      <main>
+        <Tabs label="Storage sections" active="overview" onSelect={vi.fn()} items={items} />
+      </main>
+    );
+    expect(main.scrollTop).toBe(0);
+  });
+});
+
 describe('TabsLayout', () => {
   it('shows the heading first, then the banner, tabs and content, with the heading and tabs in one box, and leaves out an empty banner', () => {
     const { container, rerender } = render(
