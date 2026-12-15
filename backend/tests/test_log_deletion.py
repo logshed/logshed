@@ -513,6 +513,11 @@ async def _preview_log_pages(client: AsyncClient, body: dict, limit: int) -> lis
     {"from": "2026-09-04T00:00:00"},
     {"query": "nginx"},
     {"sources": ["pve1"], "severities": [4, 6], "query": "password"},
+    {"severity_max": 4},
+    {"log_ids": [1, 3, 5]},
+    {"log_ids": [1, 2, 3], "apps": ["nginx"]},
+    # Not valid FTS5 syntax: every path falls back to the same plain-text match
+    {"query": '"Nginx GET'},
     {"delete_all": True},
 ])
 async def test_preview_logs_are_the_logs_the_count_and_the_delete_select(client: AsyncClient, auth_cookie: dict, body: dict):
@@ -581,6 +586,8 @@ async def test_preview_logs_default_to_50_and_delete_nothing(client: AsyncClient
     ({"apps": ["nginx"], "limit": 0}, 422),
     ({"apps": ["nginx"], "limit": 101}, 422),
     ({"apps": ["nginx"], "before_ts": "yesterday", "before_id": 3}, 422),
+    ({"apps": ["nginx"], "before_ts": "2026-09-03T12:00:00"}, 422),
+    ({"apps": ["nginx"], "before_id": 3}, 422),
     ({"from": "not a time"}, 422),
 ])
 async def test_preview_logs_refuse_what_the_count_refuses(client: AsyncClient, auth_cookie: dict, body: dict, status_code: int):

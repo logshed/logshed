@@ -611,6 +611,8 @@ async def preview_delete_logs_rows(
     next_before_ts and next_before_id to get the next page.
     """
     before = None
+    if (request.before_ts is None) != (request.before_id is None):
+        raise HTTPException(status_code=422, detail="before_ts and before_id go together")
     if request.before_ts is not None and request.before_id is not None:
         try:
             iso_to_us(request.before_ts)

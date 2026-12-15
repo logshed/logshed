@@ -361,6 +361,34 @@ describe('DeleteLogsCard Component', () => {
       expect(screen.getByLabelText('Type DELETE to confirm')).toHaveValue('DEL');
     });
 
+    it('keeps focus on Load more while it loads, and moves it to the summary after the last page', async () => {
+      vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 60 });
+      let finish: (v: Awaited<ReturnType<typeof logsApi.previewDeleteLogRows>>) => void = () => {};
+      vi.spyOn(logsApi, 'previewDeleteLogRows')
+        .mockResolvedValueOnce({ logs: rows(60, 50), next_before_ts: '2026-10-13T10:00:00Z', next_before_id: 11 })
+        .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      render(<DeleteLogsCard />);
+      await searchFor('timeout');
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('60'));
+      fireEvent.click(screen.getByRole('button', { name: 'Preview logs' }));
+      await waitFor(() => expect(screen.getAllByTestId('delete-preview-row')).toHaveLength(50));
+
+      const more = screen.getByRole('button', { name: 'Load more' });
+      more.focus();
+      fireEvent.click(more);
+      const loading = await screen.findByRole('button', { name: 'Loading...' });
+      expect(loading).toHaveAttribute('aria-disabled', 'true');
+      expect(loading).toHaveFocus();
+      // A second press while it loads asks nothing more
+      fireEvent.click(loading);
+      expect(logsApi.previewDeleteLogRows).toHaveBeenCalledTimes(2);
+
+      await act(async () => finish({ logs: rows(10, 10), next_before_ts: null, next_before_id: null }));
+      await waitFor(() => expect(screen.getByTestId('delete-preview-summary')).toHaveFocus());
+      expect(screen.queryByRole('button', { name: /Load more|Loading/ })).not.toBeInTheDocument();
+      expect(screen.getAllByTestId('delete-preview-row')).toHaveLength(60);
+    });
+
     it('has no Load more on the last page and shows a failed page', async () => {
       vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 3 });
       vi.spyOn(logsApi, 'previewDeleteLogRows')

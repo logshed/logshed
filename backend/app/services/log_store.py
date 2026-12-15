@@ -1813,8 +1813,8 @@ def digest_sources(conn: sqlite3.Connection, since_iso: str, until_iso: Optional
     """
     The sources that logged from since_iso up to (not including) until_iso, or with no end when
     until_iso is None: hosts, and Docker apps (one host, "docker", holds every container), keyed by
-    kind and lower-case name (so a name in another case is the same source), each with its name
-    as first seen.
+    kind and lower-case name (so a name in another case is the same source), each with one of its
+    names as stored (the newest day file's).
     """
     since_us = _bound_us(since_iso)
     until_us = _bound_us(until_iso)

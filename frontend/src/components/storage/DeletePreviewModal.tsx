@@ -38,20 +38,23 @@ export const DeletePreviewModal: React.FC<DeletePreviewModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   // Each opening counts up, so a page that arrives after its modal closed is dropped
   const generation = useRef(0);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  // Load more is gone after the last page: focus moves to the summary instead of the page body
+  const [focusSummary, setFocusSummary] = useState(false);
 
   const loadPage = useCallback(async (position: Position | null) => {
     const asked = generation.current;
+    const fromMore = position !== null && document.activeElement === moreRef.current;
     setIsLoading(true);
     setError(null);
     try {
       const res = await previewDeleteLogRows(criteria, { limit: PREVIEW_PAGE_SIZE, ...(position ?? {}) });
       if (asked !== generation.current) return;
       setLogs((prev) => (position ? [...prev, ...res.logs] : res.logs));
-      setNext(
-        res.next_before_ts != null && res.next_before_id != null
-          ? { before_ts: res.next_before_ts, before_id: res.next_before_id }
-          : null,
-      );
+      const more = res.next_before_ts != null && res.next_before_id != null;
+      setNext(more ? { before_ts: res.next_before_ts!, before_id: res.next_before_id! } : null);
+      if (!more && fromMore) setFocusSummary(true);
     } catch (err: any) {
       if (asked !== generation.current) return;
       setError(err.message || 'Failed to load the matching logs.');
@@ -68,6 +71,12 @@ export const DeletePreviewModal: React.FC<DeletePreviewModalProps> = ({
     loadPage(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per opening; the criteria cannot change while it is open
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!focusSummary) return;
+    summaryRef.current?.focus();
+    setFocusSummary(false);
+  }, [focusSummary]);
 
   const handleClose = () => {
     generation.current += 1;
@@ -87,7 +96,13 @@ export const DeletePreviewModal: React.FC<DeletePreviewModalProps> = ({
       testId="delete-preview-modal"
     >
       <div className="space-y-3 text-xs">
-        <p className="text-fg-muted" role="status" data-testid="delete-preview-summary">
+        <p
+          ref={summaryRef}
+          tabIndex={-1}
+          className="text-fg-muted focus:outline-hidden"
+          role="status"
+          data-testid="delete-preview-summary"
+        >
           {logs.length > 0
             ? `Showing ${logs.length.toLocaleString()} of ${total.toLocaleString()} matching ${total === 1 ? 'log' : 'logs'}, newest first.`
             : isLoading
@@ -126,11 +141,13 @@ export const DeletePreviewModal: React.FC<DeletePreviewModalProps> = ({
 
         {(next || (isLoading && logs.length > 0)) && (
           <div className="flex justify-center">
+            {/* aria-disabled rather than disabled while a page loads: a disabled button drops keyboard focus */}
             <Button
+              ref={moreRef}
               variant="secondary"
               size="sm"
-              onClick={() => next && loadPage(next)}
-              disabled={isLoading}
+              onClick={() => { if (next && !isLoading) loadPage(next); }}
+              aria-disabled={isLoading}
               icon={isLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : undefined}
             >
               {isLoading ? 'Loading...' : 'Load more'}
