@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 TLS_HANDSHAKE_TIMEOUT = 10.0
 # How often the certificate files are checked for a change
 CERT_RELOAD_INTERVAL = 300.0
+# How often a TLS listener that could not start (files not there yet, port taken) tries again
+TLS_START_RETRY_INTERVAL = 30.0
 # At most one handshake failure warning per sender address in this many seconds
 HANDSHAKE_WARNING_INTERVAL = 60.0
 
@@ -102,6 +104,8 @@ class SyslogTLSState:
         self.files = files
         self.context: Optional[ssl.SSLContext] = None
         self._mtimes: tuple[Optional[float], ...] = ()
+        # The mtimes of files that failed to reload, so the error is logged once per change
+        self._failed_mtimes: Optional[tuple[Optional[float], ...]] = None
         self._last_warned: dict[str, float] = {}
 
     def load(self) -> ssl.SSLContext:
@@ -117,7 +121,10 @@ class SyslogTLSState:
         """
         Build a new context when any file changed since the last load (blocking). Connections
         already open keep the old one. A file that cannot be read keeps the old context and
-        logs an error, so a half-written renewal does not stop the listener.
+        logs an error, so a half-written renewal does not stop the listener. A failed reload is
+        tried again at every check, because the fix may not change a file's mtime (the key
+        written a moment after the certificate, or a chmod); the error is logged again only
+        when the files change.
         """
         mtimes = self.files.mtimes()
         if mtimes == self._mtimes:
@@ -125,12 +132,18 @@ class SyslogTLSState:
         try:
             ctx = build_tls_context(self.files)
         except (OSError, ssl.SSLError) as e:
-            logger.error(f"Syslog TLS certificate files changed but could not be loaded; keeping the previous ones: {e}")
-            # Try again once the files change once more
-            self._mtimes = mtimes
+            if mtimes != self._failed_mtimes:
+                logger.error(
+                    f"Syslog TLS certificate files changed but could not be loaded; keeping the previous ones "
+                    f"and trying again every {CERT_RELOAD_INTERVAL / 60:.0f} minutes: {e}"
+                )
+                self._failed_mtimes = mtimes
+            else:
+                logger.debug(f"Syslog TLS certificate files still could not be loaded: {e}")
             return False
         self.context = ctx
         self._mtimes = mtimes
+        self._failed_mtimes = None
         logger.info("Syslog TLS certificate files changed: new TLS connections use the new certificate.")
         report_certificate_key(self.files.cert_file)
         return True

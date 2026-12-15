@@ -78,7 +78,7 @@ Plain syslog crosses the network readable, and anything that can reach the port 
    ```
 
    Replace `logshed.lan` and `192.168.1.20` with the name and address senders use. Keep `ca-key.pem` off the LogShed host.
-2. Put `syslog.pem` and `syslog-key.pem` where the container can read them as `PUID` (for example `/data/certs/`, or a read-only mount), and set the variables and the port in `docker-compose.yml`:
+2. Put `syslog.pem` and `syslog-key.pem` where the container can read them as `PUID` (copied into `/data/certs/`, or in a folder mounted read-only: see [Certificate files in the container](#certificate-files-in-the-container)), and set the variables and the port in `docker-compose.yml`:
 
    ```yaml
    services:
@@ -91,9 +91,28 @@ Plain syslog crosses the network readable, and anything that can reach the port 
    ```
 
    On Unraid, fill in the advanced **Syslog over TLS (TCP)** port and add the two variables with **Add another Path, Port, Variable, Label or Device**.
-3. Restart LogShed. Its log says `Started Syslog TLS server on 0.0.0.0:6514 ...`, and the Console's first-run card names the port. When a certificate file is missing or unreadable, the log has an error and plain syslog runs on without TLS.
+3. Restart LogShed. Its log says `Started Syslog TLS server on 0.0.0.0:6514 ...`, and the Console's first-run card names the port. When a certificate file is missing or unreadable, or the port is taken, the log has an error and plain syslog runs on without TLS. LogShed tries again every 30 seconds, so the TLS listener starts once the files are there (for example when a certificate container starts after LogShed).
 
-LogShed checks the certificate files every 5 minutes, so a renewed certificate is used for new connections without a restart. A sender whose handshake fails (wrong CA, no client certificate, a plain-text sender on the TLS port) is logged as a warning with its address, at most once a minute per address. A connection closed before any handshake, such as a port check from an uptime monitor, is not a warning.
+LogShed checks the certificate files every 5 minutes, so a renewed certificate is used for new connections without a restart. When the new files cannot be loaded (a renewal caught half-written, or a key LogShed cannot read), it keeps the previous certificate, logs an error, and tries again at every check, so fixing the file is enough, even when the fix is only a `chmod`. A sender whose handshake fails (wrong CA, no client certificate, a plain-text sender on the TLS port) is logged as a warning with its address, at most once a minute per address. A connection closed before any handshake, such as a port check from an uptime monitor, is not a warning.
+
+### Certificate files in the container
+
+- **Mount a folder, not single files.** A renewal usually writes new files and moves them into place, and Certbot points the links in `live/` at new files in `archive/`. A single-file mount (`-v /host/fullchain.pem:/certs/syslog.pem:ro`) keeps the file it found when the container started, so LogShed does not see the renewal until it is restarted. Mount the folder (`-v /host/certs:/certs:ro`) and point the variables at the files inside it.
+- **Copy files into `/data/certs/`, or mount read-only outside `/data`.** On every start LogShed gives everything under `/data` to `PUID` (`chown -R`). Files you copied there are fine. A host folder that other services also use, mounted writable under `/data`, would change owner and could break those services. Mount such a folder read-only and somewhere else, for example as `/certs:ro`.
+- **Let's Encrypt (Certbot).** Certbot keeps private keys readable only by root, and LogShed never runs as root, so mounting `/etc/letsencrypt` straight into LogShed fails with a permission error. Copy the two files after each renewal with a deploy hook instead. Certbot runs every executable in `/etc/letsencrypt/renewal-hooks/deploy/` after a renewal:
+
+  ```sh
+  #!/bin/sh
+  # /etc/letsencrypt/renewal-hooks/deploy/logshed.sh (make it executable)
+  set -e
+  dest=/srv/logshed/certs   # mounted into LogShed as /certs:ro
+  install -m 0644 -o 1000 -g 1000 "$RENEWED_LINEAGE/fullchain.pem" "$dest/syslog.pem.new"
+  install -m 0600 -o 1000 -g 1000 "$RENEWED_LINEAGE/privkey.pem" "$dest/syslog-key.pem.new"
+  mv "$dest/syslog-key.pem.new" "$dest/syslog-key.pem"
+  mv "$dest/syslog.pem.new" "$dest/syslog.pem"
+  ```
+
+  Replace `1000` with your `PUID` and `PGID`, and use `fullchain.pem` (the certificate with its intermediates), not `cert.pem`. Run the hook once by hand for the first copy. Certbot's default key is P-256, which gets LogShed's key info line (step 1 above); `--key-type ecdsa --elliptic-curve secp384r1` gives a P-384 key.
 
 ### Who can send
 
@@ -112,7 +131,7 @@ openssl x509 -req -in sender.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -d
          - SYSLOG_TLS_CLIENT_CA_FILE=/data/certs/ca.pem
 ```
 
-A sender without a certificate from that CA is refused during the handshake. Logs are still named by the sender's address (and its host alias), not by the certificate's name. Either way, TLS connections count against the same TCP limits as the plain port (`SYSLOG_MAX_TCP_CONNECTIONS`, `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`), checked before the handshake.
+A sender without a certificate from that CA is refused during the handshake. Logs are still named by the sender's address (and its host alias), not by the certificate's name. A change to the client CA file applies to new connections only: a sender that is already connected stays connected until it reconnects, so restart LogShed to cut it off at once. LogShed does not read certificate revocation lists, so to stop trusting one sender, issue the other senders' certificates from a new CA (or block the sender's address at your firewall). Either way, TLS connections count against the same TCP limits as the plain port (`SYSLOG_MAX_TCP_CONNECTIONS`, `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`), checked before the handshake.
 
 ### rsyslog (8.2108 or later)
 

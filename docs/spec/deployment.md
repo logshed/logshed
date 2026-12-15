@@ -50,7 +50,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 ### 3.3 Storage Ownership Management
 * The entrypoint creates preset storage directories (`/data/presets/alerts` and `/data/presets/drops`).
-* Ownership of `/data` is checked against `$PUID:$PGID`. If unaligned, recursive ownership correction (`chown -R appuser:appuser /data`) is applied.
+* `/data` is given to `$PUID:$PGID` recursively on every start (`chown -R appuser:appuser /data`, errors ignored, so read-only mounts under it are left as they are). A writable host folder mounted under `/data` changes owner too: mount shared certificate folders read-only, outside `/data` ([Sending Logs](../SENDING_LOGS.md#certificate-files-in-the-container)).
 
 ### 3.4 Process Execution Handoff
 * The entrypoint sets `umask 027` before the handoff, so the database files (`logs.db`, `-wal`, `-shm`) are not world-readable on the host bind mount.

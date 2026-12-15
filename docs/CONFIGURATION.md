@@ -123,7 +123,7 @@ echo "net.core.rmem_max=8388608" | sudo tee -a /etc/sysctl.conf    # keeps it af
 
 Set this on the Docker host, not in the Compose file: Docker refuses `net.core.rmem_max` under `sysctls:` because it is not a per-container setting. On a default Linux host (`rmem_max` of 212992) LogShed logs a warning at every start that names the size it got; either raise `rmem_max` as above or set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to that size to silence it.
 
-**Syslog over TLS** encrypts logs on their way to LogShed, for senders on a VPS, a remote site or an untrusted VLAN. It accepts TLS 1.2 and 1.3 (1.3 only with [`TLS_HYBRID_ONLY`](#hybrid-only-key-exchange)), octet-counted and newline framing, and shares the TCP connection limits above with the plain port; a sender's TLS handshake has 10 seconds once its connection is accepted. A missing or unreadable certificate or key is logged as an error and leaves plain syslog running without TLS. Set-up, certificates and sender examples: [Sending Logs](SENDING_LOGS.md#syslog-over-tls).
+**Syslog over TLS** encrypts logs on their way to LogShed, for senders on a VPS, a remote site or an untrusted VLAN. It accepts TLS 1.2 and 1.3 (1.3 only with [`TLS_HYBRID_ONLY`](#hybrid-only-key-exchange)), octet-counted and newline framing, and shares the TCP connection limits above with the plain port; a sender's TLS handshake has 10 seconds once its connection is accepted. A missing or unreadable certificate or key is logged as an error and leaves plain syslog running without TLS; LogShed tries again every 30 seconds and starts the listener once the files load. Set-up, certificates and sender examples: [Sending Logs](SENDING_LOGS.md#syslog-over-tls).
 
 ---
 

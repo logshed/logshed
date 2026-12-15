@@ -361,6 +361,41 @@ class TestSyslogTLSListener:
                 await wait_until(lambda: len(dispatched) == 1)
                 writer.close()
 
+    @on_both_loops
+    async def test_starts_once_late_certificate_files_appear(self, db_path, pki, tmp_path, dispatched, monkeypatch, caplog):
+        monkeypatch.setattr(syslog_mod, "TLS_START_RETRY_INTERVAL", 0.05)
+        cert, key = tmp_path / "late.pem", tmp_path / "late-key.pem"
+        server = SyslogServer(
+            KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0, tls_port=0,
+            tls_files=SyslogTLSFiles(str(cert), str(key)),
+        )
+        with caplog.at_level(logging.ERROR, logger="app.collectors.syslog"):
+            async with _Running(server):
+                await wait_until(lambda: any("tries again every" in r.getMessage() for r in caplog.records))
+                await asyncio.sleep(0.2)  # several retries with the same reason
+                assert not server.tls_listening
+                assert sum("Syslog over TLS is off" in r.getMessage() for r in caplog.records) == 1
+                cert.write_bytes(pki["cert"].read_bytes())
+                key.write_bytes(pki["key"].read_bytes())
+                await wait_until(lambda: server.tls_listening)
+                _, writer = await asyncio.open_connection("127.0.0.1", _tls_port(server), ssl=_client_context(pki))
+                writer.write(b"<14>late but here\n")
+                await writer.drain()
+                await wait_until(lambda: len(dispatched) == 1)
+                writer.close()
+
+    @on_both_loops
+    async def test_stop_while_waiting_to_retry(self, db_path, tmp_path, dispatched, monkeypatch):
+        monkeypatch.setattr(syslog_mod, "TLS_START_RETRY_INTERVAL", 0.05)
+        files = SyslogTLSFiles(str(tmp_path / "missing.pem"), str(tmp_path / "missing-key.pem"))
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0, tls_port=0, tls_files=files)
+        async with _Running(server):
+            await wait_until(lambda: server._tls_reload_task is not None)
+            task = server._tls_reload_task
+        await asyncio.sleep(0.15)
+        assert task.done()
+        assert not server.tls_sockets
+
     @needs_ipv6
     @on_both_loops
     async def test_listens_on_ipv6_too(self, db_path, pki, dispatched):
@@ -399,6 +434,26 @@ class TestCertificateReload:
             assert state.reload_if_changed() is False
         assert state.context is second
         assert any("keeping the previous ones" in r.getMessage() for r in caplog.records)
+
+    def test_a_failed_reload_is_tried_again_without_a_new_mtime(self, pki, caplog):
+        """A renewal caught half-written, or a chmod fix, leaves the mtimes as they were."""
+        state = SyslogTLSState(SyslogTLSFiles(str(pki["cert"]), str(pki["key"])))
+        first = state.load()
+        key_stat = os.stat(pki["key"])
+        new_key = ec.generate_private_key(ec.SECP384R1())
+        _write_cert(pki["cert"], _issue(new_key, "localhost"))  # the new certificate, the old key
+        os.utime(pki["cert"], (1, 1))
+        with caplog.at_level(logging.DEBUG, logger="app.collectors.syslog_tls"):
+            assert state.reload_if_changed() is False
+            assert state.reload_if_changed() is False
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1 and "trying again every 5 minutes" in errors[0].getMessage()
+        assert state.context is first
+
+        _write_key(pki["key"], new_key)  # the key arrives with the mtime the failed tries saw
+        os.utime(pki["key"], ns=(key_stat.st_atime_ns, key_stat.st_mtime_ns))
+        assert state.reload_if_changed() is True
+        assert state.context is not first
 
 
 class TestTLSContextAndConfig:

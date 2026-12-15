@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 from app.collectors.syslog_tls import (
     CERT_RELOAD_INTERVAL,
     TLS_HANDSHAKE_TIMEOUT,
+    TLS_START_RETRY_INTERVAL,
     SyslogTLSFiles,
     SyslogTLSState,
 )
@@ -1706,20 +1707,48 @@ class SyslogServer:
 
     async def _start_tls_listener(self) -> None:
         """
-        Load the certificate files and bind the TLS listener on IPv4 and, when the container has
-        it, IPv6. Any failure here is logged and leaves plain syslog running without TLS.
+        Start the TLS listener, or, when its files cannot be loaded or its port bound, log why and
+        keep trying every TLS_START_RETRY_INTERVAL seconds (a certificate sidecar may still be
+        writing the files). Plain syslog runs on either way. stop() cancels the retries.
         """
         state = self.tls_state
         if state is None or self.tls_port is None or self._stopped:
             return
+        error = await self._try_start_tls(state)
+        if error is None:
+            self._tls_reload_task = asyncio.get_running_loop().create_task(self._reload_tls_loop(state))
+            return
+        logger.error(f"{error} LogShed tries again every {TLS_START_RETRY_INTERVAL:.0f} seconds.")
+        self._tls_reload_task = asyncio.get_running_loop().create_task(self._retry_tls_start(state, error))
+
+    async def _retry_tls_start(self, state: SyslogTLSState, last_error: str) -> None:
+        """Try to start the TLS listener again until it starts, then watch its files for renewals."""
+        while not self._stopped:
+            await asyncio.sleep(TLS_START_RETRY_INTERVAL)
+            if self._stopped:
+                return
+            error = await self._try_start_tls(state)
+            if error is None:
+                await self._reload_tls_loop(state)
+                return
+            if error != last_error:  # a new reason is worth a line; the same one every 30 s is not
+                logger.error(f"{error} LogShed tries again every {TLS_START_RETRY_INTERVAL:.0f} seconds.")
+                last_error = error
+
+    async def _try_start_tls(self, state: SyslogTLSState) -> Optional[str]:
+        """
+        Load the certificate files and bind the TLS listener on IPv4 and, when the container has
+        it, IPv6. Returns None once it listens, or why it could not.
+        """
         try:
             await asyncio.to_thread(state.load)
         except Exception as e:
-            logger.error(
+            return (
                 f"Syslog over TLS is off: the certificate or key could not be loaded ({e}). "
-                f"Check SYSLOG_TLS_CERT_FILE, SYSLOG_TLS_KEY_FILE and SYSLOG_TLS_CLIENT_CA_FILE, then restart LogShed."
+                f"Check SYSLOG_TLS_CERT_FILE, SYSLOG_TLS_KEY_FILE and SYSLOG_TLS_CLIENT_CA_FILE."
             )
-            return
+        if self._stopped:
+            return None
         host = self.host or IPV4_ANY
         try:
             family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -1731,8 +1760,7 @@ class SyslogServer:
                 sock.close()
                 raise
         except OSError as e:
-            logger.error(f"Syslog over TLS is off: could not listen on {host}:{self.tls_port}: {e}")
-            return
+            return f"Syslog over TLS is off: could not listen on {host}:{self.tls_port}: {e}."
         self._start_tls_accept(sock)
         port = sock.getsockname()[1]
         addresses = f"{host}:{port}"
@@ -1749,7 +1777,7 @@ class SyslogServer:
             "client certificates required" if state.files.client_ca_file else "any client may send"
         )
         logger.info(f"Started Syslog TLS server on {addresses} ({client_note})")
-        self._tls_reload_task = asyncio.get_running_loop().create_task(self._reload_tls_loop(state))
+        return None
 
     async def _reload_tls_loop(self, state: SyslogTLSState) -> None:
         """Pick up renewed certificate files without a restart, checked off the event loop."""

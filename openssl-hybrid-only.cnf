@@ -19,4 +19,7 @@ activate = 1
 system_default = system_default_sect
 
 [system_default_sect]
+# Pinned by hand: when the base image's OpenSSL adds newer standard hybrid groups (for example
+# SecP384r1MLKEM1024), add them here, and check this file still matches what Debian's own
+# openssl.cnf sets up (this file replaces it rather than including it).
 Groups = X25519MLKEM768
