@@ -10,7 +10,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { Key } from '../common/icons.ts';
-import { Tabs } from '../common/Tabs.tsx';
+import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS } from '../common/Field.tsx';
 import { useQueryClient } from '@tanstack/react-query';
@@ -508,198 +508,203 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
-      {/* Header */}
-      <div>
-        <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
-          <Settings className="w-5 h-5 text-accent-500" />
-          <span>Settings</span>
-        </h2>
-      </div>
-
-      {errorMsg && (
-        <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
-          <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      <Tabs
-        label="Settings sections"
-        active={activeSubTab}
-        onSelect={handleSubTabChange}
-        items={[
-          { id: 'app', label: 'Application', icon: <Settings /> },
-          { id: 'sources', label: 'Sources', icon: <Server /> },
-          { id: 'tokens', label: 'API & MCP Access', icon: <Key /> },
-          { id: 'advanced', label: 'Advanced', icon: <Shield /> },
-        ]}
-      />
-
-      {/* Sub-tab 1: Application */}
-      {activeSubTab === 'app' && (
-        <div className="space-y-6">
-          {/* Each card is a form of its own, saved by the Save at its foot */}
-          <form onSubmit={(e) => { e.preventDefault(); void saveLogging(); }}>
-            <Card>
-              <CardHeader
-                icon={<FileText />}
-                title="Internal Application Logging"
-                help="LogShed's own logs, stored under the source logshed like any other."
-                actions={
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-canvas border border-line-subtle text-[11px] font-mono text-fg-muted">
-                    <span>Source: <code className="text-accent-400">logshed</code></span>
-                  </div>
-                }
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field
-                  label="Internal Log Severity Threshold"
-                  id="internal-log-level"
-                  help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
-                >
-                  {({ id, labelId }) => (
-                    <SelectDropdown
-                      variant="panel"
-                      fieldClassName={SELECT_FIELD_CLASS}
-                      id={id}
-                      labelledBy={labelId}
-                      label="Internal Log Severity Threshold"
-                      options={INTERNAL_LOG_LEVEL_OPTIONS}
-                      value={internalLogLevel}
-                      onChange={(v) => loggingForm.set('internal_log_level', v)}
-                    />
-                  )}
-                </Field>
-              </div>
-
-              <CardSaveFooter
-                cardName="Internal Application Logging"
-                isDirty={loggingForm.isDirty}
-                state={loggingSave}
-                onDiscard={discardLogging}
-              />
-            </Card>
-          </form>
-
-          <form onSubmit={(e) => { e.preventDefault(); void saveAi(); }}>
-            <AiProviderCard
-              ai={ai}
-              onApiKeyEnter={handleApiKeyEnter}
-              serverTimezone={serverTimezone}
-              footer={<CardSaveFooter cardName="AI Provider" isDirty={ai.isDirty} state={aiSave} onDiscard={discardAi} />}
-            />
-          </form>
-
-          {/* Notification targets save through their dialog; the Daily Digest card below them has its own Save */}
-          <NotificationsCard
-            settings={settings}
-            onSettingsSaved={reloadSettings}
-            digestEnabled={digestEnabled}
-            onDigestEnabledChange={(v) => digestForm.set('daily_digest_enabled', v)}
-            digestChannelId={digestChannelId}
-            onDigestChannelIdChange={(v) => digestForm.set('daily_digest_channel_id', v)}
-            digestScheduleTime={digestScheduleTime}
-            onDigestScheduleTimeChange={(v) => digestForm.set('daily_digest_schedule_time', v)}
-            isSavingSettings={digestSave.isSaving}
-            onDigestSubmit={saveDigest}
-            digestFooter={
-              <CardSaveFooter cardName="Daily Digest" isDirty={digestForm.isDirty} state={digestSave} onDiscard={discardDigest} />
-            }
+    <div className="max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
+      <TabsLayout
+        title={
+          <div>
+            <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
+              <Settings className="w-5 h-5 text-accent-500" />
+              <span>Settings</span>
+            </h2>
+          </div>
+        }
+        notice={
+          errorMsg && (
+            <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
+              <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )
+        }
+        nav={
+          <Tabs
+            label="Settings sections"
+            active={activeSubTab}
+            onSelect={handleSubTabChange}
+            items={[
+              { id: 'app', label: 'Application', icon: <Settings /> },
+              { id: 'sources', label: 'Sources', icon: <Server /> },
+              { id: 'tokens', label: 'API & MCP Access', icon: <Key /> },
+              { id: 'advanced', label: 'Advanced', icon: <Shield /> },
+            ]}
           />
-
-          <form onSubmit={(e) => { e.preventDefault(); void saveConsole(); }}>
-            <Card>
-              <CardHeader
-                icon={<Terminal />}
-                title="Console"
-              />
-
-              <div className="pt-1">
-                <Checkbox
-                  label="Mark logs whose severity was rewritten by a rule"
-                  help="Shows a corner marker on the severity badge of rows changed by a severity rule. The log drawer always shows the original severity."
-                  checked={showSeverityRewriteMarkers}
-                  onChange={(e) => consoleForm.set('show_severity_rewrite_markers', e.target.checked)}
+        }
+      >
+        {/* Sub-tab 1: Application */}
+        {activeSubTab === 'app' && (
+          <div className="space-y-6">
+            {/* Each card is a form of its own, saved by the Save at its foot */}
+            <form onSubmit={(e) => { e.preventDefault(); void saveLogging(); }}>
+              <Card>
+                <CardHeader
+                  icon={<FileText />}
+                  title="Internal Application Logging"
+                  help="LogShed's own logs, stored under the source logshed like any other."
+                  actions={
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-canvas border border-line-subtle text-[11px] font-mono text-fg-muted">
+                      <span>Source: <code className="text-accent-400">logshed</code></span>
+                    </div>
+                  }
                 />
-              </div>
 
-              <CardSaveFooter
-                cardName="Console"
-                isDirty={consoleForm.isDirty}
-                state={consoleSave}
-                onDiscard={discardConsole}
-              />
-            </Card>
-          </form>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field
+                    label="Internal Log Severity Threshold"
+                    id="internal-log-level"
+                    help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
+                  >
+                    {({ id, labelId }) => (
+                      <SelectDropdown
+                        variant="panel"
+                        fieldClassName={SELECT_FIELD_CLASS}
+                        id={id}
+                        labelledBy={labelId}
+                        label="Internal Log Severity Threshold"
+                        options={INTERNAL_LOG_LEVEL_OPTIONS}
+                        value={internalLogLevel}
+                        onChange={(v) => loggingForm.set('internal_log_level', v)}
+                      />
+                    )}
+                  </Field>
+                </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); void saveUpdates(); }}>
-            <Card>
-              <CardHeader
-                icon={<ArrowUpCircle />}
-                title="Version Updates"
-                help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
-              />
-
-              <div className="pt-1">
-                <Checkbox
-                  label="Check for new versions"
-                  checked={checkForUpdates}
-                  onChange={(e) => updatesForm.set('check_for_updates', e.target.checked)}
+                <CardSaveFooter
+                  cardName="Internal Application Logging"
+                  isDirty={loggingForm.isDirty}
+                  state={loggingSave}
+                  onDiscard={discardLogging}
                 />
-              </div>
+              </Card>
+            </form>
 
-              <CardSaveFooter
-                cardName="Version Updates"
-                isDirty={updatesForm.isDirty}
-                state={updatesSave}
-                onDiscard={discardUpdates}
+            <form onSubmit={(e) => { e.preventDefault(); void saveAi(); }}>
+              <AiProviderCard
+                ai={ai}
+                onApiKeyEnter={handleApiKeyEnter}
+                serverTimezone={serverTimezone}
+                footer={<CardSaveFooter cardName="AI Provider" isDirty={ai.isDirty} state={aiSave} onDiscard={discardAi} />}
               />
-            </Card>
-          </form>
+            </form>
 
-          {/* About LogShed Section */}
-          <AboutCard versionInfo={versionInfo} checkForUpdates={checkForUpdates} />
-        </div>
-      )}
+            {/* Notification targets save through their dialog; the Daily Digest card below them has its own Save */}
+            <NotificationsCard
+              settings={settings}
+              onSettingsSaved={reloadSettings}
+              digestEnabled={digestEnabled}
+              onDigestEnabledChange={(v) => digestForm.set('daily_digest_enabled', v)}
+              digestChannelId={digestChannelId}
+              onDigestChannelIdChange={(v) => digestForm.set('daily_digest_channel_id', v)}
+              digestScheduleTime={digestScheduleTime}
+              onDigestScheduleTimeChange={(v) => digestForm.set('daily_digest_schedule_time', v)}
+              isSavingSettings={digestSave.isSaving}
+              onDigestSubmit={saveDigest}
+              digestFooter={
+                <CardSaveFooter cardName="Daily Digest" isDirty={digestForm.isDirty} state={digestSave} onDiscard={discardDigest} />
+              }
+            />
 
-      {/* Sub-tab 2: Sources (Host Aliases + Docker Hosts) */}
-      {activeSubTab === 'sources' && (
-        <div className="space-y-6">
-          <HostAliasManager />
-          <DockerHostsTab />
-        </div>
-      )}
+            <form onSubmit={(e) => { e.preventDefault(); void saveConsole(); }}>
+              <Card>
+                <CardHeader
+                  icon={<Terminal />}
+                  title="Console"
+                />
 
-      {/* Sub-tab 3: API & MCP Access */}
-      {activeSubTab === 'tokens' && (
-        <ApiTokensTab
-          settings={settings}
-          onSettingsSaved={reloadSettings}
-          onDirtyChange={handleSubTabDirtyChange}
-          saveTriggerRef={subTabSaveRef}
-        />
-      )}
+                <div className="pt-1">
+                  <Checkbox
+                    label="Mark logs whose severity was rewritten by a rule"
+                    help="Shows a corner marker on the severity badge of rows changed by a severity rule. The log drawer always shows the original severity."
+                    checked={showSeverityRewriteMarkers}
+                    onChange={(e) => consoleForm.set('show_severity_rewrite_markers', e.target.checked)}
+                  />
+                </div>
 
-      {/* Sub-tab 4: Advanced */}
-      {activeSubTab === 'advanced' && (
-        <div className="space-y-6">
-          {/* Advanced System Settings */}
-          <AdvancedSettingsCard
+                <CardSaveFooter
+                  cardName="Console"
+                  isDirty={consoleForm.isDirty}
+                  state={consoleSave}
+                  onDiscard={discardConsole}
+                />
+              </Card>
+            </form>
+
+            <form onSubmit={(e) => { e.preventDefault(); void saveUpdates(); }}>
+              <Card>
+                <CardHeader
+                  icon={<ArrowUpCircle />}
+                  title="Version Updates"
+                  help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
+                />
+
+                <div className="pt-1">
+                  <Checkbox
+                    label="Check for new versions"
+                    checked={checkForUpdates}
+                    onChange={(e) => updatesForm.set('check_for_updates', e.target.checked)}
+                  />
+                </div>
+
+                <CardSaveFooter
+                  cardName="Version Updates"
+                  isDirty={updatesForm.isDirty}
+                  state={updatesSave}
+                  onDiscard={discardUpdates}
+                />
+              </Card>
+            </form>
+
+            {/* About LogShed Section */}
+            <AboutCard versionInfo={versionInfo} checkForUpdates={checkForUpdates} />
+          </div>
+        )}
+
+        {/* Sub-tab 2: Sources (Host Aliases + Docker Hosts) */}
+        {activeSubTab === 'sources' && (
+          <div className="space-y-6">
+            <HostAliasManager />
+            <DockerHostsTab />
+          </div>
+        )}
+
+        {/* Sub-tab 3: API & MCP Access */}
+        {activeSubTab === 'tokens' && (
+          <ApiTokensTab
             settings={settings}
             onSettingsSaved={reloadSettings}
             onDirtyChange={handleSubTabDirtyChange}
             saveTriggerRef={subTabSaveRef}
           />
+        )}
 
-          {/* The whole configuration to a file and back */}
-          <ConfigTransferCard serverTimezone={serverTimezone} onImported={reloadSettings} />
+        {/* Sub-tab 4: Advanced */}
+        {activeSubTab === 'advanced' && (
+          <div className="space-y-6">
+            {/* Advanced System Settings */}
+            <AdvancedSettingsCard
+              settings={settings}
+              onSettingsSaved={reloadSettings}
+              onDirtyChange={handleSubTabDirtyChange}
+              saveTriggerRef={subTabSaveRef}
+            />
 
-          {/* Admin Password Reset Section */}
-          <ChangePasswordCard />
-        </div>
-      )}
+            {/* The whole configuration to a file and back */}
+            <ConfigTransferCard serverTimezone={serverTimezone} onImported={reloadSettings} />
+
+            {/* Admin Password Reset Section */}
+            <ChangePasswordCard />
+          </div>
+        )}
+      </TabsLayout>
 
       {/* Unsaved edits on the shown sub-tab: asked before another sub-tab replaces it */}
       <UnsavedChangesModal

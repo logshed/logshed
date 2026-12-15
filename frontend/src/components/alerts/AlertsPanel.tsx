@@ -63,7 +63,7 @@ import { useAlertHistory } from './useAlertHistory.ts';
 import { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath } from './alertRoutes.ts';
 import { Badge } from '../common/Badge.tsx';
 import { IconButton } from '../common/Button.tsx';
-import { Tabs } from '../common/Tabs.tsx';
+import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { parseTargetChannel } from '../../utils/targetChannel.ts';
 export { type AlertViewTab, pathToAlertSubTab, alertSubTabToPath, parseIncidentIdFromUrl } from './alertRoutes.ts';
@@ -414,168 +414,178 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8 min-w-0">
-      {/* Header */}
-      <div>
-        <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
-          <ShieldAlert className="w-5 h-5 text-accent-500" />
-          <span>Rules & History</span>
-        </h2>
-      </div>
-
+    <div className="w-full max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8 min-w-0">
       {/* Global Toast Feedback */}
-      {feedbackMsg && (
-        <div
-          className={`flex items-center justify-between px-4 py-2.5 rounded-lg text-xs border ${
-            feedbackMsg.isError
-              ? 'bg-danger-950/40 border-danger-800/60 text-danger-300'
-              : 'bg-success-950/40 border-success-800/60 text-success-300'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedbackMsg.isError ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{feedbackMsg.text}</span>
+      <TabsLayout
+        title={
+          <div>
+            <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5 text-accent-500" />
+              <span>Rules & History</span>
+            </h2>
           </div>
-          <IconButton label="Dismiss" size="sm" onClick={() => setFeedbackMsg(null)} className="ml-4">
-            <X className="w-3.5 h-3.5" />
-          </IconButton>
-        </div>
-      )}
+        }
+        notice={
+          feedbackMsg && (
+            <div
+              className={`flex items-center justify-between px-4 py-2.5 rounded-lg text-xs border ${
+                feedbackMsg.isError
+                  ? 'bg-danger-950/40 border-danger-800/60 text-danger-300'
+                  : 'bg-success-950/40 border-success-800/60 text-success-300'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {feedbackMsg.isError ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>{feedbackMsg.text}</span>
+              </div>
+              <IconButton label="Dismiss" size="sm" onClick={() => setFeedbackMsg(null)} className="ml-4">
+                <X className="w-3.5 h-3.5" />
+              </IconButton>
+            </div>
+          )
+        }
+        nav={
+          <Tabs
+            label="Rules & History sections"
+            active={activeSubTab}
+            onSelect={handleSubTabChange}
+            items={[
+              {
+                id: 'rules',
+                group: 'Rules',
+                label: 'Alert Rules',
+                icon: <Bell />,
+                extra: (
+                  <SplitCountBadge
+                    active={enabledRulesCount}
+                    total={rules.length}
+                    title={`${enabledRulesCount} of ${rules.length} alert rules active`}
+                  />
+                ),
+              },
+              {
+                id: 'drop-rules',
+                group: 'Rules',
+                label: 'Drop Rules',
+                icon: <FilterX />,
+                extra: (
+                  <SplitCountBadge
+                    active={enabledDropRulesCount}
+                    total={dropRules.length}
+                    title={`${enabledDropRulesCount} of ${dropRules.length} drop rules active`}
+                  />
+                ),
+              },
+              {
+                id: 'severity-rules',
+                group: 'Rules',
+                label: 'Severity Rules',
+                icon: <ArrowDownUp />,
+                extra: (
+                  <SplitCountBadge
+                    active={enabledSeverityRulesCount}
+                    total={severityRules.length}
+                    title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
+                  />
+                ),
+              },
+              {
+                id: 'maintenance',
+                group: 'Operations',
+                label: 'Maintenance',
+                icon: <Clock />,
+                extra: isMaintenanceActiveNow ? (
+                  <Badge tone="warning" className="font-semibold animate-pulse">
+                    Active
+                  </Badge>
+                ) : (
+                  <SimpleCountBadge
+                    count={maintenance.schedules?.length || 0}
+                    title={`${maintenance.schedules?.length || 0} recurring schedules`}
+                  />
+                ),
+              },
+              {
+                id: 'history',
+                group: 'Operations',
+                label: 'History',
+                icon: <History />,
+                extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
+              },
+            ]}
+          />
+        }
+      >
+        {/* TAB 1: Alert Rules */}
+        {activeSubTab === 'rules' && (
+          <AlertRulesTab
+            rules={rules}
+            channels={channels}
+            isMaintenanceActiveNow={isMaintenanceActiveNow}
+            maintenance={maintenance}
+            onClearMaintenance={() => setIsClearMaintenanceModalOpen(true)}
+            onNavigateToMaintenance={() => handleSubTabChange('maintenance')}
+            onOpenPresetsModal={() => setIsPresetsModalOpen(true)}
+            onExportAll={handleExportAll}
+            onFileImport={handleFileImport}
+            fileInputRef={fileInputRef}
+            onOpenCreateModal={handleOpenCreateModal}
+            onToggleRule={handleToggleRule}
+            onOpenTestModal={handleOpenTestModal}
+            onExportSingle={handleExportSingle}
+            onOpenEditModal={handleOpenEditModal}
+            onDeleteRule={(rule) => setRuleToDelete(rule)}
+            onNavigateToSettings={handleNavigateToSettings}
+            onReorderRules={handleReorderRules}
+            onResetAllCounters={handleResetAllCounters}
+            getChannelStatus={getChannelStatus}
+          />
+        )}
 
-      <Tabs
-        label="Rules & History sections"
-        active={activeSubTab}
-        onSelect={handleSubTabChange}
-        items={[
-          {
-            id: 'rules',
-            label: 'Alert Rules',
-            icon: <Bell />,
-            extra: (
-              <SplitCountBadge
-                active={enabledRulesCount}
-                total={rules.length}
-                title={`${enabledRulesCount} of ${rules.length} alert rules active`}
-              />
-            ),
-          },
-          {
-            id: 'drop-rules',
-            label: 'Drop Rules',
-            icon: <FilterX />,
-            extra: (
-              <SplitCountBadge
-                active={enabledDropRulesCount}
-                total={dropRules.length}
-                title={`${enabledDropRulesCount} of ${dropRules.length} drop rules active`}
-              />
-            ),
-          },
-          {
-            id: 'severity-rules',
-            label: 'Severity Rules',
-            icon: <ArrowDownUp />,
-            extra: (
-              <SplitCountBadge
-                active={enabledSeverityRulesCount}
-                total={severityRules.length}
-                title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
-              />
-            ),
-          },
-          {
-            id: 'maintenance',
-            label: 'Maintenance',
-            icon: <Clock />,
-            extra: isMaintenanceActiveNow ? (
-              <Badge tone="warning" className="font-semibold animate-pulse">
-                Active
-              </Badge>
-            ) : (
-              <SimpleCountBadge
-                count={maintenance.schedules?.length || 0}
-                title={`${maintenance.schedules?.length || 0} recurring schedules`}
-              />
-            ),
-          },
-          {
-            id: 'history',
-            label: 'History',
-            icon: <History />,
-            extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
-          },
-        ]}
-      />
+        {/* TAB 2: Drop Rules */}
+        {activeSubTab === 'drop-rules' && <DropRulesTab onRulesChange={setDropRules} />}
 
-      {/* TAB 1: Alert Rules */}
-      {activeSubTab === 'rules' && (
-        <AlertRulesTab
-          rules={rules}
-          channels={channels}
-          isMaintenanceActiveNow={isMaintenanceActiveNow}
-          maintenance={maintenance}
-          onClearMaintenance={() => setIsClearMaintenanceModalOpen(true)}
-          onNavigateToMaintenance={() => handleSubTabChange('maintenance')}
-          onOpenPresetsModal={() => setIsPresetsModalOpen(true)}
-          onExportAll={handleExportAll}
-          onFileImport={handleFileImport}
-          fileInputRef={fileInputRef}
-          onOpenCreateModal={handleOpenCreateModal}
-          onToggleRule={handleToggleRule}
-          onOpenTestModal={handleOpenTestModal}
-          onExportSingle={handleExportSingle}
-          onOpenEditModal={handleOpenEditModal}
-          onDeleteRule={(rule) => setRuleToDelete(rule)}
-          onNavigateToSettings={handleNavigateToSettings}
-          onReorderRules={handleReorderRules}
-          onResetAllCounters={handleResetAllCounters}
-          getChannelStatus={getChannelStatus}
-        />
-      )}
+        {activeSubTab === 'severity-rules' && <SeverityRulesTab onRulesChange={setSeverityRules} />}
 
-      {/* TAB 2: Drop Rules */}
-      {activeSubTab === 'drop-rules' && <DropRulesTab onRulesChange={setDropRules} />}
+        {/* TAB 3: History */}
+        {activeSubTab === 'history' && (
+          <AlertHistoryTab
+            historyItems={historyItems}
+            historyTotal={historyTotal}
+            isMobile={isMobile}
+            onClearAllHistory={() => setIsClearHistoryModalOpen(true)}
+            onSelectHistoryItem={(item) => setSelectedHistoryItem(item)}
+            onDeleteHistoryItem={(item) => setHistoryItemToDelete(item)}
+            limit={historyLimit}
+            offset={historyOffset}
+            onPageChange={history.changePage}
+            retentionDays={retentionDays}
+          />
+        )}
 
-      {activeSubTab === 'severity-rules' && <SeverityRulesTab onRulesChange={setSeverityRules} />}
-
-      {/* TAB 3: History */}
-      {activeSubTab === 'history' && (
-        <AlertHistoryTab
-          historyItems={historyItems}
-          historyTotal={historyTotal}
-          isMobile={isMobile}
-          onClearAllHistory={() => setIsClearHistoryModalOpen(true)}
-          onSelectHistoryItem={(item) => setSelectedHistoryItem(item)}
-          onDeleteHistoryItem={(item) => setHistoryItemToDelete(item)}
-          limit={historyLimit}
-          offset={historyOffset}
-          onPageChange={history.changePage}
-          retentionDays={retentionDays}
-        />
-      )}
-
-      {/* TAB 4: Maintenance */}
-      {activeSubTab === 'maintenance' && (
-        <MaintenanceWindowTab
-          appUrl={appUrl}
-          maintenance={maintenance}
-          isOnDemandActiveNow={isOnDemandActiveNow}
-          customUntil={maint.customUntil}
-          setCustomUntil={maint.setCustomUntil}
-          scope={maint.scope}
-          onScopeChange={maint.setScope}
-          availableHosts={availableHosts}
-          availableApps={availableApps}
-          onClearMaintenance={() => setIsClearMaintenanceModalOpen(true)}
-          onSetPreset={maint.setPreset}
-          onExtendSession={maint.extendSession}
-          onApplyCustomWindow={maint.applyCustomWindow}
-          onSaveSchedule={maint.saveSchedule}
-          onToggleScheduleEnabled={maint.toggleScheduleEnabled}
-          onDeleteSchedule={(sched) => setScheduleToDelete(sched)}
-          onDisableSession={maint.disableSession}
-        />
-      )}
+        {/* TAB 4: Maintenance */}
+        {activeSubTab === 'maintenance' && (
+          <MaintenanceWindowTab
+            appUrl={appUrl}
+            maintenance={maintenance}
+            isOnDemandActiveNow={isOnDemandActiveNow}
+            customUntil={maint.customUntil}
+            setCustomUntil={maint.setCustomUntil}
+            scope={maint.scope}
+            onScopeChange={maint.setScope}
+            availableHosts={availableHosts}
+            availableApps={availableApps}
+            onClearMaintenance={() => setIsClearMaintenanceModalOpen(true)}
+            onSetPreset={maint.setPreset}
+            onExtendSession={maint.extendSession}
+            onApplyCustomWindow={maint.applyCustomWindow}
+            onSaveSchedule={maint.saveSchedule}
+            onToggleScheduleEnabled={maint.toggleScheduleEnabled}
+            onDeleteSchedule={(sched) => setScheduleToDelete(sched)}
+            onDisableSession={maint.disableSession}
+          />
+        )}
+      </TabsLayout>
 
       {/* CREATE / EDIT RULE MODAL */}
       <AlertRuleModal

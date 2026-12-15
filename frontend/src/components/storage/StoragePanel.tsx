@@ -15,7 +15,7 @@ import { DeleteLogsCard } from './DeleteLogsCard.tsx';
 import { DatabaseBackupsCard } from './DatabaseBackupsCard.tsx';
 import { LogFilesCard } from './LogFilesCard.tsx';
 import { StorageInsights } from './StorageInsights.tsx';
-import { Tabs } from '../common/Tabs.tsx';
+import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { setShownPath } from '../../utils/shownPath.ts';
 
@@ -156,66 +156,71 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
-      {/* Header */}
-      <div>
-        <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
-          <Database className="w-5 h-5 text-accent-500" />
-          <span>Storage</span>
-        </h2>
-      </div>
-
-      {errorMsg && (
-        <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
-          <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      <Tabs
-        label="Storage sections"
-        active={subTab}
-        onSelect={selectSubTab}
-        items={[
-          { id: 'overview', label: 'Overview', icon: <Database /> },
-          { id: 'insights', label: 'Insights', icon: <BarChart3 /> },
-        ]}
-      />
-
-      {/* Kept while Insights is shown, so coming back does not load it again */}
-      <section className="space-y-4" hidden={subTab !== 'overview'}>
-        <StorageCard metrics={storageMetrics} />
-        {retentionDays !== undefined && (
-          <RetentionSlider
-            key={sliderKey}
-            retentionDays={retentionDays}
-            maxRetentionDays={maxRetentionDays}
-            retentionOverridden={retentionOverridden}
-            onSaveRetention={handleSaveRetention}
-            onPruneCompleted={loadAllData}
-            onDirtyChange={handleRetentionDirty}
-            saveTriggerRef={saveRef}
-            logFiles={storageMetrics?.log_files}
-            diskFreeBytes={storageMetrics?.disk_free_bytes}
+    <div className="max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
+      <TabsLayout
+        title={
+          <div>
+            <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
+              <Database className="w-5 h-5 text-accent-500" />
+              <span>Storage</span>
+            </h2>
+          </div>
+        }
+        notice={
+          errorMsg && (
+            <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg flex items-start gap-2 text-xs text-danger-300">
+              <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )
+        }
+        nav={
+          <Tabs
+            label="Storage sections"
+            active={subTab}
+            onSelect={selectSubTab}
+            items={[
+              { id: 'overview', label: 'Overview', icon: <Database /> },
+              { id: 'insights', label: 'Insights', icon: <BarChart3 /> },
+            ]}
           />
-        )}
+        }
+      >
+        {/* Kept while Insights is shown, so coming back does not load it again */}
+        <section className="space-y-4" hidden={subTab !== 'overview'}>
+          <StorageCard metrics={storageMetrics} />
+          {retentionDays !== undefined && (
+            <RetentionSlider
+              key={sliderKey}
+              retentionDays={retentionDays}
+              maxRetentionDays={maxRetentionDays}
+              retentionOverridden={retentionOverridden}
+              onSaveRetention={handleSaveRetention}
+              onPruneCompleted={loadAllData}
+              onDirtyChange={handleRetentionDirty}
+              saveTriggerRef={saveRef}
+              logFiles={storageMetrics?.log_files}
+              diskFreeBytes={storageMetrics?.disk_free_bytes}
+            />
+          )}
 
-        <DatabaseBackupsCard
-          backupBeforeMigration={backupBeforeMigration}
-          backupBeforeMigrationOverridden={backupOverridden}
-          onSaveBackupBeforeMigration={handleSaveBackupBeforeMigration}
-          onBackupsChanged={reloadStorageMetrics}
-        />
+          <DatabaseBackupsCard
+            backupBeforeMigration={backupBeforeMigration}
+            backupBeforeMigrationOverridden={backupOverridden}
+            onSaveBackupBeforeMigration={handleSaveBackupBeforeMigration}
+            onBackupsChanged={reloadStorageMetrics}
+          />
 
-        <StorageTrendChart history={storageMetrics?.history || []} />
+          <StorageTrendChart history={storageMetrics?.history || []} />
 
-        {/* Reference more than a control, so it sits low on the page, beside deleting logs */}
-        <LogFilesCard files={storageMetrics?.log_files ?? []} retentionDays={storageMetrics?.retention_days} />
+          {/* Reference more than a control, so it sits low on the page, beside deleting logs */}
+          <LogFilesCard files={storageMetrics?.log_files ?? []} retentionDays={storageMetrics?.retention_days} />
 
-        <DeleteLogsCard onLogsDeleted={loadAllData} />
-      </section>
+          <DeleteLogsCard onLogsDeleted={loadAllData} />
+        </section>
 
-      {subTab === 'insights' && <StorageInsights />}
+        {subTab === 'insights' && <StorageInsights />}
+      </TabsLayout>
 
       <UnsavedChangesModal
         isOpen={pendingSubTab !== null}

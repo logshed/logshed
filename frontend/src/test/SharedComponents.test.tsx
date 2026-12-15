@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button, IconButton, buttonClass } from '../components/common/Button.tsx';
 import { Checkbox, Field, TextArea, TextField } from '../components/common/Field.tsx';
-import { Tabs } from '../components/common/Tabs.tsx';
+import { Tabs, TabsLayout } from '../components/common/Tabs.tsx';
 import { TableHead } from '../components/common/Table.tsx';
 import { Card, CardHeader } from '../components/common/Card.tsx';
 import { Badge } from '../components/common/Badge.tsx';
@@ -135,6 +135,68 @@ describe('Tabs', () => {
     expect(advanced).not.toHaveAttribute('aria-current');
     fireEvent.click(advanced);
     expect(onSelect).toHaveBeenCalledWith('advanced');
+  });
+
+  it('heads each group once, before its first tab, shown in the wide rail only', () => {
+    render(
+      <Tabs
+        label="Rules & History sections"
+        active="history"
+        onSelect={vi.fn()}
+        items={[
+          { id: 'rules', group: 'Rules', label: 'Alert Rules', icon: <svg /> },
+          { id: 'drop', group: 'Rules', label: 'Drop Rules', icon: <svg /> },
+          { id: 'maintenance', group: 'Operations', label: 'Maintenance', icon: <svg /> },
+          { id: 'history', group: 'Operations', label: 'History', icon: <svg /> },
+        ]}
+      />
+    );
+    const nav = screen.getByRole('navigation', { name: 'Rules & History sections' });
+    expect(Array.from(nav.children).map((child) => child.textContent)).toEqual([
+      'Rules',
+      'Alert Rules',
+      'Drop Rules',
+      'Operations',
+      'Maintenance',
+      'History',
+    ]);
+    const heading = screen.getByText('Operations');
+    expect(heading.className).toContain('hidden');
+    expect(heading.className).toContain('xl:block');
+    expect(screen.getByText('Rules').className).not.toContain('xl:mt-4');
+    expect(heading.className).toContain('xl:mt-4');
+    expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('button')).toHaveLength(4);
+  });
+});
+
+describe('TabsLayout', () => {
+  it('shows the heading first, then the banner, tabs and content, with the heading and tabs in one box, and leaves out an empty banner', () => {
+    const { container, rerender } = render(
+      <TabsLayout title={<h2>Storage</h2>} nav={<nav aria-label="Sections" />} notice={<p>Could not save</p>}>
+        <p>Content</p>
+      </TabsLayout>
+    );
+    const layout = container.firstElementChild as HTMLElement;
+    expect(Array.from(layout.children).map((child) => child.textContent)).toEqual(['Could not save', 'Storage', 'Content']);
+    // Below 1280 px the boxes around the heading and tabs vanish and the heading is ordered before the banner
+    const rail = layout.children[1].firstElementChild as HTMLElement;
+    expect(layout.children[1].className).toContain('contents');
+    expect(rail.className).toContain('contents');
+    expect(rail.className).toContain('xl:tabs-stick:sticky');
+    expect(rail.firstElementChild!.className).toContain('max-xl:-order-1');
+    expect(rail.querySelector('nav')).not.toBeNull();
+    expect(layout.children[2].className).toContain('xl:row-start-2');
+
+    rerender(
+      <TabsLayout title={<h2>Storage</h2>} nav={<nav aria-label="Sections" />} notice={null}>
+        <p>Content</p>
+      </TabsLayout>
+    );
+    expect(layout.children).toHaveLength(2);
+    // With no banner the content starts level with the heading
+    expect(layout.children[1].className).toContain('xl:row-start-1');
+    expect(layout.children[1].className).toContain('xl:row-span-2');
   });
 });
 
