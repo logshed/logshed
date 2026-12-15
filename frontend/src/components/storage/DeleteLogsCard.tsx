@@ -97,11 +97,15 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     return { derivedFrom: undefined, derivedTo: undefined };
   }, [timePreset, customFrom, customTo, serverTimezone]);
 
+  // Custom Range counts once it has a From or To time: on its own, an empty range is no filter,
+  // and the server refuses a request without one
+  const hasTimeCriterion = (timePreset !== '' && timePreset !== 'custom') || Boolean(derivedFrom || derivedTo);
+
   const hasActiveCriteria =
     selectedSources.length > 0 ||
     selectedApps.length > 0 ||
     selectedSeverities.length > 0 ||
-    timePreset !== '' ||
+    hasTimeCriterion ||
     Boolean(query.trim());
 
   const isAllLogsTargeted =
@@ -152,6 +156,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     if (!hasActiveCriteria) {
       setMatchedCount(null);
       setIsPreviewLoading(false);
+      setErrorMsg(null);
       return;
     }
     const timer = setTimeout(() => {

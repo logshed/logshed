@@ -144,6 +144,51 @@ describe('DeleteLogsCard Component', () => {
     expect(screen.getByText(/Select criteria above to preview logs targeted for deletion/i)).toBeInTheDocument();
   });
 
+  it('waits for a From or To time before previewing a custom range on its own', async () => {
+    const EMPTY = 'Deletion request must specify at least one filter criterion or set delete_all=True.';
+    // Refuses a request with no criteria, as the server does
+    const previewSpy = vi.spyOn(logsApi, 'previewDeleteLogs').mockImplementation(async (req) => {
+      if (!req.from && !req.to) throw new Error(EMPTY);
+      return { matched_count: 4 };
+    });
+    const { container } = render(<DeleteLogsCard />);
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Range' }));
+    await passPreviewDebounce();
+
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+    expect(screen.getByText(/No criteria selected/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete Matching Logs/i })).toBeDisabled();
+
+    // Either end of the range is enough
+    const [, toInput] = Array.from(container.querySelectorAll('input[type="datetime-local"]'));
+    fireEvent.change(toInput, { target: { value: '2026-10-13T12:30' } });
+    await passPreviewDebounce();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('matched-count-display')).toHaveTextContent('4');
+    });
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(previewSpy).toHaveBeenCalledWith(expect.objectContaining({ from: undefined, to: expect.any(String) }));
+  });
+
+  it('previews a custom range with no times when another filter is set', async () => {
+    const previewSpy = vi.spyOn(logsApi, 'previewDeleteLogs').mockResolvedValue({ matched_count: 9 });
+    render(<DeleteLogsCard />);
+    await act(async () => {});
+
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. timeout/i), { target: { value: 'timeout' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Range' }));
+    await passPreviewDebounce();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('matched-count-display')).toHaveTextContent('9');
+    });
+    expect(previewSpy).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'timeout', from: undefined, to: undefined }));
+  });
+
   it('reads a custom range in the server time zone, not the browser one', async () => {
     const restoreTimeZone = setBrowserTimeZone('America/New_York');
     vi.spyOn(settingsApi, 'getCachedServerTimezone').mockReturnValue('Pacific/Kiritimati');

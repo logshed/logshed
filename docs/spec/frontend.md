@@ -84,6 +84,7 @@ Unsaved changes detection and browser exit guards prevent accidental loss of for
 * **Targeted Log Deletion Modal:**
   * Supports deletion of selected records, filtered ranges, or all historical logs with confirmation guards and dry-run count preview.
   * The Custom Range From and To fields are read in the server's time zone (`TZ`), like the Console's date pickers, and their labels name that zone.
+  * Custom Range counts as a criterion only once From or To has a time: picked alone with both empty, the card asks for criteria and sends no count request (the server refuses one with no filter).
 
 ### 3.2 Rules & Alerts Hub (`/rules`)
 * **Alert Rules Tab:**
