@@ -101,6 +101,7 @@ let settings: SystemSettings = {
   server_tz_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
   server_tz_offset_minutes: -new Date().getTimezoneOffset(),
   syslog_port: 1514,
+  syslog_tls_port: null,
 };
 
 /** Add one new log line every 0.3 to 1.2 seconds and hand it to the open live streams. */

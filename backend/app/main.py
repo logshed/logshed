@@ -53,12 +53,15 @@ from app.api.deps import get_optional_user, require_auth_or_token, run_db_query
 from app.collectors.docker_collector import DockerTailer
 from app.collectors.docker_pool import DockerCollectorPool
 from app.collectors.syslog import SyslogServer
+from app.collectors.syslog_tls import SyslogTLSFiles
 from app.core.config import (
     env_bool,
     get_cors_origins,
     get_data_dir,
     get_db_path,
     get_syslog_port,
+    get_syslog_tls_files,
+    get_syslog_tls_port,
     get_syslog_max_tcp_connections,
     get_syslog_max_tcp_connections_per_ip,
     get_syslog_tcp_inactivity_timeout,
@@ -504,6 +507,9 @@ async def _start_services(db_path) -> None:
     # 7. Start Syslog Server (optional / non-fatal in dev/test)
     try:
         syslog_port = get_syslog_port()
+        tls_files = get_syslog_tls_files()
+        if tls_files is None and (os.environ.get("SYSLOG_TLS_CERT_FILE") or os.environ.get("SYSLOG_TLS_KEY_FILE")):
+            logger.error("Syslog over TLS needs both SYSLOG_TLS_CERT_FILE and SYSLOG_TLS_KEY_FILE; it stays off.")
         _syslog_server = SyslogServer(
             assembler=_assembler,
             db_path=db_path,
@@ -511,6 +517,8 @@ async def _start_services(db_path) -> None:
             max_tcp_connections=get_syslog_max_tcp_connections(),
             tcp_inactivity_timeout=get_syslog_tcp_inactivity_timeout(),
             max_tcp_connections_per_ip=get_syslog_max_tcp_connections_per_ip(),
+            tls_port=get_syslog_tls_port() if tls_files else None,
+            tls_files=SyslogTLSFiles(*tls_files) if tls_files else None,
         )
         # start() runs until stop() and raises on a bind failure, so the supervisor retries it.
         _background_tasks.append(asyncio.create_task(_supervise_worker(_syslog_server.start, "SyslogServer")))

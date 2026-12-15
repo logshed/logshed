@@ -25,6 +25,7 @@ This guide provides step-by-step instructions for forwarding syslog traffic and 
 ## Table of Contents
 
 - [UDP or TCP Syslog](#udp-or-tcp-syslog)
+- [Syslog over TLS](#syslog-over-tls)
 - [Reading the Navbar Health Figures](#reading-the-navbar-health-figures)
 - [OPNsense](#opnsense)
 - [Proxmox VE](#proxmox-ve)
@@ -55,6 +56,101 @@ Most devices let you choose UDP or TCP when you add LogShed as a syslog target. 
   Then restart the LogShed container. Do not try to set this with a `sysctls:` entry in `docker-compose.yml`: Docker refuses `net.core.rmem_max` there because it is a host-wide setting. If you cannot change the host, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size the startup log reports to silence the warning (the buffer then stays small).
 - **Watch the processing load.** When LogShed gets close to the most it can handle, UDP messages start to be lost before anything else goes wrong. The navbar shows how close it is: see [Reading the Navbar Health Figures](#reading-the-navbar-health-figures).
 - **What "UDP lost" counts.** It is the kernel's receive-buffer error counter for UDP, over IPv4 and IPv6 together, since the syslog listener started. The counter belongs to the network namespace: in a normal container it counts only LogShed's own sockets, but with `network_mode: host` it counts every UDP socket on the host, including ones that have nothing to do with syslog. It is blank (and the navbar hides it) when LogShed cannot read it, for example on a host that is not Linux.
+
+---
+
+## Syslog over TLS
+
+Plain syslog crosses the network readable, and anything that can reach the port can send. For senders on a VPS, a remote site or an untrusted VLAN, LogShed can also listen for syslog over TLS (RFC 5425), normally on port 6514. It is off until you give it a certificate and key.
+
+### Turning it on
+
+1. Make a certificate for the name or address senders use to reach LogShed. A certificate from your own CA works (senders are given the CA certificate); so does one from a public CA. Use an RSA-3072 or P-384 key: after the December 2026 NSA advisory, P-256 and Ed25519 keys may be forgeable, and LogShed logs an info line at start for such a key (a warning for RSA under 2048 bits). With your own CA:
+
+   ```bash
+   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
+     -keyout ca-key.pem -out ca.pem -subj "/CN=LogShed syslog CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
+   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+     -keyout syslog-key.pem -out syslog.csr -subj "/CN=logshed.lan"
+   printf 'subjectAltName=DNS:logshed.lan,IP:192.168.1.20\nextendedKeyUsage=serverAuth\n' > syslog.ext
+   openssl x509 -req -in syslog.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 \
+     -out syslog.pem -extfile syslog.ext
+   ```
+
+   Replace `logshed.lan` and `192.168.1.20` with the name and address senders use. Keep `ca-key.pem` off the LogShed host.
+2. Put `syslog.pem` and `syslog-key.pem` where the container can read them as `PUID` (for example `/data/certs/`, or a read-only mount), and set the variables and the port in `docker-compose.yml`:
+
+   ```yaml
+   services:
+     logshed:
+       ports:
+         - "6514:6514/tcp"
+       environment:
+         - SYSLOG_TLS_CERT_FILE=/data/certs/syslog.pem
+         - SYSLOG_TLS_KEY_FILE=/data/certs/syslog-key.pem
+   ```
+
+   On Unraid, fill in the advanced **Syslog over TLS (TCP)** port and add the two variables with **Add another Path, Port, Variable, Label or Device**.
+3. Restart LogShed. Its log says `Started Syslog TLS server on 0.0.0.0:6514 ...`, and the Console's first-run card names the port. When a certificate file is missing or unreadable, the log has an error and plain syslog runs on without TLS.
+
+LogShed checks the certificate files every 5 minutes, so a renewed certificate is used for new connections without a restart. A sender whose handshake fails (wrong CA, no client certificate, a plain-text sender on the TLS port) is logged as a warning with its address, at most once a minute per address.
+
+### Who can send
+
+Without a client CA, **anyone who can reach the TLS port can send logs**, as on the plain port: TLS then hides the logs on the way and proves LogShed's identity to the sender, but does not check the sender. To accept only senders you gave a certificate, set `SYSLOG_TLS_CLIENT_CA_FILE` to the CA that signs their certificates:
+
+```bash
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+  -keyout sender-key.pem -out sender.csr -subj "/CN=vps1"
+printf 'extendedKeyUsage=clientAuth\n' > sender.ext
+openssl x509 -req -in sender.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 \
+  -out sender.pem -extfile sender.ext
+```
+
+```yaml
+       environment:
+         - SYSLOG_TLS_CLIENT_CA_FILE=/data/certs/ca.pem
+```
+
+A sender without a certificate from that CA is refused during the handshake. Logs are still named by the sender's address (and its host alias), not by the certificate's name. Either way, TLS connections count against the same TCP limits as the plain port (`SYSLOG_MAX_TCP_CONNECTIONS`, `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`), checked before the handshake.
+
+### rsyslog (8.2108 or later)
+
+```text
+action(type="omfwd" target="logshed.lan" port="6514" protocol="tcp"
+       TCP_Framing="octet-counted"
+       StreamDriver="ossl" StreamDriverMode="1"
+       StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logshed.lan"
+       StreamDriver.CAFile="/etc/rsyslog.d/logshed-ca.pem"
+       queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+```
+
+Install the TLS driver first (`rsyslog-openssl` on Debian and Ubuntu, `rsyslog-openssl` or `rsyslog-gnutls` on Fedora; with GnuTLS write `StreamDriver="gtls"`). For a client certificate add `StreamDriver.CertFile="/etc/rsyslog.d/sender.pem"` and `StreamDriver.KeyFile="/etc/rsyslog.d/sender-key.pem"`. `StreamDriverPermittedPeers` must match a name in LogShed's certificate.
+
+### syslog-ng
+
+```text
+destination d_logshed_tls {
+    syslog("logshed.lan" port(6514) transport("tls")
+        tls(ca-file("/etc/syslog-ng/logshed-ca.pem") peer-verify(required-trusted))
+    );
+};
+
+log {
+    source(s_src);
+    destination(d_logshed_tls);
+};
+```
+
+The `syslog()` driver sends RFC 5424 messages with octet-counted framing. For a client certificate add `cert-file("/etc/syslog-ng/sender.pem") key-file("/etc/syslog-ng/sender-key.pem")` inside `tls(...)`.
+
+### OPNsense
+
+Under **System > Trust > Authorities**, import LogShed's CA certificate (and, for client certificates, import the sender certificate and key under **System > Trust > Certificates**). Then, in **System > Settings > Logging > Targets**, add a target with **Transport** `TLS4` (or `TLS6`), the LogShed host name and port `6514`; with `SYSLOG_TLS_CLIENT_CA_FILE` set, also pick the sender certificate under **Certificate**. The host name must match LogShed's certificate.
+
+### With TLS_HYBRID_ONLY
+
+With [`TLS_HYBRID_ONLY=true`](CONFIGURATION.md#hybrid-only-key-exchange), the listener takes only TLS 1.3 with the hybrid post-quantum key exchange X25519MLKEM768, so each sender's TLS library must have it: OpenSSL 3.5 or later (rsyslog's `ossl` driver, syslog-ng and OPNsense link OpenSSL) or GnuTLS 3.8.9 or later. Older senders are refused, and the warning in LogShed's log names the setting.
 
 ---
 

@@ -320,6 +320,9 @@ class SettingsResponse(BaseModel):
     # The port the syslog listener uses inside the container, for UDP and TCP (SYSLOG_PORT). The
     # host port mapped to it is not known here.
     syslog_port: int = 1514
+    # The syslog TLS listener's port while it listens (SYSLOG_TLS_CERT_FILE and SYSLOG_TLS_KEY_FILE set
+    # and loaded), otherwise null
+    syslog_tls_port: Optional[int] = None
 
     @model_validator(mode="after")
     def clamp_retention_days(self) -> "SettingsResponse":

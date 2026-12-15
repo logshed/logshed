@@ -213,6 +213,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const columns = useColumnWidths(tableRef, aiEnabled);
   // The listening port from settings, for the first-run card; undefined until settings load
   const [syslogPort, setSyslogPort] = useState<number | undefined>(undefined);
+  const [syslogTlsPort, setSyslogTlsPort] = useState<number | null>(null);
   // Whether the database holds any logs: null until the facets arrive, true once any log is seen.
   // It picks the empty-state text: "Waiting for new logs..." or the first-run card.
   const [databaseHasLogs, setDatabaseHasLogs] = useState<boolean | null>(null);
@@ -228,6 +229,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         // The alert rule dialog's AI enrichment needs a usable provider, as on the Rules page
         setAiConfigured(Boolean(s.ai_enabled && (s.has_ai_api_key || !providerNeedsApiKey(s.ai_provider))));
         if (s.syslog_port) setSyslogPort(s.syslog_port);
+        setSyslogTlsPort(s.syslog_tls_port ?? null);
       })
       .catch(() => {});
   }, []);
@@ -1318,6 +1320,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
               kind={emptyKind}
               onResetFilters={handleResetFilters}
               syslogPort={syslogPort}
+              syslogTlsPort={syslogTlsPort}
               onOpenSourcesSettings={onOpenSourcesSettings}
             />
           ) : (

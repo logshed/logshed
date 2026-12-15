@@ -327,6 +327,19 @@ describe('Console empty states', () => {
       await waitFor(() => expect(copySpy).toHaveBeenCalledWith('logger -n <logshed-host> -P 5140 "Hello from LogShed"'));
     });
 
+    it('names the syslog TLS port in the first-run card while that listener is on', async () => {
+      mockSettings({ syslog_port: 1514, syslog_tls_port: 6514 });
+      vi.spyOn(logsApi, 'fetchLogFacets').mockResolvedValue(emptyFacets);
+      mockLogs([]);
+      renderStream({});
+
+      expect(
+        await screen.findByText(
+          'LogShed listens for syslog on port 1514 (UDP and TCP) inside the container. Point your devices at the host port you mapped to it. Syslog over TLS listens on port 6514 (TCP).'
+        )
+      ).toBeInTheDocument();
+    });
+
     it('shows the first-run card on a new install, where the facets already list the Primary Docker host', async () => {
       mockSettings({});
       // Configured hosts are listed before they log; only apps come from stored rows

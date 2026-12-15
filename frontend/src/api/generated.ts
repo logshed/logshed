@@ -1512,6 +1512,7 @@ export interface SettingsResponse {
   server_tz_name: string;
   server_tz_offset_minutes: number;
   syslog_port: number;
+  syslog_tls_port: number | null;
 }
 
 /** Payload for updating runtime settings. */

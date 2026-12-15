@@ -1,0 +1,149 @@
+"""
+Syslog over TLS (RFC 5425): the listener's certificate files, its SSL context and their reload.
+
+The certificate and key come from files named by environment variables, so a renewed certificate
+(certbot, a cron job, a mounted secret) is picked up when the files change, without a restart.
+"""
+
+import logging
+import os
+import ssl
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+from app.core.tls_keys import RECOMMENDED_KEYS, describe_key
+from app.core.tls_policy import hybrid_only_enabled, with_hybrid_only_hint
+
+logger = logging.getLogger(__name__)
+
+# How long a TLS client has to finish its handshake once admitted
+TLS_HANDSHAKE_TIMEOUT = 10.0
+# How often the certificate files are checked for a change
+CERT_RELOAD_INTERVAL = 300.0
+# At most one handshake failure warning per sender address in this many seconds
+HANDSHAKE_WARNING_INTERVAL = 60.0
+_HANDSHAKE_WARNING_MAX_ADDRESSES = 1024
+
+
+@dataclass(frozen=True)
+class SyslogTLSFiles:
+    """The files the TLS listener reads: certificate chain, private key and, optionally, client CAs."""
+
+    cert_file: str
+    key_file: str
+    client_ca_file: Optional[str] = None
+
+    def paths(self) -> list[str]:
+        return [p for p in (self.cert_file, self.key_file, self.client_ca_file) if p]
+
+    def mtimes(self) -> tuple[Optional[float], ...]:
+        """Each file's modification time (None for a file that cannot be read now)."""
+        stamps: list[Optional[float]] = []
+        for path in self.paths():
+            try:
+                stamps.append(os.stat(path).st_mtime)
+            except OSError:
+                stamps.append(None)
+        return tuple(stamps)
+
+
+def build_tls_context(files: SyslogTLSFiles) -> ssl.SSLContext:
+    """
+    The listener's server context: TLS 1.2 and 1.3 (1.3 only while TLS_HYBRID_ONLY is on, as the
+    hybrid key exchange needs it), and client certificates required when a client CA file is set.
+    Raises OSError or ssl.SSLError when a file is missing or unreadable.
+    """
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3 if hybrid_only_enabled() else ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(certfile=files.cert_file, keyfile=files.key_file)
+    if files.client_ca_file:
+        ctx.load_verify_locations(cafile=files.client_ca_file)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
+
+
+def report_certificate_key(cert_file: str) -> None:
+    """
+    One line about the listener certificate's key: info for a key the NSA advisory casts doubt on
+    (P-256, Ed25519, RSA under 3072 bits), a warning for RSA under 2048 bits, nothing otherwise.
+    """
+    try:
+        from cryptography import x509
+
+        with open(cert_file, "rb") as f:
+            cert = x509.load_pem_x509_certificates(f.read())[0]
+        key_name, strong = describe_key(cert.public_key())
+        rsa_bits = getattr(cert.public_key(), "key_size", None) if key_name.startswith("RSA-") else None
+    except Exception:
+        return
+    if strong:
+        return
+    if rsa_bits is not None and rsa_bits < 2048:
+        logger.warning(
+            f"The syslog TLS certificate's key is {key_name}, which is too short to protect the "
+            f"connection: reissue it with {RECOMMENDED_KEYS}."
+        )
+        return
+    logger.info(
+        f"The syslog TLS certificate's key is {key_name}. After the December 2026 NSA advisory, "
+        f"{RECOMMENDED_KEYS} is the safer choice when you next reissue it."
+    )
+
+
+class SyslogTLSState:
+    """The current SSL context for new TLS connections, reloaded when the certificate files change."""
+
+    def __init__(self, files: SyslogTLSFiles):
+        self.files = files
+        self.context: Optional[ssl.SSLContext] = None
+        self._mtimes: tuple[Optional[float], ...] = ()
+        self._last_warned: dict[str, float] = {}
+
+    def load(self) -> ssl.SSLContext:
+        """Build the context from the files (blocking: call it in a thread). Raises when they cannot be read."""
+        mtimes = self.files.mtimes()
+        ctx = build_tls_context(self.files)
+        self.context = ctx
+        self._mtimes = mtimes
+        report_certificate_key(self.files.cert_file)
+        return ctx
+
+    def reload_if_changed(self) -> bool:
+        """
+        Build a new context when any file changed since the last load (blocking). Connections
+        already open keep the old one. A file that cannot be read keeps the old context and
+        logs an error, so a half-written renewal does not stop the listener.
+        """
+        mtimes = self.files.mtimes()
+        if mtimes == self._mtimes:
+            return False
+        try:
+            ctx = build_tls_context(self.files)
+        except (OSError, ssl.SSLError) as e:
+            logger.error(f"Syslog TLS certificate files changed but could not be loaded; keeping the previous ones: {e}")
+            # Try again once the files change once more
+            self._mtimes = mtimes
+            return False
+        self.context = ctx
+        self._mtimes = mtimes
+        logger.info("Syslog TLS certificate files changed: new TLS connections use the new certificate.")
+        report_certificate_key(self.files.cert_file)
+        return True
+
+    def log_handshake_failure(self, peer_ip: Optional[str], exc: BaseException) -> None:
+        """A rate-limited warning naming the sender and why its TLS handshake failed."""
+        key = peer_ip or "unknown"
+        now = time.monotonic()
+        last = self._last_warned.get(key)
+        if last is not None and now - last < HANDSHAKE_WARNING_INTERVAL:
+            return
+        if len(self._last_warned) >= _HANDSHAKE_WARNING_MAX_ADDRESSES:
+            self._last_warned.clear()
+        self._last_warned[key] = now
+        if isinstance(exc, TimeoutError):
+            reason = f"no handshake within {TLS_HANDSHAKE_TIMEOUT:g} s"
+        else:
+            reason = str(exc) or type(exc).__name__
+        message = f"Syslog TLS handshake from {key} failed: {reason}."
+        logger.warning(with_hybrid_only_hint(message, exc))

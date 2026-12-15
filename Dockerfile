@@ -67,8 +67,9 @@ RUN chmod +x /entrypoint.sh
 # Persistence volume mount point
 VOLUME ["/data"]
 
-# Expose Web UI (8080/tcp) and Syslog ingestion (1514/tcp and 1514/udp)
-EXPOSE 8080/tcp 1514/tcp 1514/udp
+# Expose Web UI (8080/tcp), Syslog ingestion (1514/tcp and 1514/udp) and Syslog over TLS (6514/tcp,
+# listening only when SYSLOG_TLS_CERT_FILE and SYSLOG_TLS_KEY_FILE are set)
+EXPOSE 8080/tcp 1514/tcp 1514/udp 6514/tcp
 
 # Container healthcheck
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

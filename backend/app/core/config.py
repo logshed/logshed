@@ -55,6 +55,31 @@ def get_syslog_port() -> int:
         pass
     return 1514
 
+def get_syslog_tls_port() -> int:
+    """The syslog TLS listener's port (SYSLOG_TLS_PORT, default 6514; 6514 for a value out of range)."""
+    raw = os.environ.get("SYSLOG_TLS_PORT", "6514")
+    try:
+        val = int(raw.strip())
+        if 1 <= val <= 65535:
+            return val
+    except (ValueError, TypeError):
+        pass
+    return 6514
+
+
+def get_syslog_tls_files() -> Optional[tuple[str, str, Optional[str]]]:
+    """
+    The syslog TLS listener's certificate, key and optional client CA files. None (listener off)
+    unless both SYSLOG_TLS_CERT_FILE and SYSLOG_TLS_KEY_FILE are set.
+    """
+    cert = (os.environ.get("SYSLOG_TLS_CERT_FILE") or "").strip()
+    key = (os.environ.get("SYSLOG_TLS_KEY_FILE") or "").strip()
+    client_ca = (os.environ.get("SYSLOG_TLS_CLIENT_CA_FILE") or "").strip()
+    if not cert or not key:
+        return None
+    return cert, key, client_ca or None
+
+
 def get_syslog_max_tcp_connections() -> int:
     """
     Returns the maximum concurrent Syslog TCP connections allowed.

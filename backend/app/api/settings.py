@@ -5,6 +5,7 @@ Provides secure storage with encryption at rest for API keys.
 
 import datetime
 import logging
+from typing import Optional
 
 from fastapi import APIRouter, Depends
 
@@ -171,7 +172,16 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         server_tz_name=server_tz_name,
         server_tz_offset_minutes=server_tz_offset_minutes,
         syslog_port=get_syslog_port(),
+        syslog_tls_port=_syslog_tls_port(),
     )
+
+
+def _syslog_tls_port() -> Optional[int]:
+    """The port the syslog TLS listener is bound to, or None while it is off."""
+    from app.main import get_syslog_server
+
+    server = get_syslog_server()
+    return server.tls_bound_port if server is not None else None
 
 
 @router.post("", response_model=SettingsUpdateResponse)

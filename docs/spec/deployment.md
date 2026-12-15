@@ -27,6 +27,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 ### 2.3 Network Ports
 * `8080/tcp`: Web UI and REST API (configurable via `PORT` environment variable).
 * `1514/udp` and `1514/tcp`: Syslog ingestion listeners (configurable via `SYSLOG_PORT` environment variable).
+* `6514/tcp`: Syslog over TLS (RFC 5425), listening only when `SYSLOG_TLS_CERT_FILE` and `SYSLOG_TLS_KEY_FILE` are set (port configurable via `SYSLOG_TLS_PORT`).
 
 ### 2.4 Volume Mount Points
 * `/data`: SQLite database (`logs.db`, WAL, SHM), master secret key (`.secret_key`), and preset directories.
@@ -66,6 +67,7 @@ fi
 * The template is `unraid-template.xml` at the repository root (container name `LogShed`), with its own raw GitHub URL in `<TemplateURL>`, categories `Tools:Utilities Network:Management` and a `<Requires>` note that `/data` must be a pool path. `ca_profile.xml` beside it is the repository profile Community Applications shows (it refuses a submission without a non-empty `<Profile>`).
 * Map `/data` to direct cache-pool appdata: `/mnt/cache/appdata/logshed` (avoids Unraid FUSE `shfs` locking/mmap issues on SQLite WAL and prevents spinning up array parity disks).
 * Map host port `1514` (UDP/TCP) to container `1514`.
+* An advanced, optional port `6514/tcp` for syslog over TLS, empty by default. The certificate variables are not on the form (users add them with "Add another Path, Port, Variable"), since every template variable is a field every user sees.
 * Template defaults to `PUID=99` and `PGID=100` (`nobody:users`) to match standard Unraid share permission conventions. The container `entrypoint.sh` automatically maps these IDs and adjusts `/data` ownership on startup.
 
 ## 5. Multi-Host & Remote Docker Deployment Architecture

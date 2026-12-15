@@ -22,12 +22,15 @@ interface ConsoleEmptyStateProps {
   onResetFilters: () => void;
   /** The listening port from settings; undefined until settings load */
   syslogPort?: number;
+  /** The syslog TLS listener's port while it listens; null or undefined while it is off */
+  syslogTlsPort?: number | null;
   /** Opens Settings on the Sources tab */
   onOpenSourcesSettings?: () => void;
 }
 
-const FirstRunCard: React.FC<Pick<ConsoleEmptyStateProps, 'syslogPort' | 'onOpenSourcesSettings'>> = ({
+const FirstRunCard: React.FC<Pick<ConsoleEmptyStateProps, 'syslogPort' | 'syslogTlsPort' | 'onOpenSourcesSettings'>> = ({
   syslogPort,
+  syslogTlsPort,
   onOpenSourcesSettings,
 }) => {
   const command = onboardingLoggerCommand(syslogPort);
@@ -43,6 +46,7 @@ const FirstRunCard: React.FC<Pick<ConsoleEmptyStateProps, 'syslogPort' | 'onOpen
             ? `LogShed listens for syslog on port ${syslogPort} (UDP and TCP) inside the container.`
             : `LogShed listens for syslog on port ${DEFAULT_SYSLOG_PORT} (UDP and TCP) inside the container by default.`}{' '}
           Point your devices at the host port you mapped to it.
+          {syslogTlsPort ? ` Syslog over TLS listens on port ${syslogTlsPort} (TCP).` : ''}
         </p>
         <div className="flex items-center gap-2 bg-canvas border border-line rounded-sm px-3 py-2">
           <code className="flex-1 min-w-0 font-mono text-[11px] text-fg break-all">{command}</code>
@@ -71,6 +75,7 @@ export const ConsoleEmptyState: React.FC<ConsoleEmptyStateProps> = ({
   kind,
   onResetFilters,
   syslogPort,
+  syslogTlsPort,
   onOpenSourcesSettings,
 }) => {
   switch (kind) {
@@ -94,7 +99,7 @@ export const ConsoleEmptyState: React.FC<ConsoleEmptyStateProps> = ({
         </div>
       );
     case 'first-run':
-      return <FirstRunCard syslogPort={syslogPort} onOpenSourcesSettings={onOpenSourcesSettings} />;
+      return <FirstRunCard syslogPort={syslogPort} syslogTlsPort={syslogTlsPort} onOpenSourcesSettings={onOpenSourcesSettings} />;
     case 'waiting':
       return (
         <div className="flex flex-col items-center justify-center h-full text-fg-muted font-mono space-y-2">

@@ -19,6 +19,12 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.collectors.syslog_tls import (
+    CERT_RELOAD_INTERVAL,
+    TLS_HANDSHAKE_TIMEOUT,
+    SyslogTLSFiles,
+    SyslogTLSState,
+)
 from app.core.config import get_syslog_udp_receive_buffer_bytes
 from app.core.day_files import KIND_SYSLOG, REPORTED_HIDDEN_KEY
 from app.core.log_formats import (
@@ -1404,6 +1410,8 @@ class SyslogServer:
         max_tcp_connections: int = MAX_TCP_CONNECTIONS,
         tcp_inactivity_timeout: float = TCP_INACTIVITY_TIMEOUT,
         max_tcp_connections_per_ip: int = MAX_TCP_CONNECTIONS_PER_IP,
+        tls_port: Optional[int] = None,
+        tls_files: Optional[SyslogTLSFiles] = None,
     ):
         self.assembler = assembler
         self.db_path = db_path
@@ -1417,6 +1425,14 @@ class SyslogServer:
         self.udp_endpoints: list[tuple[asyncio.DatagramTransport, SyslogUDPProtocol]] = []
         self.tcp_servers: list[asyncio.Server] = []
         self.tcp_protocols: set[SyslogTCPProtocol] = set()
+        # The TLS listener (RFC 5425): on only when certificate files are given. Its connections
+        # share the TCP connection caps and the parse queue with the plain listener.
+        self.tls_port = tls_port
+        self.tls_state: Optional[SyslogTLSState] = SyslogTLSState(tls_files) if tls_files and tls_port is not None else None
+        # The TLS listening sockets, their accept loops and the handshakes in progress
+        self.tls_sockets: list[socket.socket] = []
+        self._tls_tasks: set[asyncio.Task] = set()
+        self._tls_reload_task: Optional[asyncio.Task] = None
         self.alias_cache = AliasCache(db_path, preload=False)
         # One parse queue and worker for the UDP listener and every TCP connection
         self.parse_queue = SyslogParseQueue(assembler, self.alias_cache)
@@ -1478,6 +1494,18 @@ class SyslogServer:
     def _remove_tcp_protocol(self, proto: SyslogTCPProtocol) -> None:
         self.tcp_protocols.discard(proto)
 
+    @property
+    def tls_listening(self) -> bool:
+        return bool(self.tls_sockets)
+
+    @property
+    def tls_bound_port(self) -> Optional[int]:
+        """The port the TLS listener is bound to, or None while it is off."""
+        try:
+            return self.tls_sockets[0].getsockname()[1] if self.tls_sockets else None
+        except OSError:
+            return None
+
     def _create_tcp_protocol(self) -> SyslogTCPProtocol:
         if len(self.tcp_protocols) >= self.max_tcp_connections:
             logger.warning(
@@ -1532,6 +1560,18 @@ class SyslogServer:
         """Close every listener and TCP connection, then drain the parse queue. Idempotent."""
         # Detach everything first, so a concurrent caller finds nothing left to close.
         tcp_servers, self.tcp_servers = self.tcp_servers, []
+        tls_sockets, self.tls_sockets = self.tls_sockets, []
+        tls_tasks = list(self._tls_tasks)
+        self._tls_tasks.clear()
+        if self._tls_reload_task is not None:
+            tls_tasks.append(self._tls_reload_task)
+            self._tls_reload_task = None
+        for task in tls_tasks:
+            task.cancel()
+        for sock in tls_sockets:
+            sock.close()
+        if tls_tasks:
+            await asyncio.gather(*tls_tasks, return_exceptions=True)
         udp_endpoints, self.udp_endpoints = self.udp_endpoints, []
         protocols = list(self.tcp_protocols)
         self.tcp_protocols.clear()
@@ -1587,6 +1627,127 @@ class SyslogServer:
         else:
             server = await loop.create_server(self._create_tcp_protocol, host, port)
         self.tcp_servers.append(server)
+
+    # Syslog over TLS. Connections are accepted here, not by create_server(ssl=...), so the
+    # connection caps see each one, with its address, before any TLS work, and so a failed
+    # handshake cannot hold a slot: with create_server(ssl=...) asyncio makes the protocol before
+    # the handshake and tells it nothing when the handshake fails. Upgrading a plain connection
+    # with loop.start_tls does not work either: under uvloop the first bytes (the ClientHello)
+    # reach the plain protocol before it can stop reading. connect_accepted_socket wraps the
+    # socket before anything is read and raises when the handshake fails or times out, so the
+    # slot is freed here in every case.
+
+    def _start_tls_accept(self, sock: socket.socket) -> None:
+        sock.listen(100)
+        sock.setblocking(False)
+        self.tls_sockets.append(sock)
+        self._track_tls_task(asyncio.get_running_loop().create_task(self._accept_tls(sock)))
+
+    def _track_tls_task(self, task: asyncio.Task) -> None:
+        self._tls_tasks.add(task)
+        task.add_done_callback(self._tls_tasks.discard)
+
+    async def _accept_tls(self, sock: socket.socket) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                conn, addr = await loop.sock_accept(sock)
+            except asyncio.CancelledError:
+                raise
+            except OSError as e:
+                if sock.fileno() == -1:  # closed by stop()
+                    return
+                # Out of file descriptors, or a connection reset before accept: try again shortly
+                logger.warning(f"Syslog TLS listener could not accept a connection: {e}")
+                await asyncio.sleep(0.5)
+                continue
+            proto = self._create_tcp_protocol()
+            proto.peername = addr
+            proto._source_ip = addr[0]
+            # _create_tcp_protocol and _admit_tcp_connection log a refusal
+            if proto.reject_on_connect or not self._admit_tcp_connection(proto):
+                conn.close()
+                continue
+            # Admitted now: connection_made after the handshake must not count it a second time
+            proto.admit = None
+            self._track_tls_task(loop.create_task(self._tls_handshake(conn, proto)))
+
+    async def _tls_handshake(self, conn: socket.socket, proto: SyslogTCPProtocol) -> None:
+        state = self.tls_state
+        ctx = state.context if state is not None else None
+        if ctx is None:
+            self._remove_tcp_protocol(proto)
+            conn.close()
+            return
+        try:
+            await asyncio.get_running_loop().connect_accepted_socket(
+                lambda: proto, conn, ssl=ctx, ssl_handshake_timeout=TLS_HANDSHAKE_TIMEOUT
+            )
+        except asyncio.CancelledError:
+            self._remove_tcp_protocol(proto)
+            conn.close()
+            raise
+        except Exception as exc:
+            # The connection is closed and the protocol was never told: free its slot here
+            self._remove_tcp_protocol(proto)
+            conn.close()
+            state.log_handshake_failure(proto.peer_ip, exc)
+
+    async def _start_tls_listener(self) -> None:
+        """
+        Load the certificate files and bind the TLS listener on IPv4 and, when the container has
+        it, IPv6. Any failure here is logged and leaves plain syslog running without TLS.
+        """
+        state = self.tls_state
+        if state is None or self.tls_port is None or self._stopped:
+            return
+        try:
+            await asyncio.to_thread(state.load)
+        except Exception as e:
+            logger.error(
+                f"Syslog over TLS is off: the certificate or key could not be loaded ({e}). "
+                f"Check SYSLOG_TLS_CERT_FILE, SYSLOG_TLS_KEY_FILE and SYSLOG_TLS_CLIENT_CA_FILE, then restart LogShed."
+            )
+            return
+        host = self.host or IPV4_ANY
+        try:
+            family = socket.AF_INET6 if ":" in host else socket.AF_INET
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((host, self.tls_port))
+            except BaseException:
+                sock.close()
+                raise
+        except OSError as e:
+            logger.error(f"Syslog over TLS is off: could not listen on {host}:{self.tls_port}: {e}")
+            return
+        self._start_tls_accept(sock)
+        port = sock.getsockname()[1]
+        addresses = f"{host}:{port}"
+        if self.host is None and not self._stopped:
+            try:
+                sock6 = make_ipv6_only_socket(socket.SOCK_STREAM, port)
+            except OSError as e:
+                if not ipv6_unavailable(e):
+                    logger.warning(f"Syslog over TLS is listening on IPv4 only: [::]:{port} failed: {e}")
+            else:
+                self._start_tls_accept(sock6)
+                addresses += f" and [{IPV6_ANY}]:{port}"
+        client_note = (
+            "client certificates required" if state.files.client_ca_file else "any client may send"
+        )
+        logger.info(f"Started Syslog TLS server on {addresses} ({client_note})")
+        self._tls_reload_task = asyncio.get_running_loop().create_task(self._reload_tls_loop(state))
+
+    async def _reload_tls_loop(self, state: SyslogTLSState) -> None:
+        """Pick up renewed certificate files without a restart, checked off the event loop."""
+        while True:
+            await asyncio.sleep(CERT_RELOAD_INTERVAL)
+            try:
+                await asyncio.to_thread(state.reload_if_changed)
+            except Exception as e:
+                logger.error(f"Could not check the syslog TLS certificate files: {e}")
 
     async def _bind_ipv6(self, udp_port: int, tcp_port: int) -> bool:
         """
@@ -1667,6 +1828,7 @@ class SyslogServer:
                 if await self._bind_ipv6(udp_port, tcp_port):
                     addresses += f" and [{IPV6_ANY}]:{self.port}"
             logger.info(f"Started Syslog UDP and TCP servers on {addresses}")
+            await self._start_tls_listener()
 
             if not self._stopped:  # stop() may have run while a bind was in progress
                 await self._run_future

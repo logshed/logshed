@@ -105,6 +105,10 @@ services:
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `SYSLOG_PORT` | `1514` | Docker Compose only | Port for both UDP and TCP syslog ingestion, on every IPv4 and IPv6 address of the container (valid range 1 to 65535). | 1.0.0 |
+| `SYSLOG_TLS_CERT_FILE` | *(empty)* | Docker Compose only | Certificate file (PEM, with any intermediate certificates after it) for syslog over TLS (RFC 5425). The TLS listener starts only when this and `SYSLOG_TLS_KEY_FILE` are both set. The file must be readable by `PUID`. LogShed checks it every 5 minutes and uses a renewed certificate for new connections without a restart. | 2.0.0 |
+| `SYSLOG_TLS_KEY_FILE` | *(empty)* | Docker Compose only | Private key file (PEM, not encrypted) for `SYSLOG_TLS_CERT_FILE`. | 2.0.0 |
+| `SYSLOG_TLS_PORT` | `6514` | Docker Compose only | TCP port of the syslog TLS listener, on every IPv4 and IPv6 address of the container. Values outside 1 to 65535 fall back to `6514`. | 2.0.0 |
+| `SYSLOG_TLS_CLIENT_CA_FILE` | *(empty)* | Docker Compose only | CA certificates (PEM) that sign the senders' client certificates. When set, a sender must present a certificate from one of these CAs or its connection is refused. When empty, anyone who can reach the TLS port can send, as on the plain port. | 2.0.0 |
 | `SYSLOG_MAX_TCP_CONNECTIONS` | `250` | Web UI or Compose | Maximum number of concurrent Syslog TCP client connections. | 1.1.0 |
 | `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP` | `20` | Docker Compose only | Maximum number of concurrent Syslog TCP connections from one source IP, so a single host cannot use every slot. Extra connections are refused with a warning. Values that are not a whole number of at least `1` fall back to `20`. Not shown in the web interface. | 1.3.0 |
 | `SYSLOG_TCP_INACTIVITY_TIMEOUT` | `0.0` | Web UI or Compose | Inactivity timeout in seconds for Syslog TCP connections (`0.0` disables timeout, keeping persistent streams connected). | 1.1.0 |
@@ -118,6 +122,8 @@ echo "net.core.rmem_max=8388608" | sudo tee -a /etc/sysctl.conf    # keeps it af
 ```
 
 Set this on the Docker host, not in the Compose file: Docker refuses `net.core.rmem_max` under `sysctls:` because it is not a per-container setting. On a default Linux host (`rmem_max` of 212992) LogShed logs a warning at every start that names the size it got; either raise `rmem_max` as above or set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to that size to silence it.
+
+**Syslog over TLS** encrypts logs on their way to LogShed, for senders on a VPS, a remote site or an untrusted VLAN. It accepts TLS 1.2 and 1.3 (1.3 only with [`TLS_HYBRID_ONLY`](#hybrid-only-key-exchange)), octet-counted and newline framing, and shares the TCP connection limits above with the plain port; a sender's TLS handshake has 10 seconds once its connection is accepted. A missing or unreadable certificate or key is logged as an error and leaves plain syslog running without TLS. Set-up, certificates and sender examples: [Sending Logs](SENDING_LOGS.md#syslog-over-tls).
 
 ---
 
