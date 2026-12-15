@@ -613,3 +613,14 @@ describe('CreateDropRuleModal made from a log pattern', () => {
     expect(messageBox()).toHaveValue('GET /healthz');
   });
 });
+
+describe('CreateDropRuleModal severity pickers', () => {
+  it('writes both severity pickers in the normal font at the text box size', () => {
+    render(<CreateDropRuleModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} ruleToEdit={null} />);
+    for (const label of ['Severity Range (Optional)', 'Sample Severity']) {
+      const trigger = screen.getByLabelText(label);
+      expect(trigger.className).not.toContain('font-mono');
+      expect(trigger.className).toContain('px-3 py-2');
+    }
+  });
+});

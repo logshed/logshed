@@ -192,7 +192,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
   };
 
   if (isLoading) {
-    return <LoadingSpinner message="Loading follow-up discussion..." className="p-4 text-center text-fg-muted font-mono text-xs flex items-center justify-center gap-2" />;
+    return <LoadingSpinner message="Loading follow-up discussion..." className="p-4 text-center text-fg-muted text-xs flex items-center justify-center gap-2" />;
   }
 
   if (loadError) {
@@ -220,7 +220,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
   return (
     <div className="space-y-3 text-xs font-sans" data-testid="ai-follow-up-thread">
       {/* Turn counter, token tally and clear action */}
-      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`px-2 py-0.5 rounded border ${
@@ -241,7 +241,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
         {messages.length > 0 && !isSending && (
           confirmClear ? (
             <div className="flex items-center gap-1.5">
-              <span className="text-fg-muted font-sans">Clear this thread?</span>
+              <span className="text-fg-muted">Clear this thread?</span>
               <Button
                 variant="danger-soft"
                 onClick={handleClear}
@@ -309,7 +309,7 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
                   <MarkdownRenderer content={streamText} linksAsText />
                 ) : (
                   <>
-                    <div className="flex items-center gap-2 text-fg-muted font-mono text-[11px]">
+                    <div className="flex items-center gap-2 text-fg-muted text-[11px]">
                       <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-500" />
                       <span>{streamStatus || 'Waiting for reply...'}</span>
                     </div>
@@ -370,9 +370,9 @@ export const AiFollowUpThread: React.FC<AiFollowUpThreadProps> = ({ auditId, pro
               <span className="hidden sm:inline">Send</span>
             </Button>
           </div>
-          <div className="flex items-center justify-between font-mono text-[11px] text-fg-muted">
+          <div className="flex items-center justify-between text-[11px] text-fg-muted">
             <span className="hidden sm:inline">Ctrl+Enter or Cmd+Enter to send</span>
-            <span className="ml-auto">
+            <span className="ml-auto tabular-nums">
               {draft.length} / {AI_FOLLOW_UP_MAX_LENGTH}
             </span>
           </div>

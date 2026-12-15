@@ -143,7 +143,6 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               value={aiTimeout}
               onChange={(e) => form.set('ai_timeout', parseFloat(e.target.value) || 5)}
               required
-              mono
               help="Applies to every AI provider."
             />
           </div>
@@ -233,7 +232,6 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               value={syslogMaxTcpConnections}
               onChange={(e) => form.set('syslog_max_tcp_connections', parseInt(e.target.value, 10) || 1)}
               required
-              mono
             />
 
             <TextField
@@ -245,7 +243,6 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               value={syslogTcpInactivityTimeout}
               onChange={(e) => form.set('syslog_tcp_inactivity_timeout', parseFloat(e.target.value) || 0.0)}
               required
-              mono
               help="0 keeps connections open with no time limit. Both settings apply at once, without a restart."
             />
           </div>

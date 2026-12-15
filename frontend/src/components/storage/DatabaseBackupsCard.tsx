@@ -302,9 +302,9 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
           help="Recommended. Before a new version changes the database, LogShed saves a copy here, and stops the upgrade if there is no room for it. Logging carries on while you create a backup by hand."
         />
         {backupBeforeMigrationOverridden && (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning-500/10 border border-warning-500/20 text-[11px] font-mono text-warning-300">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning-500/10 border border-warning-500/20 text-[11px] text-warning-300">
             <Lock className="w-3.5 h-3.5 text-warning-400 shrink-0" />
-            <span>Locked by the AUTO_BACKUP_ON_MIGRATION environment variable</span>
+            <span>Locked by the <span className="font-mono">AUTO_BACKUP_ON_MIGRATION</span> environment variable</span>
           </div>
         )}
       </div>
@@ -384,11 +384,10 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
               <TextField
                 label={
                   <>
-                    Time <span className="font-mono">({serverTimezone || 'server time'})</span>
+                    Time <span>({serverTimezone || 'server time'})</span>
                   </>
                 }
                 id="backup-schedule-time"
-                mono
                 type="text"
                 value={schedTime}
                 placeholder="03:00"
@@ -405,7 +404,6 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
               <TextField
                 label="Keep last"
                 id="backup-schedule-keep"
-                mono
                 type="number"
                 min={1}
                 max={30}
@@ -449,9 +447,9 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
         )}
 
         {savedSchedule.last_run && savedSchedule.last_status === 'ok' && (
-          <p className="text-[11px] text-fg-muted font-mono">
-            Last scheduled backup: {formatLocalTimestamp(savedSchedule.last_run, true, serverTimezone)}
-            {savedSchedule.last_filename ? ` (${savedSchedule.last_filename})` : ''}
+          <p className="text-[11px] text-fg-muted">
+            Last scheduled backup: <span className="font-mono">{formatLocalTimestamp(savedSchedule.last_run, true, serverTimezone)}</span>
+            {savedSchedule.last_filename ? <> (<span className="font-mono break-all">{savedSchedule.last_filename}</span>)</> : ''}
           </p>
         )}
         {savedSchedule.last_run && savedSchedule.last_status === 'failed' && (
@@ -468,7 +466,7 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
 
       {running && (
         <div className="space-y-1.5" aria-live="polite">
-          <p className="text-xs text-fg-soft font-mono">{progressText}</p>
+          <p className="text-xs text-fg-soft tabular-nums">{progressText}</p>
           <div
             className="h-1.5 w-full rounded-full bg-raised overflow-hidden"
             role="progressbar"

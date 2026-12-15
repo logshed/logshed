@@ -305,7 +305,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-fg-muted text-[11px] font-mono shrink-0 ml-auto">
+        <div className="flex items-center gap-1.5 text-fg-muted text-[11px] shrink-0 ml-auto">
           <span className="text-[10px] text-fg-muted hover:text-fg">
             {isOpen ? 'Hide' : 'Configure'}
           </span>
@@ -347,7 +347,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
             </label>
             <SelectDropdown
               variant="panel"
-              fieldClassName="bg-canvas border-line rounded-sm px-2.5 py-1.5 font-mono text-fg"
+              fieldClassName="bg-canvas border-line rounded-sm px-2.5 py-1.5 text-fg"
               id={`${fieldId}-provider`}
               labelledBy={`${fieldId}-provider-label`}
               label="AI Provider"

@@ -102,6 +102,16 @@ describe('AdvancedSettingsCard Component', () => {
     expect(screen.getByLabelText('Request Timeout (seconds)')).toBeInTheDocument();
   });
 
+  it('writes number boxes in the normal font and the URL and proxy list in monospace', () => {
+    renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
+    for (const label of ['Request Timeout (seconds)', 'Max Concurrent TCP Connections', 'Client Inactivity Timeout (seconds)']) {
+      expect(screen.getByLabelText(label).className).not.toContain('font-mono');
+    }
+    for (const label of ['Public Instance URL', 'Trusted Reverse Proxies']) {
+      expect(screen.getByLabelText(label).className).toContain('font-mono');
+    }
+  });
+
   it('discards changes when Discard button is clicked', () => {
     renderWithQuery(
       <AdvancedSettingsCard

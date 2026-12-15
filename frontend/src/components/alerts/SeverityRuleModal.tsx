@@ -290,7 +290,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
             </div>
             <SelectDropdown
               variant="panel"
-              fieldClassName={`${SELECT_FIELD_CLASS} font-mono`}
+              fieldClassName={SELECT_FIELD_CLASS}
               id="severity-sent-select"
               labelledBy="severity-sent-label"
               label="Only When Sent As"
@@ -310,7 +310,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
             </div>
             <SelectDropdown
               variant="panel"
-              fieldClassName={`${SELECT_FIELD_CLASS} font-mono`}
+              fieldClassName={SELECT_FIELD_CLASS}
               id="severity-new-select"
               labelledBy="severity-new-label"
               label="Store As"

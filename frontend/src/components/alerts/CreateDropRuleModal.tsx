@@ -605,7 +605,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
           </div>
           <SelectDropdown
             variant="panel"
-            fieldClassName={`${SELECT_FIELD_CLASS} font-mono`}
+            fieldClassName={SELECT_FIELD_CLASS}
             id="modal-severity-select"
             labelledBy="modal-severity-select-label"
             label="Severity Range (Optional)"
@@ -694,7 +694,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
               <label id="modal-sample-severity-select-label" htmlFor="modal-sample-severity-select" className="block text-fg-muted text-[11px] mb-0.5">Sample Severity</label>
               <SelectDropdown
                 variant="panel"
-                fieldClassName="bg-surface border-line-subtle rounded-sm px-2 py-1 font-mono text-fg"
+                fieldClassName={SELECT_FIELD_CLASS}
                 id="modal-sample-severity-select"
                 labelledBy="modal-sample-severity-select-label"
                 label="Sample Severity"

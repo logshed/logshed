@@ -373,7 +373,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
           </div>
 
           {preview && (
-            <div className="flex items-center gap-2 font-mono text-[11px] text-fg-muted">
+            <div className="flex items-center gap-2 text-[11px] text-fg-muted">
               <Tooltip content="Estimated prompt/input tokens only (includes system instructions and metadata). Does not include model thinking or response output tokens.">
                 <span
                   tabIndex={0}
@@ -396,7 +396,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
 
         {/* Loading state for preview */}
         {isLoadingPreview && (
-          <div className="p-6 text-center text-fg-muted font-mono flex items-center justify-center gap-2">
+          <div className="p-6 text-center text-fg-muted flex items-center justify-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin text-accent-400" />
             <span>Scrubbing sensitive tokens & generating AI preview...</span>
           </div>
@@ -558,9 +558,9 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                       {streamProgress.message || `Running analysis with ${streamProgress.currentModel || model}...`}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] bg-surface border border-line px-2 py-0.5 rounded-sm text-fg-soft">
+                  <div className="flex items-center gap-1.5 text-[11px] bg-surface border border-line px-2 py-0.5 rounded-sm text-fg-soft">
                     <Clock className="w-3.5 h-3.5 text-accent-400" />
-                    <span>Elapsed: {formatElapsed(elapsedSeconds)}</span>
+                    <span className="tabular-nums">Elapsed: {formatElapsed(elapsedSeconds)}</span>
                   </div>
                 </div>
                 {/* Rendered empty from the start, so a screen reader announces the hint when it appears */}
@@ -631,7 +631,7 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
               </div>
 
               {analysisResult ? (
-                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] font-mono text-fg-muted gap-2">
+                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] text-fg-muted gap-2">
                   <span>
                     Total Tokens: <span className="text-fg-strong font-semibold">{analysisResult.tokens_used.toLocaleString()}</span>
                   </span>
@@ -644,14 +644,14 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] font-mono text-fg-muted gap-2">
+                <div className="flex flex-wrap items-center justify-between pt-1.5 border-t border-line-subtle text-[11px] text-fg-muted gap-2">
                   <span className="flex items-center gap-1.5">
                     <RefreshCw className="w-3.5 h-3.5 text-accent-400 animate-spin" />
                     <span>Writing the answer...</span>
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-accent-400" />
-                    <span>Elapsed: {formatElapsed(elapsedSeconds)}</span>
+                    <span className="tabular-nums">Elapsed: {formatElapsed(elapsedSeconds)}</span>
                   </span>
                 </div>
               )}

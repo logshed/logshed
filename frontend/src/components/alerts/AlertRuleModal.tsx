@@ -554,7 +554,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 <TextField
                   id={`${fieldId}-rate-threshold`}
                   type="number"
-                  mono
                   min="1"
                   max="100000"
                   value={formThresholdCount}
@@ -571,7 +570,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 <TextField
                   id={`${fieldId}-rate-window`}
                   type="number"
-                  mono
                   min="1"
                   max="86400"
                   value={formWindowSeconds}
@@ -624,7 +622,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               <TextField
                 id={`${fieldId}-silence-window`}
                 type="number"
-                mono
                 min={SILENCE_MIN_MINUTES}
                 max={SILENCE_MAX_MINUTES}
                 value={silenceMinutes}
@@ -657,7 +654,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 <TextField
                   id={`${fieldId}-threshold-count`}
                   type="number"
-                  mono
                   min="1"
                   max="10000"
                   value={formThresholdCount}
@@ -674,7 +670,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 <TextField
                   id={`${fieldId}-window`}
                   type="number"
-                  mono
                   min="1"
                   max="86400"
                   value={formWindowSeconds}
@@ -899,7 +894,6 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           <TextField
             id={`${fieldId}-cooldown`}
             type="number"
-            mono
             min="0"
             max="86400"
             value={formCooldownSeconds}

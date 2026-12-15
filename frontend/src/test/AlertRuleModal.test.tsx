@@ -911,3 +911,32 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
     );
   });
 });
+
+describe('AlertRuleModal fonts', () => {
+  it('writes number boxes in the normal font and the match pattern in monospace', () => {
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={null} channels={mockChannels} availableApps={[]} isAiConfigured={false} onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+    for (const label of ['Threshold Count', /^Window Duration/, /^Cooldown Flap Dampening/]) {
+      expect(screen.getByLabelText(label).className).not.toContain('font-mono');
+    }
+    expect(screen.getByLabelText(/^Match Pattern/).className).toContain('font-mono');
+  });
+
+  it('writes the rate and silence number boxes in the normal font', () => {
+    const { unmount } = render(
+      <AlertRuleModal isOpen={true} ruleToEdit={{ ...mockRule, rule_type: 'rate' }} channels={mockChannels} availableApps={[]} isAiConfigured={false} onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+    for (const label of [/^Rate Threshold/, /^Measurement Window/]) {
+      expect(screen.getByLabelText(label).className).not.toContain('font-mono');
+    }
+    unmount();
+    render(
+      <AlertRuleModal isOpen={true} ruleToEdit={{ ...mockRule, rule_type: 'silence' }} channels={mockChannels} availableApps={[]} isAiConfigured={false} onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+    // The dialog renders in a portal, so the box is found from the document
+    const silenceWindow = document.querySelector('input[id$="-silence-window"]');
+    expect(silenceWindow).not.toBeNull();
+    expect(silenceWindow!.className).not.toContain('font-mono');
+  });
+});

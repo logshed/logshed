@@ -404,7 +404,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
 
         {/* Row 3: Token Breakdown Pills (when available) */}
         {item.tokens_used !== undefined && item.tokens_used !== null && item.tokens_used > 0 && (
-          <div className="flex flex-wrap items-center justify-between pt-2 border-t border-line-subtle text-[11px] font-mono gap-2">
+          <div className="flex flex-wrap items-center justify-between pt-2 border-t border-line-subtle text-[11px] gap-2">
             <span className="text-fg-muted text-[10px] uppercase font-semibold">Tokens:</span>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-fg-soft">
@@ -556,7 +556,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
                 Follow-up Discussion
               </span>
             </div>
-            <span className="text-[11px] text-fg-muted font-mono">
+            <span className="text-[11px] text-fg-muted">
               {showFollowUp ? 'Hide' : 'Expand'}
             </span>
           </CollapsibleHeader>
@@ -586,7 +586,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
                 View Submitted Logs & Prompt
               </span>
             </div>
-            <span className="text-[11px] text-fg-muted font-mono">
+            <span className="text-[11px] text-fg-muted">
               {showPromptDetails ? 'Hide' : 'Expand'}
             </span>
           </CollapsibleHeader>

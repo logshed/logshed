@@ -111,7 +111,11 @@ describe('DatabaseBackupsCard', () => {
     renderCard({ backupBeforeMigrationOverridden: true });
     const box = await screen.findByRole('checkbox', { name: 'Back up the database before upgrades' });
     expect(box).toBeDisabled();
-    expect(screen.getByText('Locked by the AUTO_BACKUP_ON_MIGRATION environment variable')).toBeInTheDocument();
+    // The notice is in the normal font; only the variable name is monospace
+    const variable = screen.getByText('AUTO_BACKUP_ON_MIGRATION');
+    expect(variable).toHaveClass('font-mono');
+    expect(variable.parentElement).toHaveTextContent('Locked by the AUTO_BACKUP_ON_MIGRATION environment variable');
+    expect(variable.parentElement!.closest('.font-mono')).toBeNull();
   });
 
   it('creates a backup, shows its progress and lists it when done', async () => {

@@ -59,6 +59,24 @@ describe('AiFollowUpThread', () => {
     expect(aiApi.fetchConversationMessages).toHaveBeenCalledWith(7);
   });
 
+  it('writes the turn counter, send hint and clear buttons in the normal font', async () => {
+    vi.spyOn(aiApi, 'fetchConversationMessages').mockResolvedValue({
+      audit_id: 7,
+      messages: [userMessage(1, 'Which port does dnsmasq use?'), assistantMessage(2, 'It listens on **port 53**.', 150)],
+      turn_count: 1,
+      max_turns: 10,
+    });
+
+    render(<AiFollowUpThread auditId={7} />);
+
+    const pill = await screen.findByText('1 / 10 turns');
+    expect(pill.closest('.font-mono')).toBeNull();
+    expect(screen.getByText('Ctrl+Enter or Cmd+Enter to send').closest('.font-mono')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Clear Thread/ }));
+    expect(screen.getByRole('button', { name: 'Confirm' }).closest('.font-mono')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' }).closest('.font-mono')).toBeNull();
+  });
+
   it('streams a reply on Ctrl+Enter and reloads the saved thread', async () => {
     const fetchSpy = vi
       .spyOn(aiApi, 'fetchConversationMessages')
