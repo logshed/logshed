@@ -7,7 +7,7 @@ import {
   ArrowUpCircle,
   Server,
   Shield,
-  Terminal,
+  Palette,
 } from 'lucide-react';
 import { Key } from '../common/icons.ts';
 import { Tabs, TabsLayout } from '../common/Tabs.tsx';
@@ -28,6 +28,14 @@ import { useAiProviderConfig } from './useAiProviderConfig.ts';
 import { AiProviderCard } from './AiProviderCard.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { useCardSave } from './useCardSave.ts';
+import {
+  applySavedTheme,
+  applyTheme,
+  onSavedThemeChange,
+  readThemeChoice,
+  ThemeChoice,
+  writeThemeChoice,
+} from '../../utils/theme.ts';
 import { useRefreshSettings, useSettingsQuery, useVersionQuery, VERSION_QUERY_KEY } from './settingsQuery.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { ChangePasswordCard } from './ChangePasswordCard.tsx';
@@ -109,6 +117,12 @@ const UPDATES_DEFAULTS: UpdatesValues = { check_for_updates: true };
 const updatesValues = (s: SettingsResponseData): UpdatesValues => ({
   check_for_updates: s.check_for_updates ?? true,
 });
+
+const THEME_OPTIONS: SelectOption[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'Follow the device' },
+];
 
 interface ConsoleValues {
   show_severity_rewrite_markers: boolean;
@@ -240,6 +254,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const updatesForm = useSavedForm<UpdatesValues>(savedUpdates, UPDATES_DEFAULTS);
   const savedConsole = useMemo(() => (settings ? consoleValues(settings) : null), [settings]);
   const consoleForm = useSavedForm<ConsoleValues>(savedConsole, CONSOLE_DEFAULTS);
+  // The theme is kept by this browser, not the server: a pick shows at once, Save stores it, and
+  // Discard (or leaving Settings) puts the saved one back
+  const [savedTheme, setSavedTheme] = useState<ThemeChoice>(readThemeChoice);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(savedTheme);
+  const themeDirty = themeChoice !== savedTheme;
+  const appearanceDirty = consoleForm.isDirty || themeDirty;
+  useEffect(() => applySavedTheme, []);
+  // Another tab saved a theme: it becomes the saved one here, and replaces the choice unless it is a preview
+  useEffect(
+    () =>
+      onSavedThemeChange((saved, previous) => {
+        setSavedTheme(saved);
+        setThemeChoice((choice) => (choice === previous ? saved : choice));
+      }),
+    [],
+  );
   const internalLogLevel = loggingForm.values.internal_log_level;
   const {
     daily_digest_enabled: digestEnabled,
@@ -253,11 +283,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const loggingSave = useCardSave('Failed to update settings.');
   const aiSave = useCardSave('Failed to update settings.');
   const digestSave = useCardSave('Failed to update settings.');
-  const consoleSave = useCardSave('Failed to update settings.');
+  const appearanceSave = useCardSave('Failed to update settings.');
   const updatesSave = useCardSave('Failed to update settings.');
 
   const isDirty = Boolean(
-    settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || consoleForm.isDirty || updatesForm.isDirty)
+    settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || appearanceDirty || updatesForm.isDirty)
   );
   appDirtyRef.current = isDirty;
 
@@ -302,7 +332,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       onSaved: reloadAfterSave,
     });
 
-  const saveConsole = () => consoleSave.save(consoleForm.changes(), { onSaved: reloadAfterSave });
+  const saveAppearance = () => {
+    if (themeDirty) {
+      writeThemeChoice(themeChoice);
+      setSavedTheme(themeChoice);
+    }
+    return appearanceSave.save(consoleForm.changes(), { onSaved: reloadAfterSave, savedInBrowser: themeDirty ? 'The theme is saved in this browser.' : null,
+    });
+  };
+
+  const pickTheme = (choice: ThemeChoice) => {
+    setThemeChoice(choice);
+    applyTheme(choice);
+  };
 
   const saveUpdates = () =>
     updatesSave.save(updatesForm.changes(), {
@@ -342,9 +384,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     digestSave.clear();
   };
 
-  const discardConsole = () => {
+  const discardAppearance = () => {
     consoleForm.reset();
-    consoleSave.clear();
+    appearanceSave.clear();
+    setThemeChoice(savedTheme);
+    applyTheme(savedTheme);
   };
 
   const discardUpdates = () => {
@@ -356,7 +400,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (loggingForm.isDirty) discardLogging();
     if (ai.isDirty) discardAi();
     if (digestForm.isDirty) discardDigest();
-    if (consoleForm.isDirty) discardConsole();
+    if (appearanceDirty) discardAppearance();
     if (updatesForm.isDirty) discardUpdates();
   };
 
@@ -413,7 +457,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         loggingForm.isDirty && 'Internal Application Logging',
         ai.isDirty && 'AI Provider',
         digestForm.isDirty && 'Daily Digest',
-        consoleForm.isDirty && 'Console',
+        appearanceDirty && 'Appearance',
         updatesForm.isDirty && 'Version Updates',
       ].filter(Boolean)
     : [];
@@ -473,7 +517,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         [loggingForm.isDirty, saveLogging, 'Internal Application Logging'],
         [ai.isDirty, saveAi, 'AI Provider'],
         [digestForm.isDirty, saveDigest, 'Daily Digest'],
-        [consoleForm.isDirty, saveConsole, 'Console'],
+        [appearanceDirty, saveAppearance, 'Appearance'],
         [updatesForm.isDirty, saveUpdates, 'Version Updates'],
       ];
       for (const [dirty, save, cardName] of appCards) {
@@ -613,14 +657,35 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               }
             />
 
-            <form onSubmit={(e) => { e.preventDefault(); void saveConsole(); }}>
+            <form onSubmit={(e) => { e.preventDefault(); void saveAppearance(); }}>
               <Card>
                 <CardHeader
-                  icon={<Terminal />}
-                  title="Console"
+                  icon={<Palette />}
+                  title="Appearance"
                 />
 
-                <div className="pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field
+                    label="Theme"
+                    id="theme-choice"
+                    help="Kept by this browser only. Follow the device switches between light and dark with your system setting."
+                  >
+                    {({ id, labelId }) => (
+                      <SelectDropdown
+                        variant="panel"
+                        fieldClassName={SELECT_FIELD_CLASS}
+                        id={id}
+                        labelledBy={labelId}
+                        label="Theme"
+                        options={THEME_OPTIONS}
+                        value={themeChoice}
+                        onChange={(v) => pickTheme(v as ThemeChoice)}
+                      />
+                    )}
+                  </Field>
+                </div>
+
+                <div className="pt-4">
                   <Checkbox
                     label="Mark logs whose severity was rewritten by a rule"
                     help="Shows a corner marker on the severity badge of rows changed by a severity rule. The log drawer always shows the original severity."
@@ -630,10 +695,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
 
                 <CardSaveFooter
-                  cardName="Console"
-                  isDirty={consoleForm.isDirty}
-                  state={consoleSave}
-                  onDiscard={discardConsole}
+                  cardName="Appearance"
+                  isDirty={appearanceDirty}
+                  state={appearanceSave}
+                  onDiscard={discardAppearance}
                 />
               </Card>
             </form>

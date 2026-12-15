@@ -105,7 +105,7 @@ export const TooltipBox: React.FC<TooltipBoxProps> = ({ anchor, id, wide = false
       data-testid="tooltip"
       data-placement={pos?.placement}
       style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden' }}
-      className={`fixed z-10000 pointer-events-none ${wide ? 'max-w-80' : 'max-w-64'} w-max rounded-md border border-line-strong bg-raised-max px-2.5 py-1.5 text-[11px] leading-snug text-fg-strong shadow-lg whitespace-pre-line break-words`}
+      className={`fixed z-10000 pointer-events-none ${wide ? 'max-w-80' : 'max-w-64'} w-max rounded-md border border-line-strong bg-raised-max light:bg-surface px-2.5 py-1.5 text-[11px] leading-snug text-fg-strong shadow-lg whitespace-pre-line break-words`}
     >
       {children}
     </div>,

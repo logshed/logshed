@@ -296,7 +296,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
               aria-current={view.id === activeViewId ? 'true' : undefined}
               className={`group flex items-center gap-1 px-2 py-1 rounded text-xs transition cursor-pointer border ${
                 view.id === activeViewId
-                  ? 'bg-accent-900/60 text-on-fill border-accent-500 ring-1 ring-accent-500 font-semibold'
+                  ? 'bg-accent-900/60 text-fg-max border-accent-500 ring-1 ring-accent-500 font-semibold'
                   : view.is_pinned
                     ? 'bg-accent-950/40 text-accent-300 border-accent-700/60 font-medium'
                     : 'bg-surface text-fg-soft border-line hover:bg-raised'

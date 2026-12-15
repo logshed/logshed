@@ -5,7 +5,7 @@ import { HelpTip, helpTopic as helpTopicOf } from './HelpTip.tsx';
  * A card: the raised box each section of a page sits in. `padded` holds a form or text, `flush` holds a
  * list or table that runs to its edges. `className` is for layout and spacing between children only.
  */
-const CARD_BASE = 'bg-surface border border-line rounded-xl shadow-md';
+const CARD_BASE = 'bg-surface border border-line rounded-xl shadow-(--card-shadow)';
 const CARD_PADDING = {
   padded: 'p-3.5 sm:p-5 space-y-4',
   flush: 'overflow-hidden',

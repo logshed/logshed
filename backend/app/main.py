@@ -1094,8 +1094,16 @@ def _upgrade_progress_text(snap: dict) -> str:
     return "Starting LogShed"
 
 
+# The SPA's theme script (frontend/public/theme-boot.js), which the status page loads too: it sets
+# the light or dark theme this browser saved. LifecycleMiddleware serves it while upgrading.
+_THEME_BOOT_PATH = "/theme-boot.js"
+
+
 def upgrade_status_page(snap: dict) -> str:
-    """The page browsers get while upgrading: no script (the CSP allows only inline styles), it reloads itself."""
+    """
+    The page browsers get while upgrading; it reloads itself. Its one script is the SPA's theme-boot.js
+    (the CSP allows scripts from LogShed itself, not inline ones), so it shows the browser's saved theme.
+    """
     progress = html.escape(_upgrade_progress_text(snap))
     return f"""<!doctype html>
 <html lang="en">
@@ -1104,7 +1112,9 @@ def upgrade_status_page(snap: dict) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="3">
 <title>LogShed is upgrading</title>
+<script src="{_THEME_BOOT_PATH}"></script>
 <style>
+:root {{ color-scheme: dark; }}
 body {{ margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
   background: #070a10; color: #e2e8f0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }}
 main {{ max-width: 34rem; margin: 1rem; padding: 1.5rem; background: #0b0f19; border: 1px solid #1e293b; border-radius: 0.75rem; }}
@@ -1112,6 +1122,12 @@ h1 {{ margin: 0 0 0.75rem; font-size: 1.1rem; color: #f1f5f9; }}
 p {{ margin: 0.5rem 0; }}
 .progress {{ font-family: ui-monospace, monospace; color: #38bdf8; }}
 .muted {{ color: #94a3b8; font-size: 0.85rem; }}
+:root[data-theme="light"] {{ color-scheme: light; }}
+[data-theme="light"] body {{ background: #f1f5f9; color: #1e293b; }}
+[data-theme="light"] main {{ background: #ffffff; border-color: #cbd5e1; }}
+[data-theme="light"] h1 {{ color: #0f172a; }}
+[data-theme="light"] .progress {{ color: #0369a1; }}
+[data-theme="light"] .muted {{ color: #475569; }}
 </style>
 </head>
 <body>
@@ -1128,8 +1144,8 @@ p {{ margin: 0.5rem 0; }}
 
 class LifecycleMiddleware:
     """
-    While the database is being upgraded, browsers get the status page and every API request
-    except /api/health gets 503 with Retry-After. In recovery, the web UI and the routes its
+    While the database is being upgraded, browsers get the status page (and the theme script it
+    loads) and every API request except /api/health gets 503 with Retry-After. In recovery, the web UI and the routes its
     recovery screen needs (sign-in, the recovery actions, the backup download) work; the rest gets 503.
     """
 
@@ -1172,6 +1188,9 @@ class LifecycleMiddleware:
                 content={"detail": "LogShed is in recovery mode after a failed upgrade: open the web UI to retry it."},
                 headers=headers,
             )
+        elif method in ("GET", "HEAD") and path == _THEME_BOOT_PATH:
+            await self.app(scope, receive, send)
+            return
         elif method in ("GET", "HEAD") and not _is_api_path(path):
             response = HTMLResponse(upgrade_status_page(lifecycle.snapshot()), status_code=503, headers=headers)
         else:

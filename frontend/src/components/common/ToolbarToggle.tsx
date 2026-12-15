@@ -33,7 +33,7 @@ const TONES: Record<ToolbarToggleTone, string> = {
   surface: 'bg-surface text-fg-soft border-line hover:text-fg-max hover:border-line-stronger',
   raised: 'bg-raised text-fg-soft border-line hover:text-fg-max',
   open: 'bg-raised text-fg-max border-line-strong',
-  accent: 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong',
+  accent: 'bg-raised text-accent-400 border-accent-800 hover:bg-raised-strong light:hover:text-accent-300',
   'accent-callout': 'bg-accent-950/70 text-accent-300 border-accent-500 hover:bg-accent-950',
   'accent-surface': 'bg-surface text-accent-200 border-accent-500 hover:text-fg-max',
   'accent-open': 'bg-raised text-fg-max border-accent-500',

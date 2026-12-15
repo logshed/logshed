@@ -46,7 +46,7 @@ const VARIANTS: Record<Exclude<ButtonVariant, 'link'>, string> = {
   secondary: 'border-line bg-raised hover:bg-raised-hover text-fg-soft hover:text-fg-max',
   danger: 'border-transparent bg-danger-600 hover:bg-danger-500 text-on-fill shadow-xs',
   'danger-soft': 'border-danger-800/60 bg-danger-950/40 hover:bg-danger-900/40 text-danger-400 hover:text-danger-300',
-  warning: 'border-transparent bg-warning-500 hover:bg-warning-400 text-on-warning shadow-xs',
+  warning: 'border-transparent bg-warning-500 hover:bg-warning-fill-hover text-on-warning shadow-xs',
   'warning-soft': 'border-warning-600/70 bg-warning-950/70 hover:bg-warning-900/90 text-warning-300',
   soft: 'border-accent-500/30 bg-accent-500/10 hover:bg-accent-500/20 text-accent-400',
   ghost: 'border-transparent text-fg-muted hover:text-fg hover:bg-raised',

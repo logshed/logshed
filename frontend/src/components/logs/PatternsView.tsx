@@ -88,7 +88,7 @@ export interface PatternsViewProps {
   timeZone?: string;
   sortChoice?: PatternSortChoice;
   onSortChange?: (choice: PatternSortChoice) => void;
-  /** Settings > Application > Console: mark badges whose logs a severity rule changed. */
+  /** Settings > Application > Appearance: mark badges whose logs a severity rule changed. */
   showRewriteMarkers?: boolean;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;

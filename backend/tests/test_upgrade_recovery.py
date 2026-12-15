@@ -133,7 +133,9 @@ async def test_upgrade_serves_the_status_page_and_503_until_ready(env, monkeypat
         assert "LogShed is upgrading its database" in page.text
         assert f"from LogShed {LATEST_RELEASE} to LogShed {APP_VERSION}" in page.text and "Do not restart" in page.text
         assert '<meta http-equiv="refresh" content="3">' in page.text
-        assert "<script" not in page.text
+        # One script, the SPA's theme-boot.js, which is served while upgrading so the page shows the saved theme
+        assert page.text.count("<script") == 1 and '<script src="/theme-boot.js"></script>' in page.text
+        assert (await client.get("/theme-boot.js")).status_code != 503
         assert page.headers["Retry-After"] == "5" and page.headers["Cache-Control"] == "no-store"
 
         api = await client.get("/api/logs")

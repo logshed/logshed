@@ -12,6 +12,11 @@ export interface CardSaveOptions {
   onSaved?: (res: UpdateSettingsResponse) => Promise<unknown> | unknown;
   /** A notice to show beside "Saved" when the save changed something else as well. */
   noticeFor?: (res: UpdateSettingsResponse) => string | null;
+  /**
+   * What the card kept in this browser (for example "The theme is saved in this browser."): it shows
+   * Saved when nothing went to the server, and follows the error when the server's part failed.
+   */
+  savedInBrowser?: string | null;
 }
 
 export interface CardSave extends CardSaveState {
@@ -39,7 +44,10 @@ export function useCardSave(failureMessage: string): CardSave {
       setError(invalid);
       return false;
     }
-    if (Object.keys(changes).length === 0) return true;
+    if (Object.keys(changes).length === 0) {
+      if (options.savedInBrowser) flashSaved({ notice: null }, 3000);
+      return true;
+    }
     try {
       const res = await mutation.mutateAsync(changes);
       await options.onSaved?.(res);
@@ -47,7 +55,11 @@ export function useCardSave(failureMessage: string): CardSave {
       flashSaved({ notice }, notice ? 10000 : 3000);
       return true;
     } catch (err: any) {
-      setError(err?.message || failureMessage);
+      const message: string = err?.message || failureMessage;
+      // What the browser kept is saved all the same, so the message does not read as if it failed too
+      setError(
+        options.savedInBrowser ? `${message}${/[.!?]$/.test(message) ? '' : '.'} ${options.savedInBrowser}` : message,
+      );
       return false;
     }
   };

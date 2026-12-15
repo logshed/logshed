@@ -1,5 +1,6 @@
 import React from 'react';
 import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { startTheme } from '../utils/theme.ts';
 import { renderWithQuery } from './queryClient.tsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SettingsPanel, pathToSettingsSubTab, settingsSubTabToPath } from '../components/settings/SettingsPanel.tsx';
@@ -718,12 +719,12 @@ describe('SettingsPanel Component', () => {
 
     const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
-    expect(screen.queryByRole('button', { name: 'About Console' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'About Appearance' })).toBeNull();
 
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
 
-    const saveBtn = screen.getByRole('button', { name: 'Save Console' });
+    const saveBtn = screen.getByRole('button', { name: 'Save Appearance' });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -731,7 +732,7 @@ describe('SettingsPanel Component', () => {
     });
   });
 
-  it('discards unsaved Console card edits when Discard Console changes is clicked', async () => {
+  it('discards unsaved Appearance card edits when Discard Appearance changes is clicked', async () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
@@ -740,14 +741,123 @@ describe('SettingsPanel Component', () => {
 
     const checkbox = screen.getByLabelText('Mark logs whose severity was rewritten by a rule') as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
-    expect(screen.queryByRole('button', { name: 'About Console' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'About Appearance' })).toBeNull();
 
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Discard Console changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Appearance changes' }));
     expect(checkbox.checked).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Save Console' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save Appearance' })).toBeNull();
+  });
+
+  describe('Appearance theme', () => {
+    const themeAttr = () => document.documentElement.dataset.theme;
+    const storedTheme = () => window.localStorage.getItem('logshed.theme');
+
+    beforeEach(() => {
+      window.localStorage.removeItem('logshed.theme');
+      document.documentElement.dataset.theme = 'dark';
+    });
+
+    it('shows a picked theme at once and keeps it in this browser on Save, without a server call', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings');
+      renderWithQuery(<SettingsPanel />);
+      const picker = await screen.findByLabelText('Theme');
+      expect(shownValue(picker)).toBe('Dark');
+      expect(optionLabels(picker)).toEqual(['Dark', 'Light', 'Follow the device']);
+
+      chooseOption(picker, 'Light');
+      expect(themeAttr()).toBe('light');
+      expect(storedTheme()).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save Appearance' }));
+      expect(await screen.findByText('Saved')).toBeInTheDocument();
+      expect(storedTheme()).toBe('"light"');
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Save Appearance' })).toBeNull();
+    });
+
+    it('saves the theme and the severity marker together', async () => {
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      renderWithQuery(<SettingsPanel />);
+      chooseOption(await screen.findByLabelText('Theme'), 'Follow the device');
+      fireEvent.click(screen.getByLabelText('Mark logs whose severity was rewritten by a rule'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save Appearance' }));
+      await waitFor(() => expect(updateSpy).toHaveBeenCalledWith({ show_severity_rewrite_markers: false }));
+      expect(storedTheme()).toBe('"system"');
+      // The test browser's device asks for dark
+      expect(themeAttr()).toBe('dark');
+    });
+
+    it('puts the saved theme back on Discard', async () => {
+      window.localStorage.setItem('logshed.theme', '"light"');
+      document.documentElement.dataset.theme = 'light';
+      renderWithQuery(<SettingsPanel />);
+      const picker = await screen.findByLabelText('Theme');
+      expect(shownValue(picker)).toBe('Light');
+
+      chooseOption(picker, 'Dark');
+      expect(themeAttr()).toBe('dark');
+      fireEvent.click(screen.getByRole('button', { name: 'Discard Appearance changes' }));
+      expect(themeAttr()).toBe('light');
+      expect(shownValue(picker)).toBe('Light');
+      expect(storedTheme()).toBe('"light"');
+    });
+
+    it('puts the saved theme back when Settings closes with a preview unsaved', async () => {
+      const { unmount } = renderWithQuery(<SettingsPanel />);
+      chooseOption(await screen.findByLabelText('Theme'), 'Light');
+      expect(themeAttr()).toBe('light');
+      unmount();
+      expect(themeAttr()).toBe('dark');
+      expect(storedTheme()).toBeNull();
+    });
+
+    it('says the theme was still saved when the server part of the save fails', async () => {
+      vi.spyOn(settingsApi, 'updateSettings').mockRejectedValue(new Error('disk full'));
+      renderWithQuery(<SettingsPanel />);
+      chooseOption(await screen.findByLabelText('Theme'), 'Light');
+      fireEvent.click(screen.getByLabelText('Mark logs whose severity was rewritten by a rule'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save Appearance' }));
+      expect(await screen.findByText('disk full. The theme is saved in this browser.')).toBeInTheDocument();
+      expect(storedTheme()).toBe('"light"');
+      expect(themeAttr()).toBe('light');
+    });
+
+    it('takes a theme saved in another tab, and keeps a preview over it', async () => {
+      startTheme();
+      const saveInOtherTab = (value: string) => {
+        window.localStorage.setItem('logshed.theme', value);
+        act(() => {
+          window.dispatchEvent(new StorageEvent('storage', { key: 'logshed.theme' }));
+        });
+      };
+      renderWithQuery(<SettingsPanel />);
+      const picker = await screen.findByLabelText('Theme');
+
+      saveInOtherTab('"light"');
+      expect(shownValue(picker)).toBe('Light');
+      expect(themeAttr()).toBe('light');
+      expect(screen.queryByRole('button', { name: 'Save Appearance' })).toBeNull();
+
+      chooseOption(picker, 'Dark');
+      saveInOtherTab('"system"');
+      expect(shownValue(picker)).toBe('Dark');
+      expect(themeAttr()).toBe('dark');
+      fireEvent.click(screen.getByRole('button', { name: 'Discard Appearance changes' }));
+      expect(shownValue(picker)).toBe('Follow the device');
+      saveInOtherTab('"dark"');
+    });
+
+    it('names Appearance among the unsaved cards while a theme is previewed', async () => {
+      const onUnsavedChange = vi.fn();
+      renderWithQuery(<SettingsPanel onUnsavedChange={onUnsavedChange} />);
+      chooseOption(await screen.findByLabelText('Theme'), 'Light');
+      await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(['Application (Appearance)']));
+    });
   });
 
   describe('Sub-tabs and route helpers', () => {
