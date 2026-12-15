@@ -3,8 +3,10 @@ import React, { useLayoutEffect, useRef } from 'react';
 export interface TabItem<T extends string> {
   id: T;
   label: string;
+  /** One word shown under the icon below 640 px (`label` when left out); screen readers still get `label`. */
+  shortLabel?: string;
   icon: React.ReactElement<{ className?: string }>;
-  /** A count or status after the label. */
+  /** A count or status after the label, from 640 px only. */
   extra?: React.ReactNode;
   /** The rail's heading over this tab and the ones after it, until the next group. Shown from 1280 px only. */
   group?: string;
@@ -19,18 +21,31 @@ export interface TabsProps<T extends string> {
 }
 
 const TAB_BASE =
-  'flex items-center gap-2 px-3 py-1.5 xl:py-2 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 border xl:w-full';
+  'flex items-center gap-2 px-3 py-1.5 xl:py-2 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 border xl:w-full max-sm:min-w-0 max-sm:min-h-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-1 max-sm:text-[10px]';
 const TAB_ACTIVE = 'bg-raised text-accent-400 border-line-strong shadow-xs';
 const TAB_IDLE = 'text-fg-muted hover:text-fg hover:bg-surface border-line hover:border-line-strong';
-const TAB_IDLE_RAIL = 'xl:border-transparent';
+// Idle tabs have no border in the rail (from 1280 px) and in the phone bar (below 640 px), as in the bottom navigation.
+const TAB_IDLE_BORDERLESS = 'xl:border-transparent max-sm:border-transparent';
+/** The phone bar's columns: one per tab, as whole class names so Tailwind finds them. */
+const PHONE_COLUMNS: Record<number, string> = {
+  1: 'max-sm:grid-cols-1',
+  2: 'max-sm:grid-cols-2',
+  3: 'max-sm:grid-cols-3',
+  4: 'max-sm:grid-cols-4',
+  5: 'max-sm:grid-cols-5',
+  6: 'max-sm:grid-cols-6',
+};
 const GROUP_HEADING =
   'hidden xl:block px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted';
 
 /**
  * A page's sub-tabs. Each tab changes the page's path, so they are a navigation landmark and the
- * chosen tab is marked aria-current. Below 1280 px they are a bar: from 640 px wide and 500 px tall (`tabs-stick`) it stays at
- * the top of the page's scroll area (main) while the page scrolls under it; on a phone, upright or sideways, it wraps to two or
- * three rows and scrolls away. The 8 px top padding, taken back by the negative margin, keeps the stuck bar off the navbar's edge.
+ * chosen tab is marked aria-current. Below 1280 px they are a bar, which in a window at least 500 px tall (`tabs-stick`) stays
+ * at the top of the page's scroll area (main) while the page scrolls under it, and scrolls away in a shorter one (a phone held
+ * sideways). The 8 px top padding, taken back by the negative margin, keeps the stuck bar off the navbar's edge. From 640 px
+ * (`sm`) the bar is a row of pills with full labels and counts; below 640 px it is one row of equal tiles (up to six), each an
+ * icon over a one-word label (`shortLabel`), like the bottom navigation, without counts. The full label stays the tab's
+ * accessible name.
  * From 1280 px (`xl`) they are a sticky left rail in `TabsLayout`, one tab per row, under the headings of their groups.
  * The page's scroll area (main) is shared by every tab, so a newly shown tab (a click, Back or Forward, or after the
  * unsaved-changes prompt) would open at the old tab's scroll position: each change of `active`, and showing the page,
@@ -46,7 +61,7 @@ export function Tabs<T extends string>({ label, items, active, onSelect }: TabsP
     <nav
       ref={navRef}
       aria-label={label}
-      className="flex flex-wrap items-center gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas xl:flex-col xl:flex-nowrap xl:items-stretch xl:gap-1 xl:border-b-0 xl:pb-0"
+      className={`grid ${PHONE_COLUMNS[items.length] ?? ''} gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas xl:flex-col xl:flex-nowrap xl:items-stretch xl:gap-1 xl:border-b-0 xl:pb-0`}
     >
       {items.map((item, index) => {
         const isActive = item.id === active;
@@ -60,11 +75,20 @@ export function Tabs<T extends string>({ label, items, active, onSelect }: TabsP
               type="button"
               onClick={() => onSelect(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`${TAB_BASE} ${isActive ? TAB_ACTIVE : `${TAB_IDLE} ${TAB_IDLE_RAIL}`}`}
+              className={`${TAB_BASE} ${isActive ? TAB_ACTIVE : `${TAB_IDLE} ${TAB_IDLE_BORDERLESS}`}`}
             >
-              {React.cloneElement(item.icon, { className: 'w-3.5 h-3.5 shrink-0' })}
-              <span className="xl:flex-1 xl:text-left">{item.label}</span>
-              {item.extra}
+              {React.cloneElement(item.icon, { className: 'w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0' })}
+              {item.shortLabel !== undefined && item.shortLabel !== item.label ? (
+                <>
+                  <span aria-hidden="true" className="sm:hidden max-w-full truncate">
+                    {item.shortLabel}
+                  </span>
+                  <span className="max-sm:sr-only xl:flex-1 xl:text-left">{item.label}</span>
+                </>
+              ) : (
+                <span className="max-sm:max-w-full max-sm:truncate xl:flex-1 xl:text-left">{item.label}</span>
+              )}
+              {item.extra !== undefined && <span className="max-sm:hidden sm:contents">{item.extra}</span>}
             </button>
           </React.Fragment>
         );

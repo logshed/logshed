@@ -454,6 +454,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
                 id: 'rules',
                 group: 'Rules',
                 label: 'Alert Rules',
+                shortLabel: 'Alerts',
                 icon: <Bell />,
                 extra: (
                   <SplitCountBadge
@@ -467,6 +468,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
                 id: 'drop-rules',
                 group: 'Rules',
                 label: 'Drop Rules',
+                shortLabel: 'Drop',
                 icon: <FilterX />,
                 extra: (
                   <SplitCountBadge
@@ -480,6 +482,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
                 id: 'severity-rules',
                 group: 'Rules',
                 label: 'Severity Rules',
+                shortLabel: 'Severity',
                 icon: <ArrowDownUp />,
                 extra: (
                   <SplitCountBadge
@@ -493,6 +496,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
                 id: 'maintenance',
                 group: 'Operations',
                 label: 'Maintenance',
+                shortLabel: 'Maint.',
                 icon: <Clock />,
                 extra: isMaintenanceActiveNow ? (
                   <Badge tone="warning" className="font-semibold animate-pulse">

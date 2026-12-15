@@ -1766,8 +1766,9 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
   it('orders Rules & Operations sub-tabs with History last', async () => {
     render(<AlertsPanel />);
     const nav = await screen.findByRole('navigation', { name: 'Rules & Operations sections' });
-    const labels = Array.from(nav.querySelectorAll('button')).map((b) =>
-      b.textContent?.replace(/\d+\/\d+|\d+|Active/g, '').trim()
+    // The full label: the first span not hidden from screen readers (the phone's short label is).
+    const labels = Array.from(nav.querySelectorAll('button')).map(
+      (b) => b.querySelector('span:not([aria-hidden])')?.textContent
     );
     expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Severity Rules', 'Maintenance', 'History']);
   });

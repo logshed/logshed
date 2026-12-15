@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button, IconButton, buttonClass } from '../components/common/Button.tsx';
 import { Checkbox, Field, TextArea, TextField } from '../components/common/Field.tsx';
@@ -167,6 +167,47 @@ describe('Tabs', () => {
     expect(heading.className).toContain('xl:mt-4');
     expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getAllByRole('button')).toHaveLength(4);
+  });
+
+  it('shows the short label and no count on a phone, keeping the full label as the name', () => {
+    render(
+      <Tabs
+        label="Rules & Operations sections"
+        active="rules"
+        onSelect={vi.fn()}
+        items={[
+          { id: 'rules', label: 'Alert Rules', shortLabel: 'Alerts', icon: <svg />, extra: <span>2/3</span> },
+          { id: 'maintenance', label: 'Maintenance', shortLabel: 'Maint.', icon: <svg /> },
+          { id: 'history', label: 'History', icon: <svg /> },
+          { id: 'severity', label: 'Severity', shortLabel: 'Severity', icon: <svg /> },
+        ]}
+      />
+    );
+    const nav = screen.getByRole('navigation', { name: 'Rules & Operations sections' });
+    // One equal column per tab below 640 px, a row of pills from 640 px.
+    expect(nav.className).toMatch(/(^| )grid( |$)/);
+    expect(nav.className).toContain('max-sm:grid-cols-4');
+    expect(nav.className).toContain('sm:flex');
+
+    // The short label is shown below 640 px only and hidden from screen readers; the full label is the name.
+    const alerts = screen.getByRole('button', { name: /^Alert Rules/ });
+    const short = within(alerts).getByText('Alerts');
+    expect(short).toHaveAttribute('aria-hidden', 'true');
+    expect(short.className).toContain('sm:hidden');
+    expect(within(alerts).getByText('Alert Rules').className).toContain('max-sm:sr-only');
+    expect(screen.getByRole('button', { name: 'Maintenance' })).toBeInTheDocument();
+
+    // The count is hidden below 640 px and laid out as before from 640 px.
+    const count = within(alerts).getByText('2/3').parentElement!;
+    expect(count.className).toContain('max-sm:hidden');
+    expect(count.className).toContain('sm:contents');
+
+    // Without a short label, or with the same word, the label is shown once at every width.
+    for (const name of ['History', 'Severity']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.textContent).toBe(name);
+      expect(within(button).getByText(name).className).not.toContain('sr-only');
+    }
   });
 });
 

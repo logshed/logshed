@@ -821,7 +821,8 @@ describe('SettingsPanel Component', () => {
       // The bar is a named navigation landmark that wraps; only the shown tab is marked current
       const tabBar = screen.getByRole('navigation', { name: 'Settings sections' });
       expect(tabBar).toContainElement(tokensTab);
-      expect(tabBar).toHaveClass('flex-wrap');
+      // One row of four tiles on a phone, a wrapping row of pills from 640 px.
+      expect(tabBar).toHaveClass('max-sm:grid-cols-4', 'sm:flex-wrap');
       expect(tokensTab).toHaveClass('shrink-0');
       expect(appTab).toHaveAttribute('aria-current', 'page');
       expect(tokensTab).not.toHaveAttribute('aria-current');

@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
-/* Room for a sticky sub-tab bar (Tabs.tsx): 640 px wide (sm) and 500 px tall, so a phone held sideways scrolls it away */
-@custom-variant tabs-stick (@media (width >= 40rem) and (height >= 500px));
+/* Room for a sticky sub-tab bar (Tabs.tsx): 500 px tall at any width, so a phone held sideways scrolls it away */
+@custom-variant tabs-stick (@media (height >= 500px));
 
 @theme {
   --font-mono:

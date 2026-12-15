@@ -532,9 +532,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             active={activeSubTab}
             onSelect={handleSubTabChange}
             items={[
-              { id: 'app', label: 'Application', icon: <Settings /> },
+              { id: 'app', label: 'Application', shortLabel: 'App', icon: <Settings /> },
               { id: 'sources', label: 'Sources', icon: <Server /> },
-              { id: 'tokens', label: 'API & MCP Access', icon: <Key /> },
+              { id: 'tokens', label: 'API & MCP Access', shortLabel: 'API & MCP', icon: <Key /> },
               { id: 'advanced', label: 'Advanced', icon: <Shield /> },
             ]}
           />
