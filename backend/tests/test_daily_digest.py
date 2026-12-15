@@ -170,10 +170,9 @@ def test_compute_daily_digest_rollup_with_data(tmp_path: Path):
     assert rollup["total_errors"] == 6
     # host-a, host-db, host-cache and the Docker app web-app; old-host logged before the window
     assert rollup["sources"] == 4
-    # old-host logged 30 hours ago: in the 24 hours before the window, and no longer
-    assert rollup["sources_before"] == 1
-    assert rollup["stopped_sources"] == ["old-host"]
-    assert rollup["started_sources"] == ["host-a", "host-cache", "host-db", "web-app"]
+    # old-host logged 30 hours ago, and nothing is older than 48 hours: the day before may be only
+    # partly covered (a new install), so there is no comparison
+    assert (rollup["sources_before"], rollup["stopped_sources"], rollup["started_sources"]) == (None, [], [])
 
 
 def test_compute_daily_digest_rollup_counts_each_docker_app_as_a_source(tmp_path: Path):
@@ -314,15 +313,23 @@ def test_compute_daily_digest_rollup_compares_with_the_day_before(tmp_path: Path
     assert digest_headline(rollup, []) == "4 sources logged (1 fewer than the day before), no new error patterns."
 
 
-def test_compute_daily_digest_rollup_lists_no_started_sources_on_a_first_day(tmp_path: Path):
+@pytest.mark.parametrize("hours_ago", [None, 30, 47.5])
+def test_compute_daily_digest_rollup_compares_only_with_a_whole_day_before(tmp_path: Path, hours_ago):
+    """A first day, or a second day whose day before is only partly stored, gives no comparison."""
     db_file = tmp_path / "logs.db"
-    at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
+    now = datetime.datetime.now(datetime.timezone.utc)
     with open_db(db_file) as conn:
-        insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.5', 'nas', 'smbd', 'x', 'x')",
-            (at, at),
-        )
+        for ago, alias in ((1, "nas"), (hours_ago, "router")):
+            if ago is None:
+                continue
+            at = (now - datetime.timedelta(hours=ago)).isoformat()
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.5', ?, 'app', 'x', 'x')",
+                (at, at, alias),
+            )
         rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
-    assert (rollup["sources"], rollup["sources_before"], rollup["started_sources"]) == (1, None, [])
+    assert (rollup["sources"], rollup["sources_before"]) == (1, None)
+    assert (rollup["stopped_sources"], rollup["started_sources"]) == ([], [])
+    assert digest_headline(rollup, []) == "1 source logged, no new error patterns."
 
 
 def test_digest_headline_says_how_the_sources_changed():
@@ -488,7 +495,7 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
     sent_body = mock_notifier.send_notification.call_args[1]["body"]
     assert "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/" in sent_body
     # Nothing quiet, new or fired: the all-clear line, the link, then the totals
-    assert sent_body.startswith("4 sources logged (3 more than the day before), no new error patterns.\n\n[Link to LogShed")
+    assert sent_body.startswith("4 sources logged, no new error patterns.\n\n[Link to LogShed")
     assert re.search(r"\n\nLast 24h: 11 logs, 6 errors or worse, storage [^\n]+$", sent_body)
     assert (res["sources"], res["quiet_sources"], res["new_error_patterns"], res["alerts_fired"]) == (4, 0, 0, 0)
 
@@ -503,7 +510,7 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
         assert row[1] == 11
         assert row[2] == channel_id
         assert "[Link to LogShed" not in row[3]
-        assert row[4] == "4 sources logged (3 more than the day before), no new error patterns."
+        assert row[4] == "4 sources logged, no new error patterns."
 
         # Verify daily_digest_last_run was updated in system_settings
         last_run = conn.execute("SELECT value FROM system_settings WHERE key = 'daily_digest_last_run'").fetchone()

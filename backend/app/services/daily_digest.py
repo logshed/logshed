@@ -121,8 +121,8 @@ def compute_daily_digest_rollup(
     What the digest reports for the last window_hours, from the database:
     - total_logs, total_errors (severity <= 3) and sources (hosts, or Docker apps, that logged)
     - sources_before: the sources that logged in the window_hours before the window (None when no
-      log did); stopped_sources: the names of those that logged then and not since; started_sources:
-      the names of those that logged since and not then (none when nothing logged then)
+      log is older than that earlier window, so it may not be covered whole); stopped_sources: the names of those that logged then and not since; started_sources:
+      the names of those that logged since and not then (both empty when sources_before is None)
     - new_error_patterns (count) and new_patterns (the newest few, as (app, template, first_seen, severity))
     - alerts_fired: firings by rule; maintenance: the windows that ran
     - storage_delta_bytes & storage_delta_str: database footprint delta
@@ -138,8 +138,12 @@ def compute_daily_digest_rollup(
     cursor = conn.cursor()
 
     figures = log_store.digest_figures(conn, since_iso)
-    # The window before, counted the same way from the stored logs, so a manual send compares alike
-    before = log_store.digest_sources(conn, (since_dt - datetime.timedelta(hours=window_hours)).isoformat(), since_iso)
+    # The window before, counted the same way from the stored logs, so a manual send compares alike;
+    # only when logs older than it exist, since a new install's first day covers only part of it
+    before_since = (since_dt - datetime.timedelta(hours=window_hours)).isoformat()
+    before = (
+        log_store.digest_sources(conn, before_since, since_iso) if log_store.holds_logs_before(conn, before_since) else {}
+    )
     new_count, new_patterns = new_error_patterns(conn, limit=NEW_PATTERNS_SHOWN, now=now_utc)
 
     # Storage delta
@@ -189,7 +193,6 @@ def compute_daily_digest_rollup(
         "sources": figures.sources,
         "sources_before": len(before) or None,
         "stopped_sources": sorted((name for key, name in before.items() if key not in figures.source_names), key=str.lower),
-        # Every source would be new on a first day, so only a day with logs before it lists any
         "started_sources": sorted(
             (name for key, name in figures.source_names.items() if key not in before), key=str.lower,
         ) if before else [],

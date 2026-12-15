@@ -1809,6 +1809,12 @@ class DigestFigures:
         return len(self.source_names)
 
 
+def holds_logs_before(conn: sqlite3.Connection, iso: str) -> bool:
+    """Whether any stored log is older than iso (from the day files' time ranges)."""
+    bound = _bound_us(iso)
+    return bound is not None and any(p.min_ts is not None and p.min_ts < bound for p in day_store.parts(conn))
+
+
 def digest_sources(conn: sqlite3.Connection, since_iso: str, until_iso: Optional[str]) -> dict[str, str]:
     """
     The sources that logged from since_iso up to (not including) until_iso, or with no end when

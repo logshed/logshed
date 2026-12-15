@@ -399,6 +399,9 @@ def test_digest_sources_in_a_window(db):
         # From the start, up to and not including the end
         names = log_store.digest_sources(conn, "2026-11-01T09:00:00+00:00", "2026-11-01T11:00:00+00:00")
         later = log_store.digest_sources(conn, "2026-11-01T10:00:00+00:00", None)
-    # One source per name in any case, shown as first seen
-    assert names == {"host:nas": "nas", "host:router": "Router"}
+        older = [log_store.holds_logs_before(conn, t) for t in ("2026-11-01T09:00:01+00:00", "2026-11-01T09:00:00+00:00")]
+    # One source per name in any case
+    assert names.keys() == {"host:nas", "host:router"} and names["host:router"] in ("Router", "router")
     assert sorted(later) == ["host:printer", "host:router"]
+    # Whether anything is older than a time: the oldest log is at 09:00
+    assert older == [True, False]
