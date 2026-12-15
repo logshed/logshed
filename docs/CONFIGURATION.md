@@ -151,6 +151,23 @@ Set this on the Docker host, not in the Compose file: Docker refuses `net.core.r
 
 **TLS to remote Docker hosts:** each Docker host has a "Verify TLS host name" toggle (on by default). With it on, the daemon certificate must match the host name in the URL, so a host reached by IP address needs a certificate that lists that IP (an IP SAN). Turn the toggle off for such hosts. TLS to a host that is not on this machine also requires a CA certificate. Docker host URLs that point at link-local or cloud metadata addresses, or whose host name resolves to one, are refused when a host is saved or tested in the web UI (`DOCKER_HOST` and `DOCKER_ADDITIONAL_HOSTS` are not checked). A `DOCKER_ADDITIONAL_HOSTS` value that is not a valid JSON array of objects is ignored with a warning in the log, and so is each entry that is not an object or has no `name` or `url`. Hosts are added at start-up only when no Docker host of that name exists, so later changes in the web UI are kept.
 
+**Docker TLS certificate keys:** when TLS is on, Settings > Sources marks a Docker host "Weak key" when its CA or client certificate has a P-256, Ed25519 or RSA key under 3072 bits, and Test Connection lists the same warnings. Since the December 2026 NSA advisory, 256-bit elliptic curve keys may be forgeable; RSA-3072 and P-384 are the stopgap until Docker takes post-quantum (ML-DSA) certificates. LogShed still connects with such keys. To reissue the daemon's CA and certificates with P-384 keys:
+
+```sh
+openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
+  -keyout ca-key.pem -out ca.pem -subj "/CN=Docker CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+  -keyout server-key.pem -out server.csr -subj "/CN=docker.lan"
+printf 'subjectAltName=DNS:docker.lan,IP:192.168.1.50\nextendedKeyUsage=serverAuth\n' > server.ext
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out server-cert.pem -extfile server.ext
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+  -keyout client-key.pem -out client.csr -subj "/CN=logshed"
+printf 'extendedKeyUsage=clientAuth\n' > client.ext
+openssl x509 -req -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out client-cert.pem -extfile client.ext
+```
+
+For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the CA's `keyUsage` line: LogShed checks Docker certificates strictly (Python 3.13 and later), and refuses a CA certificate without it. The daemon takes `ca.pem`, `server-cert.pem` and `server-key.pem` (`--tlsverify --tlscacert --tlscert --tlskey`); LogShed takes `ca.pem`, `client-cert.pem` and `client-key.pem`.
+
 ---
 
 ## Storage and Retention
@@ -222,9 +239,28 @@ On Linux, `host.docker.internal` works only when the LogShed service has `extra_
 | `COOKIE_SECURE` | `false` | Web UI or Compose | Enforces the `Secure` flag on HTTP session cookies (`true` or `false`). Enable when running behind an HTTPS reverse proxy. | 1.1.0 |
 | `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated list of reverse proxy IP addresses or CIDR blocks for client IP resolution via `X-Forwarded-For`. Recommended when LogShed runs behind a reverse proxy: set it to the proxy container IP (for example `TRUSTED_PROXIES=172.18.0.5`). A proxy inside LogShed's network namespace connects from loopback: a sidecar sharing the container's network, or a proxy or tunnel on the host with `network_mode: host`. Since 1.4.0 loopback is trusted only when listed (`TRUSTED_PROXIES=127.0.0.1,::1`); list it only if that proxy adds the client's address to `X-Forwarded-For` (as nginx's `$proxy_add_x_forwarded_for` does) or replaces the header, never passes the client's own header on unchanged, because otherwise a client can send a different address with each attempt to get past the per-address login limit. The client address is also the default source address of logs sent to the HTTP ingest API. | 1.1.0 |
 | `TRUST_DOCKER_PROXIES` | `false` | Web UI or Compose | Trusts every address in `172.16.0.0/12` to set `X-Forwarded-For` (`true` or `false`). If clients can reach LogShed through the Docker userland proxy or hairpin NAT, they appear as the bridge gateway and can spoof their address to avoid the per-address login limit. Prefer `TRUSTED_PROXIES=<reverse proxy container IP>`. LogShed logs a warning at startup while this option is in effect. | 1.1.0 |
+| `TLS_HYBRID_ONLY` | `false` | Docker Compose only | Advanced. Every TLS connection LogShed makes or accepts uses only the hybrid post-quantum key exchange X25519MLKEM768, which needs TLS 1.3 (`true` or `false`). Endpoints without it are refused, never quietly downgraded to classical X25519. See [Hybrid-only key exchange](#hybrid-only-key-exchange) for what stops working. | 2.0.0 |
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | `true` | Web UI or Compose | Allow webhook and notification dispatches to RFC 1918 private subnets and local domain names (`true` or `false`). Set to `false` to restrict webhooks to public Internet addresses. Cloud metadata, link-local and loopback addresses are refused either way. Destinations are checked when a channel is saved or tested and again before each send (a host name by the addresses it resolves to then). Sends do not follow HTTP redirects unless the URL adds `redirect=yes`. With `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` set (any letter case), notifications go through that proxy, which may be on a loopback or private address. | 1.1.0 |
 
 Login attempts are limited to 5 failures per client address per minute (IPv6 clients share one limit per /64), and at most 2 attempts from one address are checked at the same time. Each attempt is counted before the password is checked, so parallel guesses cannot get around the limit. Exceeding either limit returns `429` with a `Retry-After` header. A successful login clears the address's failure count.
+
+### Hybrid-only key exchange
+
+OpenSSL in the image offers X25519MLKEM768 first, but falls back to classical X25519 (or P-256) when the other end lacks it, without telling anyone. With `TLS_HYBRID_ONLY=true` the container's entrypoint points OpenSSL at a configuration that allows only the hybrid, so every TLS connection either uses it or fails: Docker hosts, AI providers, notification services, the update check, and the syslog TLS listener. The setting needs the image's own entrypoint (a custom `entrypoint` in Compose bypasses it, and LogShed then logs an error at startup); a custom `command` keeps it.
+
+What stops working while it is on:
+- **The update check:** `ghcr.io` does not offer the hybrid (checked December 2026), so LogShed cannot see new versions. The warning in its log names the setting.
+- **Older Docker daemons:** Docker built with Go before 1.24 has no hybrid key exchange. The host shows a TLS error that names the setting.
+- **Proxies:** an `HTTPS_PROXY` that terminates TLS, and any middlebox that inspects it, must offer the hybrid too.
+- **Syslog senders over TLS:** each sender's TLS library must offer X25519MLKEM768 (OpenSSL 3.5 or later, GnuTLS 3.8.9 or later). Others are refused, and the refusal is logged with the sender's address.
+- **AI and notification services:** Anthropic, OpenAI, Gemini, OpenRouter, Pushover, Discord, Telegram, ntfy.sh and Slack accepted it in December 2026. A self-hosted service (Ollama behind HTTPS, Gotify, a webhook) must run a TLS stack with the hybrid. A refused connection's error names the setting.
+
+### TLS keys for the reverse proxy
+
+Browsers reach LogShed through your reverse proxy, so its certificate and key exchange are what protect the web login. After the December 2026 NSA advisory, prefer an RSA-3072 or P-384 certificate to P-256, which Caddy and certbot issue by default (Chrome plans to stop trusting P-256 CA keys from 15 March 2027, which is the CA's key, not yours), and prefer hybrid key exchange:
+- **Caddy:** `tls { key_type p384 }` in the site block (or `rsa4096`). Caddy built with Go 1.24 or later offers X25519MLKEM768 by default.
+- **nginx:** `certbot --key-type ecdsa --elliptic-curve secp384r1` (or `--key-type rsa --rsa-key-size 3072`), and `ssl_ecdh_curve X25519MLKEM768:X25519;` with OpenSSL 3.5 or later (`X25519MLKEM768` alone refuses browsers without it).
+- **Traefik:** `keyType: EC384` (or `RSA4096`) under the ACME resolver, and `curvePreferences: [X25519MLKEM768, X25519]` in the TLS options (Traefik 3.4 or later, built with Go 1.24).
 
 **Behind a reverse proxy:** LogShed sends the web interface's files already compressed (Brotli or gzip, whichever the browser accepts) and lets browsers keep the versioned files under `/assets/` for a year, so the proxy does not need to compress them. API responses are not compressed. If your proxy compresses responses, it should leave the live streams (`text/event-stream`) alone; LogShed sends `X-Accel-Buffering: no` on them so nginx does not buffer them. The Console's live stream must reach the browser as it is sent: it gets a ping every 15 seconds, and a stream that brings nothing for 40 seconds is taken as dead, so behind a proxy that holds it back the Console reloads its list and reconnects about every 40 seconds.
 

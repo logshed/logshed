@@ -123,7 +123,7 @@ export const tokens = new Collection<ApiToken>([
 
 // Last seen is worked out per request
 export const dockerHosts = new Collection<Omit<DockerEndpoint, 'last_seen'>>([
-  { id: 1, name: 'docker-vm', url: 'tcp://docker-proxy:2375', source_alias: 'docker-vm', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: 'logshed', created_at: ago(40 * DAY), updated_at: ago(40 * DAY), is_connected: true, active_containers: 9, last_error: null, last_activity: ago(0), latency_ms: 3 },
+  { id: 1, name: 'docker-vm', url: 'tcp://docker-proxy:2375', source_alias: 'docker-vm', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: 'logshed', created_at: ago(40 * DAY), updated_at: ago(40 * DAY), is_connected: true, active_containers: 9, last_error: null, last_activity: ago(0), latency_ms: 3, key_warnings: [] },
 ]);
 
 const hostNotes: Record<string, string> = {

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.core.config import parse_bool
+from app.core.tls_policy import with_hybrid_only_hint
 from app.version import APP_VERSION, SemVer, is_newer_stable_version, parse_semver
 
 logger = logging.getLogger(__name__)
@@ -187,7 +188,9 @@ async def check_for_updates(
 
     except Exception as exc:
         step = getattr(exc, "ghcr_step", "update check")
-        logger.warning(f"Failed to check GHCR for updates ({step}): {type(exc).__name__}: {exc}")
+        logger.warning(
+            with_hybrid_only_hint(f"Failed to check GHCR for updates ({step}): {type(exc).__name__}: {exc}", exc)
+        )
         # The attempt time is kept in _last_live_query_at, so the next live query waits for the interval
         if _cached_version_info:
             # Return stale cache if available

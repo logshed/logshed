@@ -563,6 +563,7 @@ export interface DockerEndpointResponse {
   last_activity: string | null;
   latency_ms: number | null;
   last_seen: string | null;
+  key_warnings: string[];
 }
 
 export interface DockerEndpointTestRequest {
@@ -581,6 +582,7 @@ export interface DockerEndpointTestResponse {
   version: string | null;
   latency_ms: number | null;
   error: string | null;
+  key_warnings: string[];
 }
 
 export interface DockerEndpointUpdateRequest {

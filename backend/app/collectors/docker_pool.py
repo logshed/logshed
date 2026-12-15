@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from app.collectors.docker_collector import DockerTailer, create_docker_ssl_context
+from app.core.tls_policy import with_hybrid_only_hint
 from app.collectors.syslog import AliasCache
 from app.core.config import env_docker_disabled, get_db_path
 from app.core.pipeline import KeyedMultilineAssembler
@@ -265,7 +266,7 @@ class DockerCollectorPool:
                 status = tailer.get_status()
                 ep["is_connected"] = status["is_connected"]
                 ep["active_containers"] = status["active_containers"]
-                ep["last_error"] = with_tls_hostname_hint(status["last_error"])
+                ep["last_error"] = with_hybrid_only_hint(with_tls_hostname_hint(status["last_error"]))
                 ep["last_activity"] = status["last_activity"]
                 ep["latency_ms"] = status["latency_ms"]
 

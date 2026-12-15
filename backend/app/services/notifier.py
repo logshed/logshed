@@ -28,8 +28,12 @@ from app.core.net_guard import (
     notification_policy,
 )
 from app.core.security import MASKED_SECRET, decrypt_value, encrypt_value
+from app.core.tls_policy import capture_thread_warnings, notification_hybrid_only_hint
 
 logger = logging.getLogger(__name__)
+
+# The logger Apprise reports failed deliveries on (as log lines, not exceptions)
+APPRISE_LOGGER = "apprise"
 
 # Dedicated notification worker pool
 _notification_executor: ThreadPoolExecutor = ThreadPoolExecutor(
@@ -501,11 +505,15 @@ def _sync_send_notification(
             ap_obj.add(u)
         _configure_apprise_servers(ap_obj, ai_text=ai_text)
 
-        success = ap_obj.notify(
-            title=title,
-            body=body,
-            body_format=body_format,
-        )
+        with capture_thread_warnings(APPRISE_LOGGER) as apprise_warnings:
+            success = ap_obj.notify(
+                title=title,
+                body=body,
+                body_format=body_format,
+            )
+        hint = None if success else notification_hybrid_only_hint(apprise_warnings)
+        if hint:
+            logger.warning(f"Notification delivery failed. {hint}")
         return bool(success)
     except Exception as exc:
         logger.error(f"Failed to dispatch notification: {_scrub_error_text(exc)}")
@@ -533,15 +541,18 @@ def _sync_test_channel(
             return False, "Failed to set up notification target. Please check URL syntax."
         _configure_apprise_servers(ap_obj)
 
-        success = ap_obj.notify(
-            title=title,
-            body=body,
-            body_format=body_format,
-        )
+        with capture_thread_warnings(APPRISE_LOGGER) as apprise_warnings:
+            success = ap_obj.notify(
+                title=title,
+                body=body,
+                body_format=body_format,
+            )
         if success:
             return True, "Notification sent successfully."
-        else:
-            return False, "Notification service rejected delivery. Please verify webhook credentials or token permissions."
+        hint = notification_hybrid_only_hint(apprise_warnings)
+        if hint:
+            return False, f"Notification test delivery failed due to a connection error. {hint}"
+        return False, "Notification service rejected delivery. Please verify webhook credentials or token permissions."
     except Exception as exc:
         # No exc_info: the stored internal logs would include the raw traceback text
         logger.error(f"Notification delivery test failed: {_scrub_error_text(exc)}")

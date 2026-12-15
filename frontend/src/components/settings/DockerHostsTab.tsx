@@ -58,6 +58,18 @@ const HostStatusBadge: React.FC<{ host: DockerEndpoint }> = ({ host }) => {
   return <Badge tone="warning">Reconnecting</Badge>;
 };
 
+/** A warning badge when the host's CA or client certificate key may be forgeable (the reasons in its tooltip). */
+const WeakKeyBadge: React.FC<{ host: DockerEndpoint }> = ({ host }) => {
+  const warnings = host.key_warnings ?? [];
+  if (!host.tls_enabled || warnings.length === 0) return null;
+  return (
+    <Badge tone="warning" title={warnings.join(' ')} className="cursor-help">
+      <AlertTriangle className="w-2.5 h-2.5" />
+      Weak key
+    </Badge>
+  );
+};
+
 const isReconnecting = (host: DockerEndpoint) => host.enabled && !host.is_connected && !host.last_error;
 
 /** Shared with any screen that shows the Docker host list, so a save there reloads it here too. */
@@ -178,7 +190,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
     } catch (err: any) {
       setRowTestResults((prev) => ({
         ...prev,
-        [host.id]: { success: false, version: null, latency_ms: null, error: err.message || 'Test failed' },
+        [host.id]: { success: false, version: null, latency_ms: null, error: err.message || 'Test failed', key_warnings: [] },
       }));
     } finally {
       setTestingRowId(null);
@@ -269,6 +281,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                             TLS
                           </Badge>
                         )}
+                        <WeakKeyBadge host={host} />
                       </div>
                       <div className="font-mono text-[11px] text-fg-muted truncate mt-1">
                         {host.url}
@@ -384,6 +397,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                               TLS
                             </Badge>
                           )}
+                          <WeakKeyBadge host={host} />
                         </div>
                         {/* The alias sits under the name, as on a phone, so the URL has room */}
                         <span title={`Host alias: ${host.source_alias}`}

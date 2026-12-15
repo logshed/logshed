@@ -717,7 +717,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   // Last seen a few seconds ago, worked out per request so the demo's times stay current
   ['GET', /^\/api\/docker\/hosts$/, () => store.dockerHosts.items.map((h) => ({ ...h, last_seen: h.is_connected ? secondsAgo(2) : null }))],
   ...crud('/api/docker/hosts', store.dockerHosts, (b) => ({
-    name: '', url: '', source_alias: '', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false,
+    name: '', url: '', source_alias: '', enabled: true, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, key_warnings: [],
     verify_hostname: true, exclude_containers: '', ...b,
     created_at: nowIso(), updated_at: nowIso(), is_connected: false, active_containers: 0, last_error: 'The demo cannot connect to Docker hosts.', last_activity: null, latency_ms: null,
   })),

@@ -78,6 +78,52 @@ describe('DockerHostsTab Component', () => {
     expect(screen.getByText('Error')).toBeInTheDocument();
   });
 
+  it('marks a TLS host whose certificate key may be forgeable, with the reason in its tooltip', async () => {
+    const warning = 'CA certificate key is P-256, which may be forgeable: reissue it with RSA-3072 or P-384.';
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([
+      mockEndpoints[0],
+      { ...mockEndpoints[1], tls_enabled: true, key_warnings: [warning] },
+    ]);
+
+    renderWithQuery(<DockerHostsTab />);
+
+    const badges = await screen.findAllByText('Weak key');
+    expect(badges.length).toBeGreaterThan(0);
+    for (const badge of badges) expect(tooltipOf(badge.closest('span'))).toBe(warning);
+  });
+
+  it('shows no weak key badge while TLS is off', async () => {
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([
+      { ...mockEndpoints[1], tls_enabled: false, key_warnings: ['CA certificate key is P-256, which may be forgeable: reissue it with RSA-3072 or P-384.'] },
+    ]);
+
+    renderWithQuery(<DockerHostsTab />);
+
+    await screen.findAllByText('Remote Worker');
+    expect(screen.queryByText('Weak key')).not.toBeInTheDocument();
+  });
+
+  it('lists weak certificate keys under the connection test result', async () => {
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
+    vi.spyOn(dockerHostsApi, 'testDockerEndpoint').mockResolvedValue(makeDockerEndpointTestResult({
+      success: true,
+      version: '27.3.1',
+      latency_ms: 12.4,
+      key_warnings: ['Client certificate key is Ed25519, which may be forgeable: reissue it with RSA-3072 or P-384.'],
+    }));
+
+    renderWithQuery(<DockerHostsTab />);
+    await screen.findByText('No Docker hosts configured');
+    fireEvent.click(screen.getByRole('button', { name: /Add Docker Host/i }));
+    fireEvent.change(screen.getByLabelText(/^Docker Endpoint URL/i), { target: { value: 'tcp://192.168.1.50:2376' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Test Connection/i })[0]);
+
+    const note = await screen.findByRole('note');
+    expect(note).toHaveTextContent('Client certificate key is Ed25519');
+    expect(note).toHaveTextContent('LogShed still connects with this key.');
+    expect(screen.getByText(/Connection verified successfully/i)).toBeInTheDocument();
+  });
+
   it('automatically derives source alias from host name when adding', async () => {
     vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([]);
     renderWithQuery(<DockerHostsTab />);

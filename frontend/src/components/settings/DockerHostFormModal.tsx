@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Lock, Play, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Lock, Play, XCircle } from 'lucide-react';
 import { DockerEndpoint, DockerEndpointCreate, DockerEndpointUpdate, DockerEndpointTestResult } from '../../types.ts';
 import { createDockerEndpoint, updateDockerEndpoint, testDockerEndpoint } from '../../api/dockerHosts.ts';
 import { Modal } from '../common/Modal.tsx';
@@ -118,6 +118,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
         version: null,
         latency_ms: null,
         error: err.message || 'Connection test failed.',
+        key_warnings: [],
       });
     } finally {
       setModalTestLoading(false);
@@ -344,6 +345,21 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
                 <span>{modalTestResult.error || 'Connection failed.'}</span>
               </>
             )}
+          </div>
+        )}
+
+        {modalTestResult && (modalTestResult.key_warnings ?? []).length > 0 && (
+          <div
+            role="note"
+            className="p-3 rounded-lg border bg-warning-950/40 border-warning-800/80 text-warning-200 text-xs flex items-start gap-2.5"
+          >
+            <AlertTriangle className="w-4 h-4 text-warning-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              {(modalTestResult.key_warnings ?? []).map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+              <p>LogShed still connects with this key.</p>
+            </div>
           </div>
         )}
 

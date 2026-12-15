@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.aliases import raise_if_alias_used_by_syslog
 from app.api.deps import get_current_user, run_db_query
@@ -30,6 +30,8 @@ from app.collectors.syslog import reload_active_alias_caches
 from app.core.day_files import KIND_DOCKER
 from app.core.net_guard import DOCKER_HOSTS, is_blocked_docker_address, parse_ip, resolves_to_blocked_address
 from app.core.security import decrypt_value, encrypt_value
+from app.core.tls_keys import docker_key_warnings
+from app.core.tls_policy import with_hybrid_only_hint
 from app.services.alias_rename import (
     AliasRenameResult,
     alias_in_use,
@@ -146,7 +148,7 @@ def _describe_connection_error(exc: BaseException) -> str:
     if any(isinstance(e, ssl.SSLError) for e in chain) or "SSL" in text or "CERTIFICATE_VERIFY_FAILED" in text:
         if is_tls_hostname_mismatch(text):
             return f"Connection test failed: TLS error. {TLS_HOSTNAME_HINT}"
-        return "Connection test failed: TLS error."
+        return with_hybrid_only_hint("Connection test failed: TLS error.", exc) or ""
     if any(isinstance(e, (httpx.TimeoutException, TimeoutError)) for e in chain):
         return "Connection test failed: timeout."
     if any(isinstance(e, (httpx.ConnectError, ConnectionError, FileNotFoundError)) for e in chain):
@@ -175,6 +177,14 @@ class DockerEndpointResponse(BaseModel):
     latency_ms: Optional[float] = None
     # When any of the host's containers last sent a log (ISO 8601, UTC)
     last_seen: Optional[str] = None
+    # Weak CA or client certificate keys (P-256, Ed25519, RSA under 3072 bits) while TLS is on
+    key_warnings: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _fill_key_warnings(self) -> "DockerEndpointResponse":
+        if not self.key_warnings and self.tls_enabled:
+            self.key_warnings = docker_key_warnings(self.ca_cert, self.client_cert)
+        return self
 
 
 def with_last_seen(endpoint: dict) -> dict:
@@ -245,6 +255,8 @@ class DockerEndpointTestResponse(BaseModel):
     version: Optional[str] = None
     latency_ms: Optional[float] = None
     error: Optional[str] = None
+    # Weak CA or client certificate keys among those tested (warned, never refused)
+    key_warnings: list[str] = Field(default_factory=list)
 
 
 @router.get("", response_model=list[DockerEndpointResponse])
@@ -620,6 +632,7 @@ async def test_docker_connection(
             )
 
     _require_ca_for_remote_tls(payload.url, payload.tls_enabled, ca_cert)
+    key_warnings = docker_key_warnings(ca_cert, client_cert) if payload.tls_enabled else []
 
     ssl_ctx = None
     if payload.tls_enabled:
@@ -633,6 +646,7 @@ async def test_docker_connection(
         except Exception as exc:
             logger.info("Docker connection test TLS setup failed: %r", exc)
             return DockerEndpointTestResponse(
+                key_warnings=key_warnings,
                 success=False,
                 error="TLS configuration error: check the CA certificate, client certificate and client key.",
             )
@@ -644,6 +658,7 @@ async def test_docker_connection(
     )
     if not base_url:
         return DockerEndpointTestResponse(
+            key_warnings=key_warnings,
             success=False,
             error="Invalid Docker host URL or socket path.",
         )
@@ -659,6 +674,7 @@ async def test_docker_connection(
                     ping_resp.status_code,
                 )
                 return DockerEndpointTestResponse(
+                    key_warnings=key_warnings,
                     success=False,
                     error="Connection test failed: not a Docker API.",
                 )
@@ -676,6 +692,7 @@ async def test_docker_connection(
                 pass
 
             return DockerEndpointTestResponse(
+                key_warnings=key_warnings,
                 success=True,
                 version=version_str,
                 latency_ms=latency,
@@ -684,6 +701,7 @@ async def test_docker_connection(
         # Keep probe details in the server log only
         logger.info("Docker connection test to %s failed: %r", uds_path or base_url, exc)
         return DockerEndpointTestResponse(
+            key_warnings=key_warnings,
             success=False,
             error=_describe_connection_error(exc),
         )

@@ -95,6 +95,15 @@ if [ "${SQLITE_TMPDIR:-/data/.tmp}" = "/data/.tmp" ]; then
 fi
 export SQLITE_TMPDIR
 
+# TLS_HYBRID_ONLY: every TLS connection uses only hybrid post-quantum key exchange. Python's ssl
+# module cannot limit key exchange itself, and OpenSSL reads its configuration once, when Python
+# first loads it, so the configuration file is chosen here, before Python starts.
+case "$(printf '%s' "${TLS_HYBRID_ONLY:-false}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on|enabled)
+        export OPENSSL_CONF=/app/openssl-hybrid-only.cnf
+        ;;
+esac
+
 # Keep new files (logs.db, -wal, -shm) unreadable by other users on the host
 umask 027
 

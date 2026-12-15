@@ -385,6 +385,10 @@ async def _start_services(db_path) -> None:
     from app.core.config import refresh_settings_cache, warn_retired_env_vars
     warn_retired_env_vars()
 
+    # TLS_HYBRID_ONLY works through OpenSSL's configuration: say whether it took effect
+    from app.core.tls_policy import log_hybrid_only_status
+    await asyncio.to_thread(log_hybrid_only_status)
+
     # Load the settings cache in a thread, so the first requests do not read it on the event loop
     await refresh_settings_cache()
 
