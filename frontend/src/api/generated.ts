@@ -820,6 +820,7 @@ export interface HealthResponse {
   loop_lag_ms?: number | null;
   loop_lag_p95_ms?: number | null;
   loop_lag_max_ms?: number | null;
+  syslog_tls?: SyslogTLSStatus | null;
 }
 
 /** One address a syslog host alias names. */
@@ -1790,6 +1791,20 @@ export interface StorageOverviewResponse {
   history: StorageMetricItem[];
 }
 
+/** The syslog over TLS listener: its port, its certificate's expiry and its last failure. */
+export interface SyslogTLSStatus {
+  /** The port it listens on; null while it is off */
+  port?: number | null;
+  /** When the certificate in use expires (UTC); null before a certificate has loaded */
+  not_after?: string | null;
+  /** Why it last failed to start or to load renewed files; null after a good start or reload */
+  error?: string | null;
+  /** load: the files could not be loaded at start; listen: its port could not be opened; reload: renewed files could not be loaded, so the previous certificate is still in use */
+  error_stage?: 'load' | 'listen' | 'reload' | null;
+  /** When that failure happened (UTC) */
+  error_at?: string | null;
+}
+
 export interface SystemAlertState {
   active: boolean;
   recent_firing_count: number;
@@ -1835,6 +1850,7 @@ export interface SystemMetricsResponse {
   last_backup: LastBackup | null;
   quiet_sources: QuietSource[] | null;
   new_error_patterns: NewErrorPatterns | null;
+  syslog_tls: SyslogTLSStatus | null;
 }
 
 export interface TopErrorBreakdown {

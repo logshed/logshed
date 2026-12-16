@@ -233,7 +233,7 @@ The stdio server reads the same database as the web process (`DB_PATH`, or `logs
 
 The stdio server runs as a separate process inside the container, with full access (it needs no token, because only someone who can run `docker exec` can start it). Two limits follow from that:
 
-- **Live counters:** the ingestion queue depth, ingest rate and dropped-log counters live in the memory of the web process, so `get_system_metrics` returns them (and `udp_receive_errors` and the loop lag figures) as `null` and sets `live_counters_available` to `false`. Figures read from the database (error counts, storage, alert state, maintenance status and the newest backup) are reported as usual. The sources' last-seen times are the ones the web process saves once a minute, so they can be up to a minute old.
+- **Live counters:** the ingestion queue depth, ingest rate and dropped-log counters live in the memory of the web process, so `get_system_metrics` returns them (and `udp_receive_errors`, the loop lag figures and `syslog_tls`) as `null` and sets `live_counters_available` to `false`. Figures read from the database (error counts, storage, alert state, maintenance status and the newest backup) are reported as usual. The sources' last-seen times are the ones the web process saves once a minute, so they can be up to a minute old.
 - **Maintenance timing:** `enable_maintenance` and `disable_maintenance` write to the database at once, but the web process picks up the change on its next maintenance sweep, within 30 seconds. Both tools add a `note` saying so.
 
 ---

@@ -1471,6 +1471,12 @@ class SyslogServer:
     def tls_listening(self) -> bool:
         return bool(self.tls_sockets)
 
+    def tls_snapshot(self) -> Optional[dict]:
+        """The TLS listener's state for the health endpoint, or None when syslog over TLS is not configured."""
+        if self.tls_state is None:
+            return None
+        return self.tls_state.snapshot(self.tls_bound_port)
+
     @property
     def tls_bound_port(self) -> Optional[int]:
         """The port the TLS listener is bound to, or None while it is off."""
@@ -1726,6 +1732,7 @@ class SyslogServer:
                 sock.close()
                 raise
         except OSError as e:
+            state.record_error("listen", f"could not listen on {host}:{self.tls_port}: {e}")
             return f"Syslog over TLS is off: could not listen on {host}:{self.tls_port}: {e}."
         self._start_tls_accept(sock)
         port = sock.getsockname()[1]
@@ -1746,8 +1753,12 @@ class SyslogServer:
         return None
 
     async def _reload_tls_loop(self, state: SyslogTLSState) -> None:
-        """Pick up renewed certificate files without a restart, checked off the event loop."""
+        """
+        Pick up renewed certificate files without a restart, checked off the event loop, and log the
+        daily expiry warning (checked right after the start and after each check of the files).
+        """
         while True:
+            state.warn_if_expiring()
             await asyncio.sleep(CERT_RELOAD_INTERVAL)
             try:
                 await asyncio.to_thread(state.reload_if_changed)

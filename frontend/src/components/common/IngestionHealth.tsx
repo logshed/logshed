@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HealthResponse } from '../../types.ts';
 import type { NearLimitReason } from '../../utils/nearLimit.ts';
+import { describeSyslogTls } from '../../utils/syslogTls.ts';
 import { Tooltip } from './Tooltip.tsx';
 
 // The health dot turns amber once, on every poll for NEAR_LIMIT_DURATION_MS, the 95th percentile loop lag
@@ -31,14 +32,16 @@ interface IngestionHealthProps {
   nearLimit: NearLimitReason | null;
   /** The page shown: the popover closes when it changes. */
   page?: string;
+  /** The server's time zone, for the certificate's expiry date. */
+  timeZone?: string;
 }
 
 /**
  * The navbar's rate figure, a button that opens the ingestion health popover: rate, queue, the logs
- * lost since start and the event loop lag, with what the amber state means. It closes on Esc (focus
+ * lost since start, the event loop lag and syslog over TLS, with what the amber state means. It closes on Esc (focus
  * back on the button), a click outside or focus leaving it, and its figures follow each health poll.
  */
-export const IngestionHealth: React.FC<IngestionHealthProps> = ({ health, nearLimit, page }) => {
+export const IngestionHealth: React.FC<IngestionHealthProps> = ({ health, nearLimit, page, timeZone }) => {
   const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -67,8 +70,9 @@ export const IngestionHealth: React.FC<IngestionHealthProps> = ({ health, nearLi
 
   const hasLag = typeof health.loop_lag_p95_ms === 'number';
   const degraded = health.status !== 'ok';
-  const status = degraded ? 'Degraded' : nearLimit ? 'Near its limit' : 'Healthy';
-  const statusClass = degraded || nearLimit ? 'text-warning-400' : 'text-success-400';
+  const tls = health.syslog_tls ? describeSyslogTls(health.syslog_tls, timeZone) : null;
+  const status = degraded ? 'Degraded' : nearLimit ? 'Near its limit' : tls?.attention ? 'Check syslog TLS' : 'Healthy';
+  const statusClass = degraded || nearLimit || tls?.attention ? 'text-warning-400' : 'text-success-400';
   const rows: [string, React.ReactNode][] = [
     ['Rate', `${(health.ingest_rate ?? 0).toFixed(1)} logs/s`],
     ['Queue', `${count(health.queue_depth)} logs waiting`],
@@ -81,6 +85,19 @@ export const IngestionHealth: React.FC<IngestionHealthProps> = ({ health, nearLi
     rows.push([
       'Loop lag',
       `${health.loop_lag_ms ?? 0} ms now, ${health.loop_lag_p95_ms} ms 95th percentile, ${health.loop_lag_max_ms ?? 0} ms max`,
+    ]);
+  }
+  if (tls) {
+    rows.push([
+      'Syslog TLS',
+      <span data-testid="syslog-tls" className={tls.attention ? 'text-warning-400' : undefined}>
+        {tls.text}
+        {tls.detail && (
+          <span title={tls.detail} className="block font-sans text-fg-muted line-clamp-2 break-words">
+            {tls.detail}
+          </span>
+        )}
+      </span>,
     ]);
   }
 

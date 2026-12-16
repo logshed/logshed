@@ -97,6 +97,7 @@ STDIO_UNAVAILABLE_COUNTERS = (
     "loop_lag_ms",
     "loop_lag_p95_ms",
     "loop_lag_max_ms",
+    "syslog_tls",
 )
 STDIO_MAINTENANCE_NOTE = (
     "Changed from the stdio MCP process: the LogShed web process applies this change within 30 seconds."

@@ -55,6 +55,7 @@ from app.services.retention import (
 )
 from app.services import storage_insights
 from app.services.storage_metrics import get_cached_storage_metrics
+from app.services.system_metrics import syslog_tls_status
 from app.services.top_sources import get_top_sources
 from app.services.version_service import check_for_updates
 from app.version import APP_VERSION
@@ -126,6 +127,7 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
         ingest_rate=ingest_rate,
         udp_receive_errors=get_udp_receive_errors(),
         **get_loop_lag(),
+        syslog_tls=syslog_tls_status(),
     )
 
 

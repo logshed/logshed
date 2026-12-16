@@ -750,6 +750,23 @@ class UpgradeStatus(BaseModel):
     failed_at: Optional[str] = None
 
 
+class SyslogTLSStatus(BaseModel):
+    """The syslog over TLS listener: its port, its certificate's expiry and its last failure."""
+    port: Optional[int] = Field(None, description="The port it listens on; null while it is off")
+    not_after: Optional[str] = Field(
+        None, description="When the certificate in use expires (UTC); null before a certificate has loaded"
+    )
+    error: Optional[str] = Field(
+        None, description="Why it last failed to start or to load renewed files; null after a good start or reload"
+    )
+    error_stage: Optional[Literal["load", "listen", "reload"]] = Field(
+        None,
+        description="load: the files could not be loaded at start; listen: its port could not be opened; "
+        "reload: renewed files could not be loaded, so the previous certificate is still in use",
+    )
+    error_at: Optional[str] = Field(None, description="When that failure happened (UTC)")
+
+
 class HealthResponse(BaseModel):
     """Container and ingestion health status."""
     status: str
@@ -765,6 +782,8 @@ class HealthResponse(BaseModel):
     loop_lag_ms: Optional[float] = None
     loop_lag_p95_ms: Optional[float] = None
     loop_lag_max_ms: Optional[float] = None
+    # Syslog over TLS; null when its certificate variables are not set
+    syslog_tls: Optional[SyslogTLSStatus] = None
 
 
 class StorageMetricItem(BaseModel):
@@ -2061,6 +2080,8 @@ class SystemMetricsResponse(BaseModel):
     # New error patterns (first seen in the last 24 hours, after the miner's baseline and each app's
     # warm-up); None when the pattern tables are missing
     new_error_patterns: Optional[NewErrorPatterns] = None
+    # Syslog over TLS, as on /api/health; None when its certificate variables are not set
+    syslog_tls: Optional[SyslogTLSStatus] = None
 
 
 

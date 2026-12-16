@@ -10,7 +10,8 @@ import os
 import ssl
 import time
 from dataclasses import dataclass
-from typing import Optional
+from datetime import date, datetime, timezone
+from typing import Literal, Optional
 
 from app.core.tls_keys import RECOMMENDED_KEYS, describe_key
 from app.core.tls_policy import hybrid_only_enabled, with_hybrid_only_hint
@@ -25,6 +26,12 @@ CERT_RELOAD_INTERVAL = 300.0
 TLS_START_RETRY_INTERVAL = 30.0
 # At most one handshake failure warning per sender address in this many seconds
 HANDSHAKE_WARNING_INTERVAL = 60.0
+# From this many days before the certificate expires, LogShed logs one warning a day
+TLS_EXPIRY_WARNING_DAYS = 14
+
+# Why the listener is off or kept an old certificate: its files could not be loaded at start,
+# its port could not be bound, or renewed files could not be loaded
+TLSErrorStage = Literal["load", "listen", "reload"]
 
 # The sender closed or reset the connection before the handshake finished (a handshake
 # timeout is a ConnectionAbortedError, which stays a warning).
@@ -69,6 +76,36 @@ def build_tls_context(files: SyslogTLSFiles) -> ssl.SSLContext:
     return ctx
 
 
+def read_certificate_expiry(cert_file: str) -> Optional[datetime]:
+    """The listener certificate's notAfter (UTC), or None when it cannot be read."""
+    try:
+        from cryptography import x509
+
+        with open(cert_file, "rb") as f:
+            return x509.load_pem_x509_certificates(f.read())[0].not_valid_after_utc
+    except Exception:
+        return None
+
+
+def format_expiry_date(when: datetime) -> str:
+    """'14 Mar 2027', in the server's time zone."""
+    local = when.astimezone()
+    return f"{local.day} {local:%b %Y}"
+
+
+def expiry_warning(not_after: datetime, now: datetime) -> Optional[str]:
+    """The daily warning for a certificate that expires within TLS_EXPIRY_WARNING_DAYS or has expired."""
+    renew = "renew it, LogShed picks it up within 5 minutes."
+    when = format_expiry_date(not_after)
+    if not_after <= now:
+        return f"Syslog TLS certificate expired on {when}: {renew}"
+    days = (not_after - now).days
+    if days >= TLS_EXPIRY_WARNING_DAYS:
+        return None
+    left = "less than a day" if days == 0 else ("1 day" if days == 1 else f"{days} days")
+    return f"Syslog TLS certificate expires in {left} ({when}): {renew}"
+
+
 def report_certificate_key(cert_file: str) -> None:
     """
     One line about the listener certificate's key: info for a key the NSA advisory casts doubt on
@@ -107,15 +144,65 @@ class SyslogTLSState:
         # The mtimes of files that failed to reload, so the error is logged once per change
         self._failed_mtimes: Optional[tuple[Optional[float], ...]] = None
         self._last_warned: dict[str, float] = {}
+        # The certificate in use: when it expires (None before a good load or when it cannot be read)
+        self.not_after: Optional[datetime] = None
+        # The last failure to start or reload, cleared by the next good start or reload
+        self.error: Optional[str] = None
+        self.error_stage: Optional[TLSErrorStage] = None
+        self.error_at: Optional[datetime] = None
+        # The UTC day the expiry warning was last logged
+        self._expiry_warned_on: Optional[date] = None
+
+    def record_error(self, stage: TLSErrorStage, error: str) -> None:
+        self.error = error
+        self.error_stage = stage
+        self.error_at = datetime.now(timezone.utc)
+
+    def clear_error(self) -> None:
+        self.error = None
+        self.error_stage = None
+        self.error_at = None
+
+    def snapshot(self, port: Optional[int]) -> dict:
+        """The state the health endpoint shows; port is the bound port, None while the listener is off."""
+        return {
+            "port": port,
+            "not_after": self.not_after,
+            "error": self.error,
+            "error_stage": self.error_stage,
+            "error_at": self.error_at,
+        }
 
     def load(self) -> ssl.SSLContext:
-        """Build the context from the files (blocking: call it in a thread). Raises when they cannot be read."""
+        """
+        Build the context from the files (blocking: call it in a thread). Raises when they cannot be
+        read, after recording the error for the health endpoint.
+        """
         mtimes = self.files.mtimes()
-        ctx = build_tls_context(self.files)
+        try:
+            ctx = build_tls_context(self.files)
+        except Exception as e:
+            self.record_error("load", str(e) or type(e).__name__)
+            raise
         self.context = ctx
         self._mtimes = mtimes
+        self.not_after = read_certificate_expiry(self.files.cert_file)
+        self.clear_error()
         report_certificate_key(self.files.cert_file)
         return ctx
+
+    def warn_if_expiring(self, now: Optional[datetime] = None) -> None:
+        """Log the expiry warning, at most once per UTC day, while the certificate is near or past its expiry."""
+        if self.not_after is None or self.context is None:
+            return
+        now = now or datetime.now(timezone.utc)
+        if self._expiry_warned_on == now.date():
+            return
+        message = expiry_warning(self.not_after, now)
+        if message is None:
+            return
+        self._expiry_warned_on = now.date()
+        logger.warning(message)
 
     def reload_if_changed(self) -> bool:
         """
@@ -132,6 +219,7 @@ class SyslogTLSState:
         try:
             ctx = build_tls_context(self.files)
         except (OSError, ssl.SSLError) as e:
+            self.record_error("reload", str(e) or type(e).__name__)
             if mtimes != self._failed_mtimes:
                 logger.error(
                     f"Syslog TLS certificate files changed but could not be loaded; keeping the previous ones "
@@ -144,6 +232,8 @@ class SyslogTLSState:
         self.context = ctx
         self._mtimes = mtimes
         self._failed_mtimes = None
+        self.not_after = read_certificate_expiry(self.files.cert_file)
+        self.clear_error()
         logger.info("Syslog TLS certificate files changed: new TLS connections use the new certificate.")
         report_certificate_key(self.files.cert_file)
         return True

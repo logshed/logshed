@@ -441,6 +441,11 @@ ALERT_PRESET_SAMPLES = {
             "Failed to start Syslog UDP server on 0.0.0.0:514: [Errno 13] Permission denied",
             "Failed to start Syslog TCP server on 0.0.0.0:514: [Errno 98] Address in use",
             "PruneWorker error, backing off for 120s: database disk image is malformed",
+            "Syslog TLS certificate expires in 9 days (14 Mar 2027): renew it, LogShed picks it up within 5 minutes.",
+            "Syslog TLS certificate expires in less than a day (14 Mar 2027): renew it, LogShed picks it up within 5 minutes.",
+            "Syslog TLS certificate expired on 14 Mar 2027: renew it, LogShed picks it up within 5 minutes.",
+            "Syslog TLS certificate files changed but could not be loaded; keeping the previous ones and trying again every 5 minutes: [SSL] PEM lib (_ssl.c:4123)",
+            "Syslog over TLS is off: could not listen on 0.0.0.0:6514: [Errno 98] Address in use. LogShed tries again every 30 seconds.",
         ],
         "miss": [
             "Failed to dispatch alert notification for LogShed's Own Failures: connection refused",
@@ -456,6 +461,8 @@ ALERT_PRESET_SAMPLES = {
             "FTSIndexWorker error during indexing pass: database is locked",
             "WAL checkpoint warning: database is locked",
             "Could not delete older scheduled backups (tried again after the next one): permission denied",
+            "Syslog TLS certificate files changed: new TLS connections use the new certificate.",
+            "Syslog TLS handshake from 10.0.0.5 failed: [SSL: WRONG_VERSION_NUMBER] wrong version number.",
         ],
     },
     "oom_killer": {

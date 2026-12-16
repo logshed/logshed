@@ -85,6 +85,7 @@ export type UpgradeStatus = Narrow<
 >;
 
 export type HealthResponse = Narrow<G.HealthResponse, { upgrade?: UpgradeStatus | null }>;
+export type SyslogTLSStatus = G.SyslogTLSStatus;
 
 export type PruneResponse = G.PruneResponse;
 

@@ -694,6 +694,40 @@ class TestSystemHealthcheck:
         assert data_auth["ingest_rate"] >= 0.0
 
     @pytest.mark.asyncio
+    async def test_health_shows_syslog_tls_to_signed_in_users_only(
+        self, client: AsyncClient, auth_cookie: dict, monkeypatch
+    ):
+        from unittest.mock import MagicMock
+
+        import app.main as main_mod
+
+        monkeypatch.setattr(main_mod, "get_syslog_server", lambda: None)
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        assert (await client.get("/api/health")).json()["syslog_tls"] is None
+
+        server = MagicMock()
+        server.tls_snapshot.return_value = {
+            "port": None,
+            "not_after": datetime.datetime(2027, 3, 14, 9, 30, tzinfo=datetime.timezone.utc),
+            "error": "could not listen on 0.0.0.0:6514: [Errno 98] Address in use",
+            "error_stage": "listen",
+            "error_at": datetime.datetime(2026, 12, 16, 8, 0, tzinfo=datetime.timezone.utc),
+        }
+        monkeypatch.setattr(main_mod, "get_syslog_server", lambda: server)
+        data = (await client.get("/api/health")).json()
+        assert data["status"] == "ok"
+        assert data["syslog_tls"] == {
+            "port": None,
+            "not_after": "2027-03-14T09:30:00+00:00",
+            "error": "could not listen on 0.0.0.0:6514: [Errno 98] Address in use",
+            "error_stage": "listen",
+            "error_at": "2026-12-16T08:00:00+00:00",
+        }
+
+        client.cookies.clear()
+        assert (await client.get("/api/health")).json() == {"status": "ok"}
+
+    @pytest.mark.asyncio
     async def test_health_check_database_failure_returns_503(
         self, client: AsyncClient, auth_cookie: dict, monkeypatch
     ):

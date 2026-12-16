@@ -34,6 +34,7 @@ from app.models import (
     SourceLastSeen,
     SystemAlertState,
     SystemMaintenanceMetrics,
+    SyslogTLSStatus,
     SystemMetricsResponse,
     TopErrorBreakdown,
     TopErrorEntity,
@@ -249,6 +250,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
         last_backup=last_backup,
         quiet_sources=quiet_sources_now(),
         new_error_patterns=new_patterns,
+        syslog_tls=syslog_tls_status(),
     )
 
 
@@ -302,6 +304,30 @@ def _sources_last_seen(
         for address, name in docker_hosts
     ]
     return sources
+
+
+def _iso_or_none(value: Optional[datetime.datetime]) -> Optional[str]:
+    return value.isoformat() if value is not None else None
+
+
+def syslog_tls_status() -> Optional[SyslogTLSStatus]:
+    """
+    The syslog over TLS listener's state; None when its certificate variables are not set, or in a
+    process that runs no syslog server (MCP over stdio).
+    """
+    from app.main import get_syslog_server
+
+    server = get_syslog_server()
+    snap = server.tls_snapshot() if server is not None else None
+    if snap is None:
+        return None
+    return SyslogTLSStatus(
+        port=snap["port"],
+        not_after=_iso_or_none(snap["not_after"]),
+        error=snap["error"],
+        error_stage=snap["error_stage"],
+        error_at=_iso_or_none(snap["error_at"]),
+    )
 
 
 def quiet_sources_now() -> Optional[list[QuietSource]]:

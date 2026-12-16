@@ -398,6 +398,35 @@ class TestSystemMetricsUdpReceiveErrors:
             monitor.reset()
 
 
+class TestSystemMetricsSyslogTLS:
+    """System metrics carry the syslog over TLS state, as /api/health does, for the Home Assistant sensor."""
+
+    @pytest.mark.asyncio
+    async def test_metrics_report_the_certificate_expiry(self, client: AsyncClient, full_token_headers: dict, monkeypatch):
+        import datetime
+        from unittest.mock import MagicMock
+
+        import app.main as main_mod
+
+        monkeypatch.setattr(main_mod, "get_syslog_server", lambda: None)
+        res = await client.get("/api/v1/system/metrics", headers=full_token_headers)
+        assert res.json()["syslog_tls"] is None
+
+        server = MagicMock()
+        server.tls_snapshot.return_value = {
+            "port": 6514,
+            "not_after": datetime.datetime(2027, 3, 14, 9, 30, tzinfo=datetime.timezone.utc),
+            "error": None,
+            "error_stage": None,
+            "error_at": None,
+        }
+        monkeypatch.setattr(main_mod, "get_syslog_server", lambda: server)
+        res = await client.get("/api/v1/system/metrics", headers=full_token_headers)
+        assert res.json()["syslog_tls"] == {
+            "port": 6514, "not_after": "2027-03-14T09:30:00+00:00", "error": None, "error_stage": None, "error_at": None,
+        }
+
+
 class TestSystemMetricsSourcesAndBackup:
     """The configured sources' last-seen times and the newest backup, for the Home Assistant integration."""
 

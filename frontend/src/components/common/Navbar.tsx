@@ -10,6 +10,7 @@ import { PullTouchHandlers } from '../../utils/usePullToRefresh.ts';
 import { formatMaintenanceTime } from '../../utils/formatters.ts';
 import { runningTargets } from '../../utils/maintenanceSchedule.ts';
 import { announceNearLimit, type NearLimitReason } from '../../utils/nearLimit.ts';
+import { describeSyslogTls } from '../../utils/syslogTls.ts';
 import { Tooltip } from './Tooltip.tsx';
 import { IngestionHealth, LOOP_LAG_WARNING_MS, QUEUE_WARNING_DEPTH, NEAR_LIMIT_DURATION_MS, getNearLimitTooltip } from './IngestionHealth.tsx';
 
@@ -153,6 +154,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     loadMaintenance();
   }, 10000);
 
+  const tlsView = health?.syslog_tls ? describeSyslogTls(health.syslog_tls, serverTimezone) : null;
+
   const handleLogoClick = () => {
     onTabChange('stream');
   };
@@ -198,7 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="inline-block w-2 h-2 rounded-full bg-warning-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
                   />
                 </Tooltip>
-              ) : nearLimit && (
+              ) : nearLimit ? (
                 <Tooltip content={getNearLimitTooltip(nearLimit)}>
                   <span
                     role="img"
@@ -208,8 +211,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="inline-block w-2 h-2 rounded-full bg-warning-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
                   />
                 </Tooltip>
+              ) : tlsView?.attention && (
+                <Tooltip content={`Syslog TLS: ${tlsView.text}`}>
+                  <span
+                    role="img"
+                    aria-label="Syslog TLS needs attention"
+                    data-testid="health-syslog-tls"
+                    tabIndex={0}
+                    className="inline-block w-2 h-2 rounded-full bg-warning-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500"
+                  />
+                </Tooltip>
               )}
-              <IngestionHealth health={health} nearLimit={nearLimit} page={activeTab} />
+              <IngestionHealth health={health} nearLimit={nearLimit} page={activeTab} timeZone={serverTimezone} />
               <Tooltip content="Queue Depth">
                 <span className="hidden sm:inline">
                   Queue: <span className="text-fg">{health.queue_depth ?? 0}</span>

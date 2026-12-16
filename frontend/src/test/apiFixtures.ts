@@ -5,7 +5,7 @@
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
   AiConversationMessage, AlertRule, AuthStatusResponse, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
-  DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
+  DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, SyslogTLSStatus, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
   LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PatternSummary, PrunePreview, RecoveryDetails, StorageInsights, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
@@ -213,6 +213,11 @@ export const makeUpgradeStatus = (fields: Partial<UpgradeStatus> = {}): UpgradeS
 
 export const makeHealthResponse = (fields: Partial<HealthResponse> = {}): HealthResponse => ({
   status: 'ok',
+  ...fields,
+});
+
+export const makeSyslogTlsStatus = (fields: Partial<SyslogTLSStatus> = {}): SyslogTLSStatus => ({
+  port: 6514, not_after: null, error: null, error_stage: null, error_at: null,
   ...fields,
 });
 
