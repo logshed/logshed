@@ -782,7 +782,11 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   }],
   // The demo's devices all have aliases, so none is shown by a name it reported itself
   ['GET', /^\/api\/aliases\/self-reported$/, () => ({ hosts: [], truncated: false, limit: 200 }) satisfies G.SelfReportedHostsResponse],
-  ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({ ...a, last_seen: secondsAgo(3 + i * 11) }))],
+  ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({
+    ...a,
+    addresses: a.addresses.map((ad, j) => ({ ...ad, last_seen: secondsAgo(3 + i * 11 + j * 40) })),
+    last_seen: secondsAgo(3 + i * 11),
+  }) satisfies G.HostAliasResponse)],
   // Every demo source is sending, so none is already quiet; names are matched exactly or by prefix*
   ['POST', /^\/api\/alerts\/silence\/sources$/, (_m, _q, body) => {
     const req = body as G.SilencePreviewRequest;
@@ -791,7 +795,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       wanted.length === 0 ||
       wanted.some((p) => names.some((n) => (p.endsWith('*') ? n.toLowerCase().startsWith(p.slice(0, -1)) : n.toLowerCase() === p)));
     const hosts: G.SilencePreviewSource[] = [
-      ...store.aliases.map((a, i) => ({ a, i })).filter(({ a }) => matches(a.alias, a.ip))
+      ...store.aliases.map((a, i) => ({ a, i })).filter(({ a }) => matches(a.alias, ...a.addresses.map((ad) => ad.ip)))
         .map(({ a, i }) => ({ name: a.alias, kind: 'alias' as const, app: null, last_seen: secondsAgo(3 + i * 11), quiet: false })),
       ...store.dockerHosts.items.filter((h) => h.enabled && matches(h.name, h.source_alias))
         .map((h) => ({ name: h.name, kind: 'docker' as const, app: null, last_seen: secondsAgo(2), quiet: false })),
@@ -802,12 +806,27 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       : hosts.flatMap((h) => apps.map((app) => ({ ...h, app, last_seen: null, quiet: null })));
     return { sources } satisfies G.SilencePreviewResponse;
   }],
+  // A save without an id adds the addresses to the host of that name, as the server does
   ['POST', /^\/api\/aliases$/, (_m, _q, b) => {
-    const entry = { ip: String(b?.ip || ''), alias: String(b?.alias || ''), notes: (b?.notes as string) ?? null, created_at: nowIso() };
-    store.setAliases([...store.aliases.filter((a) => a.ip !== entry.ip), entry]);
-    return entry;
+    const req = b as G.HostAliasCreate;
+    const ips = [...new Set((req.ips ?? []).map((ip) => ip.trim()))];
+    const named = store.aliases.find((a) => (req.id != null ? a.id === req.id : a.alias.toLowerCase() === req.alias.trim().toLowerCase()));
+    const held = store.aliases.find((a) => a !== named && a.addresses.some((ad) => ips.includes(ad.ip)));
+    if (held) throw new DemoHttpError(409, `${ips.find((ip) => held.addresses.some((ad) => ad.ip === ip))} already belongs to the host alias '${held.alias}'. Remove it there first.`);
+    const keep = req.id != null ? [] : (named?.addresses ?? []);
+    const entry: store.StoredAlias = {
+      id: named?.id ?? Math.max(0, ...store.aliases.map((a) => a.id)) + 1,
+      alias: req.id != null || !named ? req.alias.trim() : named.alias,
+      notes: req.id == null && named && !req.notes ? named.notes : (req.notes ?? null),
+      created_at: named?.created_at ?? nowIso(),
+      addresses: [...keep, ...ips.filter((ip) => !keep.some((ad) => ad.ip === ip)).map((ip) => ({
+        ip, created_at: named?.addresses.find((ad) => ad.ip === ip)?.created_at ?? nowIso(),
+      }))],
+    };
+    store.setAliases([...store.aliases.filter((a) => a.id !== entry.id), entry]);
+    return { ...entry, addresses: entry.addresses.map((ad) => ({ ...ad, last_seen: null })), last_seen: null } satisfies G.HostAliasResponse;
   }],
-  ['DELETE', /^\/api\/aliases\/(.+)$/, (m) => { store.setAliases(store.aliases.filter((a) => a.ip !== decodeURIComponent(m[1]))); return { status: 'ok' }; }],
+  ['DELETE', /^\/api\/aliases\/(\d+)$/, (m) => { store.setAliases(store.aliases.filter((a) => a.id !== Number(m[1]))); return { status: 'ok' }; }],
   ['GET', /^\/api\/system\/storage$/, () => {
     const count = logs.length * 40;
     const days = Number(settings.retention_days) || 14;

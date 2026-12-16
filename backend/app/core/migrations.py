@@ -960,6 +960,11 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
     - drop_rules.pattern_template: the log pattern (a miner template with <*> and <**>) a regular
       expression rule was made from in the Patterns view, shown instead of the expression; NULL for
       every other rule, and cleared when the expression changes.
+    - syslog_hosts and syslog_host_addresses: a syslog host alias (its name and notes, one host per
+      name, letter case and surrounding spaces ignored) and the addresses it names, so a dual-stack
+      host is one alias with an IPv4 and an IPv6 address. The host_aliases table becomes a view
+      (ip, alias, notes, created_at) over them, one row per address, so its readers are unchanged;
+      rows with the same name become one host (the newest row's spelling and notes, when it has any).
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
@@ -969,6 +974,90 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
     _run_script(conn, LOG_PATTERNS_SCHEMA)
     _run_script(conn, DROP_RULE_DAILY_COUNTS_SCHEMA)
     _add_column(conn, "drop_rules", "pattern_template", "TEXT")
+    _split_host_aliases(conn)
+
+
+def _split_host_aliases(conn: sqlite3.Connection) -> None:
+    """Move the host_aliases rows into syslog_hosts and syslog_host_addresses, then make host_aliases a view."""
+    found = conn.execute("SELECT type FROM sqlite_master WHERE name = 'host_aliases'").fetchone()
+    _run_script(conn, SYSLOG_HOSTS_SCHEMA)
+    if found and found[0] == "table":
+        rows = conn.execute(
+            "SELECT ip, trim(alias), lower(trim(alias)), notes, created_at FROM host_aliases"
+            " ORDER BY created_at ASC, rowid ASC"
+        ).fetchall()
+        hosts: dict[str, int] = {}
+        for ip, alias, key, notes, created_at in rows:
+            if ip is None:
+                continue  # a row with no address names no host
+            if not alias:
+                alias, key = ip, ip.lower()  # a blank name, saved before names were checked: shown as its address
+            host_id = hosts.get(key)
+            if host_id is None:
+                host_id = conn.execute(
+                    "INSERT INTO syslog_hosts (alias, notes, created_at) VALUES (?, ?, ?)", (alias, notes, created_at)
+                ).lastrowid
+                hosts[key] = host_id
+            else:
+                # Rows are oldest first, so the newest row's name and notes (when it has any) are kept
+                conn.execute(
+                    "UPDATE syslog_hosts SET alias = ?, notes = COALESCE(NULLIF(trim(?), ''), notes) WHERE id = ?",
+                    (alias, notes, host_id),
+                )
+            conn.execute(
+                "INSERT INTO syslog_host_addresses (ip, host_id, created_at) VALUES (?, ?, ?)", (ip, host_id, created_at)
+            )
+        conn.execute("DROP TABLE host_aliases")
+    if not found or found[0] == "table":
+        _run_script(conn, HOST_ALIASES_VIEW)
+
+
+SYSLOG_HOSTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS syslog_hosts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alias TEXT NOT NULL,
+    notes TEXT,
+    created_at DATETIME NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_syslog_hosts_name ON syslog_hosts(lower(trim(alias)));
+
+CREATE TABLE IF NOT EXISTS syslog_host_addresses (
+    ip TEXT NOT NULL PRIMARY KEY,
+    host_id INTEGER NOT NULL,
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (host_id) REFERENCES syslog_hosts(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_syslog_host_addresses_host ON syslog_host_addresses(host_id);
+"""
+
+# One row per address, as the table was before schema 6. Writes through the view keep working: an
+# insert adds the address to the host of that name (made when there is none), an update renames the
+# address's host (or changes the address), and a delete removes the address and a host left with none.
+HOST_ALIASES_VIEW = """
+CREATE VIEW IF NOT EXISTS host_aliases AS
+    SELECT a.ip AS ip, h.alias AS alias, h.notes AS notes, a.created_at AS created_at
+    FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id;
+
+CREATE TRIGGER IF NOT EXISTS host_aliases_insert INSTEAD OF INSERT ON host_aliases BEGIN
+    INSERT INTO syslog_hosts (alias, notes, created_at)
+        SELECT trim(NEW.alias), NEW.notes, NEW.created_at
+        WHERE NOT EXISTS (SELECT 1 FROM syslog_hosts WHERE lower(trim(alias)) = lower(trim(NEW.alias)));
+    INSERT INTO syslog_host_addresses (ip, host_id, created_at)
+        VALUES (NEW.ip, (SELECT id FROM syslog_hosts WHERE lower(trim(alias)) = lower(trim(NEW.alias))), NEW.created_at);
+    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS host_aliases_update INSTEAD OF UPDATE ON host_aliases BEGIN
+    UPDATE syslog_hosts SET alias = trim(NEW.alias), notes = NEW.notes
+        WHERE id = (SELECT host_id FROM syslog_host_addresses WHERE ip = OLD.ip);
+    UPDATE syslog_host_addresses SET ip = NEW.ip WHERE ip = OLD.ip AND NEW.ip IS NOT OLD.ip;
+END;
+
+CREATE TRIGGER IF NOT EXISTS host_aliases_delete INSTEAD OF DELETE ON host_aliases BEGIN
+    DELETE FROM syslog_host_addresses WHERE ip = OLD.ip;
+    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id);
+END;
+"""
 
 
 SEVERITY_RULES_SCHEMA = """

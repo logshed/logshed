@@ -91,9 +91,10 @@ describe('HostAliasManager Component', () => {
 
     await waitFor(() => {
       expect(saveSpy).toHaveBeenCalledWith({
-        ip: '10.0.0.1',
+        id: null,
         alias: 'gateway',
         notes: null,
+        ips: ['10.0.0.1'],
       });
       expect(bumpAliasVersion).toHaveBeenCalledTimes(1);
     });
@@ -149,7 +150,7 @@ describe('HostAliasManager Component', () => {
     // Attempting second click should not trigger another deleteAlias call
     fireEvent.click(confirmDeleteBtn);
     expect(deleteSpy).toHaveBeenCalledTimes(1);
-    expect(deleteSpy).toHaveBeenCalledWith('192.168.1.1');
+    expect(deleteSpy).toHaveBeenCalledWith(mockAliases[0].id);
 
     // Resolve deletion
     resolveDelete!({ status: 'deleted', ip: '192.168.1.1' });
@@ -189,6 +190,93 @@ describe('HostAliasManager Component', () => {
     // Edit and Delete buttons should be present
     expect(getAllByTooltip(document.body, 'Edit Alias').length).toBe(2);
     expect(getAllByTooltip(document.body, 'Delete Alias').length).toBe(2);
+  });
+});
+
+describe('HostAliasManager hosts with several addresses', () => {
+  const dualStack = makeHostAlias({
+    alias: 'nas',
+    notes: 'Rack 2',
+    created_at: '2026-09-01T10:00:00Z',
+    addresses: [
+      { ip: '192.168.1.20', created_at: '2026-09-01T10:00:00Z', last_seen: null },
+      { ip: '2001:db8::20', created_at: '2026-09-02T10:00:00Z', last_seen: null },
+    ],
+  });
+
+  const renderManager = () =>
+    render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <HostAliasManager />
+      </AliasContext.Provider>
+    );
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([dualStack]);
+    vi.spyOn(aliasesApi, 'fetchSelfReportedHosts').mockResolvedValue({ hosts: [], truncated: false, limit: 200 });
+  });
+
+  it('lists a host once, with each of its addresses', async () => {
+    renderManager();
+
+    const addresses = await screen.findByRole('list', { name: 'Addresses of nas' });
+    expect(within(addresses).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['192.168.1.20', '2001:db8::20']);
+    expect(screen.getByText('Active Host Mappings (1)')).toBeInTheDocument();
+    expect(screen.getAllByText('nas')).toHaveLength(1);
+  });
+
+  it('edits the host with its addresses: one removed and one added are saved with its id', async () => {
+    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(dualStack);
+    renderManager();
+    await screen.findByRole('list', { name: 'Addresses of nas' });
+
+    fireEvent.click(getAllByTooltip(document.body, 'Edit Alias')[0]);
+    const dialog = screen.getByRole('dialog', { name: 'Edit Host Alias - nas' });
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).toHaveValue('192.168.1.20');
+    expect(within(dialog).getByRole('textbox', { name: 'Address 2' })).toHaveValue('2001:db8::20');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove address 192.168.1.20' }));
+    // The box before the removed one takes focus; with none before, the next one
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Address' }));
+    const added = within(dialog).getByRole('textbox', { name: 'Address 2' });
+    expect(added).toHaveFocus();
+    fireEvent.change(added, { target: { value: ' fd00::20 ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update Mapping' }));
+
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenCalledWith({ id: dualStack.id, alias: 'nas', notes: 'Rack 2', ips: ['2001:db8::20', 'fd00::20'] })
+    );
+  });
+
+  it('the last address cannot be removed, and the refusal of an address another host has is shown', async () => {
+    vi.spyOn(aliasesApi, 'saveAlias').mockRejectedValue(
+      new Error("192.168.1.30 already belongs to the host alias 'printer'. Remove it there first.")
+    );
+    renderManager();
+    await screen.findByRole('list', { name: 'Addresses of nas' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Host Alias/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Add Host Alias' });
+    expect(within(dialog).queryByRole('button', { name: /Remove address/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByText('If a host alias already has this name, these addresses are added to it.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Address 1' }), { target: { value: '192.168.1.30' } });
+    fireEvent.change(within(dialog).getByPlaceholderText('e.g. Proxmox-Node-01'), { target: { value: 'office' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Mapping' }));
+
+    expect(await within(dialog).findByText(/already belongs to the host alias 'printer'/)).toBeInTheDocument();
+  });
+
+  it('the delete question names every address', async () => {
+    renderManager();
+    await screen.findByRole('list', { name: 'Addresses of nas' });
+
+    fireEvent.click(getAllByTooltip(document.body, 'Delete Alias')[0]);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('192.168.1.20, 2001:db8::20')).toBeInTheDocument();
+    expect(within(dialog).getByText(/logs from these IP addresses/)).toBeInTheDocument();
   });
 });
 

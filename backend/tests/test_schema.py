@@ -80,7 +80,8 @@ class TestSchemaIntegrity:
         conn.close()
         expected = {
             "logs",
-            "host_aliases",
+            "syslog_hosts",
+            "syslog_host_addresses",
             "storage_metrics",
             "ai_audit_log",
             "admin_auth",
@@ -1694,6 +1695,7 @@ def test_v5_rewrites_host_alias_addresses_into_the_form_peers_arrive_in(tmp_path
         conn.executemany("INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, ?, ?)", rows)
         conn.commit()
     monkeypatch.undo()
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 5])
     run_migrations(p, backup=False)
     with open_db(p) as conn:
         assert dict(conn.execute("SELECT ip, alias FROM host_aliases").fetchall()) == {
@@ -1767,3 +1769,67 @@ def test_v6_adds_the_severity_rules_table(tmp_path: Path, monkeypatch):
         assert conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_severity_rules_order'"
         ).fetchone()
+
+
+def test_v6_makes_one_host_per_alias_name_with_its_addresses(tmp_path: Path, monkeypatch):
+    from app.core import migrations as m
+
+    p = tmp_path / "v5.db"
+    monkeypatch.setattr(m, "MIGRATIONS", [(v, fn) for v, fn in m.MIGRATIONS if v <= 5])
+    m.run_migrations(p)
+    rows = [
+        ("192.168.1.20", "nas", "Rack 2", "2026-01-01"),
+        ("2001:db8::20", " NAS ", None, "2026-01-02"),
+        ("192.168.1.1", "router", "", "2026-01-03"),
+        ("docker", "unraid", "Local Docker", "2026-01-04"),
+        ("192.168.1.30", "", None, "2026-01-05"),
+        (None, "no-address", None, "2026-01-06"),
+    ]
+    with open_db(p) as conn:
+        conn.executemany("INSERT INTO host_aliases (ip, alias, notes, created_at) VALUES (?, ?, ?, ?)", rows)
+        conn.commit()
+    monkeypatch.undo()
+    run_migrations(p, backup=False)
+    with open_db(p) as conn:
+        assert get_user_version(conn) == 6
+        hosts = conn.execute(
+            "SELECT h.alias, h.notes, group_concat(a.ip, ' ') FROM syslog_hosts h"
+            " JOIN syslog_host_addresses a ON a.host_id = h.id GROUP BY h.id ORDER BY h.id"
+        ).fetchall()
+        # Same name in any case is one host, named as the newest row spells it, with the newest notes it had
+        assert hosts == [
+            ("NAS", "Rack 2", "192.168.1.20 2001:db8::20"),
+            ("router", "", "192.168.1.1"),
+            ("unraid", "Local Docker", "docker"),
+            ("192.168.1.30", None, "192.168.1.30"),
+        ]
+        assert conn.execute("SELECT type FROM sqlite_master WHERE name = 'host_aliases'").fetchone()[0] == "view"
+        assert sorted(conn.execute("SELECT ip, alias, notes FROM host_aliases").fetchall()) == [
+            ("192.168.1.1", "router", ""),
+            ("192.168.1.20", "NAS", "Rack 2"),
+            ("192.168.1.30", "192.168.1.30", None),
+            ("2001:db8::20", "NAS", "Rack 2"),
+            ("docker", "unraid", "Local Docker"),
+        ]
+
+
+def test_host_aliases_view_takes_writes_as_the_table_did(db_path: Path):
+    with open_db(db_path) as conn:
+        add = "INSERT INTO host_aliases (ip, alias, notes, created_at) VALUES (?, ?, ?, '2026-01-01')"
+        conn.execute(add, ("10.0.0.1", "nas", "Rack"))
+        conn.execute(add, ("fd00::1", "NAS", None))  # joins the host of that name
+        conn.execute(add, ("10.0.0.2", "printer", None))
+        assert conn.execute("SELECT count(*) FROM syslog_hosts").fetchone()[0] == 2
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(add, ("10.0.0.1", "other", None))
+        # Replacing an address moves it, and a host left with no address goes
+        conn.execute("INSERT OR REPLACE INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.2', 'nas', 'x')")
+        assert conn.execute("SELECT alias FROM syslog_hosts").fetchall() == [("nas",)]
+        conn.execute("UPDATE host_aliases SET alias = 'storage' WHERE ip = 'fd00::1'")
+        assert sorted(conn.execute("SELECT ip, alias FROM host_aliases").fetchall()) == [
+            ("10.0.0.1", "storage"), ("10.0.0.2", "storage"), ("fd00::1", "storage")
+        ]
+        conn.execute("DELETE FROM host_aliases WHERE ip IN ('10.0.0.1', '10.0.0.2')")
+        assert conn.execute("SELECT count(*) FROM syslog_hosts").fetchone()[0] == 1
+        conn.execute("DELETE FROM host_aliases")
+        assert conn.execute("SELECT count(*) FROM syslog_hosts").fetchone()[0] == 0

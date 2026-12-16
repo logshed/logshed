@@ -21,7 +21,7 @@ const AliasRowActions: React.FC<{
   isDeleting: boolean;
   onViewLogs: (item: HostAlias) => void;
   onEdit: (item: HostAlias) => void;
-  onDelete: (ip: string) => void;
+  onDelete: (id: number) => void;
 }> = ({ item, isDeleting, onViewLogs, onEdit, onDelete }) => (
   <>
     <Button
@@ -41,7 +41,7 @@ const AliasRowActions: React.FC<{
       size="sm"
       variant="danger"
       disabled={isDeleting}
-      onClick={() => onDelete(item.ip)}
+      onClick={() => onDelete(item.id)}
       title="Delete Alias"
       label={`Delete alias ${item.alias}`}
     >
@@ -51,7 +51,7 @@ const AliasRowActions: React.FC<{
 );
 
 function lastSeenByIp(list: HostAlias[]): Record<string, string | null | undefined> {
-  return Object.fromEntries(list.map((a) => [a.ip, a.last_seen]));
+  return Object.fromEntries(list.flatMap((h) => h.addresses.map((a) => [a.ip, a.last_seen])));
 }
 
 /** A self-reported row's actions: save its name as the alias at once, or open Add Host Alias with it. */
@@ -104,13 +104,13 @@ export const HostAliasManager: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // The Add / Edit dialog while it is open; a new key starts it afresh
-  const [form, setForm] = useState<{ key: number; initial: HostAliasFormValues; editing: boolean } | null>(null);
-  const openForm = (initial: HostAliasFormValues, editing: boolean) =>
-    setForm((prev) => ({ key: (prev?.key ?? 0) + 1, initial, editing }));
+  const [form, setForm] = useState<{ key: number; initial: HostAliasFormValues } | null>(null);
+  const openForm = (initial: HostAliasFormValues) => setForm((prev) => ({ key: (prev?.key ?? 0) + 1, initial }));
 
   // Delete Modal state
-  const [isDeletingIp, setIsDeletingIp] = useState<string | null>(null);
-  const [deleteTargetIp, setDeleteTargetIp] = useState<string | null>(null);
+  const [isDeletingId, setIsDeletingId] = useState<number | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
+  const deleteTarget = aliases.find((a) => a.id === deleteTargetId);
 
   // The self-reported rows load on their own: the alias list does not wait for them, and a failure leaves them out
   const loadSelfReported = () => {
@@ -149,12 +149,13 @@ export const HostAliasManager: React.FC = () => {
     loadSelfReported();
   }, LAST_SEEN_REFRESH_MS);
 
-  const openAddModal = () => openForm({ ip: '' }, false);
+  const openAddModal = () => openForm({});
 
-  const openEditModal = (item: HostAlias) => openForm({ ip: item.ip, alias: item.alias, notes: item.notes }, true);
+  const openEditModal = (item: HostAlias) =>
+    openForm({ id: item.id, alias: item.alias, notes: item.notes, ips: item.addresses.map((a) => a.ip) });
 
   /** Add Host Alias with the address and the name it reported filled in. */
-  const openAddFromReported = (host: SelfReportedHost) => openForm({ ip: host.ip, alias: host.names[0] ?? '' }, false);
+  const openAddFromReported = (host: SelfReportedHost) => openForm({ ips: [host.ip], alias: host.names[0] ?? '' });
 
   /** Saves the reported name as the address's alias at once, as the log drawer's Make it the alias does. */
   const handleMakeAlias = async (host: SelfReportedHost) => {
@@ -162,7 +163,7 @@ export const HostAliasManager: React.FC = () => {
     try {
       setMakingAliasIp(host.ip);
       setErrorMsg(null);
-      await saveAlias({ ip: host.ip, alias: host.names[0] });
+      await saveAlias({ alias: host.names[0], ips: [host.ip] });
       await loadAliases();
       bumpAliasVersion();
     } catch (err: any) {
@@ -179,19 +180,19 @@ export const HostAliasManager: React.FC = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTargetIp) return;
-    const targetIp = deleteTargetIp;
+    if (deleteTargetId === null) return;
+    const targetId = deleteTargetId;
     try {
-      setIsDeletingIp(targetIp);
-      await deleteAlias(targetIp);
-      setDeleteTargetIp(null);
+      setIsDeletingId(targetId);
+      await deleteAlias(targetId);
+      setDeleteTargetId(null);
       await loadAliases();
       bumpAliasVersion();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to delete host alias.');
-      setDeleteTargetIp(null);
+      setDeleteTargetId(null);
     } finally {
-      setIsDeletingIp(null);
+      setIsDeletingId(null);
     }
   };
 
@@ -212,7 +213,7 @@ export const HostAliasManager: React.FC = () => {
           className="p-3.5 sm:p-5 border-b border-line"
           icon={<Server />}
           title="Syslog Host Aliases"
-          help="Give a syslog sender's IP address a name (192.168.1.1 to OPNsense Firewall). A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
+          help="Give a syslog sender's IP addresses a name (192.168.1.1 to OPNsense Firewall). One alias can name several addresses, such as a host's IPv4 and IPv6 address. A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
           actions={
             <Button variant="primary" onClick={openAddModal} icon={<Plus className="w-3.5 h-3.5" />}>
               Add Host Alias
@@ -238,28 +239,32 @@ export const HostAliasManager: React.FC = () => {
           /* Mobile Card View */
           <div className="divide-y divide-line-subtle">
             {aliases.map((item) => (
-              <div key={item.ip} className="p-3.5 space-y-2">
+              <div key={item.id} className="p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span title={item.ip} className="font-mono text-accent-400 font-semibold text-xs sm:text-sm truncate min-w-0">
-                    {item.ip}
+                  <span title={item.alias} className="font-mono text-fg font-semibold text-xs sm:text-sm truncate min-w-0">
+                    {item.alias}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <AliasRowActions
                       item={item}
-                      isDeleting={isDeletingIp === item.ip}
+                      isDeleting={isDeletingId === item.id}
                       onViewLogs={handleViewLogs}
                       onEdit={openEditModal}
-                      onDelete={setDeleteTargetIp}
+                      onDelete={setDeleteTargetId}
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-fg font-mono font-medium">{item.alias}</span>
-                  <span className="text-fg-soft shrink-0 whitespace-nowrap">
-                    <span className="text-fg-muted">Last seen </span>
-                    <LastSeen at={lastSeen[item.ip]} now={now} timeZone={serverTimezone} />
-                  </span>
-                </div>
+                <ul className="space-y-1 text-xs" aria-label={`Addresses of ${item.alias}`}>
+                  {item.addresses.map((a) => (
+                    <li key={a.ip} className="flex items-center justify-between gap-2">
+                      <span title={a.ip} className="font-mono text-accent-400 font-medium truncate min-w-0">{a.ip}</span>
+                      <span className="text-fg-soft shrink-0 whitespace-nowrap">
+                        <span className="text-fg-muted">Last seen </span>
+                        <LastSeen at={lastSeen[a.ip]} now={now} timeZone={serverTimezone} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
                 {item.notes && (
                   <div className="text-fg-muted text-xs">
                     {item.notes}
@@ -298,8 +303,8 @@ export const HostAliasManager: React.FC = () => {
         ) : (
           /* Desktop Table View */
           <div className="divide-y divide-line-subtle text-xs">
-            <div className={`grid grid-cols-[160px_200px_1fr_110px_160px] px-4 select-none ${TABLE_HEAD_ROW}`}>
-              <div className="py-2.5">Source IP</div>
+            <div className={`grid grid-cols-[200px_200px_1fr_110px_160px] px-4 select-none ${TABLE_HEAD_ROW}`}>
+              <div className="py-2.5">Source IPs</div>
               <div className="py-2.5">Friendly Alias</div>
               <div className="py-2.5">Notes</div>
               <div className="py-2.5">Last seen</div>
@@ -308,24 +313,32 @@ export const HostAliasManager: React.FC = () => {
 
             {aliases.map((item) => (
               <div
-                key={item.ip}
-                className="grid grid-cols-[160px_200px_1fr_110px_160px] px-4 py-2.5 items-center hover:bg-raised/50 transition"
+                key={item.id}
+                className="grid grid-cols-[200px_200px_1fr_110px_160px] px-4 py-2.5 items-start hover:bg-raised/50 transition"
               >
-                <div title={item.ip} className="font-mono text-accent-400 font-semibold truncate pr-2">{item.ip}</div>
-                <div className="font-mono text-fg">{item.alias}</div>
-                <div className="text-fg-muted truncate pr-2">
+                <ul className="space-y-1 pr-2 min-w-0" aria-label={`Addresses of ${item.alias}`}>
+                  {item.addresses.map((a) => (
+                    <li key={a.ip} title={a.ip} className="font-mono text-accent-400 font-semibold truncate leading-5">{a.ip}</li>
+                  ))}
+                </ul>
+                <div className="font-mono text-fg leading-5 truncate pr-2" title={item.alias}>{item.alias}</div>
+                <div className="text-fg-muted truncate pr-2 leading-5">
                   {item.notes || '-'}
                 </div>
-                <div className="text-fg-soft">
-                  <LastSeen at={lastSeen[item.ip]} now={now} timeZone={serverTimezone} />
-                </div>
+                <ul className="space-y-1 text-fg-soft" aria-label={`Last seen, by address, for ${item.alias}`}>
+                  {item.addresses.map((a) => (
+                    <li key={a.ip} className="leading-5">
+                      <LastSeen at={lastSeen[a.ip]} now={now} timeZone={serverTimezone} />
+                    </li>
+                  ))}
+                </ul>
                 <div className="flex items-center justify-end gap-1.5">
                   <AliasRowActions
                     item={item}
-                    isDeleting={isDeletingIp === item.ip}
+                    isDeleting={isDeletingId === item.id}
                     onViewLogs={handleViewLogs}
                     onEdit={openEditModal}
-                    onDelete={setDeleteTargetIp}
+                    onDelete={setDeleteTargetId}
                   />
                 </div>
               </div>
@@ -334,7 +347,7 @@ export const HostAliasManager: React.FC = () => {
               <div
                 key={`reported-${host.ip}`}
                 data-testid="self-reported-row"
-                className="grid grid-cols-[160px_200px_1fr_110px_160px] px-4 py-2.5 items-center hover:bg-raised/50 transition"
+                className="grid grid-cols-[200px_200px_1fr_110px_160px] px-4 py-2.5 items-center hover:bg-raised/50 transition"
               >
                 <div title={host.ip} className="font-mono text-accent-400 font-semibold truncate pr-2">{host.ip}</div>
                 <div className="flex items-center gap-1.5 min-w-0 pr-2">
@@ -369,7 +382,6 @@ export const HostAliasManager: React.FC = () => {
         <HostAliasFormModal
           key={form.key}
           initial={form.initial}
-          editing={form.editing}
           onClose={() => setForm(null)}
           onSaved={async () => {
             await loadAliases();
@@ -379,33 +391,33 @@ export const HostAliasManager: React.FC = () => {
       )}
 
       {/* Delete Host Alias Confirmation Modal */}
-      {deleteTargetIp && (
+      {deleteTarget && (
         <ConfirmDialog
-          isOpen={!!deleteTargetIp}
+          isOpen
           title="Delete Host Alias"
           look="notice"
-          onCancel={() => setDeleteTargetIp(null)}
+          onCancel={() => setDeleteTargetId(null)}
           onConfirm={handleConfirmDelete}
-          confirmDisabled={isDeletingIp === deleteTargetIp}
+          confirmDisabled={isDeletingId === deleteTarget.id}
           confirmIcon={<Trash2 className="w-3.5 h-3.5" />}
-          confirmLabel={isDeletingIp === deleteTargetIp ? 'Deleting...' : 'Delete Alias'}
+          confirmLabel={isDeletingId === deleteTarget.id ? 'Deleting...' : 'Delete Alias'}
         >
           <p className="font-semibold text-fg-strong text-xs">
             Remove host alias mapping?
           </p>
           <p className="text-fg-muted leading-relaxed">
-            Incoming logs from this IP address will no longer be assigned a friendly alias.
+            {deleteTarget.addresses.length > 1
+              ? 'Incoming logs from these IP addresses will no longer be assigned a friendly alias.'
+              : 'Incoming logs from this IP address will no longer be assigned a friendly alias.'}
           </p>
           <div className="p-2.5 rounded-sm bg-canvas/80 border border-line font-mono text-[11px] text-fg-soft space-y-1">
             <div>
-              <span className="text-fg-muted">IP:</span> {deleteTargetIp}
+              <span className="text-fg-muted">Alias:</span> {deleteTarget.alias}
             </div>
-            {aliases.find((a) => a.ip === deleteTargetIp)?.alias && (
-              <div>
-                <span className="text-fg-muted">Alias:</span>{' '}
-                {aliases.find((a) => a.ip === deleteTargetIp)?.alias}
-              </div>
-            )}
+            <div>
+              <span className="text-fg-muted">{deleteTarget.addresses.length > 1 ? 'IPs:' : 'IP:'}</span>{' '}
+              {deleteTarget.addresses.map((a) => a.ip).join(', ')}
+            </div>
           </div>
         </ConfirmDialog>
       )}

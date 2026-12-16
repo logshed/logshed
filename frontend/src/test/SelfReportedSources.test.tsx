@@ -8,7 +8,7 @@ import { makeHostAlias } from './apiFixtures.ts';
 import { tooltipOf } from './tooltipQueries.ts';
 
 const ALIASES: HostAlias[] = [
-  { ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null },
+  makeHostAlias({ ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null }),
 ];
 
 const REPORTED: SelfReportedHosts = {
@@ -60,7 +60,7 @@ describe('Self-reported hosts on Settings -> Sources', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Make it the alias' }));
 
     await waitFor(() => expect(screen.queryByTestId('self-reported-row')).not.toBeInTheDocument());
-    expect(saveSpy).toHaveBeenCalledWith({ ip: '172.17.0.4', alias: 'hp-m404' });
+    expect(saveSpy).toHaveBeenCalledWith({ alias: 'hp-m404', ips: ['172.17.0.4'] });
     expect(bump).toHaveBeenCalled();
   });
 
@@ -81,7 +81,7 @@ describe('Self-reported hosts on Settings -> Sources', () => {
     const row = await screen.findByTestId('self-reported-row');
     fireEvent.click(within(row).getByRole('button', { name: 'Add an alias for 172.17.0.4' }));
 
-    expect(screen.getByLabelText('Source IP Address')).toHaveValue('172.17.0.4');
+    expect(screen.getByRole('textbox', { name: 'Address 1' })).toHaveValue('172.17.0.4');
     expect(screen.getByLabelText('Friendly Host Alias')).toHaveValue('hp-m404');
   });
 

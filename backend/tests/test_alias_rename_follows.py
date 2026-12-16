@@ -24,6 +24,7 @@ from app.services import maintenance_service
 from app.services import severity_rules as severity_rules_mod
 from app.services.drop_filter import get_drop_filter
 from tests.db_helpers import open_db
+from tests.alias_helpers import delete_alias, set_alias
 
 IP = "192.168.1.20"
 OTHER_IP = "192.168.1.21"
@@ -172,7 +173,7 @@ def _view_params(db_file: Path, view_id: int) -> str:
 
 
 async def _rename_syslog(client, headers, ip: str, alias: str) -> None:
-    resp = await client.post("/api/aliases", json={"ip": ip, "alias": alias}, headers=headers)
+    resp = await set_alias(client, ip, alias, headers=headers)
     assert resp.status_code == 200, resp.text
 
 
@@ -339,7 +340,7 @@ async def test_rename_logs_one_line_with_counts(client, headers, env, caplog):
 
 
 async def _delete_alias(client, headers, ip: str) -> None:
-    resp = await client.delete(f"/api/aliases/{ip}", headers=headers)
+    resp = await delete_alias(client, ip, headers=headers)
     assert resp.status_code == 200, resp.text
 
 
@@ -367,14 +368,29 @@ async def test_deleting_an_alias_moves_rules_sessions_and_views_to_the_ip(client
 
 
 @pytest.mark.asyncio
-async def test_deleting_an_alias_another_host_still_has_changes_nothing(client, headers, env):
+async def test_removing_one_address_of_a_host_changes_nothing(client, headers, env):
     _add_alias(env, IP, "nas")
     _add_alias(env, OTHER_IP, "nas")
     rule_id = _add_drop_rule(env, "nas")
+    [host] = (await client.get("/api/aliases", headers=headers)).json()
 
-    await _delete_alias(client, headers, IP)
+    resp = await client.post("/api/aliases", json={"id": host["id"], "alias": "nas", "ips": [OTHER_IP]}, headers=headers)
 
+    assert resp.status_code == 200
     assert _pattern(env, rule_id) == "nas"
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_host_with_two_addresses_moves_the_rule_to_the_first_one(client, headers, env):
+    _add_alias(env, IP, "nas")
+    _add_alias(env, OTHER_IP, "nas")
+    rule_id = _add_drop_rule(env, "nas")
+    [host] = (await client.get("/api/aliases", headers=headers)).json()
+
+    resp = await client.delete(f"/api/aliases/{host['id']}", headers=headers)
+
+    assert resp.status_code == 200
+    assert _pattern(env, rule_id) == host["addresses"][0]["ip"]
 
 
 @pytest.mark.asyncio

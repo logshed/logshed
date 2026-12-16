@@ -569,35 +569,75 @@ SettingsUpdate = SettingsUpdateRequest
 # Host Aliases Models
 # ---------------------------------------------------------------------------
 
+# At most this many addresses per syslog host alias
+HOST_ALIAS_MAX_ADDRESSES = 32
+
+
+def normalize_alias_address(value: str) -> str:
+    """An alias address in the form syslog peers arrive in (IPv6 compressed, lower case), or 'docker'."""
+    clean = value.strip()
+    if clean.lower() == "docker":
+        return "docker"
+    try:
+        # The lookup compares text, so the address is stored the way peers arrive
+        return str(ipaddress.ip_address(clean))
+    except ValueError:
+        raise ValueError(f"'{clean}' is not an IPv4 or IPv6 address.")
+
+
 class HostAliasCreate(BaseModel):
-    """Payload for creating or updating a host alias."""
-    ip: str = Field(..., min_length=1, description="IP address or subnet key")
-    alias: str = Field(..., min_length=1, description="Human-readable host name")
+    """
+    Payload for saving a syslog host alias: its name, notes and every address it names. With id,
+    the host is changed and keeps exactly these addresses; without, a host of that name (letter
+    case ignored) gets these addresses added, or a new host is made.
+    """
+    id: Optional[int] = Field(None, description="The host to change; omit to add one, or to add addresses to the host of that name.")
+    alias: str = Field(..., min_length=1, max_length=255, description="Human-readable host name")
     notes: Optional[str] = None
+    ips: list[str] = Field(
+        ..., min_length=1, max_length=HOST_ALIAS_MAX_ADDRESSES,
+        description="IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own).",
+    )
 
-    @field_validator("ip")
+    @field_validator("alias")
     @classmethod
-    def validate_ip(cls, v: str) -> str:
-        clean = v.strip()
-        if clean.lower() == "docker":
-            return clean.lower()
-        try:
-            # The form syslog peers arrive in (IPv6 compressed and lower case): the lookup compares text
-            return str(ipaddress.ip_address(clean))
-        except ValueError:
-            raise ValueError("Invalid IP address format. Expected valid IPv4 or IPv6 address.")
+    def validate_alias(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("The alias needs a name.")
+        return v.strip()
+
+    @field_validator("ips")
+    @classmethod
+    def validate_ips(cls, v: list[str]) -> list[str]:
+        clean: list[str] = []
+        for raw in v:
+            ip = normalize_alias_address(raw)
+            if ip not in clean:
+                clean.append(ip)
+        if "docker" in clean and len(clean) > 1:
+            raise ValueError("The local Docker host's alias ('docker') cannot also name syslog addresses.")
+        return clean
 
 
-class HostAliasResponse(BaseModel):
-    """Host alias mapping details."""
+class HostAliasAddress(BaseModel):
+    """One address a syslog host alias names."""
     ip: str
-    alias: str
-    notes: Optional[str] = None
     created_at: str
     last_seen: Optional[str] = Field(
         None, description="When the address last sent a log (ISO 8601, UTC); null when it has not since schema 4."
     )
 
+
+class HostAliasResponse(BaseModel):
+    """A syslog host alias: its name and notes, and the addresses it names (oldest first)."""
+    id: int
+    alias: str
+    notes: Optional[str] = None
+    created_at: str
+    addresses: list[HostAliasAddress]
+    last_seen: Optional[str] = Field(
+        None, description="When any of its addresses last sent a log (ISO 8601, UTC)."
+    )
 
 
 class SourceCount(BaseModel):

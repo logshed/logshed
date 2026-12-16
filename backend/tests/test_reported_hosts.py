@@ -27,6 +27,7 @@ from app.core.sse import SSELogEvent
 from app.main import create_app
 from app.services import day_store, log_store
 from tests.db_helpers import open_db, store_logs, stored_logs
+from tests.alias_helpers import delete_alias, set_alias
 
 PRINTER_IP = "172.17.0.4"
 NAS_IP = "192.168.10.20"
@@ -134,12 +135,12 @@ async def test_logs_and_host_lists_say_which_names_are_self_reported(client, hea
 async def test_a_name_another_host_starts_using_is_withdrawn_and_comes_back_when_freed(client, headers, env):
     store_logs(env, _row("job done", "printer-hp", env=env))
 
-    resp = await client.post("/api/aliases", json={"ip": "10.0.0.9", "alias": "Printer-HP"}, headers=headers)
+    resp = await set_alias(client, "10.0.0.9", "Printer-HP", headers=headers)
     assert resp.status_code == 200
     assert {r["message"]: r["source_alias"] for r in stored_logs(env)} == {"job done": PRINTER_IP}
     assert (await _facets(client, headers))["self_reported_sources"] == {}
 
-    resp = await client.delete("/api/aliases/10.0.0.9", headers=headers)
+    resp = await delete_alias(client, "10.0.0.9", headers=headers)
     assert resp.status_code == 200
     rows = stored_logs(env)
     assert [(r["source_alias"], r["host_self_reported"]) for r in rows] == [("printer-hp", 1)]
@@ -149,7 +150,7 @@ async def test_a_name_another_host_starts_using_is_withdrawn_and_comes_back_when
 async def test_making_the_reported_name_the_alias_ends_the_self_reported_mark(client, headers, env):
     store_logs(env, _row("job done", "printer-hp", env=env))
 
-    resp = await client.post("/api/aliases", json={"ip": PRINTER_IP, "alias": "printer-hp"}, headers=headers)
+    resp = await set_alias(client, PRINTER_IP, "printer-hp", headers=headers)
     assert resp.status_code == 200
 
     log = (await _logs(client, headers))["job done"]
@@ -160,7 +161,7 @@ async def test_making_the_reported_name_the_alias_ends_the_self_reported_mark(cl
 @pytest.mark.asyncio
 async def test_deleting_the_alias_shows_the_reported_names_again(client, headers, env):
     store_logs(env, _row("job done", "printer-hp", env=env))
-    resp = await client.post("/api/aliases", json={"ip": PRINTER_IP, "alias": "office-printer"}, headers=headers)
+    resp = await set_alias(client, PRINTER_IP, "office-printer", headers=headers)
     assert resp.status_code == 200
     # Logs that arrive while the alias exists keep the reported name too, hidden
     later = _row("paper low", "printer-hp", env=env)
@@ -171,7 +172,7 @@ async def test_deleting_the_alias_shows_the_reported_names_again(client, headers
         ("office-printer", False)
     ] * 2
 
-    resp = await client.delete(f"/api/aliases/{PRINTER_IP}", headers=headers)
+    resp = await delete_alias(client, PRINTER_IP, headers=headers)
     assert resp.status_code == 200
     logs = await _logs(client, headers)
     # As new logs from the address will be: shown by the reported name, marked as self-reported
@@ -185,9 +186,9 @@ async def test_deleting_the_alias_shows_the_reported_names_again(client, headers
 @pytest.mark.asyncio
 async def test_a_hidden_name_another_host_took_meanwhile_stays_on_the_address(client, headers, env):
     store_logs(env, _row("job done", "printer-hp", env=env))
-    assert (await client.post("/api/aliases", json={"ip": PRINTER_IP, "alias": "office"}, headers=headers)).status_code == 200
-    assert (await client.post("/api/aliases", json={"ip": "10.0.0.9", "alias": "printer-hp"}, headers=headers)).status_code == 200
-    assert (await client.delete(f"/api/aliases/{PRINTER_IP}", headers=headers)).status_code == 200
+    assert (await set_alias(client, PRINTER_IP, "office", headers=headers)).status_code == 200
+    assert (await set_alias(client, "10.0.0.9", "printer-hp", headers=headers)).status_code == 200
+    assert (await delete_alias(client, PRINTER_IP, headers=headers)).status_code == 200
     log = (await _logs(client, headers))["job done"]
     assert (log["source_alias"], log["reported_host"], log["host_self_reported"]) == (PRINTER_IP, "printer-hp", False)
 
@@ -236,11 +237,11 @@ def test_an_address_is_never_a_reported_name(env):
 async def test_names_are_matched_whatever_their_letter_case_beyond_ascii(client, headers, env):
     store_logs(env, _row("light on", "Küche", env=env))
 
-    resp = await client.post("/api/aliases", json={"ip": "10.0.0.9", "alias": "KÜCHE"}, headers=headers)
+    resp = await set_alias(client, "10.0.0.9", "KÜCHE", headers=headers)
     assert resp.status_code == 200
     assert [r["source_alias"] for r in stored_logs(env)] == [PRINTER_IP]
 
-    resp = await client.delete("/api/aliases/10.0.0.9", headers=headers)
+    resp = await delete_alias(client, "10.0.0.9", headers=headers)
     assert resp.status_code == 200
     assert [r["source_alias"] for r in stored_logs(env)] == ["Küche"]
 
@@ -321,7 +322,7 @@ async def test_sources_lists_each_address_shown_by_its_own_name_until_it_gets_an
     # The address's own newest log, not the time a name was recorded
     assert listed["hosts"][0]["last_seen"] == us_to_iso(1_000)
 
-    resp = await client.post("/api/aliases", json={"ip": PRINTER_IP, "alias": "printer-hp"}, headers=headers)
+    resp = await set_alias(client, PRINTER_IP, "printer-hp", headers=headers)
     assert resp.status_code == 200
     assert (await _self_reported(client, headers))["hosts"] == []
 
@@ -332,9 +333,9 @@ async def test_sources_shows_when_the_address_last_sent_after_its_alias_is_delet
 
     store_logs(env, _row("job done", "printer-hp", env=env))
     get_source_activity().note([{"source_ip": PRINTER_IP, "source_kind": KIND_SYSLOG}], now_us=1_000)
-    assert (await client.post("/api/aliases", json={"ip": PRINTER_IP, "alias": "office"}, headers=headers)).status_code == 200
+    assert (await set_alias(client, PRINTER_IP, "office", headers=headers)).status_code == 200
     # Deleting the alias records the name again as seen now; the printer last sent at 1_000
-    assert (await client.delete(f"/api/aliases/{PRINTER_IP}", headers=headers)).status_code == 200
+    assert (await delete_alias(client, PRINTER_IP, headers=headers)).status_code == 200
     [host] = (await _self_reported(client, headers))["hosts"]
     assert (host["names"], host["last_seen"]) == (["printer-hp"], us_to_iso(1_000))
 
@@ -368,7 +369,7 @@ async def test_sources_lists_at_most_the_limit_newest_first(client, headers, env
 async def test_sources_leaves_out_a_name_a_configured_host_now_uses(client, headers, env):
     store_logs(env, _row("job done", "printer-hp", env=env))
     # Another address takes the name as its alias: the Console shows the printer by its address
-    resp = await client.post("/api/aliases", json={"ip": "10.0.0.9", "alias": "Printer-HP"}, headers=headers)
+    resp = await set_alias(client, "10.0.0.9", "Printer-HP", headers=headers)
     assert resp.status_code == 200
     assert (await _self_reported(client, headers))["hosts"] == []
 

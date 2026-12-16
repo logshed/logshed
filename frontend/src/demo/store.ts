@@ -130,11 +130,19 @@ const hostNotes: Record<string, string> = {
   'pve-node1': 'Proxmox, rack shelf 1', 'pve-node2': 'Proxmox, runs the backups', truenas: 'NAS, pool tank (4 x 8 TB RAIDZ1)',
   opnsense: 'Router and firewall', 'core-switch': '24-port managed switch', homeassistant: 'HA OS on a NUC', ups: 'APC 1500VA via NUT',
 };
+// The router sends from its IPv6 address too, so one alias names both
+const extraAddresses: Record<string, string[]> = { opnsense: ['fd00:10::1'] };
 // Last seen is worked out per request
-type StoredAlias = Omit<HostAlias, 'last_seen'>;
+export type StoredAlias = Omit<HostAlias, 'last_seen' | 'addresses'> & { addresses: { ip: string; created_at: string }[] };
 export let aliases: StoredAlias[] = DEMO_HOSTS
   .filter((h) => h.alias !== 'docker-vm')
-  .map((h) => ({ ip: h.ip, alias: h.alias, notes: hostNotes[h.alias] ?? null, created_at: ago(40 * DAY) }));
+  .map((h, i) => ({
+    id: i + 1,
+    alias: h.alias,
+    notes: hostNotes[h.alias] ?? null,
+    created_at: ago(40 * DAY),
+    addresses: [h.ip, ...(extraAddresses[h.alias] ?? [])].map((ip) => ({ ip, created_at: ago(40 * DAY) })),
+  }));
 export function setAliases(next: StoredAlias[]) { aliases = next; }
 
 export const schedules: MaintenanceSchedule[] = [

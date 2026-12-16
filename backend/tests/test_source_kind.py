@@ -28,6 +28,7 @@ from app.core.utils import AliasIndex
 from app.main import create_app
 from app.services import log_store
 from tests.db_helpers import open_db, store_logs, stored_logs
+from tests.alias_helpers import set_alias
 
 IP = "192.168.1.60"
 TS = "2026-11-14T10:00:00+00:00"
@@ -111,7 +112,7 @@ async def test_logs_say_which_collector_stored_them(client, headers, env):
 async def test_a_syslog_alias_relabels_only_the_syslog_rows_of_its_address(client, headers, env):
     store_logs(env, _row("container line", "tower", KIND_DOCKER), _row("syslog line", IP, KIND_SYSLOG))
 
-    resp = await client.post("/api/aliases", json={"ip": IP, "alias": "nas"}, headers=headers)
+    resp = await set_alias(client, IP, "nas", headers=headers)
     assert resp.status_code == 200
 
     names = {r["message"]: r["source_alias"] for r in stored_logs(env)}
@@ -163,7 +164,7 @@ async def test_a_deleted_docker_hosts_logs_stay_listed_as_docker_once_the_legacy
                 pass
             assert day_store.seal(conn, day)
     # No Docker host is called nas-docker any more, and its address has a syslog alias
-    resp = await client.post("/api/aliases", json={"ip": IP, "alias": "nas"}, headers=headers)
+    resp = await set_alias(client, IP, "nas", headers=headers)
     assert resp.status_code == 200
 
     facets = (await client.get("/api/logs/facets", headers=headers)).json()

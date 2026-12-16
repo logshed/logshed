@@ -107,8 +107,7 @@ describe('Host alias dialog', () => {
     const onClose = vi.fn();
     render(
       <HostAliasFormModal
-        initial={editing ? { ip: '10.0.0.5', alias: 'nas', notes: null } : { ip: '10.0.0.5' }}
-        editing={editing}
+        initial={editing ? { id: 1, ips: ['10.0.0.5'], alias: 'nas', notes: null } : { ips: ['10.0.0.5'] }}
         onClose={onClose}
         onSaved={vi.fn()}
       />

@@ -4,10 +4,11 @@ Host aliases API endpoints for IP to Hostname mapping management.
 
 import asyncio
 import datetime
-import ipaddress
 import json
 import logging
 import sqlite3
+from dataclasses import dataclass, field
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
@@ -16,6 +17,7 @@ from app.collectors.syslog import reload_active_alias_caches
 from app.core.day_files import KIND_DOCKER
 from app.core.utils import load_docker_source_aliases, load_former_docker_aliases, load_taken_host_names
 from app.models import (
+    HostAliasAddress,
     HostAliasCreate,
     HostAliasResponse,
     MessageResponse,
@@ -23,6 +25,7 @@ from app.models import (
     SelfReportedHostsResponse,
 )
 from app.services.alias_rename import (
+    AliasRenameResult,
     alias_in_use,
     follow_alias_rename,
     follow_reported_names,
@@ -69,31 +72,46 @@ def raise_if_alias_used_by_syslog(conn, alias: str) -> None:
         )
 
 
+def _host_responses(conn, host_ids: Optional[list[int]] = None, seen=None, docker_seen=None) -> list[HostAliasResponse]:
+    """The syslog host aliases (all, or those in host_ids) with their addresses, by name."""
+    where = f"WHERE h.id IN ({','.join('?' * len(host_ids))})" if host_ids is not None else ""
+    rows = conn.execute(
+        f"""
+        SELECT h.id, h.alias, h.notes, h.created_at, a.ip, a.created_at AS ip_created_at
+        FROM syslog_hosts h JOIN syslog_host_addresses a ON a.host_id = h.id
+        {where}
+        ORDER BY lower(h.alias), h.id, a.created_at, a.ip
+        """,
+        tuple(host_ids or ()),
+    ).fetchall()
+    hosts: dict[int, HostAliasResponse] = {}
+    newest: dict[int, int] = {}
+    for r in rows:
+        host = hosts.get(r["id"])
+        if host is None:
+            host = hosts[r["id"]] = HostAliasResponse(
+                id=r["id"], alias=r["alias"], notes=r["notes"], created_at=str(r["created_at"]), addresses=[]
+            )
+        at = None
+        if seen is not None:
+            at = docker_seen if r["ip"] == "docker" else seen.get(r["ip"])
+            if at is not None and at > newest.get(r["id"], 0):
+                newest[r["id"]] = at
+        host.addresses.append(HostAliasAddress(ip=r["ip"], created_at=str(r["ip_created_at"]), last_seen=us_to_iso(at)))
+    for host_id, at in newest.items():
+        hosts[host_id].last_seen = us_to_iso(at)
+    return list(hosts.values())
+
+
 @router.get("", response_model=list[HostAliasResponse])
 async def list_aliases(user: dict = Depends(get_current_user)) -> list[HostAliasResponse]:
-    """List all registered IP-to-hostname alias mappings."""
+    """List the syslog host aliases, each with its addresses and when each last sent a log."""
     # Docker containers' logs are the Docker host's (its own row), not the syslog alias's, except for
     # the alias of the local Docker host ('docker'), whose logs are all Docker ones
     activity = get_source_activity()
     seen = activity.by_address(exclude_kinds={KIND_DOCKER})
     docker_seen = activity.last_seen("docker", KIND_DOCKER)
-
-    def _get_all(conn):
-        cursor = conn.cursor()
-        cursor.execute("SELECT ip, alias, notes, created_at FROM host_aliases ORDER BY ip ASC")
-        rows = cursor.fetchall()
-        return [
-            HostAliasResponse(
-                ip=r["ip"],
-                alias=r["alias"],
-                notes=r["notes"],
-                created_at=str(r["created_at"]),
-                last_seen=us_to_iso(docker_seen if r["ip"] == "docker" else seen.get(r["ip"])),
-            )
-            for r in rows
-        ]
-
-    return await run_db_query(_get_all)
+    return await run_db_query(lambda conn: _host_responses(conn, seen=seen, docker_seen=docker_seen))
 
 
 # At most this many self-reported addresses are listed: syslog senders can make up names and addresses
@@ -163,112 +181,217 @@ def _batch_update_log_aliases(conn, source_ip: str, target_alias: str, batch_siz
         )
 
 
+@dataclass
+class _HostChange:
+    """What a save changed, for the work done after it commits."""
+    name: str
+    docker: bool = False  # the local Docker host's alias: its logs carry no reported names
+    previous: Optional[str] = None  # the host's name before, when it had one and it changed
+    added: list[str] = field(default_factory=list)
+    relabel: list[str] = field(default_factory=list)  # addresses whose past logs take the name
+    removed: list[str] = field(default_factory=list)  # addresses whose past logs go back to the address
+    freed: list[str] = field(default_factory=list)  # names no host uses any more
+    followed: list[Optional[AliasRenameResult]] = field(default_factory=list)
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+def _addresses_of(conn, host_id: int) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT ip FROM syslog_host_addresses WHERE host_id = ? ORDER BY created_at, ip", (host_id,)
+    )]
+
+
+async def save_host_alias(
+    req: HostAliasCreate,
+    background_tasks: BackgroundTasks,
+    *,
+    move_addresses: bool = False,
+    replace_notes: bool = False,
+) -> HostAliasResponse:
+    """
+    Save a syslog host alias (the route below, and configuration import) and rename the past logs
+    of each address it gained, lost or renamed. Without req.id, a host already called req.alias
+    (letter case and surrounding spaces ignored) gets the addresses added, keeping its name, and
+    its notes when req.notes is blank unless replace_notes. An address another host names is
+    refused, or with move_addresses taken from it (a host left with no address is deleted).
+    """
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    change = _HostChange(name=req.alias)
+
+    def _save(conn) -> int:
+        if req.id is not None:
+            host = conn.execute("SELECT id, alias, notes FROM syslog_hosts WHERE id = ?", (req.id,)).fetchone()
+            if host is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That host alias no longer exists.")
+            other = conn.execute(
+                "SELECT alias FROM syslog_hosts WHERE lower(trim(alias)) = lower(?) AND id != ?", (req.alias, req.id)
+            ).fetchone()
+            if other:
+                raise _conflict(
+                    f"Another host alias is already called '{other[0]}'. Add these addresses to it, or choose a different name."
+                )
+        else:
+            host = conn.execute(
+                "SELECT id, alias, notes FROM syslog_hosts WHERE lower(trim(alias)) = lower(?)", (req.alias,)
+            ).fetchone()
+        before = _addresses_of(conn, host["id"]) if host else []
+        target = list(req.ips) if req.id is not None else before + [ip for ip in req.ips if ip not in before]
+        if "docker" in target and len(target) > 1:
+            raise _conflict(
+                f"'{host['alias'] if host else req.alias}' is the local Docker host's alias ('docker'), "
+                "which cannot also name syslog addresses. Choose a different name."
+            )
+        held = conn.execute(
+            f"""
+            SELECT a.ip, a.host_id, h.alias FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id
+            WHERE a.ip IN ({','.join('?' * len(target))}) AND a.host_id IS NOT ?
+            ORDER BY a.ip
+            """,
+            (*target, host["id"] if host else None),
+        ).fetchall()
+        if held and not move_addresses:
+            ip, _, owner = held[0]
+            raise _conflict(f"{ip} already belongs to the host alias '{owner}'. Remove it there first.")
+
+        # A host found by its name keeps its spelling: the other addresses' logs already carry it
+        name = req.alias if req.id is not None or host is None else host["alias"]
+        change.name = name
+        change.docker = "docker" in target
+        renamed = host is not None and host["alias"] != name
+        if "docker" not in target and (host is None or renamed):
+            raise_if_alias_used_by_docker(conn, name)
+
+        if host is None:
+            host_id = conn.execute(
+                "INSERT INTO syslog_hosts (alias, notes, created_at) VALUES (?, ?, ?)", (name, req.notes, now)
+            ).lastrowid
+        else:
+            host_id = host["id"]
+            keep_notes = req.id is None and not replace_notes and not (req.notes or "").strip()
+            conn.execute(
+                "UPDATE syslog_hosts SET alias = ?, notes = ? WHERE id = ?",
+                (name, host["notes"] if keep_notes else req.notes, host_id),
+            )
+        emptied: list[str] = []
+        for owner_id in sorted({r[1] for r in held}):
+            conn.execute(
+                f"DELETE FROM syslog_host_addresses WHERE host_id = ? AND ip IN ({','.join('?' * len(held))})",
+                (owner_id, *[r[0] for r in held]),
+            )
+            if not _addresses_of(conn, owner_id):
+                emptied.append(conn.execute("SELECT alias FROM syslog_hosts WHERE id = ?", (owner_id,)).fetchone()[0])
+                conn.execute("DELETE FROM syslog_hosts WHERE id = ?", (owner_id,))
+        change.removed = [ip for ip in before if ip not in target]
+        if change.removed:
+            conn.execute(
+                f"DELETE FROM syslog_host_addresses WHERE ip IN ({','.join('?' * len(change.removed))})",
+                tuple(change.removed),
+            )
+        change.added = [ip for ip in target if ip not in before]
+        conn.executemany(
+            "INSERT INTO syslog_host_addresses (ip, host_id, created_at) VALUES (?, ?, ?)",
+            [(ip, host_id, now) for ip in change.added],
+        )
+        change.relabel = target if renamed else change.added
+
+        # Rules and views naming the host by its previous alias follow the rename, as do those naming
+        # a host whose last address moved here. A first alias rewrites nothing: rules written against
+        # the host's HOSTNAME or IP are left as they are.
+        old_names = ([host["alias"]] if renamed else []) + emptied
+        for old in old_names:
+            if not alias_in_use(conn, old, except_host_id=host_id):
+                change.followed.append(follow_alias_rename(conn, old, name))
+                change.freed.append(old)
+        if renamed:
+            change.previous = host["alias"]
+        conn.commit()
+        return host_id
+
+    host_id = await run_db_query(_save)
+    await asyncio.to_thread(reload_active_alias_caches)
+    for followed in change.followed:
+        await reload_after_alias_rename(followed)
+
+    def _run_batch(conn):
+        try:
+            for ip in change.relabel:
+                _batch_update_log_aliases(conn, ip, change.name, batch_size=1000)
+            for ip in change.removed:
+                _batch_update_log_aliases(conn, ip, ip, batch_size=1000)
+            if not change.docker:
+                follow_reported_names(
+                    conn,
+                    taken=change.name,
+                    freed=change.previous,
+                    aliased_ips=change.added,
+                    unaliased_ips=change.removed,
+                )
+            for name in change.freed:
+                if name != change.previous:
+                    follow_reported_names(conn, freed=name)
+        except Exception as exc:
+            logger.error(f"Background retroactive alias update failed for {change.name}: {exc}")
+
+    background_tasks.add_task(run_db_query, _run_batch)
+    return (await run_db_query(lambda conn: _host_responses(conn, [host_id])))[0]
+
+
 @router.post("", response_model=HostAliasResponse)
 async def create_or_update_alias(
     req: HostAliasCreate,
     background_tasks: BackgroundTasks,
     user: dict = Depends(get_current_user),
 ) -> HostAliasResponse:
-    """Create or update an IP-to-hostname alias mapping, updating existing logs retroactively."""
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    clean_ip = req.ip.strip()
-    clean_alias = req.alias.strip()
-
-    followed: list = [None]
-    previous: list = [None]
-
-    def _upsert(conn):
-        cursor = conn.cursor()
-        cursor.execute("SELECT alias FROM host_aliases WHERE ip = ?", (clean_ip,))
-        current = cursor.fetchone()
-        previous[0] = current[0] if current else None
-        if clean_ip != "docker":
-            if not current or current[0] != clean_alias:
-                raise_if_alias_used_by_docker(conn, clean_alias)
-        cursor.execute(
-            """
-            INSERT INTO host_aliases (ip, alias, notes, created_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(ip) DO UPDATE SET
-                alias = excluded.alias,
-                notes = excluded.notes
-            """,
-            (clean_ip, clean_alias, req.notes, now),
-        )
-        # Rules and views naming the host by its previous alias follow the rename. A first alias
-        # rewrites nothing: rules written against the host's HOSTNAME or IP are left as they are.
-        if current and current[0] != clean_alias and not alias_in_use(conn, current[0], except_ip=clean_ip):
-            followed[0] = follow_alias_rename(conn, current[0], clean_alias)
-        conn.commit()
-
-        cursor.execute("SELECT ip, alias, notes, created_at FROM host_aliases WHERE ip = ?", (clean_ip,))
-        row = cursor.fetchone()
-        return HostAliasResponse(
-            ip=row["ip"],
-            alias=row["alias"],
-            notes=row["notes"],
-            created_at=str(row["created_at"]),
-        )
-
-    res = await run_db_query(_upsert)
-    await asyncio.to_thread(reload_active_alias_caches)
-    await reload_after_alias_rename(followed[0])
-
-    def _run_batch(conn):
-        try:
-            _batch_update_log_aliases(conn, clean_ip, clean_alias, batch_size=1000)
-            if clean_ip != "docker":
-                follow_reported_names(conn, taken=clean_alias, freed=previous[0], aliased_ip=clean_ip)
-        except Exception as exc:
-            logger.error(f"Background retroactive alias update failed for {clean_ip} -> {clean_alias}: {exc}")
-
-    background_tasks.add_task(run_db_query, _run_batch)
-    return res
+    """
+    Save a syslog host alias and its addresses. With id, the host is changed and keeps exactly the
+    addresses sent; without, a host of that name gets them added, or a new host is made. An address
+    another host names is refused. Past logs from each address gained, lost or renamed are renamed.
+    """
+    return await save_host_alias(req, background_tasks)
 
 
-@router.delete("/{ip}", response_model=MessageResponse)
+@router.delete("/{host_id}", response_model=MessageResponse)
 async def delete_alias(
-    ip: str,
+    host_id: int,
     background_tasks: BackgroundTasks,
     user: dict = Depends(get_current_user),
 ) -> MessageResponse:
-    """Delete a host alias mapping by IP address, reverting existing logs to raw IP."""
-    try:
-        ip = str(ipaddress.ip_address(ip.strip()))  # saved aliases are in this form
-    except ValueError:
-        pass  # 'docker', or a row saved before addresses were checked
-    followed: list = [None]
-    previous: list = [None]
+    """Delete a syslog host alias, reverting the past logs of each of its addresses to the address."""
+    gone: dict = {}
 
-    def _delete(conn):
-        cursor = conn.cursor()
-        cursor.execute("SELECT alias FROM host_aliases WHERE ip = ?", (ip,))
-        current = cursor.fetchone()
-        previous[0] = current[0] if current else None
-        cursor.execute("DELETE FROM host_aliases WHERE ip = ?", (ip,))
-        deleted = cursor.rowcount > 0
-        # The host's logs go back to its IP, so rules and views naming the alias follow to the IP
-        if current and not alias_in_use(conn, current[0], except_ip=ip):
-            followed[0] = follow_alias_rename(conn, current[0], ip)
+    def _delete(conn) -> bool:
+        host = conn.execute("SELECT alias FROM syslog_hosts WHERE id = ?", (host_id,)).fetchone()
+        if host is None:
+            return False
+        addresses = _addresses_of(conn, host_id)
+        conn.execute("DELETE FROM syslog_host_addresses WHERE host_id = ?", (host_id,))
+        conn.execute("DELETE FROM syslog_hosts WHERE id = ?", (host_id,))
+        gone.update(name=host[0], addresses=addresses, followed=None)
+        # The host's logs go back to its addresses, so rules and views naming the alias follow to
+        # one of them (the first added): a rule names one host
+        if addresses and not alias_in_use(conn, host[0]):
+            gone["followed"] = follow_alias_rename(conn, host[0], addresses[0])
         conn.commit()
-        return deleted
+        return True
 
-    deleted = await run_db_query(_delete)
-    if not deleted:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Host alias for IP '{ip}' not found.",
-        )
+    if not await run_db_query(_delete):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That host alias no longer exists.")
 
     await asyncio.to_thread(reload_active_alias_caches)
-    await reload_after_alias_rename(followed[0])
+    await reload_after_alias_rename(gone["followed"])
 
     def _run_batch_delete(conn):
         try:
-            _batch_update_log_aliases(conn, ip, ip, batch_size=1000)
-            follow_reported_names(conn, freed=previous[0], unaliased_ip=ip)
+            for ip in gone["addresses"]:
+                _batch_update_log_aliases(conn, ip, ip, batch_size=1000)
+            follow_reported_names(
+                conn, freed=gone["name"], unaliased_ips=[ip for ip in gone["addresses"] if ip != "docker"]
+            )
         except Exception as exc:
-            logger.error(f"Background retroactive alias reversion failed for {ip}: {exc}")
+            logger.error(f"Background retroactive alias reversion failed for {gone['name']}: {exc}")
 
     background_tasks.add_task(run_db_query, _run_batch_delete)
     return MessageResponse(status="ok")

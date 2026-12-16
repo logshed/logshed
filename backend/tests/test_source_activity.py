@@ -22,6 +22,7 @@ from app.main import create_app
 from app.services import source_activity
 from app.services.source_activity import SourceActivity, get_source_activity, init_source_activity, us_to_iso
 from tests.db_helpers import open_db
+from tests.alias_helpers import flat_aliases
 
 NAS_IP = "192.168.10.20"
 T0 = 1_763_200_000_000_000  # 2025-11-15 09:46:40 UTC, in microseconds
@@ -228,9 +229,28 @@ class TestSourcesPage:
         resp = await client.get("/api/aliases", headers=headers)
 
         assert resp.status_code == 200
-        by_ip = {a["ip"]: a for a in resp.json()}
+        by_ip = {a["ip"]: a for a in flat_aliases(resp.json())}
         assert by_ip[NAS_IP]["last_seen"] == us_to_iso(T0)
         assert by_ip["10.1.1.1"]["last_seen"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_host_with_two_addresses_shows_each_and_the_newest_of_them(self, client, headers, db_file: Path):
+        with open_db(db_file) as conn:
+            for ip in (NAS_IP, "2001:db8::5"):
+                conn.execute(
+                    "INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, 'truenas', '2026-11-01T00:00:00+00:00')",
+                    (ip,),
+                )
+        get_source_activity().note([{"source_ip": NAS_IP, "source_kind": KIND_SYSLOG}], now_us=T0)
+        get_source_activity().note([{"source_ip": "2001:db8::5", "source_kind": KIND_SYSLOG}], now_us=T0 + 60_000_000)
+
+        [host] = (await client.get("/api/aliases", headers=headers)).json()
+
+        assert host["alias"] == "truenas"
+        assert {a["ip"]: a["last_seen"] for a in host["addresses"]} == {
+            NAS_IP: us_to_iso(T0), "2001:db8::5": us_to_iso(T0 + 60_000_000)
+        }
+        assert host["last_seen"] == us_to_iso(T0 + 60_000_000)
 
     @pytest.mark.asyncio
     async def test_the_alias_of_the_local_docker_host_shows_when_a_container_last_logged(self, client, headers, db_file: Path):
@@ -243,7 +263,7 @@ class TestSourcesPage:
         resp = await client.get("/api/aliases", headers=headers)
 
         assert resp.status_code == 200
-        assert {a["ip"]: a["last_seen"] for a in resp.json()}["docker"] == us_to_iso(T0)
+        assert {a["ip"]: a["last_seen"] for a in flat_aliases(resp.json())}["docker"] == us_to_iso(T0)
 
     @pytest.mark.asyncio
     async def test_an_alias_for_logshed_itself_shows_when_it_last_logged(self, client, headers, db_file: Path):
@@ -267,7 +287,7 @@ class TestSourcesPage:
 
         resp = await client.get("/api/aliases", headers=headers)
 
-        by_ip = {a["ip"]: a for a in resp.json()}
+        by_ip = {a["ip"]: a for a in flat_aliases(resp.json())}
         assert by_ip["127.0.0.1"]["last_seen"] is not None
 
     @pytest.mark.asyncio

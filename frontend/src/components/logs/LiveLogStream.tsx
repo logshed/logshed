@@ -64,7 +64,7 @@ import { ConsoleEmptyKind, ConsoleEmptyState } from './ConsoleEmptyState.tsx';
 import { StreamLoadNote } from './StreamLoadNote.tsx';
 import { useSkippedNote } from './useSkippedNote.ts';
 import { useNearLimit } from '../../utils/nearLimit.ts';
-import { fetchAliases, saveAlias } from '../../api/aliases.ts';
+import { fetchAliases, hostOfAddress, saveAlias } from '../../api/aliases.ts';
 import { useAlias } from '../../context/AliasContext.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 
@@ -104,7 +104,7 @@ const PatternsView = React.lazy(() =>
  * key starts a form afresh; the deleted Docker host notice hands over to the alias or Docker form.
  */
 type DrawerDialog =
-  | { kind: 'alias'; key: number; initial: HostAliasFormValues; editing: boolean; initialError?: string }
+  | { kind: 'alias'; key: number; initial: HostAliasFormValues; initialError?: string }
   | { kind: 'docker'; key: number; host: DockerEndpoint | null; initialAddHost?: { name: string; source_alias: string; url: string } }
   | { kind: 'deleted-docker'; key: number; host: DeletedDockerHost }
   | { kind: 'alert'; key: number; prefill: AlertRulePrefill; channels: NotificationChannel[] }
@@ -1444,21 +1444,26 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           onAddAlias={async (ip) => {
             const alias = sources.aliases[ip];
             if (!alias) {
-              openDrawerDialog({ kind: 'alias', initial: { ip }, editing: false });
+              openDrawerDialog({ kind: 'alias', initial: { ips: [ip] } });
               return;
             }
-            // The Console knows names only: the alias's notes are read first, so saving keeps them
+            // The Console knows names only: the alias's other addresses and notes are read first, so saving keeps them
             await afterDrawerRead(
-              () => fetchAliases().then((list) => list.find((a) => a.ip === ip) ?? null, () => undefined),
+              () => fetchAliases().then((list) => hostOfAddress(list, ip) ?? null, () => undefined),
               (stored) =>
-                stored === undefined
+                stored
                   ? openDrawerDialog({
                       kind: 'alias',
-                      initial: { ip, alias },
-                      editing: true,
-                      initialError: "This alias's notes could not be read; saving now clears them.",
+                      initial: { id: stored.id, alias: stored.alias, notes: stored.notes, ips: stored.addresses.map((a) => a.ip) },
                     })
-                  : openDrawerDialog({ kind: 'alias', initial: { ip, alias: stored?.alias ?? alias, notes: stored?.notes }, editing: true }),
+                  : openDrawerDialog({
+                      kind: 'alias',
+                      initial: { ips: [ip], alias },
+                      initialError:
+                        stored === undefined
+                          ? 'This alias could not be read: saving adds this address to the host alias with the name below.'
+                          : undefined,
+                    }),
             );
           }}
           onEditDockerHost={(endpointId) => {
@@ -1476,7 +1481,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           )}
           hostAliases={sources.aliases}
           onMakeAlias={async (ip, name) => {
-            await saveAlias({ ip, alias: name });
+            await saveAlias({ alias: name, ips: [ip] });
             bumpAliasVersion();
           }}
           onCreateDropRule={setDropRuleTargetLog}
@@ -1529,7 +1534,6 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         <HostAliasFormModal
           key={drawerDialog.key}
           initial={drawerDialog.initial}
-          editing={drawerDialog.editing}
           initialError={drawerDialog.initialError}
           onClose={() => setDrawerDialog(null)}
           onSaved={bumpAliasVersion}
@@ -1540,7 +1544,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           host={drawerDialog.host}
           onClose={() => setDrawerDialog(null)}
           onReAdd={(initialAddHost) => openDrawerDialog({ kind: 'docker', host: null, initialAddHost })}
-          onAddSyslogAlias={(ip) => openDrawerDialog({ kind: 'alias', initial: { ip }, editing: false })}
+          onAddSyslogAlias={(ip) => openDrawerDialog({ kind: 'alias', initial: { ips: [ip] } })}
         />
       )}
       {(drawerDialog?.kind === 'docker' || drawerDialog?.kind === 'alert') && (

@@ -127,10 +127,10 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         if (cancelled) return;
         const ipByAlias = new Map<string, string>();
         const aliasByIp = new Map<string, string>();
-        for (const a of list) {
-          if (!a.alias || !a.ip) continue;
-          ipByAlias.set(a.alias.trim().toLowerCase(), a.ip);
-          aliasByIp.set(a.ip.trim().toLowerCase(), a.alias);
+        for (const host of list) {
+          if (!host.alias || host.addresses.length === 0) continue;
+          ipByAlias.set(host.alias.trim().toLowerCase(), host.addresses.map((a) => a.ip).join(', '));
+          for (const a of host.addresses) aliasByIp.set(a.ip.trim().toLowerCase(), host.alias);
         }
         setHostAliases({ ipByAlias, aliasByIp });
       })

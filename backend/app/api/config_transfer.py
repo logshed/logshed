@@ -275,11 +275,15 @@ async def _apply_docker_hosts(plan: SectionPlan, result: SectionResult, user: di
 
 
 async def _apply_aliases(plan: SectionPlan, result: SectionResult, user: dict, bg: BackgroundTasks) -> None:
-    from app.api.aliases import create_or_update_alias
+    from app.api.aliases import save_host_alias
     from app.models import HostAliasCreate
 
     async def one(item: PlanItem) -> None:
-        await create_or_update_alias(HostAliasCreate(**item.data), background_tasks=bg, user=user)
+        # One entry per address: it joins the host of its name (made when there is none), moving
+        # from the host that named it before, and the file's notes become the host's
+        d = item.data
+        req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), ips=[d["ip"]])
+        await save_host_alias(req, bg, move_addresses=True, replace_notes=True)
 
     await _apply_items(plan, result, one)
 

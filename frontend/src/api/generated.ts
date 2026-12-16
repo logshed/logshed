@@ -822,22 +822,37 @@ export interface HealthResponse {
   loop_lag_max_ms?: number | null;
 }
 
-/** Payload for creating or updating a host alias. */
-export interface HostAliasCreate {
-  /** IP address or subnet key */
+/** One address a syslog host alias names. */
+export interface HostAliasAddress {
   ip: string;
+  created_at: string;
+  /** When the address last sent a log (ISO 8601, UTC); null when it has not since schema 4. */
+  last_seen: string | null;
+}
+
+/**
+ * Payload for saving a syslog host alias: its name, notes and every address it names. With id,
+ * the host is changed and keeps exactly these addresses; without, a host of that name (letter
+ * case ignored) gets these addresses added, or a new host is made.
+ */
+export interface HostAliasCreate {
+  /** The host to change; omit to add one, or to add addresses to the host of that name. */
+  id?: number | null;
   /** Human-readable host name */
   alias: string;
   notes?: string | null;
+  /** IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). */
+  ips: string[];
 }
 
-/** Host alias mapping details. */
+/** A syslog host alias: its name and notes, and the addresses it names (oldest first). */
 export interface HostAliasResponse {
-  ip: string;
+  id: number;
   alias: string;
   notes: string | null;
   created_at: string;
-  /** When the address last sent a log (ISO 8601, UTC); null when it has not since schema 4. */
+  addresses: HostAliasAddress[];
+  /** When any of its addresses last sent a log (ISO 8601, UTC). */
   last_seen: string | null;
 }
 

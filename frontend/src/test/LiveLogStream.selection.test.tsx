@@ -752,7 +752,7 @@ describe('Console selection, AI and drawer controls', () => {
 
     it('names a context log opened outside the list with the current host alias, as the Console does', async () => {
       mockSettings({});
-      vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '10.9.9.9', alias: 'new-name' } as any]);
+      vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([makeHostAlias({ ip: '10.9.9.9', alias: 'new-name' })]);
       const inList = sampleLogs.find((l) => l.id === 102)!;
       // Stored before the alias was added: the API returns the name it arrived with
       const outside: LogEntry = { ...inList, id: 900, timestamp: '2020-01-01T00:00:00Z', source_ip: '10.9.9.9', source_alias: 'old-name', host_self_reported: true, message: 'Context line not in the list' };
@@ -998,44 +998,48 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     const drawer = await openDrawer('Unnamed sender line', 203);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add Host Alias' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add Host Alias' });
-    expect(within(dialog).getByLabelText(/Source IP Address/)).toHaveValue('10.0.0.9');
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).toHaveValue('10.0.0.9');
     fireEvent.change(within(dialog).getByLabelText(/Friendly Host Alias/), { target: { value: 'printer' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add Mapping' }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ ip: '10.0.0.9', alias: 'printer', notes: null }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ id: null, alias: 'printer', notes: null, ips: ['10.0.0.9'] }));
     await waitFor(() => expect(bump).toHaveBeenCalled());
     expect(screen.queryByRole('dialog', { name: 'Add Host Alias' })).toBeNull();
     expect(screen.getByRole('dialog', { name: /Log Record #203/ })).toBeInTheDocument();
   });
 
   it('Modify Host Alias opens the alias dialog for editing, with its name', async () => {
-    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '192.168.1.1', alias: 'opnsense-router' } as any]);
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([makeHostAlias({ id: 7, ip: '192.168.1.1', alias: 'opnsense-router' })]);
     const drawer = await openDrawer('Default deny rule matched WAN block', 103);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Modify Host Alias' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - 192.168.1.1' });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - opnsense-router' });
     expect(within(dialog).getByLabelText(/Friendly Host Alias/)).toHaveValue('opnsense-router');
-    expect(within(dialog).getByLabelText(/Source IP Address/)).toBeDisabled();
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).toHaveValue('192.168.1.1');
   });
 
   it('Modify Host Alias keeps the alias\'s notes when it saves', async () => {
-    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '192.168.1.1', alias: 'opnsense-router', notes: 'rack 2' } as any]);
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([makeHostAlias({ id: 7, ip: '192.168.1.1', alias: 'opnsense-router', notes: 'rack 2' })]);
     const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({}));
     const drawer = await openDrawer('Default deny rule matched WAN block', 103);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Modify Host Alias' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - 192.168.1.1' });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - opnsense-router' });
     expect(within(dialog).getByLabelText(/Notes/)).toHaveValue('rack 2');
     fireEvent.change(within(dialog).getByLabelText(/Friendly Host Alias/), { target: { value: 'router' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Update Mapping' }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ ip: '192.168.1.1', alias: 'router', notes: 'rack 2' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ id: 7, alias: 'router', notes: 'rack 2', ips: ['192.168.1.1'] }));
   });
 
-  it('Modify Host Alias warns when the notes cannot be read, instead of clearing them silently', async () => {
-    const fetchAliases = vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ip: '192.168.1.1', alias: 'opnsense-router', notes: 'rack 2' } as any]);
+  it('Modify Host Alias that cannot be read offers to add the address to the host of that name, keeping its notes', async () => {
+    const fetchAliases = vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([makeHostAlias({ id: 7, ip: '192.168.1.1', alias: 'opnsense-router', notes: 'rack 2' })]);
+    const save = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(makeHostAlias({}));
     const drawer = await openDrawer('Default deny rule matched WAN block', 103);
     fetchAliases.mockRejectedValue(new Error('offline'));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Modify Host Alias' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Host Alias - 192.168.1.1' });
-    expect(within(dialog).getByText("This alias's notes could not be read; saving now clears them.")).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add Host Alias' });
+    expect(within(dialog).getByText('This alias could not be read: saving adds this address to the host alias with the name below.')).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Friendly Host Alias/)).toHaveValue('opnsense-router');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Mapping' }));
+    // Without an id and with no notes, the server adds the address to that host and keeps its notes
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ id: null, alias: 'opnsense-router', notes: null, ips: ['192.168.1.1'] }));
   });
 
   it('Edit Docker Host opens the Docker host dialog for that host', async () => {
@@ -1094,7 +1098,7 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add Host Alias' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add Host Alias' });
     fireEvent.change(within(dialog).getByLabelText(/Friendly Host Alias/), { target: { value: 'printer' } });
-    aliases.mockResolvedValue([{ ip: '10.0.0.9', alias: 'printer' } as any]);
+    aliases.mockResolvedValue([makeHostAlias({ ip: '10.0.0.9', alias: 'printer' })]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add Mapping' }));
     await waitFor(() => expect(ctx.bumpAliasVersion).toHaveBeenCalled());
     // The app bumps the shared version, and the Console reads the names again
@@ -1122,6 +1126,6 @@ describe('Log drawer actions open dialogs over the drawer', () => {
     notice = await screen.findByRole('dialog', { name: 'Docker Host Not Configured' });
     fireEvent.click(within(notice).getByRole('button', { name: 'Add Syslog Host Alias' }));
     const alias = await screen.findByRole('dialog', { name: 'Add Host Alias' });
-    expect(within(alias).getByLabelText(/Source IP Address/)).toHaveValue('192.168.1.70');
+    expect(within(alias).getByRole('textbox', { name: 'Address 1' })).toHaveValue('192.168.1.70');
   });
 });

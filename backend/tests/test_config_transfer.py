@@ -29,6 +29,7 @@ from app.core.security import (
 )
 from app.main import create_app
 from app.services import config_transfer
+from tests.alias_helpers import set_alias
 
 PASSWORD = "correct horse battery"
 ADMIN_PASSWORD = "admin password for tests"
@@ -127,7 +128,7 @@ async def _seed(client: AsyncClient, h: dict) -> str:
         "tls_enabled": True, "ca_cert": PEM_CERT, "client_cert": PEM_CERT, "client_key": PEM_KEY,
     }, headers=h)
     assert res.status_code == 200, res.text
-    res = await client.post("/api/aliases", json={"ip": "192.168.1.1", "alias": "router", "notes": "the gateway"}, headers=h)
+    res = await set_alias(client, "192.168.1.1", "router", notes="the gateway", headers=h)
     assert res.status_code == 200, res.text
     res = await client.post("/api/alerts/rules", json={
         "name": "Disk errors", "rule_type": "pattern", "match_pattern": "I/O error", "is_regex": False,
@@ -356,7 +357,7 @@ class TestMerge:
         h = auth_headers = _sign_in()
         await client.post("/api/alerts/rules", json={"name": "disk ERRORS", "match_pattern": "x", "threshold_count": 50}, headers=h)
         await client.post("/api/alerts/rules", json={"name": "Only here", "match_pattern": "y"}, headers=h)
-        await client.post("/api/aliases", json={"ip": "192.168.1.1", "alias": "old-router"}, headers=h)
+        await set_alias(client, "192.168.1.1", "old-router", headers=h)
         await client.post("/api/saved-views", json={"name": "Mine", "query_params": {"q": "a"}}, headers=h)
 
         res = await client.post("/api/config/import/preview", json={"file": doc}, headers=h)
@@ -378,8 +379,32 @@ class TestMerge:
         assert _rows(db_b, "SELECT COUNT(*) FROM drop_rules")[0][0] == 0
 
     @pytest.mark.asyncio
+    async def test_a_host_with_two_addresses_arrives_as_one_host(self, client, auth_headers, tmp_path, monkeypatch):
+        res = await client.post(
+            "/api/aliases", json={"alias": "nas", "notes": "Rack 2", "ips": ["192.168.1.20", "2001:db8::20"]}, headers=auth_headers
+        )
+        assert res.status_code == 200
+        doc = await _export(client, auth_headers)
+        # The file keeps one entry per address, as before hosts had several
+        assert doc["sections"]["host_aliases"] == [
+            {"ip": "192.168.1.20", "alias": "nas", "notes": "Rack 2"},
+            {"ip": "2001:db8::20", "alias": "nas", "notes": "Rack 2"},
+        ]
+
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        # Here the IPv6 address names another host, which the file's entry takes it from
+        await set_alias(client, "2001:db8::20", "old-nas", headers=h)
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
+        assert res.status_code == 200
+        assert [tuple(r) for r in _rows(db_b, "SELECT alias, notes FROM syslog_hosts")] == [("nas", "Rack 2")]
+        assert sorted(tuple(r) for r in _rows(db_b, "SELECT ip, alias FROM host_aliases")) == [
+            ("192.168.1.20", "nas"), ("2001:db8::20", "nas")
+        ]
+
+    @pytest.mark.asyncio
     async def test_an_ipv6_alias_written_in_another_form_matches_the_saved_one(self, client, auth_headers):
-        await client.post("/api/aliases", json={"ip": "2001:db8::1", "alias": "router"}, headers=auth_headers)
+        await set_alias(client, "2001:db8::1", "router", headers=auth_headers)
         doc = await _export(client, auth_headers)
         # A file from before 1.5.0 kept the address as it was typed
         doc["sections"]["host_aliases"] = [{"ip": "2001:DB8:0::1", "alias": "router", "notes": None}]

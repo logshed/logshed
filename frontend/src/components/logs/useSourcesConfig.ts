@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DockerEndpoint, HostAlias } from '../../types.ts';
-import { fetchAliases } from '../../api/aliases.ts';
+import { aliasByAddress, fetchAliases } from '../../api/aliases.ts';
 import { fetchDockerEndpoints } from '../../api/dockerHosts.ts';
 import { useAlias } from '../../context/AliasContext.tsx';
 import { buildDockerAliasSet, isDockerRow, ProcessedLogEntry } from '../../utils/logEntry.ts';
@@ -27,15 +27,7 @@ export interface SourcesConfigHandlers {
   onChanged: (change: SourcesChange) => void;
 }
 
-function aliasMap(list: HostAlias[]): Record<string, string> {
-  const map: Record<string, string> = {};
-  list.forEach((a) => {
-    if (a.ip && a.alias) {
-      map[a.ip] = a.alias;
-    }
-  });
-  return map;
-}
+const aliasMap = aliasByAddress;
 
 function loadAliasesAndEndpoints(action: 'load' | 'reload') {
   return Promise.all([

@@ -17,7 +17,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app.api.deps import run_db_query
 from app.core.rule_index import exact_match_key
@@ -47,23 +47,24 @@ def follow_reported_names(
     *,
     taken: Optional[str] = None,
     freed: Optional[str] = None,
-    aliased_ip: Optional[str] = None,
-    unaliased_ip: Optional[str] = None,
+    aliased_ips: Sequence[str] = (),
+    unaliased_ips: Sequence[str] = (),
 ) -> None:
     """
     Keep the host names syslog senders reported in step after a host alias or Docker host
-    change: aliased_ip got a configured alias (its reported names are hidden), unaliased_ip lost
-    its alias (they are shown again where no configured host uses them), a configured
+    change: aliased_ips got a configured alias (their reported names are hidden), unaliased_ips
+    lost theirs (they are shown again where no configured host uses them), a configured
     host now uses taken (other senders' rows showing it go back to their address), and freed is
     no longer used (unless another configured host still uses it, rows that reported it show it
     again). Runs as a background task: it can read every day file.
     """
-    if aliased_ip:
-        log_store.hide_reported_hosts(conn, aliased_ip)
+    for ip in aliased_ips:
+        log_store.hide_reported_hosts(conn, ip)
     if taken:
-        log_store.withdraw_reported_name(conn, taken, keep_ip=aliased_ip)
-    if unaliased_ip:
-        log_store.show_reported_hosts(conn, unaliased_ip)
+        # The aliased addresses' rows are hidden already, so keeping one of them out is enough
+        log_store.withdraw_reported_name(conn, taken, keep_ip=aliased_ips[0] if aliased_ips else None)
+    for ip in unaliased_ips:
+        log_store.show_reported_hosts(conn, ip)
     if freed and (not taken or freed.lower() != taken.lower()) and freed.lower() not in load_taken_host_names(conn):
         log_store.restore_reported_name(conn, freed)
 
@@ -71,7 +72,7 @@ def follow_reported_names(
 def alias_in_use(
     conn: sqlite3.Connection,
     alias: str,
-    except_ip: Optional[str] = None,
+    except_host_id: Optional[int] = None,
     except_endpoint_id: Optional[int] = None,
 ) -> bool:
     """True when a syslog host alias or Docker host alias other than the one named equals alias (any case)."""
@@ -79,8 +80,8 @@ def alias_in_use(
     if key is None:
         return False
     syslog = conn.execute(
-        "SELECT 1 FROM host_aliases WHERE lower(trim(alias)) = ? AND ip IS NOT ? LIMIT 1",
-        (key, except_ip),
+        "SELECT 1 FROM syslog_hosts WHERE lower(trim(alias)) = ? AND id IS NOT ? LIMIT 1",
+        (key, except_host_id),
     ).fetchone()
     if syslog:
         return True

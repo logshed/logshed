@@ -22,6 +22,7 @@ from app.core.security import (
 )
 from app.main import create_app
 from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, stored_logs
+from tests.alias_helpers import set_alias
 
 
 @pytest.fixture(autouse=True)
@@ -691,7 +692,7 @@ class TestDockerHostsFixes:
     @pytest.mark.asyncio
     async def test_syslog_and_docker_aliases_must_differ(self, client: AsyncClient, auth_headers: dict):
         """A syslog host alias and a Docker host alias with the same name (any letter case) are refused with 409."""
-        resp = await client.post("/api/aliases", json={"ip": "192.168.1.50", "alias": "Tower"}, headers=auth_headers)
+        resp = await set_alias(client, "192.168.1.50", "Tower", headers=auth_headers)
         assert resp.status_code == 200
 
         resp = await client.post(
@@ -719,12 +720,10 @@ class TestDockerHostsFixes:
         assert resp.status_code == 200
 
         for alias in ("Tower-Docker", "docker"):
-            resp = await client.post("/api/aliases", json={"ip": "192.168.1.60", "alias": alias}, headers=auth_headers)
+            resp = await set_alias(client, "192.168.1.60", alias, headers=auth_headers)
             assert resp.status_code == 409
             assert "already used by a Docker host" in resp.json()["detail"]
-        resp = await client.post(
-            "/api/aliases", json={"ip": "192.168.1.50", "alias": "Tower", "notes": "rack 1"}, headers=auth_headers
-        )
+        resp = await set_alias(client, "192.168.1.50", "Tower", notes="rack 1", headers=auth_headers)
         assert resp.status_code == 200
 
     @pytest.mark.asyncio

@@ -9,7 +9,7 @@ import * as settingsApi from '../api/settings.ts';
 import { AliasContext } from '../context/AliasContext.tsx';
 import { formatAgo } from '../utils/formatters.ts';
 import { DockerEndpoint, HostAlias } from '../types.ts';
-import { makeDockerEndpoint, makeSystemSettings } from './apiFixtures.ts';
+import { makeDockerEndpoint, makeHostAlias, makeSystemSettings } from './apiFixtures.ts';
 import { tooltipOf } from './tooltipQueries.ts';
 
 const NOW = new Date('2026-11-15T12:00:00Z');
@@ -34,8 +34,8 @@ describe('formatAgo', () => {
 });
 
 const aliasRows = (seen: string | null): HostAlias[] => [
-  { ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: seen },
-  { ip: '192.168.1.9', alias: 'old-nas', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null },
+  makeHostAlias({ ip: '192.168.1.1', alias: 'router.local', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: seen }),
+  makeHostAlias({ ip: '192.168.1.9', alias: 'old-nas', notes: null, created_at: '2026-09-01T10:00:00Z', last_seen: null }),
 ];
 
 const renderAliases = () =>

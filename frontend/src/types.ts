@@ -34,6 +34,7 @@ export type LogDeletePreviewLogsResponse = Narrow<G.LogDeletePreviewLogsResponse
 
 
 export type HostAlias = G.HostAliasResponse;
+export type HostAliasAddress = G.HostAliasAddress;
 
 /** An address with no alias whose logs are shown by a host name it reported for itself. */
 export type SelfReportedHost = G.SelfReportedHost;

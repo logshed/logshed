@@ -43,6 +43,7 @@ from app.services.storage_metrics import (
 )
 from tests.db_helpers import open_db, stored_logs, count_logs, insert_logs_sql, insert_logs_sql_many
 from tests.wait_helpers import stays_true, wait_until
+from tests.alias_helpers import delete_alias, flat_aliases, set_alias
 
 
 @pytest.fixture(autouse=True)
@@ -1088,52 +1089,104 @@ class TestHostAliases:
 
         create_res = await client.post(
             "/api/aliases",
-            json={"ip": "192.168.1.10", "alias": "router-primary", "notes": "Main OPNsense router"},
+            json={"alias": "router-primary", "notes": "Main OPNsense router", "ips": ["192.168.1.10", "2001:DB8::1"]},
         )
         assert create_res.status_code == 200
-        assert create_res.json()["alias"] == "router-primary"
+        host = create_res.json()
+        assert host["alias"] == "router-primary"
+        assert [a["ip"] for a in host["addresses"]] == ["192.168.1.10", "2001:db8::1"]
 
         list_res = await client.get("/api/aliases")
         assert list_res.status_code == 200
-        aliases = list_res.json()
-        assert len(aliases) == 1
-        assert aliases[0]["ip"] == "192.168.1.10"
+        assert [(h["id"], h["alias"], len(h["addresses"])) for h in list_res.json()] == [(host["id"], "router-primary", 2)]
 
+        # With its id the host is renamed and keeps exactly the addresses sent
         update_res = await client.post(
             "/api/aliases",
-            json={"ip": "192.168.1.10", "alias": "router-gateway", "notes": "Updated note"},
+            json={"id": host["id"], "alias": "router-gateway", "notes": "Updated note", "ips": ["2001:db8::1"]},
         )
         assert update_res.status_code == 200
         assert update_res.json()["alias"] == "router-gateway"
+        assert [a["ip"] for a in update_res.json()["addresses"]] == ["2001:db8::1"]
 
-        del_res = await client.delete("/api/aliases/192.168.1.10")
+        del_res = await client.delete(f"/api/aliases/{host['id']}")
         assert del_res.status_code == 200
         assert del_res.json()["status"] == "ok"
+        assert (await client.get("/api/aliases")).json() == []
 
-        del_404 = await client.delete("/api/aliases/192.168.1.10")
+        del_404 = await client.delete(f"/api/aliases/{host['id']}")
         assert del_404.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_saving_a_name_that_exists_adds_the_addresses_to_that_host(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        first = (await client.post("/api/aliases", json={"alias": "NAS", "notes": "Rack 2", "ips": ["10.0.0.5"]})).json()
+
+        res = await client.post("/api/aliases", json={"alias": " nas ", "ips": ["fd00::5"]})
+
+        assert res.status_code == 200
+        # The host keeps its spelling and, with no notes sent, its notes
+        assert (res.json()["id"], res.json()["alias"], res.json()["notes"]) == (first["id"], "NAS", "Rack 2")
+        assert [a["ip"] for a in res.json()["addresses"]] == ["10.0.0.5", "fd00::5"]
+
+    @pytest.mark.asyncio
+    async def test_an_address_another_host_names_is_refused(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        await client.post("/api/aliases", json={"alias": "nas", "ips": ["10.0.0.5"]})
+        printer = (await client.post("/api/aliases", json={"alias": "printer", "ips": ["10.0.0.9"]})).json()
+
+        res = await client.post("/api/aliases", json={"alias": "office", "ips": ["10.0.0.7", "10.0.0.5"]})
+        assert res.status_code == 409
+        assert "10.0.0.5 already belongs to the host alias 'nas'" in res.json()["detail"]
+        res = await client.post("/api/aliases", json={"id": printer["id"], "alias": "printer", "ips": ["10.0.0.5"]})
+        assert res.status_code == 409
+        # Renaming a host to another host's name is refused too
+        res = await client.post("/api/aliases", json={"id": printer["id"], "alias": "NAS", "ips": ["10.0.0.9"]})
+        assert res.status_code == 409
+        assert "already called 'nas'" in res.json()["detail"]
+        assert sorted((h["alias"], len(h["addresses"])) for h in (await client.get("/api/aliases")).json()) == [
+            ("nas", 1), ("printer", 1)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_local_docker_alias_names_no_syslog_address(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        res = await client.post("/api/aliases", json={"alias": "unraid", "ips": ["docker", "10.0.0.2"]})
+        assert res.status_code == 422
+        assert (await client.post("/api/aliases", json={"alias": "unraid", "ips": ["docker"]})).status_code == 200
+        res = await client.post("/api/aliases", json={"alias": "Unraid", "ips": ["10.0.0.2"]})
+        assert res.status_code == 409
+        assert "local Docker host" in res.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_a_host_needs_at_least_one_address_and_a_name(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        assert (await client.post("/api/aliases", json={"alias": "nas", "ips": []})).status_code == 422
+        assert (await client.post("/api/aliases", json={"alias": "  ", "ips": ["10.0.0.1"]})).status_code == 422
+        too_many = [f"10.0.1.{n}" for n in range(33)]
+        assert (await client.post("/api/aliases", json={"alias": "nas", "ips": too_many})).status_code == 422
+        # The same address twice is kept once
+        res = await client.post("/api/aliases", json={"alias": "nas", "ips": ["10.0.0.1", " 10.0.0.1 "]})
+        assert [a["ip"] for a in res.json()["addresses"]] == ["10.0.0.1"]
 
     @pytest.mark.asyncio
     async def test_host_alias_whitespace_trimming(self, client: AsyncClient, auth_cookie: dict):
         """Host alias creation/update trims leading and trailing whitespace on IP and alias."""
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
-        res = await client.post(
-            "/api/aliases",
-            json={"ip": "  192.168.1.55  ", "alias": "  nas-backup  ", "notes": "Trim test"},
-        )
+        res = await set_alias(client, "  192.168.1.55  ", "  nas-backup  ", notes="Trim test")
         assert res.status_code == 200
         data = res.json()
-        assert data["ip"] == "192.168.1.55"
+        assert data["addresses"][0]["ip"] == "192.168.1.55"
         assert data["alias"] == "nas-backup"
 
         list_res = await client.get("/api/aliases")
         assert list_res.status_code == 200
-        aliases = {a["ip"]: a["alias"] for a in list_res.json()}
+        aliases = {a["ip"]: a["alias"] for a in flat_aliases(list_res.json())}
         assert "192.168.1.55" in aliases
         assert aliases["192.168.1.55"] == "nas-backup"
 
-        del_res = await client.delete("/api/aliases/192.168.1.55")
+        del_res = await delete_alias(client, "192.168.1.55")
         assert del_res.status_code == 200
 
     @pytest.mark.asyncio
@@ -1159,10 +1212,7 @@ class TestHostAliases:
         assert res_before.status_code == 200
         assert res_before.json()["total"] == 2
 
-        create_res = await client.post(
-            "/api/aliases",
-            json={"ip": "192.168.1.99", "alias": "switch-core", "notes": "Core Managed Switch"},
-        )
+        create_res = await set_alias(client, "192.168.1.99", "switch-core", notes="Core Managed Switch")
         assert create_res.status_code == 200
 
         res_alias = await client.get("/api/logs", params={"source": "switch-core"})
@@ -1172,10 +1222,7 @@ class TestHostAliases:
             assert log["source_alias"] == "switch-core"
             assert log["source_ip"] == "192.168.1.99"
 
-        update_res = await client.post(
-            "/api/aliases",
-            json={"ip": "192.168.1.99", "alias": "switch-aggregation", "notes": "Renamed switch"},
-        )
+        update_res = await set_alias(client, "192.168.1.99", "switch-aggregation", notes="Renamed switch")
         assert update_res.status_code == 200
 
         res_updated = await client.get("/api/logs", params={"source": "switch-aggregation"})
@@ -1184,7 +1231,7 @@ class TestHostAliases:
         for log in res_updated.json()["logs"]:
             assert log["source_alias"] == "switch-aggregation"
 
-        del_res = await client.delete("/api/aliases/192.168.1.99")
+        del_res = await delete_alias(client, "192.168.1.99")
         assert del_res.status_code == 200
 
         res_reverted = await client.get("/api/logs", params={"source": "192.168.1.99"})
@@ -1192,6 +1239,37 @@ class TestHostAliases:
         assert res_reverted.json()["total"] == 2
         for log in res_reverted.json()["logs"]:
             assert log["source_alias"] == "192.168.1.99"
+
+    @pytest.mark.asyncio
+    async def test_each_address_added_or_removed_has_its_past_logs_renamed(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        db_file = tmp_path / "logs.db"
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        with open_db(db_file) as conn:
+            for ip in ("192.168.1.20", "2001:db8::20", "192.168.1.21"):
+                insert_logs_sql(conn, """INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw)
+                       VALUES (?, ?, ?, ?, 'kernel', 1, 6, 'hello', 'hello')""", (now, now, ip, ip))
+            conn.commit()
+
+        def names() -> dict:
+            return {r["source_ip"]: r["source_alias"] for r in stored_logs(db_file)}
+
+        host = (await client.post("/api/aliases", json={"alias": "nas", "ips": ["192.168.1.20"]})).json()
+        res = await client.post("/api/aliases", json={"alias": "NAS", "ips": ["2001:db8::20"]})
+        assert res.json()["id"] == host["id"]
+        assert names() == {"192.168.1.20": "nas", "2001:db8::20": "nas", "192.168.1.21": "192.168.1.21"}
+
+        # Renamed with one address swapped: the kept one is renamed, the new one named, the removed one reverts
+        res = await client.post(
+            "/api/aliases", json={"id": host["id"], "alias": "storage", "ips": ["2001:db8::20", "192.168.1.21"]}
+        )
+        assert res.status_code == 200
+        assert names() == {"192.168.1.20": "192.168.1.20", "2001:db8::20": "storage", "192.168.1.21": "storage"}
+
+        assert (await client.delete(f"/api/aliases/{host['id']}")).status_code == 200
+        assert names() == {"192.168.1.20": "192.168.1.20", "2001:db8::20": "2001:db8::20", "192.168.1.21": "192.168.1.21"}
 
     @pytest.mark.asyncio
     async def test_chunked_alias_update_interleaves_with_concurrent_writes(
@@ -1233,10 +1311,7 @@ class TestHostAliases:
 
         try:
             # Upsert alias: retroactively updates 1200 rows in chunks of 500
-            res = await client.post(
-                "/api/aliases",
-                json={"ip": target_ip, "alias": "chunked-switch", "notes": "Chunked test"},
-            )
+            res = await set_alias(client, target_ip, "chunked-switch", notes="Chunked test")
             assert res.status_code == 200
         finally:
             stop_concurrent.set()
@@ -1272,7 +1347,7 @@ class TestHostAliases:
 
         writer_task_2 = asyncio.create_task(concurrent_writer_2())
         try:
-            del_res = await client.delete(f"/api/aliases/{target_ip}")
+            del_res = await delete_alias(client, target_ip)
             assert del_res.status_code == 200
         finally:
             stop_concurrent.set()
@@ -1318,10 +1393,7 @@ class TestHostAliases:
         assert res_before.json()["total"] == 2
 
         # 2. Create alias via API: 'docker' -> 'docker-unraid'
-        create_res = await client.post(
-            "/api/aliases",
-            json={"ip": "docker", "alias": "docker-unraid", "notes": "Unraid Docker Host"},
-        )
+        create_res = await set_alias(client, "docker", "docker-unraid", notes="Unraid Docker Host")
         assert create_res.status_code == 200
         assert create_res.json()["alias"] == "docker-unraid"
 
@@ -1380,7 +1452,7 @@ class TestHostAliases:
         assert captured_entries[0]["source_alias"] == "docker-unraid"
 
         # 6. Delete the alias via API
-        del_res = await client.delete("/api/aliases/docker")
+        del_res = await delete_alias(client, "docker")
         assert del_res.status_code == 200
 
         # Verify logs in DB reverted to 'docker'
@@ -1395,10 +1467,7 @@ class TestHostAliases:
 
         # 7. Test container restart persistence:
         # Create alias again
-        await client.post(
-            "/api/aliases",
-            json={"ip": "docker", "alias": "docker-unraid"},
-        )
+        await set_alias(client, "docker", "docker-unraid")
         await tailer.stop()
 
         # Restart LogShed: new DockerTailer instance
@@ -1412,38 +1481,26 @@ class TestHostAliases:
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
         # Valid IPv4
-        res_ipv4 = await client.post(
-            "/api/aliases",
-            json={"ip": "192.168.10.50", "alias": "valid-ipv4"},
-        )
+        res_ipv4 = await set_alias(client, "192.168.10.50", "valid-ipv4")
         assert res_ipv4.status_code == 200
-        assert res_ipv4.json()["ip"] == "192.168.10.50"
+        assert res_ipv4.json()["addresses"][0]["ip"] == "192.168.10.50"
 
         # Valid IPv6
-        res_ipv6 = await client.post(
-            "/api/aliases",
-            json={"ip": "2001:db8::1", "alias": "valid-ipv6"},
-        )
+        res_ipv6 = await set_alias(client, "2001:db8::1", "valid-ipv6")
         assert res_ipv6.status_code == 200
-        assert res_ipv6.json()["ip"] == "2001:db8::1"
+        assert res_ipv6.json()["addresses"][0]["ip"] == "2001:db8::1"
 
         # Valid Docker key
-        res_docker = await client.post(
-            "/api/aliases",
-            json={"ip": "docker", "alias": "docker-host"},
-        )
+        res_docker = await set_alias(client, "docker", "docker-host")
         assert res_docker.status_code == 200
-        assert res_docker.json()["ip"] == "docker"
+        assert res_docker.json()["addresses"][0]["ip"] == "docker"
 
         # Invalid formats must return 422
         invalid_ips = ["not-an-ip", "999.999.999.999", "1.2.3.4.5", "http://bad"]
         for bad_ip in invalid_ips:
-            res_bad = await client.post(
-                "/api/aliases",
-                json={"ip": bad_ip, "alias": "should-fail"},
-            )
+            res_bad = await set_alias(client, bad_ip, "should-fail")
             assert res_bad.status_code == 422
-            assert "Invalid IP address format" in res_bad.json()["detail"]
+            assert "is not an IPv4 or IPv6 address" in res_bad.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_ipv6_alias_is_saved_in_the_form_peers_arrive_in(
@@ -1453,22 +1510,22 @@ class TestHostAliases:
         from app.collectors.syslog import AliasCache
 
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        res = await client.post("/api/aliases", json={"ip": " 2001:DB8:0:0::A ", "alias": "router"})
+        res = await set_alias(client, " 2001:DB8:0:0::A ", "router")
         assert res.status_code == 200
-        assert res.json()["ip"] == "2001:db8::a"
+        assert res.json()["addresses"][0]["ip"] == "2001:db8::a"
 
         # Another form of the same address updates that row rather than adding one
-        res = await client.post("/api/aliases", json={"ip": "2001:0db8::000a", "alias": "core-router"})
-        assert res.json()["ip"] == "2001:db8::a"
-        rows = [a for a in (await client.get("/api/aliases")).json() if a["ip"] != "docker"]
+        res = await set_alias(client, "2001:0db8::000a", "core-router")
+        assert res.json()["addresses"][0]["ip"] == "2001:db8::a"
+        rows = [a for a in flat_aliases((await client.get("/api/aliases")).json()) if a["ip"] != "docker"]
         assert [(a["ip"], a["alias"]) for a in rows] == [("2001:db8::a", "core-router")]
 
         cache = AliasCache(tmp_path / "logs.db")
         assert cache.resolve("2001:db8::a") == "core-router"
 
-        res = await client.delete("/api/aliases/2001:DB8::A")
+        res = await delete_alias(client, "2001:DB8::A")
         assert res.status_code == 200
-        assert [a for a in (await client.get("/api/aliases")).json() if a["ip"] != "docker"] == []
+        assert [a for a in flat_aliases((await client.get("/api/aliases")).json()) if a["ip"] != "docker"] == []
 
     def test_batch_update_log_aliases_orders_by_id_desc(self, tmp_path: Path, monkeypatch):
         """_batch_update_log_aliases processes the newest logs (highest id) first."""
@@ -1514,12 +1571,9 @@ class TestHostAliases:
 
         with patch("app.api.aliases._batch_update_log_aliases", side_effect=Exception("Simulated SQLite lock error")):
             with caplog.at_level(logging.ERROR):
-                create_res = await client.post(
-                    "/api/aliases",
-                    json={"ip": "192.168.1.100", "alias": "failing-alias", "notes": "Test fail"},
-                )
+                create_res = await set_alias(client, "192.168.1.100", "failing-alias", notes="Test fail")
                 assert create_res.status_code == 200
-                assert "Background retroactive alias update failed for 192.168.1.100 -> failing-alias: Simulated SQLite lock error" in caplog.text
+                assert "Background retroactive alias update failed for failing-alias: Simulated SQLite lock error" in caplog.text
 
     @pytest.mark.asyncio
     async def test_background_alias_delete_logs_cleanly_on_db_error(self, client: AsyncClient, auth_cookie: dict, caplog):
@@ -1527,17 +1581,14 @@ class TestHostAliases:
         import logging
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
-        create_res = await client.post(
-            "/api/aliases",
-            json={"ip": "192.168.1.101", "alias": "delete-fail-alias"},
-        )
+        create_res = await set_alias(client, "192.168.1.101", "delete-fail-alias")
         assert create_res.status_code == 200
 
         with patch("app.api.aliases._batch_update_log_aliases", side_effect=Exception("Simulated disk I/O failure")):
             with caplog.at_level(logging.ERROR):
-                del_res = await client.delete("/api/aliases/192.168.1.101")
+                del_res = await delete_alias(client, "192.168.1.101")
                 assert del_res.status_code == 200
-                assert "Background retroactive alias reversion failed for 192.168.1.101: Simulated disk I/O failure" in caplog.text
+                assert "Background retroactive alias reversion failed for delete-fail-alias: Simulated disk I/O failure" in caplog.text
 
 
 # ===================================================================

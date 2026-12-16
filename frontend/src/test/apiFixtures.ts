@@ -54,8 +54,15 @@ export const makeDockerEndpoint = (fields: Partial<DockerEndpoint> = {}): Docker
   ...fields,
 });
 
-export const makeHostAlias = (fields: Partial<HostAlias> = {}): HostAlias => ({
-  ip: '', alias: '', notes: null, created_at: '', last_seen: null,
+let nextHostAliasId = 1;
+
+/**
+ * A host alias; `ip` is a short way to give it one address (with the host's created_at and
+ * last_seen). Each gets its own id unless one is given.
+ */
+export const makeHostAlias = ({ ip, ...fields }: Partial<HostAlias> & { ip?: string } = {}): HostAlias => ({
+  id: nextHostAliasId++, alias: '', notes: null, created_at: '', last_seen: null,
+  addresses: ip === undefined ? [] : [{ ip, created_at: fields.created_at ?? '', last_seen: fields.last_seen ?? null }],
   ...fields,
 });
 
