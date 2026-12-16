@@ -62,7 +62,7 @@ class SourceActivity:
         # forgotten (read by refresh_configured)
         self._configured: frozenset[str] = frozenset()
         # Set by the quiet-source rules: the apps they name (lower case) and the addresses they
-        # name that no alias covers (and certificate keys), which are never forgotten either
+        # name that no alias covers, which are never forgotten either
         self._watched_apps: frozenset[str] = frozenset()
         self._watched_addresses: frozenset[str] = frozenset()
         self._app_seen: dict[tuple[str, int, str], int] = {}

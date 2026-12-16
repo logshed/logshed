@@ -97,11 +97,15 @@ def read_configured_sources(conn: sqlite3.Connection) -> ConfiguredSources:
     try:
         rows = conn.execute(
             """
-            SELECT a.ip, NULL, h.alias FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id
-            WHERE a.ip != 'docker'
-            UNION ALL
-            SELECT NULL, c.name, h.alias FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id
-            ORDER BY 1, 2
+            SELECT ip, cert, alias FROM (
+                SELECT a.ip AS ip, NULL AS cert, h.alias AS alias
+                FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id
+                WHERE a.ip != 'docker'
+                UNION ALL
+                SELECT NULL, c.name, h.alias FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id
+            )
+            -- hosts with addresses in address order, as before; certificate-only hosts last
+            ORDER BY ip IS NULL, ip, cert
             """
         ).fetchall()
     except sqlite3.OperationalError:  # before schema 6

@@ -22,6 +22,7 @@ from app.services.silence_watcher import (
     SilenceWatcher,
     format_duration,
     preview_sources,
+    read_configured_sources,
     resolve_sources,
 )
 from app.services.source_activity import SourceActivity
@@ -714,3 +715,18 @@ def test_resolve_sources_matches_a_host_by_certificate_name_and_counts_its_apps(
     assert vps_sshd.certificates == ("vps.example",)
     [(_source, last, quiet)] = preview_sources("vps", "sshd", WINDOW, config, activity, now_us=T0 + 1)
     assert (last, quiet) == (T0, False)
+
+
+def test_configured_hosts_keep_address_order_with_certificate_only_hosts_last(env):
+    _certify(env, "nas.example", "nas")
+    _certify(env, "vps.example", "vps")
+    conn = sqlite3.connect(env.db)
+    try:
+        config = read_configured_sources(conn)
+    finally:
+        conn.close()
+    assert [(name, ips, certs) for name, ips, certs in config.aliases] == [
+        ("router", (ROUTER_A, ROUTER_B), ()),
+        ("nas", (NAS,), ("nas.example",)),
+        ("vps", (), ("vps.example",)),
+    ]
