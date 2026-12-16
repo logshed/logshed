@@ -15,7 +15,7 @@ import { chooseOption, toolbarSelect } from './selectDropdownHelpers.ts';
 import { announceNearLimit } from '../utils/nearLimit.ts';
 import { SKIPPED_NOTE_MS } from '../components/logs/useSkippedNote.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, renderWithContext, setupConsoleMocks } from './liveLogStreamSetup.tsx';
-import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings } from './apiFixtures.ts';
+import { makeLogFacetsResponse, makeLogListResult, makeSystemSettings, makeAuthStatus } from './apiFixtures.ts';
 import { getByTooltip } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
@@ -530,7 +530,7 @@ describe('LiveLogStream loading, connection and selection', () => {
       });
       expect(screen.getByText('Live stream disconnected')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
-      vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ setup_required: false, authenticated: true });
+      vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: true }));
       const before = MockEventSource.instances.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2100);
@@ -549,7 +549,7 @@ describe('LiveLogStream loading, connection and selection', () => {
     window.addEventListener('logshed:unauthorized', handler);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ setup_required: false, authenticated: false });
+      vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: false }));
       es.readyState = 2;
       act(() => {
         es.onerror?.(new Event('error'));

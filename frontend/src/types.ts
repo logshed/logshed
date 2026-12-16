@@ -124,6 +124,7 @@ export interface AiFollowUpStreamEvent {
 }
 
 export type AuthStatusResponse = G.AuthStatusResponse;
+export type OIDCStatus = G.OIDCStatus;
 
 export interface LogFilterParams {
   query?: string;

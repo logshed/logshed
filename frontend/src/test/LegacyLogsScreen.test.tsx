@@ -8,7 +8,7 @@ import { LEGACY_POLL_MS, legacyProgressText } from '../components/recovery/Legac
 import { StartupGate } from '../components/recovery/StartupGate.tsx';
 import { HealthResponse } from '../types.ts';
 import * as reloadModule from '../utils/reloadPage.ts';
-import { makeLegacyLogsDetails } from './apiFixtures.ts';
+import { makeLegacyLogsDetails, makeAuthStatus } from './apiFixtures.ts';
 
 const GiB = 1024 ** 3;
 const WAITING: HealthResponse = {
@@ -50,7 +50,7 @@ describe('LegacyLogsScreen', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     reload = vi.spyOn(reloadModule, 'reloadPage').mockImplementation(() => {});
-    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ authenticated: true, setup_required: false });
+    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: true }));
     vi.spyOn(backupsApi, 'fetchLegacyLogs').mockResolvedValue(DETAILS);
   });
 
@@ -60,7 +60,7 @@ describe('LegacyLogsScreen', () => {
 
   it('asks for sign-in first', async () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(WAITING);
-    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ authenticated: false, setup_required: false });
+    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: false }));
     renderGate();
     expect(await screen.findByText(/Sign in to keep or delete them\. It is not receiving logs until then\./)).toBeInTheDocument();
     expect(backupsApi.fetchLegacyLogs).not.toHaveBeenCalled();

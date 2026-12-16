@@ -1,12 +1,18 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { getAuthStatus, loginAdmin, logoutAdmin, setupAdmin } from '../api/auth.ts';
 import { reloadPage } from '../utils/reloadPage.ts';
+import { clearSignedOut, markSignedOut } from '../utils/signedOut.ts';
+import type { OIDCStatus } from '../types.ts';
 
 interface AuthContextType {
   isAuthenticated: boolean;
   setupRequired: boolean;
   isLoading: boolean;
   error: string | null;
+  /** False while OIDC_DISABLE_PASSWORD_LOGIN turns password sign-in off. */
+  passwordLoginEnabled: boolean;
+  /** Single sign-on through an OpenID Connect provider, as the server offers it. */
+  oidc: OIDCStatus;
   login: (password: string) => Promise<void>;
   setup: (password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -42,11 +48,15 @@ function waitForRetry(ms: number): Promise<void> {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const OIDC_OFF: OIDCStatus = { enabled: false, provider_name: '', auto_redirect: false };
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [setupRequired, setSetupRequired] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [passwordLoginEnabled, setPasswordLoginEnabled] = useState<boolean>(true);
+  const [oidc, setOidc] = useState<OIDCStatus>(OIDC_OFF);
 
   // Raised by each check and on unmount, so a check still waiting to retry stops
   const checksRef = useRef({ generation: 0 });
@@ -62,7 +72,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const status = await getAuthStatus();
         if (generation !== checks.generation) return;
         setIsAuthenticated(status.authenticated);
+        if (status.authenticated) clearSignedOut();
         setSetupRequired(status.setup_required);
+        setPasswordLoginEnabled(status.password_login_enabled ?? true);
+        setOidc(status.oidc ?? OIDC_OFF);
         setIsLoading(false);
         return;
       } catch (err: any) {
@@ -109,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
     try {
       await loginAdmin(password);
+      clearSignedOut();
       setIsAuthenticated(true);
       setSetupRequired(false);
     } catch (err: any) {
@@ -133,6 +147,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await logoutAdmin();
     } finally {
+      markSignedOut();
       setIsAuthenticated(false);
       reloadPage();
     }
@@ -145,6 +160,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setupRequired,
         isLoading,
         error,
+        passwordLoginEnabled,
+        oidc,
         login,
         setup,
         logout,

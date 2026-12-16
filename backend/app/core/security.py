@@ -31,9 +31,10 @@ logger = logging.getLogger(__name__)
 _password_hasher = PasswordHasher()
 
 
-# The master key (LOGSHED_SECRET_KEY, or the .secret_key file) is never used as it is. Two keys are
-# derived from it with HKDF: one encrypts session cookies, the other the secrets stored in the
-# database (AI keys, notification URLs, Docker TLS keys), so neither can be used for the other's job.
+# The master key (LOGSHED_SECRET_KEY, or the .secret_key file) is never used as it is. Three keys are
+# derived from it with HKDF: one encrypts session cookies, one the OIDC sign-in state cookie, and one
+# the secrets stored in the database (AI keys, notification URLs, Docker TLS keys), so none can be used
+# for another's job.
 # A master key that is not a generated key (a passphrase) first goes through scrypt, so each guess
 # costs an attacker time and memory. Before 1.4.0 the master key (or one SHA-256 of a passphrase)
 # did both jobs; that legacy key still reads secrets stored before the upgrade (a database waiting in
@@ -53,6 +54,7 @@ SCRYPT_P = 1
 _SCRYPT_SALT = b"LogShed passphrase key 1"
 _SESSION_KEY_INFO = b"LogShed session cookies 2"
 _SECRETS_KEY_INFO = b"LogShed stored secrets 2"
+_OIDC_STATE_KEY_INFO = b"LogShed OIDC login state 1"
 _FERNET_SECRETS_KEY_INFO = b"LogShed stored secrets 1"  # 1.4.0 to 1.5.x
 
 # A token: GCM_PREFIX, then unpadded urlsafe base64 of (version byte, 96-bit nonce, AES-256-GCM
@@ -68,6 +70,7 @@ _GCM_MIN_BYTES = len(_GCM_VERSION) + _GCM_NONCE_BYTES + 16
 class _Keys:
     session: AESGCM
     secrets: AESGCM
+    oidc_state: AESGCM  # the short-lived cookie holding one OIDC login's state, nonce and PKCE verifier
     fernet_secrets: Fernet  # the 1.4.0 to 1.5.x stored-secrets key, which only reads older secrets
     legacy: Fernet  # the pre-1.4.0 key, which only reads secrets stored before the upgrade
     old_secrets_reader: MultiFernet  # the 1.4.0 to 1.5.x key first, then the legacy key
@@ -200,6 +203,7 @@ def _use_master_key(raw_key: str | bytes) -> bytes:
     _cached_keys = _Keys(
         session=AESGCM(_hkdf(master, _SESSION_KEY_INFO)),
         secrets=AESGCM(_hkdf(master, _SECRETS_KEY_INFO)),
+        oidc_state=AESGCM(_hkdf(master, _OIDC_STATE_KEY_INFO)),
         fernet_secrets=fernet_secrets,
         legacy=legacy,
         old_secrets_reader=MultiFernet([fernet_secrets, legacy]),
@@ -404,3 +408,31 @@ def verify_session_token(token: str) -> Optional[dict[str, Any]]:
     except (json.JSONDecodeError, UnicodeDecodeError, KeyError) as e:
         logger.debug(f"Invalid session token: {e}")
         return None
+
+
+OIDC_STATE_COOKIE_NAME = "logshed_oidc"
+OIDC_STATE_DURATION_SECONDS = 600  # 10 minutes to sign in at the identity provider
+
+
+def seal_oidc_state(values: dict[str, str], duration_seconds: int = OIDC_STATE_DURATION_SECONDS) -> str:
+    """Encrypt one OIDC login's state, nonce and PKCE verifier for the browser's state cookie."""
+    payload = {**values, "exp": time.time() + duration_seconds}
+    return _gcm_encrypt(_keys().oidc_state, json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+
+
+def open_oidc_state(token: Optional[str]) -> Optional[dict[str, str]]:
+    """The values sealed by seal_oidc_state, or None when the cookie is missing, altered or expired."""
+    if not token:
+        return None
+    data = _gcm_decrypt(_keys().oidc_state, token)
+    if data is None:
+        return None
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, dict) or time.time() > payload.get("exp", 0):
+        return None
+    if not all(isinstance(payload.get(k), str) for k in ("state", "nonce", "verifier")):
+        return None
+    return {k: payload[k] for k in ("state", "nonce", "verifier")}

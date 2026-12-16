@@ -32,10 +32,20 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128, description="New password (8-128 characters)")
 
 
+class OIDCStatus(BaseModel):
+    """Whether the login page offers single sign-on through an OpenID Connect provider."""
+    enabled: bool = False
+    provider_name: str = ""
+    # Send a signed-out visitor straight to the provider (OIDC_AUTO_REDIRECT)
+    auto_redirect: bool = False
+
+
 class AuthStatusResponse(BaseModel):
-    """Authentication and setup status."""
+    """Authentication and setup status, and the ways the login page can sign in."""
     setup_required: bool
     authenticated: bool
+    password_login_enabled: bool = True
+    oidc: OIDCStatus = Field(default_factory=OIDCStatus)
 
 
 class MessageResponse(BaseModel):

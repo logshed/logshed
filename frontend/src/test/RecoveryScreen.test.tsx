@@ -9,7 +9,7 @@ import { StartupGate } from '../components/recovery/StartupGate.tsx';
 import { upgradeProgressText } from '../components/recovery/upgradeProgress.ts';
 import { HealthResponse, RecoveryDetails } from '../types.ts';
 import * as reloadModule from '../utils/reloadPage.ts';
-import { makeRecoveryDetails } from './apiFixtures.ts';
+import { makeRecoveryDetails, makeAuthStatus } from './apiFixtures.ts';
 
 const FAILED: HealthResponse = {
   status: 'migration_failed',
@@ -53,7 +53,7 @@ describe('StartupGate and RecoveryScreen', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     reload = vi.spyOn(reloadModule, 'reloadPage').mockImplementation(() => {});
-    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ authenticated: true, setup_required: false });
+    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: true }));
     vi.spyOn(backupsApi, 'fetchRecovery').mockResolvedValue(DETAILS);
   });
 
@@ -75,7 +75,7 @@ describe('StartupGate and RecoveryScreen', () => {
 
   it('asks for sign-in first, without the error', async () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(FAILED);
-    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue({ authenticated: false, setup_required: false });
+    vi.spyOn(authApi, 'getAuthStatus').mockResolvedValue(makeAuthStatus({ authenticated: false }));
     renderGate();
     expect(await screen.findByText(/could not upgrade its database from\s+LogShed 1.3.x to\s+LogShed 1.4.0\./)).toBeInTheDocument();
     expect(screen.getByText(/A step of the upgrade failed and was rolled back/)).toBeInTheDocument();

@@ -442,7 +442,12 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
 }
 
 const ROUTES: Array<[string, RegExp, Handler]> = [
-  ['GET', /^\/api\/auth\/status$/, () => ({ setup_required: false, authenticated: true }) satisfies G.AuthStatusResponse],
+  ['GET', /^\/api\/auth\/status$/, () => ({
+    setup_required: false,
+    authenticated: true,
+    password_login_enabled: true,
+    oidc: { enabled: false, provider_name: '', auto_redirect: false },
+  }) satisfies G.AuthStatusResponse],
   ['POST', /^\/api\/auth\/(login|logout|setup)$/, () => ({ status: 'ok' })],
   ['POST', /^\/api\/auth\/password$/, () => { throw notInDemo('Changing the password'); }],
   ['GET', /^\/api\/health$/, () => ({ status: 'ok', db: 'ok', queue_depth: 0, dropped_logs: 0, udp_receive_errors: 0, ingest_rate: 1.4, loop_lag_ms: 0.4, loop_lag_p95_ms: 1.1, loop_lag_max_ms: 2.3 }) satisfies G.HealthResponse],

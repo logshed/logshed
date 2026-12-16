@@ -78,6 +78,7 @@ services:
 - [AI Provider](#ai-provider)
 - [Model Context Protocol (MCP)](#model-context-protocol-mcp)
 - [Security](#security)
+- [Single Sign-On (OIDC)](#single-sign-on-oidc)
 - [Advanced](#advanced)
 - [Settings Configured Strictly in the Web UI](#settings-configured-strictly-in-the-web-ui)
 - [Data Persistence Paths](#data-persistence-paths)
@@ -259,6 +260,7 @@ What stops working while it is on:
 - **Older Docker daemons:** Docker built with Go before 1.24 has no hybrid key exchange. The host shows a TLS error that names the setting.
 - **Proxies:** an `HTTPS_PROXY` that terminates TLS, and any middlebox that inspects it, must offer the hybrid too.
 - **Syslog senders over TLS:** each sender's TLS library must offer X25519MLKEM768 (OpenSSL 3.5 or later, GnuTLS 3.8.9 or later). Others are refused, and the refusal is logged with the sender's address.
+- **Your identity provider:** with [single sign-on](#single-sign-on-oidc), the provider (or the proxy in front of it) must offer the hybrid, or sign-in fails with a message naming the setting. Password sign-in is not affected.
 - **AI and notification services:** Anthropic, OpenAI, Gemini, OpenRouter, Pushover, Discord, Telegram, ntfy.sh and Slack accepted it in December 2026. A self-hosted service (Ollama behind HTTPS, Gotify, a webhook) must run a TLS stack with the hybrid. A refused connection's error names the setting.
 
 ### TLS keys for the reverse proxy
@@ -271,6 +273,25 @@ Browsers reach LogShed through your reverse proxy, so its certificate and key ex
 **Behind a reverse proxy:** LogShed sends the web interface's files already compressed (Brotli or gzip, whichever the browser accepts) and lets browsers keep the versioned files under `/assets/` for a year, so the proxy does not need to compress them. API responses are not compressed. If your proxy compresses responses, it should leave the live streams (`text/event-stream`) alone; LogShed sends `X-Accel-Buffering: no` on them so nginx does not buffer them. The Console's live stream must reach the browser as it is sent: it gets a ping every 15 seconds, and a stream that brings nothing for 40 seconds is taken as dead, so behind a proxy that holds it back the Console reloads its list and reconnects about every 40 seconds.
 
 **iPhone refreshes that hang after a lock:** if reloading LogShed on an iPhone hangs for seconds to a minute after the phone has been locked, turn off HTTP/3 (QUIC) for LogShed's host in the proxy. iOS drops an HTTP/3 connection silently when the phone locks, and the browser goes on trying it after unlock; over HTTP/2 the phone reconnects at once. Also have the host send `Alt-Svc: clear` (in NPMplus, `add_header Alt-Svc 'clear' always;` in the host's Advanced tab), or phones that were offered HTTP/3 keep using it until the proxy's offer expires (its `Alt-Svc` `ma`, a day on NPMplus). Some proxies, NPMplus among them, still answer HTTP/3 on port 443 for every host while any one host has it on.
+
+---
+
+## Single Sign-On (OIDC)
+
+Sign in through an OpenID Connect identity provider (Authelia, Authentik, Pocket ID, Keycloak and others) as well as, or instead of, the admin password. OIDC turns on when `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID` and the App URL (`APP_URL`, under [Core Settings](#core-settings)) are all set; the redirect URI to register at the provider is `{APP_URL}/api/auth/oidc/callback`. Set-up, provider examples and troubleshooting: [Single Sign-On](SINGLE_SIGN_ON.md).
+
+| Variable | Default | Where to Configure | Description | Since |
+|---|---|---|---|:---:|
+| `OIDC_ISSUER_URL` | *(empty)* | Docker Compose only | The provider's issuer URL (where `/.well-known/openid-configuration` is found; a trailing slash difference is tolerated). | 2.0.0 |
+| `OIDC_CLIENT_ID` | *(empty)* | Docker Compose only | The client ID registered at the provider. | 2.0.0 |
+| `OIDC_CLIENT_SECRET` | *(empty)* | Docker Compose only | The client secret. Leave it out for a public client, which signs in with PKCE alone. | 2.0.0 |
+| `OIDC_SCOPES` | `openid profile email` | Docker Compose only | Scopes to ask for, separated by spaces or commas (`openid` is always added). Add `groups` for Authelia and Pocket ID when using `OIDC_ALLOWED_GROUPS`. | 2.0.0 |
+| `OIDC_PROVIDER_NAME` | `Single Sign-On` | Docker Compose only | The name on the login page's **Sign in with ...** button. | 2.0.0 |
+| `OIDC_ALLOWED_GROUPS` | *(empty)* | Docker Compose only | Comma-separated groups allowed to sign in; empty allows every user the provider signs in. | 2.0.0 |
+| `OIDC_GROUPS_CLAIM` | `groups` | Docker Compose only | The claim holding the user's groups (from the ID token, else from UserInfo); a dotted path such as `realm_access.roles` reads a nested claim. | 2.0.0 |
+| `OIDC_DISABLE_PASSWORD_LOGIN` | `false` | Docker Compose only | `true` removes the password form and refuses password sign-in while OIDC is set up completely, even when the provider is down. Incomplete OIDC settings leave password sign-in on. Recovery mode, the logs-from-before-1.4.0 screen and a configuration export with secrets still use the admin password. | 2.0.0 |
+| `OIDC_AUTO_REDIRECT` | `false` | Docker Compose only | `true` sends a signed-out visitor straight to the provider. It stops on the login page after an error from the provider, after Sign out (in that tab, until the next sign-in), and at `/?local=1`. | 2.0.0 |
+| `OIDC_CA_CERT_FILE` | *(empty)* | Docker Compose only | A PEM file with your own CA's certificate, mounted into the container, trusted for the calls to the identity provider in addition to the public CAs. Use it rather than `SSL_CERT_FILE`, which replaces the public CAs for every outbound connection (AI providers, notifications). | 2.0.0 |
 
 ---
 

@@ -222,6 +222,7 @@ Step-by-step setup guides and references live in [`docs/`](docs/):
 |---|---|
 | [Forwarding Logs Guide](docs/SENDING_LOGS.md) | Syslog setup for OPNsense, Proxmox VE, Synology DSM, UniFi, pfSense, Home Assistant, Linux, and Docker, plus the [HTTP ingest API](docs/SENDING_LOGS.md#http-ingest-api) and [what the navbar health figures mean](docs/SENDING_LOGS.md#reading-the-navbar-health-figures) |
 | [Configuration Reference](docs/CONFIGURATION.md) | Environment variables, Docker socket proxy setup, and storage paths |
+| [Single Sign-On](docs/SINGLE_SIGN_ON.md) | Sign in through Authelia, Authentik, Pocket ID, Keycloak or another OpenID Connect provider |
 | [Rules Guide](docs/RULES_GUIDE.md) | Threshold, pattern, rate-spike and quiet-source alert rules, plus ingestion drop rules |
 | [Model Context Protocol (MCP) Guide](docs/MCP_GUIDE.md) | Connect Claude Desktop, Cursor, Windsurf, or Antigravity to query logs and manage maintenance |
 | [API Token Scopes Guide](docs/API_SCOPES.md) | Token presets, scopes, and permissions for the `/api/v1` REST API |

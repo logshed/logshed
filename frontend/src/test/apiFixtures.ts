@@ -4,7 +4,7 @@
 // renames or retypes then fails `tsc` here once, rather than in each test that mocks a response.
 import type {
   AiDiagnosisResponse, AiModelInfo, AiModelsResponse, AiPreviewResponse, AlertHistoryItem, AlertHistoryResponse, AlertPreset,
-  AiConversationMessage, AlertRule, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
+  AiConversationMessage, AlertRule, AuthStatusResponse, AlertTestResponse, LogContextResponse, NotificationChannel, ApiToken, ApiTokenCreateResponse, BackupItem, BackupJob, BackupSchedule, DailyDigestRunResponse, DockerEndpoint,
   DockerEndpointTestResult, DropPreset, DropRule, HealthResponse, SeverityRule, HostAlias, LogEntry, LogFacetsResponse, MaintenanceSchedule,
   LegacyLogsDetails, MaintenanceSessionDetail, MaintenanceWindowResponse, PatternSummary, PrunePreview, RecoveryDetails, StorageInsights, StorageMetricsResponse, SystemSettings,
   UpgradeStatus, VersionInfo,
@@ -234,3 +234,13 @@ export const makeAiConversationMessage = (fields: Partial<AiConversationMessage>
   id: 1, role: 'assistant', content: '', tokens_used: 0, model: '', created_at: '',
   ...fields,
 });
+
+export function makeAuthStatus(overrides: Partial<AuthStatusResponse> = {}): AuthStatusResponse {
+  return {
+    setup_required: false,
+    authenticated: false,
+    password_login_enabled: true,
+    oidc: { enabled: false, provider_name: '', auto_redirect: false },
+    ...overrides,
+  };
+}

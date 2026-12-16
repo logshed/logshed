@@ -54,6 +54,16 @@ async def client():
         yield ac
 
 
+def _status(setup_required: bool, authenticated: bool) -> dict:
+    """GET /api/auth/status without single sign-on configured."""
+    return {
+        "setup_required": setup_required,
+        "authenticated": authenticated,
+        "password_login_enabled": True,
+        "oidc": {"enabled": False, "provider_name": "", "auto_redirect": False},
+    }
+
+
 @pytest.fixture
 def auth_cookie() -> dict[str, str]:
     token = create_session_token(user_id=1)
@@ -290,7 +300,7 @@ class TestAuthentication:
         # Before setup
         res = await client.get("/api/auth/status")
         assert res.status_code == 200
-        assert res.json() == {"setup_required": True, "authenticated": False}
+        assert res.json() == _status(setup_required=True, authenticated=False)
 
         # After setup
         await client.post("/api/auth/setup", json={"password": "secure_password"})
@@ -307,11 +317,11 @@ class TestAuthentication:
             headers={"X-Requested-With": "XMLHttpRequest"},
         ) as clean_client:
             res3 = await clean_client.get("/api/auth/status")
-            assert res3.json() == {"setup_required": False, "authenticated": False}
+            assert res3.json() == _status(setup_required=False, authenticated=False)
 
             clean_client.cookies.set(SESSION_COOKIE_NAME, create_session_token(user_id=1))
             res4 = await clean_client.get("/api/auth/status")
-            assert res4.json() == {"setup_required": False, "authenticated": True}
+            assert res4.json() == _status(setup_required=False, authenticated=True)
 
     @pytest.mark.asyncio
     async def test_unauthenticated_requests_rejected_on_protected_endpoints(self, client: AsyncClient):

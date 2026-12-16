@@ -7,11 +7,14 @@ import asyncio
 import datetime
 import ipaddress
 import logging
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Optional
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from app.api.deps import (
     bump_session_epoch,
@@ -21,18 +24,24 @@ from app.api.deps import (
     remember_session_epoch,
     run_db_query,
 )
-from app.core.rate_limiter import ip_bucket_key, login_rate_limiter
+from app.core import lifecycle, oidc
+from app.core.rate_limiter import ip_bucket_key, login_rate_limiter, oidc_rate_limiter
 from app.core.security import (
     DEFAULT_SESSION_DURATION_SECONDS,
+    OIDC_STATE_COOKIE_NAME,
+    OIDC_STATE_DURATION_SECONDS,
     SESSION_COOKIE_NAME,
     create_session_token,
     hash_password,
+    open_oidc_state,
+    seal_oidc_state,
     verify_password,
 )
 from app.models import (
     AuthStatusResponse,
     LoginRequest,
     MessageResponse,
+    OIDCStatus,
     PasswordChangeRequest,
     SetupRequest,
 )
@@ -54,6 +63,10 @@ async def _auth_lifespan(_app):
         _get_trusted_networks()
     except Exception as exc:  # never block startup on a diagnostic
         logger.debug("Could not check trusted proxy settings at startup: %s", exc)
+    try:
+        oidc.log_oidc_status()
+    except Exception as exc:  # never block startup on a diagnostic
+        logger.debug("Could not check the OIDC settings at startup: %s", exc)
     yield
 
 
@@ -192,17 +205,30 @@ def _is_secure_cookie(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
 
-    if request.headers.get("x-forwarded-proto", "").lower() == "https":
-        if request.client and request.client.host:
-            peer_ip = _clean_ip(request.client.host)
-            trusted_networks = _get_trusted_networks()
-            if _is_trusted_proxy(peer_ip, trusted_networks):
-                return True
-
-    return False
+    return _effective_scheme(request) == "https"
 
 
-async def _issue_session_cookie(request: Request, response: Response) -> None:
+def _from_trusted_proxy(request: Request) -> bool:
+    return bool(request.client and request.client.host) and _is_trusted_proxy(
+        _clean_ip(request.client.host), _get_trusted_networks()
+    )
+
+
+def _first_forwarded(request: Request, header: str) -> str:
+    """The client-facing value of an X-Forwarded-* header (chained proxies append theirs: "https, http")."""
+    return request.headers.get(header, "").split(",")[0].strip().lower()
+
+
+def _effective_scheme(request: Request) -> str:
+    """The scheme the browser used: X-Forwarded-Proto from a trusted proxy, else the connection's."""
+    if request.url.scheme != "https" and _from_trusted_proxy(request):
+        forwarded = _first_forwarded(request, "x-forwarded-proto")
+        if forwarded in ("http", "https"):
+            return forwarded
+    return request.url.scheme
+
+
+async def _issue_session_cookie(request: Request, response: Response, secure: Optional[bool] = None) -> None:
     """
     Set a new session cookie, issued under the current session epoch. The epoch is read from the
     database, not the cache: reset-admin raises it from another process, and a session issued under
@@ -216,7 +242,7 @@ async def _issue_session_cookie(request: Request, response: Response) -> None:
         value=token,
         httponly=True,
         samesite="lax",
-        secure=_is_secure_cookie(request),
+        secure=_is_secure_cookie(request) if secure is None else secure,
         path="/",
         max_age=DEFAULT_SESSION_DURATION_SECONDS,
     )
@@ -324,6 +350,11 @@ async def login(req: LoginRequest, request: Request, response: Response) -> Mess
     Enforces strict in-memory rate limiting on login attempts: per client IP (IPv6 by /64),
     and per-IP concurrency.
     """
+    if not _password_login_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password sign-in is turned off (OIDC_DISABLE_PASSWORD_LOGIN): sign in with the identity provider.",
+        )
     limiter_key = ip_bucket_key(get_client_ip(request))
 
     # Reserve the attempt before any await so concurrent requests count against each other.
@@ -375,19 +406,189 @@ async def logout(request: Request, response: Response) -> MessageResponse:
 
 @router.get("/status", response_model=AuthStatusResponse)
 async def auth_status(request: Request) -> AuthStatusResponse:
-    """Returns application setup status and whether current session is authenticated."""
-    def _is_setup(conn):
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM admin_auth")
-        return cursor.fetchone()[0] > 0
-
-    is_setup = await run_db_query(_is_setup)
+    """Returns application setup status, whether the session is authenticated, and the ways to sign in."""
+    is_setup = await _is_set_up()
     user = await get_optional_user(request)
+    # Built from the environment and settings only: an unauthenticated status call never makes
+    # LogShed contact the identity provider.
+    # On the recovery screens the provider is named but not offered, so the page can say why.
+    config = oidc.get_oidc_config()
+    offered = config is not None and not _in_recovery_screen()
 
     return AuthStatusResponse(
         setup_required=not is_setup,
         authenticated=user is not None,
+        password_login_enabled=_password_login_enabled(),
+        oidc=OIDCStatus(
+            enabled=offered,
+            provider_name=config.provider_name if config else "",
+            auto_redirect=bool(offered and config.auto_redirect),
+        ),
     )
+
+
+def _in_recovery_screen() -> bool:
+    """The recovery and legacy-logs screens sign in with the local admin password only."""
+    return lifecycle.status() in (lifecycle.RECOVERY, lifecycle.LEGACY_LOGS)
+
+
+def _password_login_enabled() -> bool:
+    """
+    False only while OIDC login is configured completely and OIDC_DISABLE_PASSWORD_LOGIN is set.
+    The provider being unreachable does not turn password login back on; an incomplete or wrong
+    OIDC configuration does (OIDC is then off), as do the recovery and legacy-logs screens.
+    """
+    if _in_recovery_screen():
+        return True
+    config = oidc.get_oidc_config()
+    return not (config and config.disable_password_login)
+
+
+async def _is_set_up() -> bool:
+    def _query(conn):
+        return conn.execute("SELECT COUNT(*) FROM admin_auth").fetchone()[0] > 0
+
+    return await run_db_query(_query)
+
+
+def _oidc_error_redirect(request: Request, code: str) -> RedirectResponse:
+    """Back to the login page, which shows the message for code (the details are in LogShed's log)."""
+    response = RedirectResponse(f"/?{urlencode({'oidc_error': code})}", status_code=status.HTTP_302_FOUND)
+    _clear_oidc_state_cookie(request, response)
+    return response
+
+
+def _clear_oidc_state_cookie(request: Request, response: Response, secure: Optional[bool] = None) -> None:
+    response.delete_cookie(
+        key=OIDC_STATE_COOKIE_NAME,
+        path=_OIDC_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_cookie(request) if secure is None else secure,
+    )
+
+
+def _host_port(netloc: str, scheme: str) -> tuple[str, Optional[int]]:
+    """Host and port of a Host header or URL netloc, with the scheme's default port filled in."""
+    try:
+        parts = urlsplit(f"//{netloc}")
+        port = parts.port
+    except ValueError:
+        return netloc.lower(), None
+    return (parts.hostname or "").lower(), port or {"http": 80, "https": 443}.get(scheme)
+
+
+def _needs_app_url_hop(request: Request, redirect_uri: str) -> bool:
+    """
+    True when this request did not reach LogShed at the App URL, so the state cookie would be set
+    where the provider's redirect does not return: another host (the LAN IP), or plain http when
+    the App URL is https and the cookie is Secure (the browser would drop it).
+    """
+    app = urlsplit(redirect_uri)
+    host = request.headers.get("host", "")
+    if _from_trusted_proxy(request):
+        host = _first_forwarded(request, "x-forwarded-host") or host
+    if _host_port(host, app.scheme) != _host_port(app.netloc, app.scheme):
+        return True
+    return app.scheme == "https" and _effective_scheme(request) != "https" and _is_secure_cookie(request)
+
+
+_OIDC_COOKIE_PATH = "/api/auth/oidc"
+
+
+@router.get("/oidc/login", include_in_schema=False)
+async def oidc_login(request: Request, hop: Optional[str] = None) -> RedirectResponse:
+    """
+    Starts a sign-in at the identity provider: keeps a new state, nonce and PKCE verifier in a
+    short-lived encrypted cookie and redirects the browser to the provider's authorization endpoint.
+    """
+    config = oidc.get_oidc_config()
+    if config is None:
+        return _oidc_error_redirect(request, "disabled")
+    if not oidc_rate_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
+        return _oidc_error_redirect(request, "rate_limited")
+    if not await _is_set_up():
+        return RedirectResponse("/", status_code=status.HTTP_302_FOUND)
+    # The provider sends the browser back to the App URL, so the state cookie must be set there: a
+    # visitor who opened LogShed by another address (its LAN IP, or http) is sent there first. hop
+    # stops a loop behind a proxy that rewrites the Host header.
+    if hop is None and _needs_app_url_hop(request, config.redirect_uri):
+        target = config.redirect_uri[: -len(oidc.CALLBACK_PATH)] + "/api/auth/oidc/login?hop=1"
+        return RedirectResponse(target, status_code=status.HTTP_302_FOUND)
+    try:
+        discovery = await oidc.get_discovery(config)
+    except oidc.OIDCError as exc:
+        logger.warning("OIDC sign-in could not start: %s", exc)
+        return _oidc_error_redirect(request, exc.code)
+    login_state = oidc.new_login_state()
+    response = RedirectResponse(
+        oidc.authorization_url(config, discovery, login_state), status_code=status.HTTP_302_FOUND
+    )
+    response.set_cookie(
+        key=OIDC_STATE_COOKIE_NAME,
+        value=seal_oidc_state(login_state),
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_cookie(request),
+        path=_OIDC_COOKIE_PATH,
+        max_age=OIDC_STATE_DURATION_SECONDS,
+    )
+    return response
+
+
+@router.get("/oidc/callback", include_in_schema=False)
+async def oidc_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+    error_description: Optional[str] = None,
+) -> RedirectResponse:
+    """
+    Where the identity provider sends the browser back. Checks the state against the cookie,
+    exchanges the code, checks the ID token and the allowed groups, and starts an admin session.
+    """
+    config = oidc.get_oidc_config()
+    if config is None:
+        return _oidc_error_redirect(request, "disabled")
+    login_state = open_oidc_state(request.cookies.get(OIDC_STATE_COOKIE_NAME))
+    # The state is checked first, so only the provider this browser was sent to can put its error
+    # text in LogShed's log (anyone can call this route).
+    state_ok = bool(login_state and state) and secrets.compare_digest(state.encode(), login_state["state"].encode())
+    if error and state_ok:
+        logger.warning(
+            "OIDC sign-in refused by the identity provider: %r%s",
+            error[:100], f" ({error_description[:300]!r})" if error_description else "",
+        )
+        return _oidc_error_redirect(request, "provider_denied")
+    if not state_ok:
+        logger.warning(
+            "OIDC sign-in refused: %s.",
+            "the state does not match this browser's sign-in" if login_state else
+            "no sign-in in progress in this browser (it expired after 10 minutes, or started at another address than the App URL)",
+        )
+        return _oidc_error_redirect(request, "state")
+    # Counted after the state check: a call without this browser's sign-in costs nothing, and behind
+    # a proxy that is not in TRUSTED_PROXIES every visitor shares one address and one limit.
+    if not oidc_rate_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
+        return _oidc_error_redirect(request, "rate_limited")
+    if not code:
+        logger.warning("OIDC sign-in refused: the identity provider sent no authorization code.")
+        return _oidc_error_redirect(request, "provider_error")
+    if not await _is_set_up():
+        return _oidc_error_redirect(request, "disabled")
+    try:
+        claims = await oidc.complete_login(config, code, login_state)
+    except oidc.OIDCError as exc:
+        logger.warning("OIDC sign-in refused: %s", exc)
+        return _oidc_error_redirect(request, exc.code)
+    logger.info("OIDC sign-in: %r (sub %r) via %s.", oidc.display_name(claims), claims.get("sub"), config.provider_name)
+    response = RedirectResponse("/", status_code=status.HTTP_302_FOUND)
+    # The browser reached this route at the redirect URI, so an https one means this response came over HTTPS
+    secure = True if urlsplit(config.redirect_uri).scheme == "https" else None
+    _clear_oidc_state_cookie(request, response, secure)
+    await _issue_session_cookie(request, response, secure)
+    return response
 
 
 @router.post("/password", response_model=MessageResponse)

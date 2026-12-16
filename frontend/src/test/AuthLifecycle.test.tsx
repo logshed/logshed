@@ -5,6 +5,7 @@ import { SetupModal } from '../components/auth/SetupModal.tsx';
 import { LoginForm } from '../components/auth/LoginForm.tsx';
 import { apiFetch, apiFetchBlob, toApiError, ApiError } from '../api/client.ts';
 import * as reloadModule from '../utils/reloadPage.ts';
+import * as navigateModule from '../utils/navigateTo.ts';
 
 // The real AuthProvider, SetupModal and LoginForm, with only fetch replaced. Gate picks the
 // screen the way App does: setup, then sign-in, then the console.
@@ -164,6 +165,25 @@ describe('Sign-in lifecycle (AuthProvider)', () => {
     expect(await screen.findByRole('button', { name: /Sign In to Console/i })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/auth/logout' && init?.method === 'POST')).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('after sign-out the login page does not send the browser straight back to the identity provider', async () => {
+    const navigate = vi.spyOn(navigateModule, 'navigateTo').mockImplementation(() => undefined);
+    const oidc = { enabled: true, provider_name: 'Authelia', auto_redirect: true };
+    stubFetch({
+      'GET /api/auth/status': { status: 200, body: { authenticated: true, setup_required: false, password_login_enabled: true, oidc } },
+      'POST /api/auth/logout': { status: 200, body: { status: 'ok' } },
+    });
+    try {
+      renderApp();
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByRole('button', { name: 'Sign in with Authelia' })).toBeEnabled();
+      expect(navigate).not.toHaveBeenCalled();
+      // Kept for the page Sign out reloads into, until the next sign-in
+      expect(sessionStorage.getItem('logshed.signedOut')).toBe('1');
+    } finally {
+      navigate.mockRestore();
+    }
   });
 
   it('sign-out still clears the state and reloads when the logout request fails', async () => {

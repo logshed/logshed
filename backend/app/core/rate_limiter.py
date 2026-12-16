@@ -242,3 +242,7 @@ class AiRateLimiter(SlidingWindowLimiter):
 
 # Global singleton instance for AI diagnosis rate limiting (10 req/min per user/session)
 ai_rate_limiter = AiRateLimiter(max_requests=10, window_seconds=60.0)
+
+# The OIDC sign-in routes need no session, and each request can make LogShed contact the identity
+# provider; a real sign-in is two requests (start and callback), so 20 a minute per address is ample.
+oidc_rate_limiter = SlidingWindowLimiter(max_requests=20, window_seconds=60.0)

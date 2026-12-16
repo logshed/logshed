@@ -411,10 +411,12 @@ export interface ApiTokenVerifyResponse {
   expires_at: string | null;
 }
 
-/** Authentication and setup status. */
+/** Authentication and setup status, and the ways the login page can sign in. */
 export interface AuthStatusResponse {
   setup_required: boolean;
   authenticated: boolean;
+  password_login_enabled: boolean;
+  oidc: OIDCStatus;
 }
 
 /** One database backup archive in the backups folder. */
@@ -1268,6 +1270,13 @@ export interface NotificationTestRequest {
 export interface NotificationTestResponse {
   success: boolean;
   message: string;
+}
+
+/** Whether the login page offers single sign-on through an OpenID Connect provider. */
+export interface OIDCStatus {
+  enabled: boolean;
+  provider_name: string;
+  auto_redirect: boolean;
 }
 
 /** Payload for changing admin password. */

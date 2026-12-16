@@ -9,4 +9,5 @@ openai==3.66.0
 anthropic==2.18.0
 apprise==2.4.0
 mcp==2.3.0
+pyjwt==2.15.1
 regex==2026.12.8
