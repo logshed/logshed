@@ -4,15 +4,17 @@ import {
   AlertCircle,
   RefreshCw,
   FileText,
+  Globe,
   ArrowUpCircle,
   Server,
   Shield,
+  Sliders,
   Palette,
 } from 'lucide-react';
 import { Key } from '../common/icons.ts';
 import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
-import { Checkbox, Field, SELECT_FIELD_CLASS } from '../common/Field.tsx';
+import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { SettingsSubTab, SystemSettings } from '../../types.ts';
 import { SettingsResponseData } from '../../api/settings.ts';
@@ -39,6 +41,8 @@ import {
 import { useRefreshSettings, useSettingsQuery, useVersionQuery, VERSION_QUERY_KEY } from './settingsQuery.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { ChangePasswordCard } from './ChangePasswordCard.tsx';
+import { NetworkProxyCard } from './NetworkProxyCard.tsx';
+import { SingleSignOnCard } from './SingleSignOnCard.tsx';
 import { ConfigTransferCard } from './ConfigTransferCard.tsx';
 import { useSavedForm } from './useSavedForm.ts';
 
@@ -65,6 +69,9 @@ export const pathToSettingsSubTab = (pathname: string): SettingsSubTab => {
   ) {
     return 'tokens';
   }
+  if (clean === '/settings/security' || clean.startsWith('/settings/security/')) {
+    return 'security';
+  }
   if (clean === '/settings/advanced' || clean.startsWith('/settings/advanced/')) {
     return 'advanced';
   }
@@ -77,6 +84,8 @@ export const settingsSubTabToPath = (subTab: SettingsSubTab): string => {
       return '/settings/sources';
     case 'tokens':
       return '/settings/api-tokens';
+    case 'security':
+      return '/settings/security';
     case 'advanced':
       return '/settings/advanced';
     case 'app':
@@ -86,6 +95,14 @@ export const settingsSubTabToPath = (subTab: SettingsSubTab): string => {
 };
 
 // The Application tab's cards and their fields (the AI provider has its own hook)
+interface InstanceValues {
+  app_url: string;
+}
+const INSTANCE_DEFAULTS: InstanceValues = { app_url: '' };
+const instanceValues = (s: SettingsResponseData): InstanceValues => ({
+  app_url: s.app_url ?? '',
+});
+
 interface LoggingValues {
   internal_log_level: string;
 }
@@ -132,8 +149,8 @@ const consoleValues = (s: SettingsResponseData): ConsoleValues => ({
   show_severity_rewrite_markers: s.show_severity_rewrite_markers ?? true,
 });
 
-// Sub-tabs whose form lives in a child component (unmounted when another sub-tab is shown), with
-// the prompt shown before switching away. Application's prompt names its edited cards instead.
+// Sub-tabs with a single child form (unmounted when another sub-tab is shown), with the prompt
+// shown before switching away. Application and Security track multiple cards and name them instead.
 const OWN_FORM_SUBTABS: Partial<Record<SettingsSubTab, string>> = {
   tokens: 'You have an unsaved change to the MCP setting.',
   advanced: 'You have unsaved changes in Advanced System Settings.',
@@ -187,29 +204,45 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   });
 
   // Unsaved edits on any Settings sub-tab are guarded before switching to another sub-tab:
-  // Application edits live in this component (appDirtyRef), and API & MCP / Advanced edits live in
-  // their child components (subTabDirtyRef, OWN_FORM_SUBTABS).
+  // Application edits live in this component (appDirtyRef), Security has two child cards
+  // (ssoDirtyRef / proxyDirtyRef), and API & MCP / Advanced have one child form each (subTabDirtyRef).
   const [subTabDirty, setSubTabDirty] = useState<boolean>(false);
   const subTabDirtyRef = useRef<boolean>(false);
   const appDirtyRef = useRef<boolean>(false);
   const subTabSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const [ssoDirty, setSsoDirty] = useState<boolean>(false);
+  const [proxyDirty, setProxyDirty] = useState<boolean>(false);
+  const ssoDirtyRef = useRef<boolean>(false);
+  const proxyDirtyRef = useRef<boolean>(false);
+  const ssoSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const proxySaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [pendingSubTab, setPendingSubTab] = useState<SettingsSubTab | null>(null);
   const activeSubTabRef = useRef<SettingsSubTab>(activeSubTab);
   activeSubTabRef.current = activeSubTab;
 
   const isCurrentSubTabDirty = useCallback(
-    () =>
-      activeSubTabRef.current === 'app'
-        ? appDirtyRef.current
-        : OWN_FORM_SUBTABS[activeSubTabRef.current] !== undefined && subTabDirtyRef.current,
+    () => {
+      const tab = activeSubTabRef.current;
+      if (tab === 'app') return appDirtyRef.current;
+      if (tab === 'security') return ssoDirtyRef.current || proxyDirtyRef.current;
+      return OWN_FORM_SUBTABS[tab] !== undefined && subTabDirtyRef.current;
+    },
     [],
   );
+
+  const clearChildDirtyFlags = useCallback(() => {
+    subTabDirtyRef.current = false;
+    setSubTabDirty(false);
+    ssoDirtyRef.current = false;
+    setSsoDirty(false);
+    proxyDirtyRef.current = false;
+    setProxyDirty(false);
+  }, []);
 
   const commitSubTabChange = (nextSubTab: SettingsSubTab) => {
     setActiveSubTab(nextSubTab);
     if (nextSubTab !== activeSubTabRef.current) {
-      subTabDirtyRef.current = false;
-      setSubTabDirty(false);
+      clearChildDirtyFlags();
     }
     const targetPath = settingsSubTabToPath(nextSubTab);
     if (window.location.pathname !== targetPath) {
@@ -230,6 +263,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setSubTabDirty(dirty);
   }, []);
 
+  const handleSsoDirtyChange = useCallback((dirty: boolean) => {
+    ssoDirtyRef.current = dirty;
+    setSsoDirty(dirty);
+  }, []);
+
+  const handleProxyDirtyChange = useCallback((dirty: boolean) => {
+    proxyDirtyRef.current = dirty;
+    setProxyDirty(dirty);
+  }, []);
+
   // The AI provider form is compared with the settings it was last filled from, and follows newer
   // saved settings (a save on another card, or Settings opened again) only while it has no edits.
   const [aiBaseline, setAiBaseline] = useState<SettingsResponseData | null>(null);
@@ -244,6 +287,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   // Each of the Application tab's other cards has its own fields, sent by its own Save
+  const savedInstance = useMemo(() => (settings ? instanceValues(settings) : null), [settings]);
+  const instanceForm = useSavedForm<InstanceValues>(savedInstance, INSTANCE_DEFAULTS, {
+    app_url: (v) => v.trim(),
+  });
   const savedLogging = useMemo(() => (settings ? loggingValues(settings) : null), [settings]);
   const loggingForm = useSavedForm<LoggingValues>(savedLogging, LOGGING_DEFAULTS);
   const savedDigest = useMemo(() => (settings ? digestValues(settings) : null), [settings]);
@@ -270,6 +317,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       }),
     [],
   );
+  const appUrl = instanceForm.values.app_url;
   const internalLogLevel = loggingForm.values.internal_log_level;
   const {
     daily_digest_enabled: digestEnabled,
@@ -280,6 +328,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const showSeverityRewriteMarkers = consoleForm.values.show_severity_rewrite_markers;
   const serverTimezone = settings?.server_timezone || undefined;
 
+  const instanceSave = useCardSave('Failed to update settings.');
   const loggingSave = useCardSave('Failed to update settings.');
   const aiSave = useCardSave('Failed to update settings.');
   const digestSave = useCardSave('Failed to update settings.');
@@ -287,7 +336,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const updatesSave = useCardSave('Failed to update settings.');
 
   const isDirty = Boolean(
-    settings && (loggingForm.isDirty || ai.isDirty || digestForm.isDirty || appearanceDirty || updatesForm.isDirty)
+    settings &&
+      (instanceForm.isDirty || loggingForm.isDirty || ai.isDirty || digestForm.isDirty || appearanceDirty || updatesForm.isDirty)
   );
   appDirtyRef.current = isDirty;
 
@@ -305,6 +355,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   // A card's Save reports a failed reload rather than "Saved" over its old values
   const reloadAfterSave = () => refreshSettings({ throwOnError: true });
+  const reloadAfterCardSave = async () => {
+    await reloadAfterSave();
+  };
+
+  const saveInstance = () => instanceSave.save(instanceForm.changes(), { onSaved: reloadAfterSave });
 
   const saveLogging = () => loggingSave.save(loggingForm.changes(), { onSaved: reloadAfterSave });
 
@@ -363,6 +418,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     await saveAi();
   };
 
+  const discardInstance = () => {
+    instanceForm.reset();
+    instanceSave.clear();
+  };
+
   const discardLogging = () => {
     loggingForm.reset();
     loggingSave.clear();
@@ -397,6 +457,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   const discardAppCards = () => {
+    if (instanceForm.isDirty) discardInstance();
     if (loggingForm.isDirty) discardLogging();
     if (ai.isDirty) discardAi();
     if (digestForm.isDirty) discardDigest();
@@ -426,13 +487,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       }
       setActiveSubTab(nextSubTab);
       if (nextSubTab !== shown) {
-        subTabDirtyRef.current = false;
-        setSubTabDirty(false);
+        clearChildDirtyFlags();
       }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isCurrentSubTabDirty]);
+  }, [isCurrentSubTabDirty, clearChildDirtyFlags]);
 
   useEffect(() => {
     const clean = window.location.pathname.replace(/\/+$/, '').toLowerCase();
@@ -443,10 +503,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   // Notify the parent of unsaved edits on the shown sub-tab (switching sub-tabs with unsaved
   // edits asks first, so only the shown sub-tab can have them).
+  const securityDirty = ssoDirty || proxyDirty;
   const hasUnsavedChanges =
     activeSubTab === 'app'
       ? isDirty
-      : OWN_FORM_SUBTABS[activeSubTab] !== undefined && subTabDirty;
+      : activeSubTab === 'security'
+        ? securityDirty
+        : OWN_FORM_SUBTABS[activeSubTab] !== undefined && subTabDirty;
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
   }, [hasUnsavedChanges, onDirtyChange]);
@@ -454,6 +517,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   // The same edits by card, for the leave prompt's message
   const unsavedAppCards = settings
     ? [
+        instanceForm.isDirty && 'Public Instance URL',
         loggingForm.isDirty && 'Internal Application Logging',
         ai.isDirty && 'AI Provider',
         digestForm.isDirty && 'Daily Digest',
@@ -461,14 +525,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         updatesForm.isDirty && 'Version Updates',
       ].filter(Boolean)
     : [];
+  const unsavedSecurityCards = [
+    ssoDirty && 'Single Sign-On',
+    proxyDirty && 'Network & Reverse Proxy',
+  ].filter(Boolean);
   const unsavedPlaces = (
     activeSubTab === 'app'
       ? unsavedAppCards.length
         ? [`Application (${unsavedAppCards.join(', ')})`]
         : []
-      : subTabDirty && OWN_FORM_SUBTAB_CARDS[activeSubTab]
-        ? [OWN_FORM_SUBTAB_CARDS[activeSubTab]]
-        : []
+      : activeSubTab === 'security'
+        ? unsavedSecurityCards.length
+          ? [`Security (${unsavedSecurityCards.join(', ')})`]
+          : []
+        : subTabDirty && OWN_FORM_SUBTAB_CARDS[activeSubTab]
+          ? [OWN_FORM_SUBTAB_CARDS[activeSubTab]]
+          : []
   ).join('\n');
   useEffect(() => {
     onUnsavedChange?.(unsavedPlaces ? unsavedPlaces.split('\n') : []);
@@ -479,7 +551,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       ? unsavedAppCards.length
         ? `You have unsaved changes in Application (${unsavedAppCards.join(', ')}).`
         : 'You have unsaved changes in Application.'
-      : (OWN_FORM_SUBTABS[activeSubTab] ?? '');
+      : activeSubTab === 'security'
+        ? unsavedSecurityCards.length
+          ? `You have unsaved changes in Security (${unsavedSecurityCards.join(', ')}).`
+          : 'You have unsaved changes in Security.'
+        : (OWN_FORM_SUBTABS[activeSubTab] ?? '');
 
   // Warn on page unload/refresh when unsaved changes exist
   useEffect(() => {
@@ -494,11 +570,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  // An Application card whose save from a leave question failed: brought into view once shown,
+  // A card whose save from a leave question failed: brought into view once shown,
   // since the question closes and the error is at that card
   const [revealCard, setRevealCard] = useState<string | null>(null);
   useEffect(() => {
-    if (!revealCard || activeSubTab !== 'app') return;
+    if (!revealCard || (activeSubTab !== 'app' && activeSubTab !== 'security')) return;
     const footer = Array.from(document.querySelectorAll<HTMLElement>('[data-card-save]')).find(
       (el) => el.dataset.cardSave === revealCard,
     );
@@ -507,13 +583,27 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   }, [revealCard, activeSubTab]);
 
   // Saves every card with unsaved edits on the shown sub-tab. Resolves false as soon as one save
-  // fails, so the caller does not leave the tab and a failed Application card is scrolled into view.
+  // fails, so the caller does not leave the tab and a failed card is scrolled into view.
   const saveAllChanges = async (): Promise<boolean> => {
+    if (activeSubTabRef.current === 'security') {
+      const securityCards: [boolean, (() => Promise<boolean>) | null, string][] = [
+        [ssoDirtyRef.current, ssoSaveRef.current, 'Single Sign-On'],
+        [proxyDirtyRef.current, proxySaveRef.current, 'Network & Reverse Proxy'],
+      ];
+      for (const [dirty, save, cardName] of securityCards) {
+        if (dirty && save && !(await save())) {
+          setRevealCard(cardName);
+          return false;
+        }
+      }
+      return true;
+    }
     if (activeSubTabRef.current !== 'app') {
       return subTabDirtyRef.current && subTabSaveRef.current ? subTabSaveRef.current() : true;
     }
     if (settings) {
       const appCards: [boolean, () => Promise<boolean>, string][] = [
+        [instanceForm.isDirty, saveInstance, 'Public Instance URL'],
         [loggingForm.isDirty, saveLogging, 'Internal Application Logging'],
         [ai.isDirty, saveAi, 'AI Provider'],
         [digestForm.isDirty, saveDigest, 'Daily Digest'],
@@ -579,7 +669,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               { id: 'app', label: 'Application', shortLabel: 'App', icon: <Settings /> },
               { id: 'sources', label: 'Sources', icon: <Server /> },
               { id: 'tokens', label: 'API & MCP Access', shortLabel: 'API & MCP', icon: <Key /> },
-              { id: 'advanced', label: 'Advanced', icon: <Shield /> },
+              { id: 'security', label: 'Security', icon: <Shield /> },
+              { id: 'advanced', label: 'Advanced', icon: <Sliders /> },
             ]}
           />
         }
@@ -588,6 +679,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {activeSubTab === 'app' && (
           <div className="space-y-6">
             {/* Each card is a form of its own, saved by the Save at its foot */}
+            <form onSubmit={(e) => { e.preventDefault(); void saveInstance(); }}>
+              <Card>
+                <CardHeader
+                  icon={<Globe />}
+                  title="Public Instance URL"
+                />
+
+                <TextField
+                  label="Public Instance URL"
+                  help="Used for Single Sign-On redirect URIs, alert notification links and MCP URLs. Must be a root http:// or https:// URL with no sub-path."
+                  id="app-url"
+                  type="text"
+                  placeholder="https://logs.example.com"
+                  value={appUrl}
+                  onChange={(e) => instanceForm.set('app_url', e.target.value)}
+                  mono
+                />
+
+                <CardSaveFooter
+                  cardName="Public Instance URL"
+                  isDirty={instanceForm.isDirty}
+                  state={instanceSave}
+                  onDiscard={discardInstance}
+                />
+              </Card>
+            </form>
+
             <form onSubmit={(e) => { e.preventDefault(); void saveLogging(); }}>
               <Card>
                 <CardHeader
@@ -745,28 +863,44 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {activeSubTab === 'tokens' && (
           <ApiTokensTab
             settings={settings}
-            onSettingsSaved={reloadSettings}
+            onSettingsSaved={reloadAfterCardSave}
             onDirtyChange={handleSubTabDirtyChange}
             saveTriggerRef={subTabSaveRef}
           />
         )}
 
-        {/* Sub-tab 4: Advanced */}
+        {/* Sub-tab 4: Security */}
+        {activeSubTab === 'security' && (
+          <div className="space-y-6">
+            <SingleSignOnCard
+              settings={settings}
+              onSettingsSaved={reloadAfterCardSave}
+              onDirtyChange={handleSsoDirtyChange}
+              saveTriggerRef={ssoSaveRef}
+            />
+            <NetworkProxyCard
+              settings={settings}
+              onSettingsSaved={reloadAfterCardSave}
+              onDirtyChange={handleProxyDirtyChange}
+              saveTriggerRef={proxySaveRef}
+            />
+            <ChangePasswordCard />
+          </div>
+        )}
+
+        {/* Sub-tab 5: Advanced */}
         {activeSubTab === 'advanced' && (
           <div className="space-y-6">
             {/* Advanced System Settings */}
             <AdvancedSettingsCard
               settings={settings}
-              onSettingsSaved={reloadSettings}
+              onSettingsSaved={reloadAfterCardSave}
               onDirtyChange={handleSubTabDirtyChange}
               saveTriggerRef={subTabSaveRef}
             />
 
             {/* The whole configuration to a file and back */}
             <ConfigTransferCard serverTimezone={serverTimezone} onImported={reloadSettings} />
-
-            {/* Admin Password Reset Section */}
-            <ChangePasswordCard />
           </div>
         )}
       </TabsLayout>

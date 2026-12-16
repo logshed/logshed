@@ -7,7 +7,7 @@ import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { TextField } from '../common/Field.tsx';
 
-/** Settings > Advanced: change the admin password, then sign out so the new one is used. */
+/** Settings > Security: change the admin password, then sign out so the new one is used. */
 export const ChangePasswordCard: React.FC = () => {
   const { logout } = useAuth();
   const [currentPwd, setCurrentPwd] = useState<string>('');

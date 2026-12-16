@@ -1,14 +1,16 @@
 """
-OpenID Connect login: configuration from environment variables, provider discovery, the token
-exchange and the ID token checks. The routes are in api/auth.py; this module makes the outbound
-requests to the identity provider and decides whether its answer signs the admin in.
+OpenID Connect login: configuration (Settings > Security, else the OIDC_* environment
+variables), provider discovery, the token exchange and the ID token checks. The routes are in
+api/auth.py; this module makes the outbound requests to the identity provider and decides whether
+its answer signs the admin in.
 
 Every request to the provider goes to an http(s) URL whose host does not resolve to a cloud
 metadata or link-local address (the AI provider policy: private and loopback addresses are
 allowed, as identity providers usually run on the LAN or in the same Docker network). Redirects
-are followed only within the same origin. An https issuer needs https endpoints. OIDC_CA_CERT_FILE adds a
-homelab CA to the trusted ones for these requests only (SSL_CERT_FILE, which httpx also reads, replaces
-the whole trust store instead, for every outbound connection).
+are followed only within the same origin. An https issuer needs https endpoints. OIDC_CA_CERT_FILE
+(environment only, as the file is in the container) adds a homelab CA to the trusted ones for these
+requests only (SSL_CERT_FILE, which httpx also reads, replaces the whole trust store instead, for
+every outbound connection).
 """
 
 import base64
@@ -19,15 +21,16 @@ import asyncio
 import secrets
 import ssl
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 from urllib.parse import quote_plus, urlencode, urljoin, urlsplit
 
 import httpx
 import jwt
 
-from app.core.config import env_bool, get_cached_setting
+from app.core.config import OIDC_SECRET_STAMP_KEY, env_bool, get_cached_setting, get_cached_system_settings
 from app.core.net_guard import AI_PROVIDERS, url_resolves_to_blocked_address
+from app.core.security import decrypt_value, oidc_settings_fingerprint
 from app.core.tls_policy import hybrid_only_hint
 
 logger = logging.getLogger(__name__)
@@ -85,6 +88,13 @@ class OIDCConfig:
     disable_password_login: bool
     auto_redirect: bool
     redirect_uri: str
+    secret_source: str = ""  # "stored" (Settings > Security, read by with_client_secret), "env" or ""
+    fingerprint: str = ""  # oidc_settings_fingerprint of the provider settings, stored when a sign-in works
+    password_login_pending: bool = False  # see switch_state
+
+    @property
+    def has_client_secret(self) -> bool:
+        return bool(self.secret_source or self.client_secret)
 
 
 def _clean(value: Optional[str]) -> str:
@@ -118,37 +128,84 @@ _last_reason: Optional[str] = None
 
 
 def _log_reason_once(reason: Optional[str]) -> None:
-    """Log why OIDC is off when that changes (app_url is a setting that can change while running)."""
+    """Log why OIDC is off when that changes (the settings can change while running)."""
     global _last_reason
     if reason != _last_reason and reason is not None:
         logger.warning("OIDC login is off: %s Password login stays on.", reason)
     _last_reason = reason
 
 
+def _settings() -> dict[str, Any]:
+    """The OIDC settings as resolved by the settings cache: stored in Settings > Security, else the environment."""
+    return get_cached_system_settings()
+
+
+def _app_url(settings: dict[str, Any]) -> str:
+    return (settings.get("app_url") or "").strip().rstrip("/")
+
+
+def redirect_uri_for(app_url: str) -> str:
+    """The OIDC callback URL for a valid root http(s) App URL, or '' if unset or unusable."""
+    clean = (app_url or "").strip().rstrip("/")
+    if not _is_http_url(clean):
+        return ""
+    parts = urlsplit(clean)
+    if parts.path or parts.query or parts.fragment:
+        return ""
+    return f"{clean}{CALLBACK_PATH}"
+
+
+def issuer_problem(issuer: str) -> Optional[str]:
+    """Why an issuer URL cannot be used, or None (also the check a save in Settings > Security runs)."""
+    if not _is_http_url(issuer):
+        return "The issuer URL (OIDC_ISSUER_URL) must be an http or https URL."
+    parts = urlsplit(issuer)
+    if parts.query or parts.fragment:
+        return "The issuer URL (OIDC_ISSUER_URL) must not have a query (?) or fragment (#)."
+    return None
+
+
+def groups_problem(groups: str) -> Optional[str]:
+    """Why an allowed-groups value cannot be used, or None."""
+    if groups.strip() and not _parse_groups(groups):
+        # Fail closed: a value that names no group must not let every user in
+        return f"The allowed groups (OIDC_ALLOWED_GROUPS) are set but name no group ({groups.strip()!r})."
+    return None
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
 def oidc_config_problem() -> Optional[str]:
-    """Why OIDC login is off although some of its variables are set, or None."""
-    issuer = _clean(os.environ.get("OIDC_ISSUER_URL"))
-    client_id = _clean(os.environ.get("OIDC_CLIENT_ID"))
+    """Why OIDC login is off although enabled or partially configured, or None."""
+    settings = _settings()
+    if settings.get("oidc_enabled") is False:
+        return None
+    issuer = _clean(settings.get("oidc_issuer_url"))
+    client_id = _clean(settings.get("oidc_client_id"))
     if not issuer and not client_id:
+        if settings.get("oidc_enabled") is True:
+            return (
+                "it needs both the issuer URL and the client ID (Settings > Security, or OIDC_ISSUER_URL and "
+                "OIDC_CLIENT_ID)."
+            )
         return None
     if not issuer or not client_id:
-        return "it needs both OIDC_ISSUER_URL and OIDC_CLIENT_ID."
-    if not _is_http_url(issuer):
-        return "OIDC_ISSUER_URL must be an http or https URL."
-    issuer_parts = urlsplit(issuer)
-    if issuer_parts.query or issuer_parts.fragment:
-        return "OIDC_ISSUER_URL must not have a query (?) or fragment (#)."
-    groups = _clean(os.environ.get("OIDC_ALLOWED_GROUPS"))
-    if groups and not _parse_groups(groups):
-        # Fail closed: a value that names no group must not let every user in
-        return f"OIDC_ALLOWED_GROUPS is set but names no group ({groups!r})."
+        return (
+            "it needs both the issuer URL and the client ID (Settings > Security, or OIDC_ISSUER_URL and "
+            "OIDC_CLIENT_ID)."
+        )
+    problem = issuer_problem(issuer) or groups_problem(_clean(settings.get("oidc_allowed_groups")))
+    if problem:
+        return _lower_first(problem)
     ca_file = _clean(os.environ.get("OIDC_CA_CERT_FILE"))
     if ca_file and not os.path.isfile(ca_file):
         return f"OIDC_CA_CERT_FILE ({ca_file!r}) is not a file in the container."
-    app_url = (get_cached_setting("app_url", "") or "").strip().rstrip("/")
+    app_url = _app_url(settings)
     if not app_url:
         return (
-            "it needs the address LogShed is reached at (APP_URL, or Settings > Advanced > App URL) "
+            "it needs the address LogShed is reached at (APP_URL, or Settings > Application > Public Instance URL) "
             "to build the redirect URI."
         )
     if not _is_http_url(app_url):
@@ -162,30 +219,133 @@ def oidc_config_problem() -> Optional[str]:
     return None
 
 
+def _secret_source(settings: dict[str, Any]) -> tuple[str, str]:
+    """
+    Where the client secret comes from ("stored", "env" or "") and what stands for it in the
+    fingerprint: the hash of the stored encrypted text, or the environment's value (only ever hashed
+    with the server's key).
+    """
+    stamp = settings.get(OIDC_SECRET_STAMP_KEY) or ""
+    if stamp:
+        return "stored", f"stored:{stamp}"
+    env_secret = _clean(os.environ.get("OIDC_CLIENT_SECRET"))
+    if env_secret:
+        return "env", f"env:{env_secret}"
+    return "", ""
+
+
+def switch_value(stored: Optional[bool], env: Optional[bool]) -> bool:
+    """
+    One of the two switches, from its stored value and its environment variable (None when unset).
+    False in the environment always wins, so that an admin can always get password sign-in back from
+    the container; otherwise a stored value wins over the environment, as for other settings.
+    """
+    if env is False:
+        return False
+    if stored is not None:
+        return stored
+    return bool(env)
+
+
+@dataclass(frozen=True)
+class SwitchState:
+    disable_password_login: bool
+    # The stored switch is on, but no sign-in has worked yet with the provider settings as they are now
+    password_login_pending: bool
+    # The environment turned a stored switch off (OIDC_..._LOGIN=false or OIDC_AUTO_REDIRECT=false)
+    password_switch_overridden: bool
+    auto_redirect: bool
+    auto_redirect_overridden: bool
+
+
+def switch_state(settings: dict[str, Any], fingerprint: str) -> SwitchState:
+    stored_password = settings.get("oidc_disable_password_login")
+    stored_redirect = settings.get("oidc_auto_redirect")
+    env_password = env_bool("OIDC_DISABLE_PASSWORD_LOGIN", None)
+    env_redirect = env_bool("OIDC_AUTO_REDIRECT", None)
+    disable = switch_value(stored_password, env_password)
+    pending = False
+    # A switch stored in the card turns password sign-in off only once an OIDC sign-in has worked with
+    # the provider settings as they are now, so a typo in them cannot lock the admin out. True in the
+    # environment applies at once, as before the card existed.
+    if disable and stored_password is True and env_password is not True:
+        if not fingerprint or settings.get("oidc_verified_fingerprint") != fingerprint:
+            disable, pending = False, True
+    return SwitchState(
+        disable_password_login=disable,
+        password_login_pending=pending,
+        password_switch_overridden=stored_password is True and env_password is False,
+        auto_redirect=switch_value(stored_redirect, env_redirect),
+        auto_redirect_overridden=stored_redirect is True and env_redirect is False,
+    )
+
+
 def get_oidc_config() -> Optional[OIDCConfig]:
     """
     The OIDC configuration, or None while OIDC login is off: not configured, or configured
     incompletely or wrongly (logged once), so that a typo never locks the admin out.
-    Reads only the environment and the cached settings: it makes no request to the provider.
+    Reads only the environment and the cached settings: it makes no request to the provider, and
+    a client secret stored in Settings > Security is read only when a sign-in needs it
+    (with_client_secret).
     """
     problem = oidc_config_problem()
     _log_reason_once(problem)
-    if problem is not None or not _clean(os.environ.get("OIDC_ISSUER_URL")):
+    settings = _settings()
+    if settings.get("oidc_enabled") is False:
         return None
-    app_url = (get_cached_setting("app_url", "") or "").strip().rstrip("/")
-    allowed = _parse_groups(_clean(os.environ.get("OIDC_ALLOWED_GROUPS")))
-    return OIDCConfig(
-        issuer_url=_clean(os.environ.get("OIDC_ISSUER_URL")),
-        client_id=_clean(os.environ.get("OIDC_CLIENT_ID")),
-        client_secret=_clean(os.environ.get("OIDC_CLIENT_SECRET")) or None,
-        scopes=_scopes(_clean(os.environ.get("OIDC_SCOPES"))),
-        provider_name=_clean(os.environ.get("OIDC_PROVIDER_NAME")) or DEFAULT_PROVIDER_NAME,
-        allowed_groups=allowed,
-        groups_claim=_clean(os.environ.get("OIDC_GROUPS_CLAIM")) or DEFAULT_GROUPS_CLAIM,
-        disable_password_login=bool(env_bool("OIDC_DISABLE_PASSWORD_LOGIN", False)),
-        auto_redirect=bool(env_bool("OIDC_AUTO_REDIRECT", False)),
-        redirect_uri=f"{app_url}{CALLBACK_PATH}",
+    issuer = _clean(settings.get("oidc_issuer_url"))
+    if problem is not None or not issuer:
+        return None
+    client_id = _clean(settings.get("oidc_client_id"))
+    scopes = _scopes(_clean(settings.get("oidc_scopes")))
+    allowed = _parse_groups(_clean(settings.get("oidc_allowed_groups")))
+    groups_claim = _clean(settings.get("oidc_groups_claim")) or DEFAULT_GROUPS_CLAIM
+    redirect_uri = f"{_app_url(settings)}{CALLBACK_PATH}"
+    source, secret_part = _secret_source(settings)
+    fingerprint = oidc_settings_fingerprint(
+        [issuer, client_id, secret_part, scopes, ",".join(allowed), groups_claim, redirect_uri]
     )
+    switches = switch_state(settings, fingerprint)
+    return OIDCConfig(
+        issuer_url=issuer,
+        client_id=client_id,
+        client_secret=_clean(os.environ.get("OIDC_CLIENT_SECRET")) if source == "env" else None,
+        scopes=scopes,
+        provider_name=_clean(settings.get("oidc_provider_name")) or DEFAULT_PROVIDER_NAME,
+        allowed_groups=allowed,
+        groups_claim=groups_claim,
+        disable_password_login=switches.disable_password_login,
+        auto_redirect=switches.auto_redirect,
+        redirect_uri=redirect_uri,
+        secret_source=source,
+        fingerprint=fingerprint,
+        password_login_pending=switches.password_login_pending,
+    )
+
+
+async def with_client_secret(config: OIDCConfig) -> OIDCConfig:
+    """config with the client secret stored in Settings > Security decrypted (read from the database)."""
+    if config.secret_source != "stored" or config.client_secret:
+        return config
+    from app.api.deps import run_db_query
+
+    def _read(conn) -> str:
+        row = conn.execute(
+            "SELECT value FROM system_settings WHERE key = 'oidc_client_secret' AND is_encrypted = 1"
+        ).fetchone()
+        return row[0] if row else ""
+
+    try:
+        secret = decrypt_value(await run_db_query(_read))
+    except ValueError as exc:
+        raise OIDCError(
+            "provider_config",
+            "The client secret stored in Settings > Security cannot be decrypted (was the server's key replaced?): "
+            "enter it again.",
+        ) from exc
+    if not secret:
+        raise OIDCError("provider_config", "The client secret stored in Settings > Security is gone: enter it again.")
+    return replace(config, client_secret=secret)
 
 
 def log_oidc_status() -> None:
@@ -193,7 +353,7 @@ def log_oidc_status() -> None:
     config = get_oidc_config()
     if config is None:
         return
-    client = "confidential client" if config.client_secret else "public client (PKCE, no secret)"
+    client = "confidential client" if config.has_client_secret else "public client (PKCE, no secret)"
     logger.info(
         "OIDC login is on: %s at %s, %s, redirect URI %s%s.",
         config.provider_name,
@@ -238,7 +398,7 @@ def _check_scheme(url: str, what: str, issuer_url: str) -> None:
     if urlsplit(issuer_url).scheme == "https" and urlsplit(url).scheme != "https":
         raise OIDCError(
             "provider_config",
-            f"The identity provider's {what} ({url!r}) is http, but OIDC_ISSUER_URL is https. Check that the proxy in "
+            f"The identity provider's {what} ({url!r}) is http, but the issuer URL is https. Check that the proxy in "
             "front of the provider passes on X-Forwarded-Proto.",
         )
 
@@ -385,25 +545,7 @@ async def _get_discovery_locked(config: OIDCConfig, key: str) -> dict:
     if failed and now - failed[0] < DISCOVERY_FAILURE_CACHE_SECONDS:
         raise failed[1]
     try:
-        url = f"{key}/.well-known/openid-configuration"
-        doc = _json(await _request("GET", url, "discovery document"), "discovery document")
-        issuer = doc.get("issuer")
-        if not isinstance(issuer, str) or _normalize_issuer(issuer) != key:
-            raise OIDCError(
-                "provider_config",
-                f"The discovery document names issuer {issuer!r}, which is not OIDC_ISSUER_URL ({config.issuer_url}).",
-            )
-        for field in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
-            value = doc.get(field)
-            if not isinstance(value, str) or not _is_http_url(value):
-                raise OIDCError("provider_config", f"The discovery document has no valid {field}.")
-            _check_scheme(value, field, config.issuer_url)
-        userinfo = doc.get("userinfo_endpoint")
-        if isinstance(userinfo, str) and userinfo:
-            _check_scheme(userinfo, "userinfo_endpoint", config.issuer_url)
-        methods = doc.get("code_challenge_methods_supported")
-        if isinstance(methods, list) and methods and "S256" not in methods:
-            raise OIDCError("provider_config", "The identity provider does not support PKCE with S256.")
+        doc = await _fetch_discovery(config.issuer_url)
     except OIDCError as exc:
         # Stamped when it failed, not when it started: a timeout takes as long as the memory lasts
         _discovery_failures[key] = (time.monotonic(), exc)
@@ -413,14 +555,70 @@ async def _get_discovery_locked(config: OIDCConfig, key: str) -> dict:
     return doc
 
 
+async def _fetch_discovery(issuer_url: str) -> dict:
+    """The discovery document, fetched and checked (no cache)."""
+    key = _normalize_issuer(issuer_url)
+    url = f"{key}/.well-known/openid-configuration"
+    doc = _json(await _request("GET", url, "discovery document"), "discovery document")
+    issuer = doc.get("issuer")
+    if not isinstance(issuer, str) or _normalize_issuer(issuer) != key:
+        raise OIDCError(
+            "provider_config",
+            f"The discovery document names issuer {issuer!r}, which is not the issuer URL ({issuer_url}).",
+        )
+    for field in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+        value = doc.get(field)
+        if not isinstance(value, str) or not _is_http_url(value):
+            raise OIDCError("provider_config", f"The discovery document has no valid {field}.")
+        _check_scheme(value, field, issuer_url)
+    userinfo = doc.get("userinfo_endpoint")
+    if isinstance(userinfo, str) and userinfo:
+        _check_scheme(userinfo, "userinfo_endpoint", issuer_url)
+    methods = doc.get("code_challenge_methods_supported")
+    if isinstance(methods, list) and methods and "S256" not in methods:
+        raise OIDCError("provider_config", "The identity provider does not support PKCE with S256.")
+    return doc
+
+
+async def _fetch_jwks(jwks_uri: str) -> dict:
+    jwks = _json(await _request("GET", jwks_uri, "key set (jwks_uri)"), "key set (jwks_uri)")
+    if not isinstance(jwks.get("keys"), list):
+        raise OIDCError("provider_error", "The identity provider's key set has no keys.")
+    return jwks
+
+
+async def test_provider(issuer_url: str, client_id: str, has_secret: bool) -> str:
+    """
+    Fetch the discovery document and the key set for an issuer, without the caches and without
+    signing in (Settings > Security's Test button). Returns what was found; raises OIDCError.
+    """
+    problem = issuer_problem(issuer_url)
+    if problem:
+        raise OIDCError("provider_config", problem)
+    doc = await _fetch_discovery(issuer_url)
+    jwks = await _fetch_jwks(doc["jwks_uri"])
+    usable = [k for k in jwks["keys"] if isinstance(k, dict) and k.get("use", "sig") == "sig" and k.get("kty") in _KEY_TYPES.values()]
+    if not usable:
+        raise OIDCError("provider_error", "The identity provider's key set has no signing key LogShed can use.")
+    probe = OIDCConfig(
+        issuer_url=issuer_url, client_id=client_id, client_secret=None, scopes="", provider_name="",
+        allowed_groups=(), groups_claim="", disable_password_login=False, auto_redirect=False, redirect_uri="",
+        secret_source="stored" if has_secret else "",
+    )
+    method = token_auth_method(probe, doc)
+    client = {"none": "no client secret (public client)"}.get(method, f"the client secret sent by {method}")
+    return (
+        f"Found the provider at {doc['issuer']} with {len(usable)} signing key{'s' if len(usable) != 1 else ''}. "
+        f"Sign-in will use {client}. The client ID and secret are checked only when someone signs in."
+    )
+
+
 async def _get_jwks(jwks_uri: str, refresh: bool = False) -> dict:
     now = time.monotonic()
     cached = _jwks_cache.get(jwks_uri)
     if cached and ((not refresh and now - cached[0] < DISCOVERY_CACHE_SECONDS) or now - cached[0] < JWKS_REFRESH_MIN_SECONDS):
         return cached[1]
-    jwks = _json(await _request("GET", jwks_uri, "key set (jwks_uri)"), "key set (jwks_uri)")
-    if not isinstance(jwks.get("keys"), list):
-        raise OIDCError("provider_error", "The identity provider's key set has no keys.")
+    jwks = await _fetch_jwks(jwks_uri)
     _jwks_cache[jwks_uri] = (now, jwks)
     return jwks
 
@@ -496,7 +694,7 @@ def authorization_url(config: OIDCConfig, discovery: dict, login_state: dict) ->
 
 def token_auth_method(config: OIDCConfig, discovery: dict) -> str:
     """client_secret_basic where the provider allows it (the OIDC default), else client_secret_post; none without a secret."""
-    if not config.client_secret:
+    if not config.has_client_secret:
         return "none"
     supported = discovery.get("token_endpoint_auth_methods_supported")
     if not isinstance(supported, list) or not supported or "client_secret_basic" in supported:
@@ -613,6 +811,7 @@ async def complete_login(config: OIDCConfig, code: str, login_state: dict) -> di
     with the user's name from UserInfo when the ID token has none (Authelia's ID tokens carry only
     sub), so the log names who signed in. Raises OIDCError for any refusal.
     """
+    config = await with_client_secret(config)
     discovery = await get_discovery(config)
     tokens = await exchange_code(config, discovery, code, login_state["verifier"])
     claims = await validate_id_token(config, discovery, tokens["id_token"], login_state["nonce"])
@@ -628,14 +827,14 @@ async def complete_login(config: OIDCConfig, code: str, login_state: dict) -> di
             raise OIDCError(
                 "group_missing",
                 f"Neither the ID token nor UserInfo has the {config.groups_claim!r} claim, so the user's groups are "
-                "unknown (is the groups scope in OIDC_SCOPES?).",
+                "unknown (are the groups in the scopes?).",
             )
         if not set(groups) & set(config.allowed_groups):
             raise OIDCError(
                 "group_denied",
                 # Both lists, so a near miss (a display name, a /path, quotes in the variable) shows in the log
                 f"User {display_name(await _with_name(claims, info, discovery, access_token))!r} is in none of "
-                f"OIDC_ALLOWED_GROUPS {list(config.allowed_groups)!r}: the {config.groups_claim!r} claim holds "
+                f"the allowed groups {list(config.allowed_groups)!r}: the {config.groups_claim!r} claim holds "
                 f"{[g[:100] for g in groups[:20]]!r}{' and more' if len(groups) > 20 else ''}.",
             )
     return await _with_name(claims, info, discovery, access_token)

@@ -1,0 +1,289 @@
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderWithQuery } from './queryClient.tsx';
+import { SingleSignOnCard } from '../components/settings/SingleSignOnCard.tsx';
+import * as settingsApi from '../api/settings.ts';
+import { makeOidcSettings, makeSettingsUpdateResponse, makeSystemSettings } from './apiFixtures.ts';
+
+vi.mock('../api/settings.ts', () => ({
+  MASKED_SECRET: '********',
+  updateSettings: vi.fn(),
+  fetchSettings: vi.fn(),
+  testOidcProvider: vi.fn(),
+}));
+
+const ISSUER = 'https://auth.example.com';
+
+const settingsWith = (oidc: Parameters<typeof makeOidcSettings>[0]) =>
+  makeSystemSettings({ oidc: makeOidcSettings(oidc) });
+
+const saved = () => vi.mocked(settingsApi.updateSettings).mock.calls.at(-1)?.[0];
+
+const statusRowText = (label: string) => {
+  const dt = screen.getByText(label);
+  return dt.parentElement?.textContent ?? '';
+};
+
+describe('SingleSignOnCard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(settingsApi.updateSettings).mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+  });
+
+  it('shows the stored values, the masked secret, the redirect URI and the structured status block', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          oidc_enabled: true,
+          issuer_url: ISSUER,
+          client_id: 'logshed',
+          client_secret: '********',
+          enabled: true,
+          redirect_uri: 'https://logs.example.com/api/auth/oidc/callback',
+        })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Enable Single Sign-On')).toBeChecked();
+    expect(screen.getByLabelText('Issuer URL')).toHaveValue(ISSUER);
+    expect(screen.getByLabelText('Client ID')).toHaveValue('logshed');
+    expect(screen.getByLabelText('Client Secret (Masked)')).toHaveValue('********');
+    expect(screen.getByText('https://logs.example.com/api/auth/oidc/callback')).toBeInTheDocument();
+    expect(statusRowText('Single Sign-On:')).toContain('Enabled');
+    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
+    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+  });
+
+  it('places Allowed Groups ahead of Scopes and shows contextual Client Secret help', () => {
+    const { rerender } = renderWithQuery(
+      <SingleSignOnCard settings={settingsWith({})} onSettingsSaved={vi.fn()} />,
+    );
+    const groups = screen.getByLabelText('Allowed Groups');
+    const scopes = screen.getByLabelText('Scopes');
+    expect(groups.compareDocumentPosition(scopes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const secretHelpBtn = screen.getByRole('button', { name: 'About Client Secret (Masked)' });
+    expect(secretHelpBtn).toHaveAccessibleDescription('Leave blank for a public client (PKCE).');
+
+    rerender(
+      <SingleSignOnCard settings={settingsWith({ client_secret: '********' })} onSettingsSaved={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'About Client Secret (Masked)' })).toHaveAccessibleDescription(
+      'Leave masked to keep the saved secret, or clear to remove it.',
+    );
+  });
+
+  it('asks for the Public Instance URL in Settings > Application when there is no redirect URI', () => {
+    const { rerender } = renderWithQuery(<SingleSignOnCard settings={settingsWith({})} onSettingsSaved={vi.fn()} />);
+    expect(screen.getByText(/Set the Public Instance URL in Settings > Application first/)).toBeInTheDocument();
+
+    rerender(
+      <SingleSignOnCard
+        settings={makeSystemSettings({ app_url: 'https://logs.example.com/logshed', oidc: makeOidcSettings({ redirect_uri: '' }) })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Update the Public Instance URL in Settings > Application to a root/)).toBeInTheDocument();
+  });
+
+  it('clears dirty state and shows the masked value after saving a new client secret', async () => {
+    const onDirty = vi.fn();
+    let current = settingsWith({ oidc_enabled: true, enabled: true, issuer_url: ISSUER, client_id: 'logshed' });
+    const { rerender } = renderWithQuery(
+      <SingleSignOnCard
+        settings={current}
+        onSettingsSaved={async () => {
+          current = settingsWith({
+            oidc_enabled: true,
+            enabled: true,
+            issuer_url: ISSUER,
+            client_id: 'logshed',
+            client_secret: '********',
+          });
+          rerender(
+            <SingleSignOnCard settings={current} onSettingsSaved={vi.fn()} onDirtyChange={onDirty} />,
+          );
+        }}
+        onDirtyChange={onDirty}
+      />,
+    );
+
+    const secretInput = screen.getByLabelText('Client Secret (Masked)');
+    fireEvent.change(secretInput, { target: { value: 'brand-new-' + 'secret' } });
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => {
+      expect(onDirty).toHaveBeenLastCalledWith(false);
+      expect(screen.getByLabelText('Client Secret (Masked)')).toHaveValue('********');
+      expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it('saves only the changed fields, keeping the stored secret and an untouched switch', async () => {
+    const onSaved = vi.fn();
+    const onDirty = vi.fn();
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          oidc_enabled: true,
+          enabled: true,
+          issuer_url: ISSUER,
+          client_id: 'logshed',
+          client_secret: '********',
+        })}
+        onSettingsSaved={onSaved}
+        onDirtyChange={onDirty}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Allowed Groups'), { target: { value: ' admins ' } });
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(saved()).toEqual({ oidc_allowed_groups: 'admins' });
+  });
+
+  it('toggles Enable Single Sign-On off without clearing saved provider fields', async () => {
+    const onSaved = vi.fn();
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          oidc_enabled: null,
+          enabled: true,
+          issuer_url: ISSUER,
+          client_id: 'logshed',
+          client_secret: '********',
+        })}
+        onSettingsSaved={onSaved}
+      />,
+    );
+    const toggle = screen.getByLabelText('Enable Single Sign-On');
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(saved()).toEqual({ oidc_enabled: false });
+  });
+
+  it('keeps SSO disabled when saving provider details before enabling the toggle on a fresh install', async () => {
+    const onSaved = vi.fn();
+    renderWithQuery(<SingleSignOnCard settings={settingsWith({})} onSettingsSaved={onSaved} />);
+    expect(screen.getByLabelText('Enable Single Sign-On')).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Issuer URL'), { target: { value: ISSUER } });
+    fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'logshed' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(saved()).toEqual({ oidc_issuer_url: ISSUER, oidc_client_id: 'logshed', oidc_enabled: false });
+  });
+
+  it('sends a switch the user turned on', async () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({ oidc_enabled: true, enabled: true, issuer_url: ISSUER, client_id: 'logshed' })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText('Disable password sign-in'));
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saved()).toEqual({ oidc_disable_password_login: true }));
+  });
+
+  it('shows the environment values in empty fields and the switches as the environment sets them', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          env: { ...makeOidcSettings().env, issuer_url: 'https://env.example.com', auto_redirect: true },
+        })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Issuer URL')).toHaveValue('');
+    expect(screen.getByLabelText('Issuer URL')).toHaveAttribute('placeholder', 'https://env.example.com');
+    expect(screen.getByText(/OIDC_\* variables are set on the container/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Auto-redirect to provider')).toBeChecked();
+  });
+
+  it('locks a switch the environment turns off', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          disable_password_login: true,
+          password_switch_overridden: true,
+          env: { ...makeOidcSettings().env, disable_password_login: false },
+        })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    const box = screen.getByLabelText('Disable password sign-in');
+    expect(box).toBeDisabled();
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(/OIDC_DISABLE_PASSWORD_LOGIN=false on the container keeps password sign-in on/)).toBeInTheDocument();
+  });
+
+  it('shows Pending password status when waiting for a successful SSO sign-in', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({
+          oidc_enabled: true,
+          issuer_url: ISSUER,
+          enabled: true,
+          disable_password_login: true,
+          password_login: 'pending',
+          auto_redirect_active: true,
+        })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(statusRowText('Single Sign-On:')).toContain('Enabled');
+    expect(statusRowText('Password Sign-In:')).toContain('Pending');
+    expect(statusRowText('Auto-Redirect:')).toContain('Enabled');
+  });
+
+  it('shows the warning status row when single sign-on has a configuration problem', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({ issuer_url: ISSUER, problem: 'it needs both the issuer URL and the client ID.' })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(statusRowText('Single Sign-On:')).toContain('Disabled - it needs both the issuer URL and the client ID.');
+    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
+    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+  });
+
+  it('shows idle disabled status when explicitly disabled', () => {
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({ oidc_enabled: false, issuer_url: ISSUER, client_id: 'logshed', enabled: false })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Enable Single Sign-On')).not.toBeChecked();
+    expect(statusRowText('Single Sign-On:')).toContain('Disabled');
+    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
+    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+  });
+
+  it('tests the unsaved values even while Single Sign-On is toggled off', async () => {
+    vi.mocked(settingsApi.testOidcProvider).mockResolvedValue({ ok: true, message: 'Found the provider.' });
+    renderWithQuery(
+      <SingleSignOnCard settings={settingsWith({ oidc_enabled: false, client_secret: '********' })} onSettingsSaved={vi.fn()} />,
+    );
+    expect(screen.getByLabelText('Enable Single Sign-On')).not.toBeChecked();
+    const test = screen.getByRole('button', { name: 'Test' });
+    expect(test).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Issuer URL'), { target: { value: `${ISSUER} ` } });
+    fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'logshed' } });
+    fireEvent.click(test);
+    expect(await screen.findByText('Found the provider.')).toBeInTheDocument();
+    expect(settingsApi.testOidcProvider).toHaveBeenCalledWith({ issuer_url: ISSUER, client_id: 'logshed', client_secret: null });
+    expect(settingsApi.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed test', async () => {
+    vi.mocked(settingsApi.testOidcProvider).mockResolvedValue({ ok: false, message: 'HTTP 500 from the provider.' });
+    renderWithQuery(<SingleSignOnCard settings={settingsWith({ issuer_url: ISSUER })} onSettingsSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText('HTTP 500 from the provider.')).toBeInTheDocument();
+  });
+});

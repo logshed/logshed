@@ -48,9 +48,9 @@ describe('AdvancedSettingsCard Component', () => {
     );
 
     expect(screen.getByDisplayValue('45')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('https://logshed.lan')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('172.16.0.0/12')).toBeInTheDocument();
     expect(screen.getByDisplayValue('250')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Public Instance URL')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Trusted Reverse Proxies')).not.toBeInTheDocument();
   });
 
   it('shows Save and Discard at the card foot once a field is edited, and saves it', async () => {
@@ -102,13 +102,10 @@ describe('AdvancedSettingsCard Component', () => {
     expect(screen.getByLabelText('Request Timeout (seconds)')).toBeInTheDocument();
   });
 
-  it('writes number boxes in the normal font and the URL and proxy list in monospace', () => {
+  it('writes number boxes in the normal font', () => {
     renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
     for (const label of ['Request Timeout (seconds)', 'Max Concurrent TCP Connections', 'Client Inactivity Timeout (seconds)']) {
       expect(screen.getByLabelText(label).className).not.toContain('font-mono');
-    }
-    for (const label of ['Public Instance URL', 'Trusted Reverse Proxies']) {
-      expect(screen.getByLabelText(label).className).toContain('font-mono');
     }
   });
 
@@ -137,7 +134,7 @@ describe('AdvancedSettingsCard Component', () => {
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
   });
 
-  it('only sends modified fields when toggling proxy trust', async () => {
+  it('only sends modified fields when toggling local webhook targets', async () => {
     const onSaved = vi.fn();
     vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({
       status: 'ok',
@@ -150,14 +147,14 @@ describe('AdvancedSettingsCard Component', () => {
       />
     );
 
-    const trustCheckbox = screen.getByLabelText(/^Trust Docker Bridge Networks/i);
-    fireEvent.click(trustCheckbox);
+    const checkbox = screen.getByLabelText(/^Allow Local \/ LAN Webhook Targets/i);
+    fireEvent.click(checkbox);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Advanced System Settings' }));
 
     await waitFor(() => {
       expect(settingsApi.updateSettings).toHaveBeenCalledWith({
-        trust_docker_proxies: true,
+        allow_private_notification_targets: false,
       });
       expect(onSaved).toHaveBeenCalled();
     });

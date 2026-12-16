@@ -13,7 +13,7 @@ import * as tokensApi from '../api/tokens.ts';
 import * as dockerHostsApi from '../api/dockerHosts.ts';
 import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt.ts';
 import { chooseOption, optionLabels, shownValue } from './selectDropdownHelpers.ts';
-import { makeAiModelInfo, makeAiModelsResponse, makeSettingsUpdateResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
+import { makeAiModelInfo, makeAiModelsResponse, makeOidcSettings, makeSettingsUpdateResponse, makeSystemSettings, makeVersionInfo } from './apiFixtures.ts';
 import { helpText } from './tooltipQueries.ts';
 
 const mockLogout = vi.fn();
@@ -516,7 +516,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('validates password fields and shows error when passwords do not match', async () => {
-    renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
+    renderWithQuery(<SettingsPanel initialSubTab="security" />);
 
     await waitFor(() => {
       expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
@@ -544,7 +544,7 @@ describe('SettingsPanel Component', () => {
   it('handles successful admin password change with login notice and logout redirect', async () => {
     const changePwdSpy = vi.spyOn(authApi, 'changePassword').mockResolvedValue({ status: 'ok' });
 
-    renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
+    renderWithQuery(<SettingsPanel initialSubTab="security" />);
 
     await waitFor(() => {
       expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
@@ -616,7 +616,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel initialSubTab="advanced" />);
 
     await waitFor(() => {
-      expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
+      expect(screen.getByText('Advanced System Settings')).toBeInTheDocument();
     });
 
     expect(screen.queryByText('About LogShed')).not.toBeInTheDocument();
@@ -872,12 +872,14 @@ describe('SettingsPanel Component', () => {
       expect(pathToSettingsSubTab('/aliases')).toBe('sources');
       expect(pathToSettingsSubTab('/aliases/')).toBe('sources');
       expect(pathToSettingsSubTab('/settings/advanced')).toBe('advanced');
+      expect(pathToSettingsSubTab('/settings/security')).toBe('security');
       expect(pathToSettingsSubTab('/settings/api-tokens')).toBe('tokens');
 
       expect(settingsSubTabToPath('app')).toBe('/settings/app');
       expect(settingsSubTabToPath('sources')).toBe('/settings/sources');
       expect(settingsSubTabToPath('tokens')).toBe('/settings/api-tokens');
       expect(settingsSubTabToPath('advanced')).toBe('/settings/advanced');
+      expect(settingsSubTabToPath('security')).toBe('/settings/security');
     });
 
     it('switches between sub-tabs when tab buttons are clicked', async () => {
@@ -907,13 +909,24 @@ describe('SettingsPanel Component', () => {
       expect(screen.queryByText('Syslog Host Aliases')).toBeNull();
       expect(screen.queryByText('Docker Host Endpoints')).toBeNull();
 
+      // Switch to Security tab: single sign-on, network & reverse proxy, and the admin password
+      fireEvent.click(screen.getByRole('button', { name: /^Security$/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Single Sign-On (OIDC)')).toBeInTheDocument();
+        expect(screen.getByText('Network & Reverse Proxy')).toBeInTheDocument();
+        expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('External API Access')).toBeNull();
+
       // Switch to Advanced tab
       const advancedTab = screen.getByRole('button', { name: /^Advanced$/i });
       fireEvent.click(advancedTab);
 
       await waitFor(() => {
-        expect(screen.getByText('Change Admin Password')).toBeInTheDocument();
+        expect(screen.getByText('Advanced System Settings')).toBeInTheDocument();
       });
+      expect(screen.queryByText('Change Admin Password')).toBeNull();
       expect(screen.queryByText('About LogShed')).toBeNull();
       expect(screen.queryByText('Syslog Host Aliases')).toBeNull();
       expect(screen.queryByText('External API Access')).toBeNull();
@@ -931,8 +944,8 @@ describe('SettingsPanel Component', () => {
       // The bar is a named navigation landmark that wraps; only the shown tab is marked current
       const tabBar = screen.getByRole('navigation', { name: 'Settings sections' });
       expect(tabBar).toContainElement(tokensTab);
-      // One row of four tiles on a phone, a wrapping row of pills from 768 px.
-      expect(tabBar).toHaveClass('max-md:grid-cols-4', 'md:flex-wrap');
+      // One row of five tiles on a phone, a wrapping row of pills from 768 px.
+      expect(tabBar).toHaveClass('max-md:grid-cols-5', 'md:flex-wrap');
       expect(tokensTab).toHaveClass('shrink-0');
       expect(appTab).toHaveAttribute('aria-current', 'page');
       expect(tokensTab).not.toHaveAttribute('aria-current');
@@ -1936,6 +1949,86 @@ describe('SettingsPanel Component', () => {
       });
       expect(saved).toBe(true);
       expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ ai_timeout: 60 }));
+    });
+
+    it('shows Public Instance URL on the Application tab and saves its trimmed value', async () => {
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+        ...mcpSettings,
+        app_url: 'https://logs.example.com',
+      }));
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      renderWithQuery(<SettingsPanel />);
+
+      const input = await screen.findByLabelText('Public Instance URL');
+      expect(input).toHaveValue('https://logs.example.com');
+      expect(input.className).toContain('font-mono');
+
+      fireEvent.change(input, { target: { value: '  https://logs2.example.com  ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Public Instance URL' }));
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({ app_url: 'https://logs2.example.com' });
+      });
+    });
+
+    it('tracks unsaved changes across both Single Sign-On and Network & Reverse Proxy on Security', async () => {
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+        ...mcpSettings,
+        trusted_proxies: '',
+        oidc: makeOidcSettings({ oidc_enabled: true, enabled: true, issuer_url: 'https://auth.example.com', client_id: 'logshed' }),
+      }));
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      const onDirtyChange = vi.fn();
+      const onUnsavedChange = vi.fn();
+      renderWithQuery(
+        <SettingsPanel initialSubTab="security" onDirtyChange={onDirtyChange} onUnsavedChange={onUnsavedChange} />,
+      );
+
+      fireEvent.change(await screen.findByLabelText('Allowed Groups'), { target: { value: 'admins' } });
+      fireEvent.change(screen.getByLabelText('Trusted Reverse Proxies'), { target: { value: '172.18.0.5' } });
+      await waitFor(() => {
+        expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+        expect(onUnsavedChange).toHaveBeenLastCalledWith(['Security (Single Sign-On, Network & Reverse Proxy)']);
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      expect(
+        await screen.findByText('You have unsaved changes in Security (Single Sign-On, Network & Reverse Proxy).'),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Save & Continue/i }));
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({ oidc_allowed_groups: 'admins' });
+        expect(updateSpy).toHaveBeenCalledWith({ trusted_proxies: '172.18.0.5' });
+        expect(screen.getByText('Advanced System Settings')).toBeInTheDocument();
+      });
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('stays on Security when Save & Continue fails on a Security card, and Discard & Leave switches cleanly', async () => {
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+        ...mcpSettings,
+        trusted_proxies: '',
+        oidc: makeOidcSettings({ oidc_enabled: true, enabled: true, issuer_url: 'https://auth.example.com', client_id: 'logshed' }),
+      }));
+      vi.spyOn(settingsApi, 'updateSettings')
+        .mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }))
+        .mockRejectedValueOnce(new Error('invalid CIDR'));
+      const onDirtyChange = vi.fn();
+      renderWithQuery(<SettingsPanel initialSubTab="security" onDirtyChange={onDirtyChange} />);
+
+      fireEvent.change(await screen.findByLabelText('Allowed Groups'), { target: { value: 'admins' } });
+      fireEvent.change(screen.getByLabelText('Trusted Reverse Proxies'), { target: { value: 'not-a-cidr' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      expect(await screen.findByText('invalid CIDR')).toBeInTheDocument();
+      expect(screen.queryByText('Advanced System Settings')).toBeNull();
+      expect(screen.getByLabelText('Trusted Reverse Proxies')).toHaveValue('not-a-cidr');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Discard & Leave/i }));
+      await screen.findByText('Advanced System Settings');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     });
   });
 });

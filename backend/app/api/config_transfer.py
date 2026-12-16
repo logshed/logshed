@@ -483,6 +483,8 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
         "allow_private_notification_targets", "trusted_proxies", "trust_docker_proxies", "cookie_secure",
         "syslog_max_tcp_connections", "syslog_tcp_inactivity_timeout", "enable_mcp",
         "daily_digest_enabled", "daily_digest_schedule_time",
+        "oidc_enabled", "oidc_issuer_url", "oidc_client_id", "oidc_scopes", "oidc_provider_name", "oidc_allowed_groups",
+        "oidc_groups_claim", "oidc_disable_password_login", "oidc_auto_redirect",
     )
     for key in plain:
         if key in wanted:
@@ -513,6 +515,9 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
             providers.setdefault(pid, {})["ai_api_key"] = key
     if providers:
         fields["ai_providers_config"] = {p: AiProviderConfig(**v) for p, v in providers.items()}
+    oidc_secret = (cfg.secrets or {}).get("oidc_client_secret")
+    if isinstance(oidc_secret, str) and oidc_secret:
+        fields["oidc_client_secret"] = oidc_secret
     if not fields:
         return None
     return SettingsUpdateRequest(**fields)

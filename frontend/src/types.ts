@@ -53,7 +53,7 @@ export type AiProviderConfig = G.AiProviderConfig;
 export type SystemSettings = Narrow<G.SettingsResponse, { ai_provider: AiProviderId }>;
 
 export type AppTab = 'stream' | 'storage' | 'rules' | 'settings';
-export type SettingsSubTab = 'app' | 'sources' | 'tokens' | 'advanced';
+export type SettingsSubTab = 'app' | 'sources' | 'tokens' | 'security' | 'advanced';
 
 export type StorageMetricsSnapshot = G.StorageMetricItem;
 

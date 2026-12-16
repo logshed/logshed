@@ -25,6 +25,7 @@ from app.api.deps import (
     run_db_query,
 )
 from app.core import lifecycle, oidc
+from app.core.config import get_cached_setting
 from app.core.rate_limiter import ip_bucket_key, login_rate_limiter, oidc_rate_limiter
 from app.core.security import (
     DEFAULT_SESSION_DURATION_SECONDS,
@@ -45,6 +46,7 @@ from app.models import (
     PasswordChangeRequest,
     SetupRequest,
 )
+from app.services.system_settings import record_oidc_sign_in
 
 logger = logging.getLogger(__name__)
 
@@ -353,7 +355,7 @@ async def login(req: LoginRequest, request: Request, response: Response) -> Mess
     if not _password_login_enabled():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Password sign-in is turned off (OIDC_DISABLE_PASSWORD_LOGIN): sign in with the identity provider.",
+            detail="Password sign-in is turned off (Settings > Security or OIDC_DISABLE_PASSWORD_LOGIN): sign in with the identity provider.",
         )
     limiter_key = ip_bucket_key(get_client_ip(request))
 
@@ -434,7 +436,9 @@ def _in_recovery_screen() -> bool:
 
 def _password_login_enabled() -> bool:
     """
-    False only while OIDC login is configured completely and OIDC_DISABLE_PASSWORD_LOGIN is set.
+    False only while OIDC login is configured completely and password sign-in is turned off
+    (OIDC_DISABLE_PASSWORD_LOGIN, or the switch in Settings > Security once a sign-in has worked
+    with the provider settings as they are, see oidc.switch_state).
     The provider being unreachable does not turn password login back on; an incomplete or wrong
     OIDC configuration does (OIDC is then off), as do the recovery and legacy-logs screens.
     """
@@ -583,6 +587,9 @@ async def oidc_callback(
         logger.warning("OIDC sign-in refused: %s", exc)
         return _oidc_error_redirect(request, exc.code)
     logger.info("OIDC sign-in: %r (sub %r) via %s.", oidc.display_name(claims), claims.get("sub"), config.provider_name)
+    if config.fingerprint and get_cached_setting("oidc_verified_fingerprint", "") != config.fingerprint:
+        # These provider settings work: a password switch stored in Settings > Security may now apply
+        await record_oidc_sign_in(config.fingerprint)
     response = RedirectResponse("/", status_code=status.HTTP_302_FOUND)
     # The browser reached this route at the redirect URI, so an https one means this response came over HTTPS
     secure = True if urlsplit(config.redirect_uri).scheme == "https" else None

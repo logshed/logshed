@@ -6,6 +6,7 @@ at rest, and session token generation and verification.
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -55,6 +56,7 @@ _SCRYPT_SALT = b"LogShed passphrase key 1"
 _SESSION_KEY_INFO = b"LogShed session cookies 2"
 _SECRETS_KEY_INFO = b"LogShed stored secrets 2"
 _OIDC_STATE_KEY_INFO = b"LogShed OIDC login state 1"
+_OIDC_FINGERPRINT_KEY_INFO = b"LogShed OIDC settings fingerprint 1"
 _FERNET_SECRETS_KEY_INFO = b"LogShed stored secrets 1"  # 1.4.0 to 1.5.x
 
 # A token: GCM_PREFIX, then unpadded urlsafe base64 of (version byte, 96-bit nonce, AES-256-GCM
@@ -71,6 +73,7 @@ class _Keys:
     session: AESGCM
     secrets: AESGCM
     oidc_state: AESGCM  # the short-lived cookie holding one OIDC login's state, nonce and PKCE verifier
+    oidc_fingerprint: bytes  # HMAC key for the fingerprint of the OIDC settings a sign-in worked with
     fernet_secrets: Fernet  # the 1.4.0 to 1.5.x stored-secrets key, which only reads older secrets
     legacy: Fernet  # the pre-1.4.0 key, which only reads secrets stored before the upgrade
     old_secrets_reader: MultiFernet  # the 1.4.0 to 1.5.x key first, then the legacy key
@@ -204,6 +207,7 @@ def _use_master_key(raw_key: str | bytes) -> bytes:
         session=AESGCM(_hkdf(master, _SESSION_KEY_INFO)),
         secrets=AESGCM(_hkdf(master, _SECRETS_KEY_INFO)),
         oidc_state=AESGCM(_hkdf(master, _OIDC_STATE_KEY_INFO)),
+        oidc_fingerprint=_hkdf(master, _OIDC_FINGERPRINT_KEY_INFO),
         fernet_secrets=fernet_secrets,
         legacy=legacy,
         old_secrets_reader=MultiFernet([fernet_secrets, legacy]),
@@ -408,6 +412,15 @@ def verify_session_token(token: str) -> Optional[dict[str, Any]]:
     except (json.JSONDecodeError, UnicodeDecodeError, KeyError) as e:
         logger.debug(f"Invalid session token: {e}")
         return None
+
+
+def oidc_settings_fingerprint(parts: list[str]) -> str:
+    """
+    A keyed hash of OIDC provider settings (which may include the client secret), stored to remember
+    which settings a sign-in worked with: without the server's key it reveals nothing about them.
+    """
+    message = json.dumps(parts, separators=(",", ":")).encode("utf-8")
+    return hmac.new(_keys().oidc_fingerprint, message, hashlib.sha256).hexdigest()
 
 
 OIDC_STATE_COOKIE_NAME = "logshed_oidc"

@@ -102,6 +102,16 @@ let settings: SystemSettings = {
   server_tz_offset_minutes: -new Date().getTimezoneOffset(),
   syslog_port: 1514,
   syslog_tls_port: null,
+  oidc: {
+    oidc_enabled: null, issuer_url: '', client_id: '', client_secret: '', scopes: '', provider_name: '', allowed_groups: '', groups_claim: '',
+    disable_password_login: null, auto_redirect: null,
+    env: {
+      issuer_url: '', client_id: '', client_secret_set: false, scopes: '', provider_name: '', allowed_groups: '', groups_claim: '',
+      disable_password_login: null, auto_redirect: null, ca_cert_file: '',
+    },
+    redirect_uri: 'https://logshed.example.com/api/auth/oidc/callback', enabled: false, problem: null, password_login: 'on',
+    auto_redirect_active: false, password_switch_overridden: false, auto_redirect_overridden: false,
+  },
 };
 
 /** Add one new log line every 0.3 to 1.2 seconds and hand it to the open live streams. */
@@ -453,7 +463,25 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/health$/, () => ({ status: 'ok', db: 'ok', queue_depth: 0, dropped_logs: 0, udp_receive_errors: 0, ingest_rate: 1.4, loop_lag_ms: 0.4, loop_lag_p95_ms: 1.1, loop_lag_max_ms: 2.3 }) satisfies G.HealthResponse],
   ['GET', /^\/api\/system\/version$/, () => ({ current_version: DEMO_VERSION, latest_version: DEMO_VERSION, update_available: false, check_enabled: false, checked_at: null, repo_deprecated: false }) satisfies G.VersionResponse],
   ['GET', /^\/api\/settings$/, () => settings],
-  ['POST', /^\/api\/settings$/, (_m, _q, body) => { settings = { ...settings, ...(body || {}), ai_api_key: '********' }; return { status: 'ok' }; }],
+  ['POST', /^\/api\/settings$/, (_m, _q, body) => {
+    const patch = (body || {}) as Record<string, any>;
+    const oidcPatch: Partial<G.OIDCSettings> = {};
+    if ('oidc_enabled' in patch) oidcPatch.oidc_enabled = patch.oidc_enabled;
+    for (const k of ['issuer_url', 'client_id', 'scopes', 'provider_name', 'allowed_groups', 'groups_claim', 'disable_password_login', 'auto_redirect'] as const) {
+      if (`oidc_${k}` in patch) (oidcPatch as any)[k] = patch[`oidc_${k}`];
+    }
+    if ('oidc_client_secret' in patch && patch.oidc_client_secret !== '********') {
+      oidcPatch.client_secret = patch.oidc_client_secret && String(patch.oidc_client_secret).trim() ? '********' : '';
+    }
+    settings = {
+      ...settings,
+      ...patch,
+      ai_api_key: '********',
+      oidc: { ...settings.oidc, ...oidcPatch },
+    };
+    return { status: 'ok' };
+  }],
+  ['POST', /^\/api\/settings\/oidc\/test$/, () => ({ ok: false, message: 'The demo does not contact identity providers.' }) satisfies G.OIDCTestResponse],
   ['GET', /^\/api\/patterns$/, (_m, q) => demoPatterns(q)],
   ['GET', /^\/api\/patterns\/(\d+)$/, (m) => {
     const id = Number(m[1]);

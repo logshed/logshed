@@ -498,7 +498,9 @@ class TestSettingsCache:
     def test_the_cache_reads_every_setting_the_resolver_uses(self):
         import app.core.config as config_mod
 
-        assert set(config_mod.RUNTIME_SETTING_KEYS) == set(resolve_all_system_settings({}))
+        # The stored OIDC client secret is read as a hash of its encrypted text, never decrypted
+        expected = {*config_mod.RUNTIME_SETTING_KEYS, config_mod.OIDC_SECRET_STAMP_KEY}
+        assert expected == set(resolve_all_system_settings({}))
 
     @pytest.mark.asyncio
     async def test_settings_includes_server_timezone(self, client: AsyncClient, auth_cookie: dict):

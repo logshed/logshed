@@ -3,7 +3,6 @@ import {
   Sliders,
   Cpu,
   Bell,
-  Network,
   Server,
 } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card.tsx';
@@ -15,33 +14,21 @@ import { useSavedForm } from './useSavedForm.ts';
 
 interface AdvancedValues {
   ai_timeout: number;
-  app_url: string;
   allow_private_notification_targets: boolean;
-  trusted_proxies: string;
-  trust_docker_proxies: boolean;
-  cookie_secure: boolean;
   syslog_max_tcp_connections: number;
   syslog_tcp_inactivity_timeout: number;
 }
 
 const ADVANCED_DEFAULTS: AdvancedValues = {
   ai_timeout: 45.0,
-  app_url: '',
   allow_private_notification_targets: true,
-  trusted_proxies: '',
-  trust_docker_proxies: false,
-  cookie_secure: false,
   syslog_max_tcp_connections: 250,
   syslog_tcp_inactivity_timeout: 0.0,
 };
 
 const advancedValues = (s: SystemSettings): AdvancedValues => ({
   ai_timeout: s.ai_timeout ?? ADVANCED_DEFAULTS.ai_timeout,
-  app_url: s.app_url ?? '',
   allow_private_notification_targets: s.allow_private_notification_targets ?? true,
-  trusted_proxies: s.trusted_proxies ?? '',
-  trust_docker_proxies: s.trust_docker_proxies ?? false,
-  cookie_secure: s.cookie_secure ?? false,
   syslog_max_tcp_connections: s.syslog_max_tcp_connections ?? 250,
   syslog_tcp_inactivity_timeout: s.syslog_tcp_inactivity_timeout ?? 0.0,
 });
@@ -60,17 +47,10 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
   saveTriggerRef,
 }) => {
   const savedValues = useMemo(() => (settings ? advancedValues(settings) : null), [settings]);
-  const form = useSavedForm<AdvancedValues>(savedValues, ADVANCED_DEFAULTS, {
-    app_url: (v) => v.trim(),
-    trusted_proxies: (v) => v.trim(),
-  });
+  const form = useSavedForm<AdvancedValues>(savedValues, ADVANCED_DEFAULTS);
   const {
     ai_timeout: aiTimeout,
-    app_url: appUrl,
     allow_private_notification_targets: allowPrivate,
-    trusted_proxies: trustedProxies,
-    trust_docker_proxies: trustDockerProxies,
-    cookie_secure: cookieSecure,
     syslog_max_tcp_connections: syslogMaxTcpConnections,
     syslog_tcp_inactivity_timeout: syslogTcpInactivityTimeout,
   } = form.values;
@@ -154,70 +134,17 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
             <Bell className="w-3.5 h-3.5 text-accent-400" />
             <span>Notifications & Webhooks</span>
           </h4>
-          <div className="space-y-3">
-            <TextField
-              label="Public Instance URL"
-              help="Used in alert notifications for a link that opens the incident."
-              id="app-url"
-              type="text"
-              placeholder="https://logs.example.com"
-              value={appUrl}
-              onChange={(e) => form.set('app_url', e.target.value)}
-              mono
+          <div className="pt-1">
+            <Checkbox
+              label="Allow Local / LAN Webhook Targets"
+              checked={allowPrivate}
+              onChange={(e) => form.set('allow_private_notification_targets', e.target.checked)}
+              help="Allows notification targets on private IPv4 and IPv6 ranges and local names, such as a Gotify or Home Assistant on your network."
             />
-
-            <div className="pt-1">
-              <Checkbox
-                label="Allow Local / LAN Webhook Targets"
-                checked={allowPrivate}
-                onChange={(e) => form.set('allow_private_notification_targets', e.target.checked)}
-                help="Allows notification targets on private IPv4 and IPv6 ranges and local names, such as a Gotify or Home Assistant on your network."
-              />
-            </div>
           </div>
         </div>
 
-        {/* Section 3: Network & Reverse Proxy */}
-        <div className="space-y-3 pt-3 border-t border-line-subtle">
-          <h4 className="text-xs font-semibold text-fg-soft flex items-center gap-2">
-            <Network className="w-3.5 h-3.5 text-accent-400" />
-            <span>Network & Reverse Proxy</span>
-          </h4>
-          <div className="space-y-3">
-            <TextField
-              label="Trusted Reverse Proxies"
-              help="Comma-separated IP addresses or CIDR ranges allowed to set X-Forwarded-For. Add 127.0.0.1 for a proxy or tunnel that shares LogShed's network. Changes apply at once."
-              id="trusted-proxies"
-              type="text"
-              placeholder="10.0.0.0/8, 192.168.1.1"
-              value={trustedProxies}
-              onChange={(e) => form.set('trusted_proxies', e.target.value)}
-              mono
-            />
-
-            <div className="space-y-2 pt-1">
-              <div>
-                <Checkbox
-                  label="Trust Docker Bridge Networks"
-                  checked={trustDockerProxies}
-                  onChange={(e) => form.set('trust_docker_proxies', e.target.checked)}
-                  help="Trusts every address in the Docker subnet 172.16.0.0/12 to set X-Forwarded-For. Prefer listing your reverse proxy above. Applies at once."
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  label="Force Secure Session Cookies"
-                  checked={cookieSecure}
-                  onChange={(e) => form.set('cookie_secure', e.target.checked)}
-                  help="Marks the session cookie Secure, so browsers send it over HTTPS only. Turn on behind an HTTPS reverse proxy. Applies at once."
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 4: Syslog TCP Connection Limits */}
+        {/* Section 3: Syslog TCP Connection Limits */}
         <div className="space-y-3 pt-3 border-t border-line-subtle">
           <h4 className="text-xs font-semibold text-fg-soft flex items-center gap-2">
             <Server className="w-3.5 h-3.5 text-accent-400" />

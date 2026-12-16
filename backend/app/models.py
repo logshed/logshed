@@ -285,6 +285,60 @@ class AiProviderConfig(BaseModel):
         return v
 
 
+class OIDCEnvironment(BaseModel):
+    """The OIDC_* environment variables, shown in Settings > Security as what an empty field falls back to."""
+    issuer_url: str = ""
+    client_id: str = ""
+    client_secret_set: bool = False
+    scopes: str = ""
+    provider_name: str = ""
+    allowed_groups: str = ""
+    groups_claim: str = ""
+    disable_password_login: Optional[bool] = None
+    auto_redirect: Optional[bool] = None
+    ca_cert_file: str = ""
+
+
+class OIDCSettings(BaseModel):
+    """Single sign-on as stored in Settings > Security (empty or null: not stored), with its effect."""
+    # Stored toggle: null = unset (backwards-compatible: on when configured), true = enabled, false = disabled
+    oidc_enabled: Optional[bool] = None
+    issuer_url: str = ""
+    client_id: str = ""
+    client_secret: str = ""  # masked
+    scopes: str = ""
+    provider_name: str = ""
+    allowed_groups: str = ""
+    groups_claim: str = ""
+    disable_password_login: Optional[bool] = None
+    auto_redirect: Optional[bool] = None
+    env: OIDCEnvironment = Field(default_factory=OIDCEnvironment)
+    # The address to register at the identity provider ("" without an App URL)
+    redirect_uri: str = ""
+    enabled: bool = False
+    # Why sign-in with the provider is off although some settings are made
+    problem: Optional[str] = None
+    # off: password sign-in is turned off; pending: the stored switch waits for a sign-in to work
+    # with the provider settings as they are now
+    password_login: Literal["on", "off", "pending"] = "on"
+    auto_redirect_active: bool = False
+    # A switch stored as on that the environment's false turns off
+    password_switch_overridden: bool = False
+    auto_redirect_overridden: bool = False
+
+
+class OIDCTestRequest(BaseModel):
+    """The Test button: the card's unsaved values (empty ones fall back to the saved settings, then the environment)."""
+    issuer_url: str = Field("", max_length=2000)
+    client_id: str = Field("", max_length=500)
+    client_secret: Optional[str] = Field(None, max_length=2000)
+
+
+class OIDCTestResponse(BaseModel):
+    ok: bool
+    message: str
+
+
 class SettingsResponse(BaseModel):
     """Application runtime configuration response with masked secrets."""
     ai_enabled: bool = False
@@ -315,6 +369,9 @@ class SettingsResponse(BaseModel):
     syslog_max_tcp_connections: int = 250
     syslog_tcp_inactivity_timeout: float = 0.0
     enable_mcp: bool = False
+
+    # Single sign-on (Settings > Security)
+    oidc: OIDCSettings = Field(default_factory=OIDCSettings)
 
     # Daily Digest Settings
     daily_digest_enabled: bool = False
@@ -397,7 +454,7 @@ class SettingsUpdateRequest(BaseModel):
     )
     app_url: Optional[str] = Field(
         None,
-        description="Public instance URL used for notification incident links (HTTP/HTTPS URL or empty).",
+        description="Public instance URL used for Single Sign-On redirect URIs, alert notification links and MCP URLs (root HTTP/HTTPS URL or empty).",
     )
     allow_private_notification_targets: Optional[bool] = Field(
         None,
@@ -427,6 +484,19 @@ class SettingsUpdateRequest(BaseModel):
         None,
         description="Enable Model Context Protocol (MCP) server integration.",
     )
+    # Single sign-on (Settings > Security). An empty text field falls back to its OIDC_* variable.
+    oidc_enabled: Optional[bool] = None
+    oidc_issuer_url: Optional[str] = Field(None, max_length=2000)
+    oidc_client_id: Optional[str] = Field(None, max_length=500)
+    oidc_client_secret: Optional[str] = Field(
+        None, max_length=2000, description="Sent back as the masked value to keep the stored secret; empty clears it."
+    )
+    oidc_scopes: Optional[str] = Field(None, max_length=500)
+    oidc_provider_name: Optional[str] = Field(None, max_length=100)
+    oidc_allowed_groups: Optional[str] = Field(None, max_length=2000)
+    oidc_groups_claim: Optional[str] = Field(None, max_length=200)
+    oidc_disable_password_login: Optional[bool] = None
+    oidc_auto_redirect: Optional[bool] = None
     daily_digest_enabled: Optional[bool] = Field(
         None,
         description="Enable automated 24-hour daily digest notification.",
@@ -508,6 +578,29 @@ class SettingsUpdateRequest(BaseModel):
         if v is not None and v <= 0.0:
             raise ValueError("ai_timeout must be a float greater than 0.0")
         return v
+
+    @field_validator(
+        "oidc_issuer_url", "oidc_client_id", "oidc_scopes", "oidc_provider_name", "oidc_allowed_groups",
+        "oidc_groups_claim",
+    )
+    @classmethod
+    def validate_oidc_text(cls, v: Optional[str], info) -> Optional[str]:
+        if v is None:
+            return v
+        clean = v.strip()
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in clean):
+            raise ValueError(f"{info.field_name} must be one line of text")
+        if not clean:
+            return ""
+        from app.core.oidc import groups_problem, issuer_problem
+        problem = None
+        if info.field_name == "oidc_issuer_url":
+            problem = issuer_problem(clean)
+        elif info.field_name == "oidc_allowed_groups":
+            problem = groups_problem(clean)
+        if problem:
+            raise ValueError(problem)
+        return clean
 
     @field_validator("app_url")
     @classmethod

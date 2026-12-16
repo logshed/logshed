@@ -636,7 +636,7 @@ class TestUserName:
         provider.claims_override = {"preferred_username": None}
         provider.userinfo = {"preferred_username": "guest", "groups": ["users"]}
         assert error_code(await sign_in(client, provider)) == "group_denied"
-        assert "User 'guest' is in none of OIDC_ALLOWED_GROUPS ['admins']: the 'groups' claim holds ['users']." in caplog.text
+        assert "User 'guest' is in none of the allowed groups ['admins']: the 'groups' claim holds ['users']." in caplog.text
         # One UserInfo request serves both the groups and the name
         assert len([r for r in provider.requests if r.url.path.endswith("/userinfo")]) == 1
 
@@ -822,7 +822,7 @@ class TestReviewConfiguration:
         ({"issuer": "https://idp.example.com#top"}, "query"),
         ({"issuer": "https://idp.example.com:99999"}, "http or https URL"),
         ({"issuer": "https://idp.example.com/a b"}, "http or https URL"),
-        ({"allowed_groups": " , "}, "names no group"),
+        ({"allowed_groups": " , "}, "name no group"),
         ({"ca_cert_file": "/nonexistent/ca.pem"}, "not a file"),
     ])
     def test_unusable_values_turn_oidc_off(self, monkeypatch, extra, fragment):
@@ -1021,3 +1021,343 @@ class TestReviewReverseProxy:
         response = await sign_in(http_client, provider)
         assert response.headers["location"] == "/"
         assert "secure" in set_cookie_headers(response, SESSION_COOKIE_NAME)[0].lower()
+
+
+# --- Settings > Security ----------------------------------------------------------------------
+
+CARD = {
+    "oidc_issuer_url": ISSUER,
+    "oidc_client_id": CLIENT_ID,
+    "oidc_client_secret": CLIENT_SECRET,
+}
+
+
+async def password_session(client: AsyncClient) -> None:
+    response = await client.post("/api/auth/login", json={"password": PASSWORD})
+    assert response.status_code == 200, response.text
+
+
+async def save(client: AsyncClient, **fields) -> httpx.Response:
+    return await client.post("/api/settings", json=fields)
+
+
+async def card(client: AsyncClient) -> dict:
+    return (await client.get("/api/settings")).json()["oidc"]
+
+
+async def password_allowed(client: AsyncClient) -> bool:
+    return (await client.get("/api/auth/status")).json()["password_login_enabled"]
+
+
+class TestSettingsCard:
+    @pytest_asyncio.fixture
+    async def admin(self, monkeypatch, client):
+        monkeypatch.setenv("APP_URL", APP_URL)
+        invalidate_settings_cache()
+        await password_session(client)
+        return client
+
+    @pytest.mark.asyncio
+    async def test_the_card_alone_turns_sign_in_on(self, admin, provider):
+        assert (await save(admin, **CARD, oidc_provider_name="Authelia")).status_code == 200
+        status = (await admin.get("/api/auth/status")).json()
+        assert status["oidc"]["enabled"] is True and status["oidc"]["provider_name"] == "Authelia"
+        await assert_signed_in(admin, await sign_in(admin, provider))
+
+    @pytest.mark.asyncio
+    async def test_the_stored_secret_is_encrypted_masked_and_sent(self, admin, provider, oidc_env):
+        await save(admin, **CARD)
+        with open_db(oidc_env) as conn:
+            value, encrypted = conn.execute(
+                "SELECT value, is_encrypted FROM system_settings WHERE key = 'oidc_client_secret'"
+            ).fetchone()
+        assert encrypted == 1 and CLIENT_SECRET not in value
+        assert (await card(admin))["client_secret"] == "********"
+        await assert_signed_in(admin, await sign_in(admin, provider))
+        sent = base64.b64decode(provider.token_requests()[0].headers["authorization"].split()[1]).decode()
+        assert sent == f"{CLIENT_ID}:{CLIENT_SECRET}"
+
+    @pytest.mark.asyncio
+    async def test_masked_secret_keeps_it_and_empty_clears_it(self, admin, oidc_env):
+        await save(admin, **CARD)
+        await save(admin, oidc_client_secret="********")
+        assert (await card(admin))["client_secret"] == "********"
+        await save(admin, oidc_client_secret="")
+        assert (await card(admin))["client_secret"] == ""
+        assert oidc.get_oidc_config().has_client_secret is False
+
+    @pytest.mark.asyncio
+    async def test_the_card_wins_and_an_empty_field_falls_back_to_the_environment(self, admin, monkeypatch):
+        monkeypatch.setenv("OIDC_ISSUER_URL", "https://other.example.com")
+        monkeypatch.setenv("OIDC_CLIENT_ID", "from-env")
+        await save(admin, oidc_issuer_url=ISSUER)
+        config = oidc.get_oidc_config()
+        assert config.issuer_url == ISSUER and config.client_id == "from-env"
+        shown = await card(admin)
+        assert shown["issuer_url"] == ISSUER and shown["client_id"] == ""
+        assert shown["env"]["issuer_url"] == "https://other.example.com" and shown["env"]["client_id"] == "from-env"
+        assert shown["redirect_uri"] == f"{APP_URL}/api/auth/oidc/callback"
+
+    @pytest.mark.asyncio
+    async def test_the_stored_password_switch_waits_for_a_sign_in_that_works(self, admin, provider, client):
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        assert (await card(admin))["password_login"] == "pending"
+        assert await password_allowed(admin) is True
+        await assert_signed_in(admin, await sign_in(admin, provider))
+        assert (await card(admin))["password_login"] == "off"
+        assert await password_allowed(admin) is False
+        assert (await admin.post("/api/auth/login", json={"password": PASSWORD})).status_code == 403
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("edit", [
+        {"oidc_scopes": "openid profile email groups"},
+        {"oidc_client_id": "another-client"},
+        {"oidc_client_secret": "another-" + "secret-value"},
+        {"oidc_allowed_groups": "admins"},
+    ])
+    async def test_editing_the_provider_turns_password_sign_in_back_on(self, admin, provider, edit):
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        await sign_in(admin, provider)
+        assert await password_allowed(admin) is False
+        await save(admin, **edit)
+        assert await password_allowed(admin) is True
+        assert (await card(admin))["password_login"] == "pending"
+
+    @pytest.mark.asyncio
+    async def test_a_failed_sign_in_keeps_password_sign_in(self, admin, provider):
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        provider.claims_override = {"aud": "someone-else"}
+        assert error_code(await sign_in(admin, provider)) == "token_invalid"
+        assert await password_allowed(admin) is True
+
+    @pytest.mark.asyncio
+    async def test_the_environment_false_beats_stored_switches(self, admin, provider, monkeypatch):
+        await save(admin, **CARD, oidc_disable_password_login=True, oidc_auto_redirect=True)
+        await sign_in(admin, provider)
+        assert await password_allowed(admin) is False
+        monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "false")
+        monkeypatch.setenv("OIDC_AUTO_REDIRECT", "false")
+        status = (await admin.get("/api/auth/status")).json()
+        assert status["password_login_enabled"] is True and status["oidc"]["auto_redirect"] is False
+        shown = await card(admin)
+        assert shown["password_switch_overridden"] is True and shown["auto_redirect_overridden"] is True
+        assert shown["password_login"] == "on"
+
+    @pytest.mark.asyncio
+    async def test_a_stored_false_beats_the_environment_true(self, admin, monkeypatch):
+        monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "true")
+        await save(admin, **CARD)
+        assert await password_allowed(admin) is False
+        await save(admin, oidc_disable_password_login=False)
+        assert await password_allowed(admin) is True
+
+    @pytest.mark.asyncio
+    async def test_the_environment_true_applies_at_once_as_before(self, admin, monkeypatch):
+        monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "true")
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        assert await password_allowed(admin) is False
+
+    @pytest.mark.asyncio
+    async def test_incomplete_card_settings_keep_password_sign_in(self, admin):
+        await save(admin, oidc_issuer_url=ISSUER, oidc_disable_password_login=True)
+        assert await password_allowed(admin) is True
+        shown = await card(admin)
+        assert shown["enabled"] is False and "client ID" in shown["problem"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("enter", ["recovery", "legacy_logs"])
+    async def test_recovery_screens_keep_password_sign_in(self, admin, provider, enter):
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        await sign_in(admin, provider)
+        assert await password_allowed(admin) is False
+        if enter == "recovery":
+            lifecycle.set_recovery({"stage": "migration", "from_schema": 5, "target_schema": 6})
+        else:
+            lifecycle.set_legacy_logs()
+        assert await password_allowed(admin) is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("issuer, status", [
+        ("ftp://idp.example.com", 422),
+        ("https://idp.example.com?x=1", 422),
+        ("http://169.254.169.254/", 422),
+    ])
+    async def test_unusable_issuers_are_refused(self, admin, issuer, status):
+        assert (await save(admin, oidc_issuer_url=issuer)).status_code == status
+
+    @pytest.mark.asyncio
+    async def test_a_group_list_naming_no_group_is_refused(self, admin):
+        assert (await save(admin, oidc_allowed_groups=" , ")).status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_saving_the_provider_forgets_the_cached_documents(self, admin, provider):
+        await save(admin, **CARD)
+        await admin.get("/api/auth/oidc/login")
+        assert oidc._discovery_cache
+        await save(admin, oidc_issuer_url="https://idp2.example.com")
+        assert not oidc._discovery_cache
+
+    @pytest.mark.asyncio
+    async def test_settings_need_a_session(self, client):
+        assert (await client.post("/api/settings/oidc/test", json={"issuer_url": ISSUER})).status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_oidc_enabled_false_disables_sso_keeps_fields_and_forces_password_on(self, admin, provider, monkeypatch):
+        await save(admin, **CARD, oidc_disable_password_login=True)
+        await sign_in(admin, provider)
+        assert await password_allowed(admin) is False
+        assert (await card(admin))["enabled"] is True
+
+        # Explicitly disabling keeps saved fields intact, clears any problem, and forces password login on
+        assert (await save(admin, oidc_enabled=False)).status_code == 200
+        shown = await card(admin)
+        assert shown["oidc_enabled"] is False
+        assert shown["enabled"] is False
+        assert shown["problem"] is None
+        assert shown["password_login"] == "on"
+        assert shown["issuer_url"] == ISSUER and shown["client_id"] == CLIENT_ID and shown["client_secret"] == "********"
+        status = (await admin.get("/api/auth/status")).json()
+        assert status["oidc"]["enabled"] is False
+        assert status["password_login_enabled"] is True
+        assert (await admin.post("/api/auth/login", json={"password": PASSWORD})).status_code == 200
+        assert error_code(await admin.get("/api/auth/oidc/login")) == "disabled"
+
+        # Test still works while SSO is toggled off
+        test_res = (await admin.post("/api/settings/oidc/test", json={})).json()
+        assert test_res["ok"] is True
+
+        # Even if env vars are set too, stored oidc_enabled=False still disables SSO
+        monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
+        monkeypatch.setenv("OIDC_CLIENT_ID", CLIENT_ID)
+        monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "true")
+        invalidate_settings_cache()
+        assert oidc.get_oidc_config() is None
+        assert await password_allowed(admin) is True
+
+        # Re-enabling with unchanged provider settings keeps the verified fingerprint
+        monkeypatch.delenv("OIDC_DISABLE_PASSWORD_LOGIN")
+        assert (await save(admin, oidc_enabled=True)).status_code == 200
+        shown = await card(admin)
+        assert shown["oidc_enabled"] is True
+        assert shown["enabled"] is True
+        assert shown["password_login"] == "off"
+        assert await password_allowed(admin) is False
+
+    @pytest.mark.asyncio
+    async def test_oidc_enabled_true_without_provider_fields_reports_problem(self, admin):
+        assert (await save(admin, oidc_enabled=True)).status_code == 200
+        shown = await card(admin)
+        assert shown["oidc_enabled"] is True
+        assert shown["enabled"] is False
+        assert shown["problem"] is not None and "issuer URL" in shown["problem"]
+
+    @pytest.mark.asyncio
+    async def test_missing_app_url_problem_points_to_application_tab(self, admin, monkeypatch):
+        monkeypatch.delenv("APP_URL", raising=False)
+        await save(admin, **CARD)
+        shown = await card(admin)
+        assert shown["enabled"] is False
+        assert "Settings > Application > Public Instance URL" in (shown["problem"] or "")
+
+    @pytest.mark.asyncio
+    async def test_subpath_app_url_has_no_redirect_uri(self, admin, monkeypatch):
+        monkeypatch.setenv("APP_URL", "https://logs.example.com/logshed")
+        invalidate_settings_cache()
+        await save(admin, **CARD)
+        shown = await card(admin)
+        assert shown["enabled"] is False
+        assert shown["redirect_uri"] == ""
+        assert "sub-path" in (shown["problem"] or "")
+
+    @pytest.mark.asyncio
+    async def test_whitespace_only_client_secret_is_treated_as_empty(self, admin):
+        await save(admin, **CARD)
+        await save(admin, oidc_client_secret="   ")
+        shown = await card(admin)
+        assert shown["client_secret"] == ""
+        assert oidc.get_oidc_config().has_client_secret is False
+
+
+class TestTestButton:
+    @pytest_asyncio.fixture
+    async def admin(self, client):
+        await password_session(client)
+        return client
+
+    @pytest.mark.asyncio
+    async def test_success_with_unsaved_values(self, admin, provider):
+        response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": ISSUER, "client_secret": "x"})).json()
+        assert response["ok"] is True, response
+        assert "1 signing key" in response["message"] and "client_secret_basic" in response["message"]
+        assert [r.url.path for r in provider.requests] == ["/.well-known/openid-configuration", "/jwks"]
+        # Uncached: a second test asks again
+        await admin.post("/api/settings/oidc/test", json={"issuer_url": ISSUER})
+        assert len(provider.requests) == 4
+
+    @pytest.mark.asyncio
+    async def test_failure_says_why(self, admin, provider):
+        provider.discovery_status = 500
+        response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": ISSUER})).json()
+        assert response["ok"] is False and "HTTP 500" in response["message"]
+
+    @pytest.mark.asyncio
+    async def test_blocked_address_is_not_contacted(self, admin, provider):
+        response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": "http://169.254.169.254"})).json()
+        assert response["ok"] is False and "metadata" in response["message"]
+        assert provider.requests == []
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_the_environment(self, admin, provider, monkeypatch):
+        configure(monkeypatch, secret=None)
+        response = (await admin.post("/api/settings/oidc/test", json={})).json()
+        assert response["ok"] is True and "public client" in response["message"]
+
+    @pytest.mark.asyncio
+    async def test_needs_an_issuer(self, admin):
+        response = (await admin.post("/api/settings/oidc/test", json={})).json()
+        assert response == {"ok": False, "message": "Enter the issuer URL first."}
+
+
+class TestConfigurationFile:
+    def _export(self, db_file, include_secrets: bool) -> tuple[dict, dict]:
+        from app.services.config_transfer import build_export
+
+        with open_db(db_file) as conn:
+            return build_export(conn, include_secrets, "test")
+
+    @pytest.mark.asyncio
+    async def test_export_carries_the_card_and_the_secret_only_with_secrets(self, monkeypatch, client, oidc_env, provider):
+        monkeypatch.setenv("APP_URL", APP_URL)
+        await password_session(client)
+        await save(client, **CARD, oidc_enabled=False, oidc_groups_claim="roles", oidc_disable_password_login=True)
+        document, secrets = self._export(oidc_env, include_secrets=False)
+        settings = document["sections"]["settings"]
+        assert settings["oidc_enabled"] is False
+        assert settings["oidc_issuer_url"] == ISSUER and settings["oidc_groups_claim"] == "roles"
+        assert settings["oidc_disable_password_login"] is True
+        assert "oidc_verified_fingerprint" not in settings and secrets == {}
+        assert CLIENT_SECRET not in json.dumps(document)
+        _, secrets = self._export(oidc_env, include_secrets=True)
+        assert secrets["oidc_client_secret"] == CLIENT_SECRET
+
+    @pytest.mark.asyncio
+    async def test_import_stores_the_card_and_the_secret(self, monkeypatch, client, oidc_env):
+        from app.api.config_transfer import SectionResult, _settings_request
+        from app.services.config_transfer import ConfigFile
+        from app.services.system_settings import save_settings
+
+        monkeypatch.setenv("APP_URL", APP_URL)
+        cfg = ConfigFile(
+            sections={"settings": {"oidc_enabled": True, "oidc_issuer_url": ISSUER, "oidc_client_id": CLIENT_ID, "oidc_disable_password_login": True}},
+            has_secrets=True,
+            secrets={"oidc_client_secret": CLIENT_SECRET},
+        )
+        req = _settings_request(cfg, {}, SectionResult(name="settings"))
+        assert req.oidc_enabled is True
+        assert req.oidc_client_secret == CLIENT_SECRET
+        await save_settings(req)
+        config = oidc.get_oidc_config()
+        assert config.issuer_url == ISSUER and config.secret_source == "stored"
+        # The imported switch waits for a sign-in on this server
+        assert config.disable_password_login is False and config.password_login_pending is True
+        assert (await oidc.with_client_secret(config)).client_secret == CLIENT_SECRET

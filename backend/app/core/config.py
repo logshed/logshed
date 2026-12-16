@@ -4,6 +4,7 @@ Manages environment variables, filesystem paths, and defaults.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -490,11 +491,49 @@ def _cast_syslog_inactivity_timeout(v: str) -> float:
     raise ValueError("syslog_tcp_inactivity_timeout must be >= 0.0")
 
 
+# The OIDC provider settings Settings > Security stores (the client secret is stored encrypted
+# apart from these), with the environment variable each falls back to.
+OIDC_SETTING_ENV = {
+    "oidc_issuer_url": "OIDC_ISSUER_URL",
+    "oidc_client_id": "OIDC_CLIENT_ID",
+    "oidc_scopes": "OIDC_SCOPES",
+    "oidc_provider_name": "OIDC_PROVIDER_NAME",
+    "oidc_allowed_groups": "OIDC_ALLOWED_GROUPS",
+    "oidc_groups_claim": "OIDC_GROUPS_CLAIM",
+}
+OIDC_SWITCH_ENV = {
+    "oidc_disable_password_login": "OIDC_DISABLE_PASSWORD_LOGIN",
+    "oidc_auto_redirect": "OIDC_AUTO_REDIRECT",
+}
+OIDC_SETTING_KEYS = ("oidc_enabled", *OIDC_SETTING_ENV, *OIDC_SWITCH_ENV)
+OIDC_SECRET_STAMP_KEY = "oidc_client_secret_stamp"
+
+
+def _resolve_oidc_settings(db_settings: dict[str, str]) -> dict[str, Any]:
+    """
+    The OIDC text settings by the usual order (stored, then the environment). oidc_enabled and the
+    two switches are kept as stored (None when unset): core/oidc.py combines them with the
+    environment by rules of its own, so that the environment can always turn password sign-in back
+    on and existing env-only setups keep working without setting oidc_enabled.
+    """
+    resolved: dict[str, Any] = {
+        key: resolve_setting(db_settings, key=key, env_var=env_var, default="")
+        for key, env_var in OIDC_SETTING_ENV.items()
+    }
+    resolved["oidc_enabled"] = parse_bool(db_settings.get("oidc_enabled"), None)
+    for key in OIDC_SWITCH_ENV:
+        resolved[key] = parse_bool(db_settings.get(key), None)
+    resolved[OIDC_SECRET_STAMP_KEY] = db_settings.get(OIDC_SECRET_STAMP_KEY, "")
+    resolved["oidc_verified_fingerprint"] = db_settings.get("oidc_verified_fingerprint", "")
+    return resolved
+
+
 def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
     """
     Resolve the runtime advanced system settings using the three-tier hierarchy.
     """
     return {
+        **_resolve_oidc_settings(db_settings),
         "ai_timeout": resolve_setting(
             db_settings,
             key="ai_timeout",
@@ -569,7 +608,9 @@ def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
 
 
 # The stored settings resolve_all_system_settings reads. None of them is a secret, so the
-# cache reads only unencrypted rows and never decrypts anything.
+# cache reads only unencrypted rows and never decrypts anything. Of the stored OIDC client
+# secret it keeps only a hash of the encrypted text (oidc_client_secret_stamp), which changes
+# when the secret is saved again: enough to tell that the provider settings changed.
 RUNTIME_SETTING_KEYS = (
     "ai_timeout",
     "app_url",
@@ -580,6 +621,8 @@ RUNTIME_SETTING_KEYS = (
     "syslog_max_tcp_connections",
     "syslog_tcp_inactivity_timeout",
     "enable_mcp",
+    *OIDC_SETTING_KEYS,
+    "oidc_verified_fingerprint",
 )
 
 # The settings cache. Readers on the event loop never open the database: when the values are
@@ -635,7 +678,12 @@ def _read_runtime_settings() -> dict[str, str]:
 
     def _read(conn: sqlite3.Connection) -> dict[str, str]:
         try:
-            return {key: value or "" for key, value in conn.execute(query, RUNTIME_SETTING_KEYS)}
+            values = {key: value or "" for key, value in conn.execute(query, RUNTIME_SETTING_KEYS)}
+            row = conn.execute(
+                "SELECT value FROM system_settings WHERE key = 'oidc_client_secret' AND is_encrypted = 1"
+            ).fetchone()
+            values[OIDC_SECRET_STAMP_KEY] = hashlib.sha256(row[0].encode("utf-8")).hexdigest() if row and row[0] else ""
+            return values
         finally:
             conn.close()
 

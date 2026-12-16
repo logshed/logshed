@@ -10,6 +10,7 @@ import type {
   UpgradeStatus, VersionInfo,
 } from '../types.ts';
 import type { UpdateSettingsResponse as SettingsUpdateResponse } from '../api/settings.ts';
+import type { OIDCSettings } from '../api/generated.ts';
 import type { LogListResult } from '../api/logs.ts';
 import type { ConfigPlanItem } from '../api/config.ts';
 
@@ -124,8 +125,15 @@ export const makeAiModelsResponse = (fields: Partial<AiModelsResponse> = {}): Ai
   ...fields,
 });
 
+export const makeOidcSettings = (fields: Partial<OIDCSettings> = {}): OIDCSettings => ({
+  oidc_enabled: null, issuer_url: '', client_id: '', client_secret: '', scopes: '', provider_name: '', allowed_groups: '', groups_claim: '', disable_password_login: null, auto_redirect: null,
+  env: { issuer_url: '', client_id: '', client_secret_set: false, scopes: '', provider_name: '', allowed_groups: '', groups_claim: '', disable_password_login: null, auto_redirect: null, ca_cert_file: '' },
+  redirect_uri: '', enabled: false, problem: null, password_login: 'on', auto_redirect_active: false, password_switch_overridden: false, auto_redirect_overridden: false,
+  ...fields,
+});
+
 export const makeSystemSettings = (fields: Partial<SystemSettings> = {}): SystemSettings => ({
-  ai_enabled: false, ai_provider: 'gemini', ai_model: 'gemini-3.7-flash', ai_api_key: '', ai_base_url: null, ai_system_prompt: '', ai_providers_config: {}, retention_days: 14, max_retention_days: 30, retention_overridden: false, backup_before_migration: true, backup_before_migration_overridden: false, has_ai_api_key: false, internal_log_level: 'WARNING', check_for_updates: true, show_severity_rewrite_markers: true, maintenance_until: null, ai_timeout: 45.0, app_url: '', allow_private_notification_targets: true, trusted_proxies: '', trust_docker_proxies: false, cookie_secure: false, syslog_max_tcp_connections: 250, syslog_tcp_inactivity_timeout: 0.0, enable_mcp: false, daily_digest_enabled: false, daily_digest_channel_id: null, daily_digest_schedule_time: '09:00', daily_digest_last_run: null, server_timezone: 'UTC', server_tz_name: 'UTC', server_tz_offset_minutes: 0, syslog_port: 1514, syslog_tls_port: null,
+  ai_enabled: false, ai_provider: 'gemini', ai_model: 'gemini-3.7-flash', ai_api_key: '', ai_base_url: null, ai_system_prompt: '', ai_providers_config: {}, retention_days: 14, max_retention_days: 30, retention_overridden: false, backup_before_migration: true, backup_before_migration_overridden: false, has_ai_api_key: false, internal_log_level: 'WARNING', check_for_updates: true, show_severity_rewrite_markers: true, maintenance_until: null, ai_timeout: 45.0, app_url: '', allow_private_notification_targets: true, trusted_proxies: '', trust_docker_proxies: false, cookie_secure: false, syslog_max_tcp_connections: 250, syslog_tcp_inactivity_timeout: 0.0, enable_mcp: false, daily_digest_enabled: false, daily_digest_channel_id: null, daily_digest_schedule_time: '09:00', daily_digest_last_run: null, server_timezone: 'UTC', server_tz_name: 'UTC', server_tz_offset_minutes: 0, syslog_port: 1514, syslog_tls_port: null, oidc: makeOidcSettings(),
   ...fields,
 });
 

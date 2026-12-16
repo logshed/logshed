@@ -5,6 +5,7 @@ Provides secure storage with encryption at rest for API keys.
 
 import datetime
 import logging
+import os
 from typing import Optional
 
 from fastapi import APIRouter, Depends
@@ -27,11 +28,25 @@ from app.core.config import (
     get_internal_log_level_name,
     resolve_all_system_settings,
     parse_bool,
+    env_bool,
+    get_cached_system_settings,
+    OIDC_SECRET_STAMP_KEY,
+    OIDC_SETTING_ENV,
 )
-from app.core.security import mask_secret
+from app.core import oidc
+from app.core.security import keeps_stored_secret, mask_secret
 from app.core.utils import get_server_timezone_name, parse_iso_to_utc_datetime
 
-from app.models import MessageResponse, SettingsResponse, SettingsUpdateRequest, AiProviderConfig
+from app.models import (
+    AiProviderConfig,
+    MessageResponse,
+    OIDCEnvironment,
+    OIDCSettings,
+    OIDCTestRequest,
+    OIDCTestResponse,
+    SettingsResponse,
+    SettingsUpdateRequest,
+)
 from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT
 from app.services.ai_service import is_ai_enabled
 from app.services.daily_digest import is_daily_digest_enabled
@@ -164,6 +179,7 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         syslog_max_tcp_connections=resolved["syslog_max_tcp_connections"],
         syslog_tcp_inactivity_timeout=resolved["syslog_tcp_inactivity_timeout"],
         enable_mcp=resolved["enable_mcp"],
+        oidc=_oidc_settings(stored),
         daily_digest_enabled=daily_digest_enabled,
         daily_digest_channel_id=daily_digest_channel_id,
         daily_digest_schedule_time=daily_digest_schedule_time,
@@ -174,6 +190,70 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         syslog_port=get_syslog_port(),
         syslog_tls_port=_syslog_tls_port(),
     )
+
+
+def _oidc_settings(stored: dict[str, str]) -> OIDCSettings:
+    """Settings > Security's single sign-on card: the stored values, the environment's and their effect."""
+    env = OIDCEnvironment(
+        issuer_url=os.environ.get("OIDC_ISSUER_URL", "").strip(),
+        client_id=os.environ.get("OIDC_CLIENT_ID", "").strip(),
+        scopes=os.environ.get("OIDC_SCOPES", "").strip(),
+        provider_name=os.environ.get("OIDC_PROVIDER_NAME", "").strip(),
+        allowed_groups=os.environ.get("OIDC_ALLOWED_GROUPS", "").strip(),
+        groups_claim=os.environ.get("OIDC_GROUPS_CLAIM", "").strip(),
+        client_secret_set=bool(os.environ.get("OIDC_CLIENT_SECRET", "").strip()),
+        disable_password_login=env_bool("OIDC_DISABLE_PASSWORD_LOGIN", None),
+        auto_redirect=env_bool("OIDC_AUTO_REDIRECT", None),
+        ca_cert_file=os.environ.get("OIDC_CA_CERT_FILE", "").strip(),
+    )
+    config = oidc.get_oidc_config()
+    switches = oidc.switch_state(get_cached_system_settings(), config.fingerprint if config else "")
+    if config is None:
+        password_login = "on"
+    elif config.disable_password_login:
+        password_login = "off"
+    else:
+        password_login = "pending" if config.password_login_pending else "on"
+    app_url = (resolve_all_system_settings(stored)["app_url"] or "").strip().rstrip("/")
+    secret = stored.get("oidc_client_secret", "")
+    return OIDCSettings(
+        oidc_enabled=parse_bool(stored.get("oidc_enabled"), None),
+        **{key.removeprefix("oidc_"): stored.get(key, "") for key in OIDC_SETTING_ENV},
+        client_secret=mask_secret(secret) if secret else "",
+        disable_password_login=parse_bool(stored.get("oidc_disable_password_login"), None),
+        auto_redirect=parse_bool(stored.get("oidc_auto_redirect"), None),
+        env=env,
+        redirect_uri=oidc.redirect_uri_for(app_url),
+        enabled=config is not None,
+        problem=oidc.oidc_config_problem(),
+        password_login=password_login,
+        auto_redirect_active=bool(config and config.auto_redirect),
+        password_switch_overridden=switches.password_switch_overridden,
+        auto_redirect_overridden=switches.auto_redirect_overridden,
+    )
+
+
+@router.post("/oidc/test", response_model=OIDCTestResponse)
+async def test_oidc_provider(req: OIDCTestRequest, user: dict = Depends(get_current_user)) -> OIDCTestResponse:
+    """
+    Fetch the identity provider's discovery document and key set with the card's unsaved values
+    (empty ones fall back to the saved settings, then the environment). Nobody signs in.
+    """
+    cached = get_cached_system_settings()
+    issuer = req.issuer_url.strip() or (cached.get("oidc_issuer_url") or "").strip()
+    client_id = req.client_id.strip() or (cached.get("oidc_client_id") or "").strip()
+    if not issuer:
+        return OIDCTestResponse(ok=False, message="Enter the issuer URL first.")
+    env_secret = bool(os.environ.get("OIDC_CLIENT_SECRET", "").strip())
+    if keeps_stored_secret(req.client_secret):
+        has_secret = bool(cached.get(OIDC_SECRET_STAMP_KEY)) or env_secret
+    else:
+        has_secret = bool(req.client_secret and req.client_secret.strip()) or env_secret
+    try:
+        message = await oidc.test_provider(issuer, client_id, has_secret)
+    except oidc.OIDCError as exc:
+        return OIDCTestResponse(ok=False, message=str(exc))
+    return OIDCTestResponse(ok=True, message=message)
 
 
 def _syslog_tls_port() -> Optional[int]:

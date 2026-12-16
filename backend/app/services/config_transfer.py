@@ -3,8 +3,9 @@ The whole configuration as one JSON file: export, reading a file back, and the p
 
 A file holds every setting and list a user configures (settings, notification targets, Docker
 hosts, host aliases, alert, drop and severity rules, saved views, maintenance schedules) and never logs or
-history. Stored secrets (AI keys, notification URLs, Docker TLS client keys) and API tokens are
-left out unless the user asks for them with a password: they then travel in one block encrypted
+history. Stored secrets (AI keys, notification URLs, Docker TLS client keys, the OIDC client
+secret) and API tokens are left out unless the user asks for them with a password: they then
+travel in one block encrypted
 with a key derived from that password (scrypt, then AES-256-GCM), so the file is no more readable
 than the password is strong, and the server's own `.secret_key` never leaves it.
 
@@ -86,6 +87,15 @@ _SETTING_TYPES: dict[str, type] = {
     "syslog_max_tcp_connections": int,
     "syslog_tcp_inactivity_timeout": float,
     "enable_mcp": bool,
+    "oidc_enabled": bool,
+    "oidc_issuer_url": str,
+    "oidc_client_id": str,
+    "oidc_scopes": str,
+    "oidc_provider_name": str,
+    "oidc_allowed_groups": str,
+    "oidc_groups_claim": str,
+    "oidc_disable_password_login": bool,
+    "oidc_auto_redirect": bool,
     "daily_digest_enabled": bool,
     "daily_digest_schedule_time": str,
     "backup_schedule_enabled": bool,
@@ -382,6 +392,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
         ]
         secrets = {
             "ai_api_keys": ai_keys,
+            "oidc_client_secret": stored.get("oidc_client_secret", ""),
             "notification_urls": target_urls,
             "docker_client_keys": client_keys,
             "api_tokens": tokens,
@@ -765,7 +776,8 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     wanted = cfg.sections.get("settings")
     if not isinstance(wanted, dict):
         return plan
-    current, current_keys = _export_settings(conn, get_all_system_settings(conn))
+    stored_now = get_all_system_settings(conn)
+    current, current_keys = _export_settings(conn, stored_now)
     ai_keys = _secret_map(cfg, "ai_api_keys")
     for key, value in wanted.items():
         if key == "ai_providers":
@@ -801,6 +813,9 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     for provider, key in ai_keys.items():
         if normalize_provider_id(provider) in AI_PROVIDERS and key != current_keys.get(normalize_provider_id(provider)):
             plan.items.append(PlanItem(label=f"{provider} API key", action="replace"))
+    oidc_secret = (cfg.secrets or {}).get("oidc_client_secret")
+    if isinstance(oidc_secret, str) and oidc_secret and oidc_secret != stored_now.get("oidc_client_secret", ""):
+        plan.items.append(PlanItem(label="OIDC client secret", action="replace"))
     return plan
 
 

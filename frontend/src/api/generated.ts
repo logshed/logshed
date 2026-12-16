@@ -1304,11 +1304,59 @@ export interface NotificationTestResponse {
   message: string;
 }
 
+/** The OIDC_* environment variables, shown in Settings > Security as what an empty field falls back to. */
+export interface OIDCEnvironment {
+  issuer_url: string;
+  client_id: string;
+  client_secret_set: boolean;
+  scopes: string;
+  provider_name: string;
+  allowed_groups: string;
+  groups_claim: string;
+  disable_password_login: boolean | null;
+  auto_redirect: boolean | null;
+  ca_cert_file: string;
+}
+
+/** Single sign-on as stored in Settings > Security (empty or null: not stored), with its effect. */
+export interface OIDCSettings {
+  oidc_enabled: boolean | null;
+  issuer_url: string;
+  client_id: string;
+  client_secret: string;
+  scopes: string;
+  provider_name: string;
+  allowed_groups: string;
+  groups_claim: string;
+  disable_password_login: boolean | null;
+  auto_redirect: boolean | null;
+  env: OIDCEnvironment;
+  redirect_uri: string;
+  enabled: boolean;
+  problem: string | null;
+  password_login: 'on' | 'off' | 'pending';
+  auto_redirect_active: boolean;
+  password_switch_overridden: boolean;
+  auto_redirect_overridden: boolean;
+}
+
 /** Whether the login page offers single sign-on through an OpenID Connect provider. */
 export interface OIDCStatus {
   enabled: boolean;
   provider_name: string;
   auto_redirect: boolean;
+}
+
+/** The Test button: the card's unsaved values (empty ones fall back to the saved settings, then the environment). */
+export interface OIDCTestRequest {
+  issuer_url?: string;
+  client_id?: string;
+  client_secret?: string | null;
+}
+
+export interface OIDCTestResponse {
+  ok: boolean;
+  message: string;
 }
 
 /** Payload for changing admin password. */
@@ -1545,6 +1593,7 @@ export interface SettingsResponse {
   syslog_max_tcp_connections: number;
   syslog_tcp_inactivity_timeout: number;
   enable_mcp: boolean;
+  oidc: OIDCSettings;
   daily_digest_enabled: boolean;
   daily_digest_channel_id: number | null;
   daily_digest_schedule_time: string;
@@ -1579,7 +1628,7 @@ export interface SettingsUpdateRequest {
   maintenance_until?: string | null;
   /** AI completion request timeout in seconds (must be > 0.0). */
   ai_timeout?: number | null;
-  /** Public instance URL used for notification incident links (HTTP/HTTPS URL or empty). */
+  /** Public instance URL used for Single Sign-On redirect URIs, alert notification links and MCP URLs (root HTTP/HTTPS URL or empty). */
   app_url?: string | null;
   /** Whether notification channels are permitted to target private LAN endpoints. */
   allow_private_notification_targets?: boolean | null;
@@ -1595,6 +1644,17 @@ export interface SettingsUpdateRequest {
   syslog_tcp_inactivity_timeout?: number | null;
   /** Enable Model Context Protocol (MCP) server integration. */
   enable_mcp?: boolean | null;
+  oidc_enabled?: boolean | null;
+  oidc_issuer_url?: string | null;
+  oidc_client_id?: string | null;
+  /** Sent back as the masked value to keep the stored secret; empty clears it. */
+  oidc_client_secret?: string | null;
+  oidc_scopes?: string | null;
+  oidc_provider_name?: string | null;
+  oidc_allowed_groups?: string | null;
+  oidc_groups_claim?: string | null;
+  oidc_disable_password_login?: boolean | null;
+  oidc_auto_redirect?: boolean | null;
   /** Enable automated 24-hour daily digest notification. */
   daily_digest_enabled?: boolean | null;
   /** Target notification channel ID for daily digest (null sends to all enabled channels). */

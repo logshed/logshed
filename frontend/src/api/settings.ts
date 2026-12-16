@@ -38,10 +38,21 @@ export async function fetchSettings(forceRefresh = false): Promise<SettingsRespo
 
 export type UpdateSettingsResponse = G.SettingsUpdateResponse;
 
-export async function updateSettings(settings: Partial<SystemSettings>): Promise<UpdateSettingsResponse> {
+/** The fields a save sends: those the settings response has, and those only a save carries (the OIDC ones). */
+export type SettingsChanges = Partial<SystemSettings> | G.SettingsUpdateRequest;
+
+export async function updateSettings(settings: SettingsChanges): Promise<UpdateSettingsResponse> {
   cachedSettings = null;
   return apiFetch<UpdateSettingsResponse>('/api/settings', {
     method: 'POST',
     body: JSON.stringify(settings),
+  });
+}
+
+/** Settings > Security's Test button: fetch the provider's discovery document and keys with unsaved values. */
+export async function testOidcProvider(values: G.OIDCTestRequest): Promise<G.OIDCTestResponse> {
+  return apiFetch<G.OIDCTestResponse>('/api/settings/oidc/test', {
+    method: 'POST',
+    body: JSON.stringify(values),
   });
 }

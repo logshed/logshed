@@ -28,6 +28,7 @@ from app.core.ai_providers import (
 )
 from app.core.config import (
     DEFAULT_AI_MODEL,
+    OIDC_SETTING_KEYS,
     get_cached_setting,
     get_max_retention_days,
     is_max_retention_days_overridden,
@@ -104,6 +105,18 @@ def persist_retention_override(conn: sqlite3.Connection) -> bool:
     return True
 
 
+async def record_oidc_sign_in(fingerprint: str) -> None:
+    """Remember that an OIDC sign-in worked with the provider settings whose fingerprint this is."""
+
+    def _write(conn: sqlite3.Connection) -> None:
+        put_setting(conn, "oidc_verified_fingerprint", fingerprint)
+        conn.commit()
+
+    await run_db_query(_write)
+    await refresh_settings_cache()
+    logger.info("OIDC sign-in worked with the current provider settings.")
+
+
 @dataclass
 class SettingsSaveResult:
     """What a save did that its caller reports: providers whose stored AI key was dropped because their base URL changed."""
@@ -149,6 +162,15 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
     for base_url in base_urls:
         if await url_resolves_to_blocked_address(base_url, AI_BASE_URL_POLICY):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=AI_BASE_URL_BLOCKED_MESSAGE)
+
+    if req.oidc_issuer_url and await url_resolves_to_blocked_address(req.oidc_issuer_url, AI_BASE_URL_POLICY):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The issuer URL points at a cloud metadata or link-local address, which LogShed does not connect to.",
+        )
+    oidc_sent = [key for key in OIDC_SETTING_KEYS if getattr(req, key) is not None]
+    if not keeps_stored_secret(req.oidc_client_secret):
+        oidc_sent.append("oidc_client_secret")
 
     cleared_providers: list[str] = []
 
@@ -252,6 +274,15 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
 
         if req.enable_mcp is not None:
             updates.append(("enable_mcp", "1" if req.enable_mcp else "0", 0))
+
+        for key in oidc_sent:
+            value = getattr(req, key)
+            if key == "oidc_client_secret":
+                updates.append((key, encrypt_value(value) if value and value.strip() else "", 1))
+            elif isinstance(value, bool):
+                updates.append((key, "1" if value else "0", 0))
+            else:
+                updates.append((key, value, 0))
 
         # A client may send digest fields that did not change, so compare with the stored values:
         # only a real change restarts the schedule (the first digest is then the next occurrence
@@ -375,6 +406,11 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
 
     # Reload the cached system settings in a thread, so what follows reads the saved values
     await refresh_settings_cache()
+
+    if oidc_sent:
+        # Another issuer, or the same one after a fix at the provider: fetch its documents again
+        from app.core import oidc
+        oidc.clear_caches()
 
     if req.internal_log_level is not None:
         try:
