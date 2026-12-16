@@ -42,7 +42,7 @@ from app.models import (
 from app.services import log_store
 from app.services.docker_endpoints import load_docker_endpoints
 from app.services.pattern_novelty import new_error_patterns
-from app.services.source_activity import get_source_activity, us_to_iso
+from app.services.source_activity import certificate_key, get_source_activity, us_to_iso
 from app.services.maintenance_service import get_maintenance_status
 from app.services.storage_metrics import get_cached_storage_metrics
 from app.version import APP_VERSION
@@ -165,13 +165,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
         # Maintenance status
         maint_status = get_maintenance_status(conn)
 
-        # Configured sources ("docker" is the alias of the first Docker host's containers, not an address)
-        aliases = [
-            (r["ip"], r["alias"])
-            for r in cur.execute(
-                "SELECT ip, alias FROM host_aliases WHERE ip != 'docker' ORDER BY created_at, ip"
-            ).fetchall()
-        ]
+        aliases = _configured_aliases(cur)
         docker_hosts = [
             (effective_source_ip(r["url"], r["source_alias"], r["id"]), r["name"])
             for r in load_docker_endpoints(conn, enabled_only=True)
@@ -271,27 +265,51 @@ def _new_error_patterns(conn) -> Optional[NewErrorPatterns]:
     )
 
 
+def _configured_aliases(cur) -> list[tuple[Optional[str], Optional[str], str]]:
+    """
+    The host aliases' addresses and certificate names, oldest first, as (address, None, alias) and
+    (None, certificate name, alias). "docker" is the alias of the first Docker host's containers,
+    not an address, so it is left out.
+    """
+    try:
+        rows = cur.execute(
+            """
+            SELECT a.ip AS ip, NULL AS cert, h.alias AS alias, a.created_at AS created_at
+            FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id WHERE a.ip != 'docker'
+            UNION ALL
+            SELECT NULL, c.name, h.alias, c.created_at
+            FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id
+            ORDER BY created_at, ip, cert
+            """
+        ).fetchall()
+    except sqlite3.OperationalError:  # before schema 6
+        rows = cur.execute(
+            "SELECT ip, NULL AS cert, alias FROM host_aliases WHERE ip != 'docker' ORDER BY created_at, ip"
+        ).fetchall()
+    return [(r["ip"], r["cert"], r["alias"]) for r in rows]
+
+
 def _sources_last_seen(
-    aliases: list[tuple[str, str]], docker_hosts: list[tuple[str, str]]
+    aliases: list[tuple[Optional[str], Optional[str], str]], docker_hosts: list[tuple[str, str]]
 ) -> list[SourceLastSeen]:
     """
     Each host alias and enabled Docker host with when it last sent a log, as Settings -> Sources
-    shows them: an alias by the newest log of any kind but Docker from any of its addresses
-    (container logs from an address belong to the Docker host), given with its first address
-    (aliases come oldest address first), a Docker host by its containers' newest log.
+    shows them: an alias by the newest log of any kind but Docker from any of its addresses or
+    certificate names (container logs from an address belong to the Docker host), given with its
+    first address (aliases come oldest first; "" for a host named by certificate names only), a
+    Docker host by its containers' newest log.
     """
     activity = get_source_activity()
     seen = activity.by_address(exclude_kinds={KIND_DOCKER})
     # One entry per host: a dual-stack host whose IPv4 address is idle is not silent
     hosts: dict[str, tuple[str, str, Optional[int]]] = {}
-    for ip, alias in aliases:
+    for ip, cert, alias in aliases:
         key = alias.strip().lower()
-        at = seen.get(ip)
-        if key not in hosts:
-            hosts[key] = (alias, ip, at)
-        else:
-            name, first, newest = hosts[key]
-            hosts[key] = (name, first, newest if at is None or (newest is not None and newest >= at) else at)
+        at = seen.get(ip) if ip is not None else seen.get(certificate_key(cert or ""))
+        name, first, newest = hosts.get(key, (alias, "", None))
+        if not first and ip is not None:
+            first = ip
+        hosts[key] = (name, first, newest if at is None or (newest is not None and newest >= at) else at)
     sources = [
         SourceLastSeen(name=name, kind="alias", address=ip, last_seen=us_to_iso(at))
         for name, ip, at in hosts.values()

@@ -18,6 +18,7 @@ from app.core.day_files import KIND_DOCKER
 from app.core.utils import load_docker_source_aliases, load_former_docker_aliases, load_taken_host_names
 from app.models import (
     HostAliasAddress,
+    HostAliasCertificate,
     HostAliasCreate,
     HostAliasResponse,
     MessageResponse,
@@ -32,7 +33,7 @@ from app.services.alias_rename import (
     reload_after_alias_rename,
 )
 from app.services import log_store
-from app.services.source_activity import get_source_activity, us_to_iso
+from app.services.source_activity import certificate_key, get_source_activity, us_to_iso
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +108,16 @@ def _host_responses(conn, host_ids: Optional[list[int]] = None, seen=None, docke
     for r in rows:
         host = hosts.get(r["id"])
         if host is None:
+            names = certificates.get(r["id"], [])
+            entries = []
+            for name in names:
+                at = seen.get(certificate_key(name)) if seen is not None else None
+                if at is not None and at > newest.get(r["id"], 0):
+                    newest[r["id"]] = at
+                entries.append(HostAliasCertificate(name=name, last_seen=us_to_iso(at)))
             host = hosts[r["id"]] = HostAliasResponse(
                 id=r["id"], alias=r["alias"], notes=r["notes"], created_at=str(r["created_at"]), addresses=[],
-                certificate_names=certificates.get(r["id"], []),
+                certificate_names=names, certificates=entries,
             )
         if r["ip"] is None:
             continue
@@ -126,7 +134,7 @@ def _host_responses(conn, host_ids: Optional[list[int]] = None, seen=None, docke
 
 @router.get("", response_model=list[HostAliasResponse])
 async def list_aliases(user: dict = Depends(get_current_user)) -> list[HostAliasResponse]:
-    """List the syslog host aliases, each with its addresses and when each last sent a log."""
+    """List the syslog host aliases, each with its addresses and certificate names and when each last sent a log."""
     # Docker containers' logs are the Docker host's (its own row), not the syslog alias's, except for
     # the alias of the local Docker host ('docker'), whose logs are all Docker ones
     activity = get_source_activity()

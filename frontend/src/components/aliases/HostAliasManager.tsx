@@ -51,8 +51,14 @@ const AliasRowActions: React.FC<{
   </>
 );
 
-function lastSeenByIp(list: HostAlias[]): Record<string, string | null | undefined> {
-  return Object.fromEntries(list.flatMap((h) => h.addresses.map((a) => [a.ip, a.last_seen])));
+/** Where lastSeen keeps a certificate name's time (no address looks like this). */
+const certKey = (name: string) => `cert:${name.toLowerCase()}`;
+
+function lastSeenByKey(list: HostAlias[]): Record<string, string | null | undefined> {
+  return Object.fromEntries(list.flatMap((h) => [
+    ...h.addresses.map((a) => [a.ip, a.last_seen]),
+    ...h.certificates.map((c) => [certKey(c.name), c.last_seen]),
+  ]));
 }
 
 /** A self-reported row's actions: save its name as the alias at once, or open Add Host Alias with it. */
@@ -140,7 +146,7 @@ export const HostAliasManager: React.FC = () => {
       setErrorMsg(null);
       const list = await fetchAliases();
       setAliases(list);
-      setLastSeen(lastSeenByIp(list));
+      setLastSeen(lastSeenByKey(list));
       loadSelfReported();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load host aliases.');
@@ -156,7 +162,7 @@ export const HostAliasManager: React.FC = () => {
 
   usePolling(() => {
     fetchAliases()
-      .then((list) => setLastSeen(lastSeenByIp(list)))
+      .then((list) => setLastSeen(lastSeenByKey(list)))
       .catch(() => {});
     loadSelfReported();
   }, LAST_SEEN_REFRESH_MS);
@@ -280,8 +286,12 @@ export const HostAliasManager: React.FC = () => {
                     </li>
                   ))}
                   {item.certificate_names.map((name) => (
-                    <li key={`cert-${name}`}>
+                    <li key={`cert-${name}`} className="flex items-center justify-between gap-2">
                       <CertificateName name={name} />
+                      <span className="text-fg-soft shrink-0 whitespace-nowrap">
+                        <span className="text-fg-muted">Last seen </span>
+                        <LastSeen at={lastSeen[certKey(name)]} now={now} timeZone={serverTimezone} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -350,16 +360,15 @@ export const HostAliasManager: React.FC = () => {
                 <div className="text-fg-muted truncate pr-2 leading-5">
                   {item.notes || '-'}
                 </div>
-                <ul className="space-y-1 text-fg-soft" aria-label={`Last seen, by address, for ${item.alias}`}>
+                <ul className="space-y-1 text-fg-soft" aria-label={`Last seen, by address and certificate, for ${item.alias}`}>
                   {item.addresses.map((a) => (
                     <li key={a.ip} className="leading-5">
                       <LastSeen at={lastSeen[a.ip]} now={now} timeZone={serverTimezone} />
                     </li>
                   ))}
-                  {/* Activity is kept by address, so a certificate name has no time of its own */}
                   {item.certificate_names.map((name) => (
-                    <li key={`cert-${name}`} className="leading-5" aria-hidden="true">
-                      &nbsp;
+                    <li key={`cert-${name}`} className="leading-5">
+                      <LastSeen at={lastSeen[certKey(name)]} now={now} timeZone={serverTimezone} />
                     </li>
                   ))}
                 </ul>

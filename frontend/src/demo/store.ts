@@ -133,7 +133,7 @@ const hostNotes: Record<string, string> = {
 // The router sends from its IPv6 address too, so one alias names both
 const extraAddresses: Record<string, string[]> = { opnsense: ['fd00:10::1'] };
 // Last seen is worked out per request
-export type StoredAlias = Omit<HostAlias, 'last_seen' | 'addresses'> & { addresses: { ip: string; created_at: string }[] };
+export type StoredAlias = Omit<HostAlias, 'last_seen' | 'addresses' | 'certificates'> & { addresses: { ip: string; created_at: string }[] };
 export let aliases: StoredAlias[] = DEMO_HOSTS
   .filter((h) => h.alias !== 'docker-vm')
   .map((h, i) => ({

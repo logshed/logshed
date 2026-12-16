@@ -496,6 +496,37 @@ class TestSystemMetricsSourcesAndBackup:
         ]
 
     @pytest.mark.asyncio
+    async def test_a_host_named_by_certificate_names_is_one_source_with_their_newest_log(
+        self, client: AsyncClient, full_token_headers: dict, tmp_path: Path
+    ):
+        from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_SYSLOG
+        from app.services.source_activity import get_source_activity, us_to_iso
+
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute("INSERT INTO host_aliases (ip, alias, created_at) VALUES ('10.0.0.5', 'nas', '2026-01-01')")
+            conn.execute("INSERT INTO syslog_hosts (alias, created_at) VALUES ('vps', '2026-01-02')")
+            conn.executemany(
+                "INSERT INTO syslog_host_certificates (name, host_id, created_at)"
+                " VALUES (?, (SELECT id FROM syslog_hosts WHERE alias = 'vps'), ?)",
+                [("vps.example", "2026-01-02"), ("vps2.example", "2026-01-03")],
+            )
+            # A certificate name added to a host by address: the host keeps its address
+            conn.execute(
+                "INSERT INTO syslog_host_certificates (name, host_id, created_at)"
+                " VALUES ('nas.example', (SELECT host_id FROM syslog_host_addresses WHERE ip = '10.0.0.5'), '2026-01-04')"
+            )
+            conn.commit()
+        activity = get_source_activity()
+        activity.note([{"source_ip": "198.51.100.9", "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "vps.example"}], now_us=2_000_000)
+        activity.note([{"source_ip": "198.51.100.7", "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "VPS2.example"}], now_us=4_000_000)
+        activity.note([{"source_ip": "198.51.100.8", "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "nas.example"}], now_us=6_000_000)
+        data = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()
+        assert [s for s in data["sources"] if s["kind"] == "alias"] == [
+            {"name": "nas", "kind": "alias", "address": "10.0.0.5", "last_seen": us_to_iso(6_000_000)},
+            {"name": "vps", "kind": "alias", "address": "", "last_seen": us_to_iso(4_000_000)},
+        ]
+
+    @pytest.mark.asyncio
     async def test_primary_docker_host_left_out_when_env_turns_it_off(
         self, client: AsyncClient, full_token_headers: dict, monkeypatch
     ):

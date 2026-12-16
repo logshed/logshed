@@ -785,6 +785,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/aliases$/, () => store.aliases.map((a, i) => ({
     ...a,
     addresses: a.addresses.map((ad, j) => ({ ...ad, last_seen: secondsAgo(3 + i * 11 + j * 40) })),
+    certificates: a.certificate_names.map((name) => ({ name, last_seen: secondsAgo(3 + i * 11) })),
     last_seen: secondsAgo(3 + i * 11),
   }) satisfies G.HostAliasResponse)],
   // Every demo source is sending, so none is already quiet; names are matched exactly or by prefix*
@@ -834,7 +835,10 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       certificate_names: names,
     };
     store.setAliases([...store.aliases.filter((a) => a.id !== entry.id), entry]);
-    return { ...entry, addresses: entry.addresses.map((ad) => ({ ...ad, last_seen: null })), last_seen: null } satisfies G.HostAliasResponse;
+    return {
+      ...entry, addresses: entry.addresses.map((ad) => ({ ...ad, last_seen: null })),
+      certificates: entry.certificate_names.map((name) => ({ name, last_seen: null })), last_seen: null,
+    } satisfies G.HostAliasResponse;
   }],
   ['DELETE', /^\/api\/aliases\/(\d+)$/, (m) => { store.setAliases(store.aliases.filter((a) => a.id !== Number(m[1]))); return { status: 'ok' }; }],
   ['GET', /^\/api\/system\/storage$/, () => {

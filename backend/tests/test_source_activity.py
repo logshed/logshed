@@ -14,17 +14,25 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.core import pipeline as pipeline_mod
-from app.core.day_files import KIND_DOCKER, KIND_INGEST, KIND_INTERNAL, KIND_SYSLOG
+from app.collectors.syslog import AliasCache, name_syslog_host
+from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_DOCKER, KIND_INGEST, KIND_INTERNAL, KIND_SYSLOG
 from app.core.migrations import run_migrations
 from app.core.pipeline import QueueConsumer, get_queue
 from app.core.security import SESSION_COOKIE_NAME, create_session_token, get_or_create_master_key, reset_crypto_cache
 from app.main import create_app
 from app.services import source_activity
-from app.services.source_activity import SourceActivity, get_source_activity, init_source_activity, us_to_iso
+from app.services.source_activity import (
+    SourceActivity,
+    certificate_key,
+    get_source_activity,
+    init_source_activity,
+    us_to_iso,
+)
 from tests.db_helpers import open_db
 from tests.alias_helpers import flat_aliases
 
 NAS_IP = "192.168.10.20"
+VPS_IP = "203.0.113.7"
 T0 = 1_763_200_000_000_000  # 2025-11-15 09:46:40 UTC, in microseconds
 
 
@@ -324,3 +332,98 @@ class TestAliasRowsAndDocker:
 
         [nas] = resp.json()
         assert nas["last_seen"] == us_to_iso(T0)
+
+
+def _certify(db: Path, name: str, alias: str) -> None:
+    """Give the host called alias (made when there is none) the client certificate name."""
+    with open_db(db) as conn:
+        conn.execute(
+            "INSERT INTO syslog_hosts (alias, created_at) SELECT ?, '2026-11-01T00:00:00+00:00' WHERE NOT EXISTS "
+            "(SELECT 1 FROM syslog_hosts WHERE lower(alias) = lower(?))",
+            (alias, alias),
+        )
+        conn.execute(
+            "INSERT INTO syslog_host_certificates (name, host_id, created_at)"
+            " VALUES (?, (SELECT id FROM syslog_hosts WHERE lower(alias) = lower(?)), '2026-11-01T00:00:00+00:00')",
+            (name, alias),
+        )
+
+
+class TestCertificateNames:
+    """A sender named by its verified client certificate is seen under its certificate name too (BL-331)."""
+
+    def test_a_log_over_a_certificate_marks_its_address_and_its_name_in_any_letter_case(self, db_file: Path):
+        activity = SourceActivity(db_file)
+        activity.note([{"source_ip": VPS_IP, "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "VPS.Example"}], now_us=T0)
+        assert activity.by_address() == {VPS_IP: T0, certificate_key("vps.example"): T0}
+        # Kept across a restart with no new table
+        assert activity.flush() == 2
+        restarted = SourceActivity(db_file)
+        restarted.load()
+        assert restarted.last_seen(certificate_key("vps.EXAMPLE"), KIND_SYSLOG) == T0
+
+    def test_a_configured_certificate_name_is_never_forgotten(self, db_file: Path, monkeypatch):
+        monkeypatch.setattr(source_activity, "MAX_SOURCES", 10)
+        monkeypatch.setattr(source_activity, "KEEP_AFTER_EVICTION", 6)
+        _certify(db_file, "vps.example", "vps")
+        activity = SourceActivity(db_file)
+        activity.load()
+        activity.note([{"source_ip": VPS_IP, "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "vps.example"}], now_us=T0 - 100)
+        for i in range(11):
+            activity.note([{"source_ip": f"10.0.0.{i}", "source_kind": KIND_SYSLOG}], now_us=T0 + i)
+        kept = activity.by_address()
+        assert kept[certificate_key("vps.example")] == T0 - 100
+        assert VPS_IP not in kept
+
+    def test_ingest_puts_the_certificate_name_on_the_entry_whatever_names_the_host(self, db_file: Path):
+        _certify(db_file, "vps.example", "vps")
+        cache = AliasCache(db_file, preload=True)
+        for cert in ("vps.example", "other.example"):
+            parsed = {"hostname": "reported"}
+            name_syslog_host(parsed, VPS_IP, cache, cert)
+            assert parsed[CERTIFICATE_NAME_KEY] == cert
+        parsed = {"hostname": "reported"}
+        name_syslog_host(parsed, VPS_IP, cache, None)
+        assert CERTIFICATE_NAME_KEY not in parsed
+
+    @pytest.mark.asyncio
+    async def test_a_stored_batch_marks_its_certificate_name(self, db_file: Path):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        entry = {
+            "timestamp": now, "received_at": now, "source_ip": VPS_IP, "source_alias": "vps",
+            "source_kind": KIND_SYSLOG, "app_name": "sshd", "facility": 1, "severity": 6,
+            "message": "accepted", "raw": "accepted", CERTIFICATE_NAME_KEY: "vps.example",
+        }
+        q = get_queue()
+        q.put_nowait(entry)
+        batch = [q.get_nowait()]
+        consumer = QueueConsumer(db_file)
+        consumer._running = True
+        assert await asyncio.wait_for(consumer._flush_batch(batch, q), timeout=5) is True
+        await asyncio.to_thread(consumer._close_conn)
+        assert get_source_activity().last_seen(certificate_key("vps.example"), KIND_SYSLOG) is not None
+
+    @pytest.mark.asyncio
+    async def test_each_certificate_name_has_a_last_seen_and_the_host_the_newest(self, client, headers, db_file: Path):
+        with open_db(db_file) as conn:
+            conn.execute(
+                "INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, 'truenas', '2026-11-01T00:00:00+00:00')",
+                (NAS_IP,),
+            )
+        _certify(db_file, "nas.example", "truenas")
+        _certify(db_file, "vps.example", "vps")
+        _certify(db_file, "vps2.example", "vps")
+        activity = get_source_activity()
+        activity.note([{"source_ip": NAS_IP, "source_kind": KIND_SYSLOG}], now_us=T0)
+        activity.note([{"source_ip": VPS_IP, "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "nas.example"}], now_us=T0 + 5)
+        activity.note([{"source_ip": VPS_IP, "source_kind": KIND_SYSLOG, CERTIFICATE_NAME_KEY: "vps.example"}], now_us=T0 + 9)
+
+        hosts = {h["alias"]: h for h in (await client.get("/api/aliases", headers=headers)).json()}
+
+        assert hosts["vps"]["certificates"] == [
+            {"name": "vps.example", "last_seen": us_to_iso(T0 + 9)}, {"name": "vps2.example", "last_seen": None},
+        ]
+        assert hosts["vps"]["last_seen"] == us_to_iso(T0 + 9)
+        assert hosts["truenas"]["addresses"][0]["last_seen"] == us_to_iso(T0)
+        assert hosts["truenas"]["certificates"] == [{"name": "nas.example", "last_seen": us_to_iso(T0 + 5)}]
+        assert hosts["truenas"]["last_seen"] == us_to_iso(T0 + 5)

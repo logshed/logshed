@@ -4,10 +4,10 @@ log for its window. They are checked on a timer by SilenceWatcher, never per log
 nothing on the ingest path beyond the last-seen times it already keeps (source_activity.py).
 
 What a rule watches is worked out from the configuration at every check:
-- with no hosts and no apps: every host alias (one source per alias name, over all its addresses)
-  and every enabled Docker host;
-- hosts: the aliases and Docker hosts they match (by name or address, wildcards allowed), and any
-  address written out in full that no alias or Docker host has;
+- with no hosts and no apps: every host alias (one source per alias name, over all its addresses
+  and client certificate names) and every enabled Docker host;
+- hosts: the aliases and Docker hosts they match (by name, address or certificate name, wildcards
+  allowed), and any address written out in full that no alias or Docker host has;
 - apps (exact names): that app on each of those sources, or from any source when no host is named.
 
 A source counts as quiet once both its last log and the rule's "watching since" time are more than
@@ -65,6 +65,8 @@ class WatchedSource:
     # "alias", "docker", "address", or "app" (an app from any source)
     kind: str
     addresses: tuple[str, ...] = ()
+    # A host alias's client certificate names, whose logs from any address count too
+    certificates: tuple[str, ...] = ()
     # The exact app name (lower case) when the rule names apps
     app: Optional[str] = None
     # False: an app from any source (a rule naming apps but no host)
@@ -79,8 +81,8 @@ class WatchedSource:
 
 @dataclass(frozen=True)
 class ConfiguredSources:
-    # (alias name, its addresses)
-    aliases: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # (alias name, its addresses, its certificate names)
+    aliases: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = ()
     # (endpoint id, name, source_alias, address)
     docker_hosts: tuple[tuple[int, str, str, str], ...] = ()
 
@@ -91,11 +93,26 @@ def read_configured_sources(conn: sqlite3.Connection) -> ConfiguredSources:
     from app.core.config import env_docker_disabled
     from app.services.docker_endpoints import load_docker_endpoints
 
-    by_alias: dict[str, tuple[str, list[str]]] = {}
-    for ip, alias in conn.execute("SELECT ip, alias FROM host_aliases WHERE ip != 'docker' ORDER BY ip").fetchall():
+    by_alias: dict[str, tuple[str, list[str], list[str]]] = {}
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.ip, NULL, h.alias FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id
+            WHERE a.ip != 'docker'
+            UNION ALL
+            SELECT NULL, c.name, h.alias FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id
+            ORDER BY 1, 2
+            """
+        ).fetchall()
+    except sqlite3.OperationalError:  # before schema 6
+        rows = conn.execute("SELECT ip, NULL, alias FROM host_aliases WHERE ip != 'docker' ORDER BY ip").fetchall()
+    for ip, cert, alias in rows:
         name = str(alias).strip()
-        entry = by_alias.setdefault(name.lower(), (name, []))
-        entry[1].append(str(ip))
+        entry = by_alias.setdefault(name.lower(), (name, [], []))
+        if ip is not None:
+            entry[1].append(str(ip))
+        else:
+            entry[2].append(str(cert))
     docker_hosts = tuple(
         (int(r["id"]), str(r["name"] or ""), str(r["source_alias"] or ""),
          effective_source_ip(r["url"], r["source_alias"], r["id"]))
@@ -103,7 +120,7 @@ def read_configured_sources(conn: sqlite3.Connection) -> ConfiguredSources:
         if not (r["id"] == 1 and env_docker_disabled())
     )
     return ConfiguredSources(
-        aliases=tuple((name, tuple(ips)) for name, ips in by_alias.values()),
+        aliases=tuple((name, tuple(ips), tuple(certs)) for name, ips, certs in by_alias.values()),
         docker_hosts=docker_hosts,
     )
 
@@ -131,10 +148,13 @@ def resolve_sources(filter_host: Optional[str], filter_app: Optional[str], confi
     hosts: list[WatchedSource] = []
     match = compile_host_list(filter_host)
     covered: set[str] = set()
-    for name, ips in config.aliases:
+    for name, ips, certs in config.aliases:
         covered.update(ips)
-        if match is None or any(match(wildcard_text_key(name), wildcard_text_key(ip)) for ip in ips):
-            hosts.append(WatchedSource(key=f"alias:{name.lower()}", name=name, kind="alias", addresses=ips))
+        # Every alias has an address or a certificate name, so the name is tried with each
+        if match is None or any(match(wildcard_text_key(name), wildcard_text_key(other)) for other in (*ips, *certs)):
+            hosts.append(WatchedSource(
+                key=f"alias:{name.lower()}", name=name, kind="alias", addresses=ips, certificates=certs
+            ))
     for endpoint_id, name, alias, address in config.docker_hosts:
         covered.add(address)
         names = [n for n in (name, alias) if n] or [None]
@@ -155,10 +175,20 @@ def resolve_sources(filter_host: Optional[str], filter_app: Optional[str], confi
     if match is None:
         return [WatchedSource(key=f"app:{app}", name=app, kind="app", app=app, any_host=True) for app in apps]
     return [
-        WatchedSource(key=f"{h.key}|app:{app}", name=h.name, kind=h.kind, addresses=h.addresses, app=app)
+        WatchedSource(
+            key=f"{h.key}|app:{app}", name=h.name, kind=h.kind, addresses=h.addresses,
+            certificates=h.certificates, app=app,
+        )
         for h in hosts
         for app in apps
     ]
+
+
+def _activity_keys(source: WatchedSource) -> tuple[str, ...]:
+    """The keys source activity keeps the source's times under: its addresses and certificate keys."""
+    from app.services.source_activity import certificate_key
+
+    return source.addresses + tuple(certificate_key(c) for c in source.certificates)
 
 
 def source_last_seen(source: WatchedSource, activity: Any, by_address: Optional[dict[str, int]] = None) -> Optional[int]:
@@ -171,11 +201,11 @@ def source_last_seen(source: WatchedSource, activity: Any, by_address: Optional[
             return activity.app_last_seen(source.app)
         if source.kind == "docker":
             return activity.app_last_seen(source.app, source.addresses, kinds={KIND_DOCKER})
-        return activity.app_last_seen(source.app, source.addresses, exclude_kinds={KIND_DOCKER})
+        return activity.app_last_seen(source.app, _activity_keys(source), exclude_kinds={KIND_DOCKER})
     if source.kind == "docker":
         return activity.last_seen(source.addresses[0], KIND_DOCKER)
     seen = by_address if by_address is not None else activity.by_address(exclude_kinds={KIND_DOCKER})
-    times = [seen[a] for a in source.addresses if a in seen]
+    times = [seen[a] for a in _activity_keys(source) if a in seen]
     return max(times) if times else None
 
 

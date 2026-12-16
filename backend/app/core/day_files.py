@@ -43,6 +43,10 @@ KIND_INTERNAL = 4
 # so the live stream leaves it out.
 REPORTED_HIDDEN_KEY = "_reported_hidden"
 
+# An entry key: the name in the verified client certificate its connection presented (mutual TLS),
+# so source activity can keep a Last seen by certificate name. Private (_), so not stored or streamed.
+CERTIFICATE_NAME_KEY = "_certificate_name"
+
 # The names the API gives source_kind; 0 (or a legacy row, which has no column) is unknown
 KIND_NAMES = {KIND_SYSLOG: "syslog", KIND_DOCKER: "docker", KIND_INGEST: "ingest", KIND_INTERNAL: "internal"}
 

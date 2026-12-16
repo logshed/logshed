@@ -29,7 +29,7 @@ from app.collectors.syslog_tls import (
     certificate_name,
 )
 from app.core.config import get_syslog_udp_receive_buffer_bytes
-from app.core.day_files import KIND_SYSLOG, REPORTED_HIDDEN_KEY
+from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_SYSLOG, REPORTED_HIDDEN_KEY
 from app.core.log_formats import (
     RE_APP_PIPE,
     RE_BRACKETED_LEVEL,
@@ -1060,9 +1060,11 @@ def name_syslog_host(
 
     cert_name is the name in the connection's verified client certificate (mutual TLS only). A
     host alias naming that certificate wins over one naming the address. With neither, the
-    certificate name takes the reported HOSTNAME's place, under the same rules.
-    In-memory lookups only.
+    certificate name takes the reported HOSTNAME's place, under the same rules. Either way it is
+    kept as CERTIFICATE_NAME_KEY, for the certificate name's Last seen. In-memory lookups only.
     """
+    if cert_name:
+        parsed[CERTIFICATE_NAME_KEY] = cert_name
     source_alias = alias_cache.resolve_certificate(cert_name) if cert_name else None
     if source_alias is None:
         source_alias = alias_cache.resolve(source_ip)

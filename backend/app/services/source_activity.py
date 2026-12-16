@@ -1,13 +1,14 @@
 """
 When each log source last sent a log, for "Last seen" on Settings -> Sources.
 
-Ingest notes each stored batch in an in-memory map keyed by (address, source kind). The map is
+Ingest notes each stored batch in an in-memory map keyed by (address, source kind), and by
+(certificate_key(name), source kind) for a sender named by its verified client certificate. The map is
 saved to logs.db's source_last_seen once a minute and at shutdown, and read back at start-up, so
 a source keeps its last-seen time across a restart, and after its logs expire.
 
 Quiet-source alert rules also read it (services/silence_watcher.py). For the apps those rules name,
-a second map keyed by (address, source kind, app) is kept in memory only; it is empty after a
-restart, and the rules wait one window then anyway.
+a second map keyed by (address or certificate key, source kind, app) is kept in memory only; it is
+empty after a restart, and the rules wait one window then anyway.
 """
 
 import datetime
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Union
 
 from app.core.config import get_db_path
+from app.core.day_files import CERTIFICATE_NAME_KEY
 from app.core.migrations import get_connection
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,23 @@ logger = logging.getLogger(__name__)
 # addresses of host aliases and Docker hosts, which are quiet longest exactly when it matters
 MAX_SOURCES = 10_000
 KEEP_AFTER_EVICTION = 9_000
+
+# Activity by client certificate name is kept under this prefix in the address's place: no address
+# has a colon followed by letters this way, and source_last_seen stores it with no schema change
+CERTIFICATE_PREFIX = "cert:"
+
+
+def certificate_key(name: str) -> str:
+    """The key a client certificate name's activity is kept under (names compare in any letter case)."""
+    return CERTIFICATE_PREFIX + name.strip().lower()
+
+
+def _source_keys(entry: dict) -> list[str]:
+    """The address an entry came from, and its certificate key when a verified certificate named it."""
+    keys = [entry.get("source_ip") or ""]
+    if cert := entry.get(CERTIFICATE_NAME_KEY):
+        keys.append(certificate_key(cert))
+    return keys
 
 
 class SourceActivity:
@@ -39,26 +58,28 @@ class SourceActivity:
         self._seen: dict[tuple[str, int], int] = {}
         self._dirty: set[tuple[str, int]] = set()
         self._evicted: set[tuple[str, int]] = set()
-        # Addresses of host aliases and Docker hosts, never forgotten (read by refresh_configured)
+        # Addresses and certificate keys of host aliases, and Docker hosts' addresses, never
+        # forgotten (read by refresh_configured)
         self._configured: frozenset[str] = frozenset()
         # Set by the quiet-source rules: the apps they name (lower case) and the addresses they
-        # name that no alias covers, which are never forgotten either
+        # name that no alias covers (and certificate keys), which are never forgotten either
         self._watched_apps: frozenset[str] = frozenset()
         self._watched_addresses: frozenset[str] = frozenset()
         self._app_seen: dict[tuple[str, int, str], int] = {}
 
     def note(self, entries: Iterable[dict], now_us: Optional[int] = None) -> None:
         """Record the sources of stored entries as seen now. Runs on the event loop for every batch."""
-        keys = {(e.get("source_ip") or "", e.get("source_kind") or 0) for e in entries}
+        keys = {(key, e.get("source_kind") or 0) for e in entries for key in _source_keys(e)}
         if not keys:
             return
         watched = self._watched_apps
         # Compared as the alert rules compare app names: trimmed, any letter case
         app_keys = (
             {
-                (e.get("source_ip") or "", e.get("source_kind") or 0, folded)
+                (key, e.get("source_kind") or 0, folded)
                 for e in entries
                 if (app := e.get("app_name")) and (folded := app.strip().lower()) in watched
+                for key in _source_keys(e)
             }
             if watched
             else ()
@@ -91,7 +112,10 @@ class SourceActivity:
             self._evicted.add(key)
 
     def by_address(self, exclude_kinds: frozenset[int] | set[int] = frozenset()) -> dict[str, int]:
-        """Each address's newest receive time over every source kind but exclude_kinds."""
+        """
+        Each address's newest receive time over every source kind but exclude_kinds, with each
+        certificate key's (certificate_key) beside them.
+        """
         newest: dict[str, int] = {}
         with self._lock:
             for (address, kind), seen in self._seen.items():
@@ -144,12 +168,21 @@ class SourceActivity:
         return newest
 
     def refresh_configured(self, conn: Optional[sqlite3.Connection] = None) -> int:
-        """Read the addresses of the host aliases and Docker hosts, which eviction keeps. Returns how many."""
+        """
+        Read the addresses and certificate keys of the host aliases, and the Docker hosts' addresses,
+        which eviction keeps. Returns how many.
+        """
         from app.collectors.docker_collector import effective_source_ip
 
         def _read(c: sqlite3.Connection) -> set[str]:
             try:
-                addresses = {r[0] for r in c.execute("SELECT ip FROM host_aliases WHERE ip != 'docker'")}
+                try:
+                    addresses = {r[0] for r in c.execute("SELECT ip FROM syslog_host_addresses WHERE ip != 'docker'")}
+                    addresses.update(
+                        certificate_key(r[0]) for r in c.execute("SELECT name FROM syslog_host_certificates")
+                    )
+                except sqlite3.OperationalError:  # before schema 6
+                    addresses = {r[0] for r in c.execute("SELECT ip FROM host_aliases WHERE ip != 'docker'")}
                 for endpoint_id, url, alias in c.execute("SELECT id, url, source_alias FROM docker_endpoints"):
                     addresses.add(effective_source_ip(url, alias, endpoint_id))
             except sqlite3.OperationalError:

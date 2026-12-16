@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.day_files import KIND_DOCKER, KIND_SYSLOG
+from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_DOCKER, KIND_SYSLOG
 from app.core.migrations import run_migrations
 from app.services import maintenance_service
 from app.services.alert_evaluator import AlertEvaluator
@@ -505,7 +505,7 @@ async def test_the_worker_survives_a_failing_check_and_stops(env, monkeypatch):
 
 def test_resolve_sources_by_name_wildcard_and_address():
     config = ConfiguredSources(
-        aliases=(("nas", (NAS,)), ("router", (ROUTER_A, ROUTER_B))),
+        aliases=(("nas", (NAS,), ()), ("router", (ROUTER_A, ROUTER_B), ())),
         docker_hosts=((2, "Media box", "media", "192.168.1.30"),),
     )
     assert [s.key for s in resolve_sources(None, None, config)] == ["alias:nas", "alias:router", "docker:2@192.168.1.30"]
@@ -518,7 +518,7 @@ def test_resolve_sources_by_name_wildcard_and_address():
 def test_preview_lists_last_seen_and_already_quiet():
     activity = SourceActivity()
     activity.note([{"source_ip": NAS, "source_kind": KIND_SYSLOG}], now_us=T0)
-    config = ConfiguredSources(aliases=(("nas", (NAS,)), ("router", (ROUTER_A,))))
+    config = ConfiguredSources(aliases=(("nas", (NAS,), ()), ("router", (ROUTER_A,), ())))
     rows = preview_sources(None, None, WINDOW, config, activity, now_us=T0 + 60 * US)
     assert [(s.name, last, quiet) for s, last, quiet in rows] == [("nas", T0, False), ("router", None, True)]
     rows = preview_sources(None, "plex", WINDOW, config, activity, now_us=T0)
@@ -656,3 +656,61 @@ async def test_a_long_gap_between_checks_is_a_stall_not_quiet(env):
     assert await env.check(0) == []
     assert await env.check(WINDOW - 30) == []
     assert len(await env.check(60)) == 1
+
+
+def _certify(env: Env, name: str, alias: str) -> None:
+    """Give the host called alias (made when there is none) the client certificate name."""
+    env.sql(
+        "INSERT INTO syslog_hosts (alias, created_at) SELECT ?, '2026-01-01T00:00:00Z' WHERE NOT EXISTS "
+        "(SELECT 1 FROM syslog_hosts WHERE lower(alias) = lower(?))", alias, alias,
+    )
+    env.sql(
+        "INSERT INTO syslog_host_certificates (name, host_id, created_at)"
+        " VALUES (?, (SELECT id FROM syslog_hosts WHERE lower(alias) = lower(?)), '2026-01-01T00:00:00Z')",
+        name, alias,
+    )
+
+
+def _hear_certificate(env: Env, name: str, address: str = "198.51.100.9", app: str | None = None) -> None:
+    env.activity.note(
+        [{"source_ip": address, "source_kind": KIND_SYSLOG, "app_name": app, CERTIFICATE_NAME_KEY: name}],
+        now_us=env.clock.wall,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_host_named_by_certificate_only_goes_quiet_and_recovers_from_any_address(env):
+    _certify(env, "vps.example", "vps")
+    _hear_certificate(env, "VPS.example")
+    env.add_rule(hosts="vps")
+    assert await env.check() == []
+    await env.check(WINDOW / 2)
+    # A log over its certificate from another address keeps it alive
+    _hear_certificate(env, "vps.example", address="203.0.113.50")
+    assert await env.check(WINDOW / 2 + 1) == []
+    assert [n["title"] for n in await env.check(WINDOW)] == ["LogShed: Quiet: vps has sent no logs"]
+    _hear_certificate(env, "vps.example")
+    assert [n["title"] for n in await env.check(30)] == ["LogShed: Quiet: vps is sending logs again"]
+
+
+@pytest.mark.asyncio
+async def test_every_host_rule_watches_a_certificate_only_host(env):
+    _certify(env, "vps.example", "vps")
+    _hear_certificate(env, "vps.example")
+    await _start(env)
+    sent = await env.check(WINDOW + 1)
+    assert "**vps**" in sent[0]["body"]
+
+
+def test_resolve_sources_matches_a_host_by_certificate_name_and_counts_its_apps():
+    config = ConfiguredSources(aliases=(("nas", (NAS,), ()), ("vps", (), ("vps.example",))))
+    [vps] = resolve_sources("*.example", None, config)
+    assert (vps.key, vps.addresses, vps.certificates) == ("alias:vps", (), ("vps.example",))
+    activity = SourceActivity()
+    activity.set_watched(("sshd",), ())
+    activity.note([{"source_ip": "198.51.100.9", "source_kind": KIND_SYSLOG, "app_name": "sshd",
+                    CERTIFICATE_NAME_KEY: "vps.example"}], now_us=T0)
+    [vps_sshd] = resolve_sources("vps", "sshd", config)
+    assert vps_sshd.certificates == ("vps.example",)
+    [(_source, last, quiet)] = preview_sources("vps", "sshd", WINDOW, config, activity, now_us=T0 + 1)
+    assert (last, quiet) == (T0, False)

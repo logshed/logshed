@@ -666,10 +666,23 @@ class HostAliasAddress(BaseModel):
     )
 
 
+class HostAliasCertificate(BaseModel):
+    """One client certificate name a syslog host alias names."""
+    name: str
+    last_seen: Optional[str] = Field(
+        None,
+        description=(
+            "When a sender with this certificate last sent a log, from any address (ISO 8601, UTC); "
+            "null when none has since LogShed 2.0.0."
+        ),
+    )
+
+
 class HostAliasResponse(BaseModel):
     """
     A syslog host alias: its name and notes, the addresses it names (oldest first) and the
-    client certificate names it names (oldest first).
+    client certificate names it names (oldest first, as names in certificate_names and with
+    their Last seen in certificates).
     """
     id: int
     alias: str
@@ -677,8 +690,9 @@ class HostAliasResponse(BaseModel):
     created_at: str
     addresses: list[HostAliasAddress]
     certificate_names: list[str] = []
+    certificates: list[HostAliasCertificate] = []
     last_seen: Optional[str] = Field(
-        None, description="When any of its addresses last sent a log (ISO 8601, UTC)."
+        None, description="When any of its addresses or certificate names last sent a log (ISO 8601, UTC)."
     )
 
 
@@ -2050,8 +2064,10 @@ class SystemMaintenanceMetrics(BaseModel):
 class SourceLastSeen(BaseModel):
     """A configured log source (a host alias or an enabled Docker host) and when it last sent a log."""
     name: str
-    # "alias" (its address's logs of any kind but Docker) or "docker" (the host's container logs)
+    # "alias" (its addresses' and certificate names' logs of any kind but Docker) or "docker" (the
+    # host's container logs)
     kind: Literal["alias", "docker"]
+    # An alias's first address; "" for a host alias named by client certificate names only
     address: str
     # ISO 8601 UTC; None when the source has sent no log since LogShed 1.4.0
     last_seen: Optional[str] = None

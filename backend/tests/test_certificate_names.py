@@ -17,6 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from app.collectors.syslog import AliasCache, name_syslog_host
 from app.collectors.syslog_tls import certificate_name
 from app.core import pipeline as pipeline_mod
+from app.core.day_files import CERTIFICATE_NAME_KEY
 from app.core.migrations import run_migrations
 from app.core.security import (
     SESSION_COOKIE_NAME,
@@ -117,6 +118,7 @@ class TestNaming:
     def test_the_certificate_name_replaces_the_reported_hostname_as_self_reported(self, env):
         assert _named(env, VPS_IP, "vps.example") == {
             "hostname": "reported-name", "reported_host": "vps.example", "source_alias": "vps.example",
+            CERTIFICATE_NAME_KEY: "vps.example",
         }
 
     def test_a_certificate_name_a_configured_host_uses_is_not_taken(self, env):

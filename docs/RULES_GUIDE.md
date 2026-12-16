@@ -150,8 +150,8 @@ When enabled, LogShed automatically masks sensitive data (passwords, tokens, API
 A Quiet Source rule tells you when a source stops sending logs, which no other rule can: while a device is silent, nothing arrives to match. The preset **A source has sent nothing for 30 minutes** watches every source with one click.
 
 #### What it watches
-- **No hosts and no apps:** every host alias (one source per alias name, whichever of its addresses sent last) and every enabled Docker host, as **Settings > Sources** lists them.
-- **Hosts:** the aliases and Docker hosts they match, by name or address (wildcards allowed), and any address written out in full that no alias has.
+- **No hosts and no apps:** every host alias (one source per alias name, whichever of its addresses or client certificate names sent last) and every enabled Docker host, as **Settings > Sources** lists them.
+- **Hosts:** the aliases and Docker hosts they match, by name, address or an alias's certificate name (wildcards allowed), and any address written out in full that no alias has.
 - **Apps:** exact names only (no `*` or `?`). With hosts, each app on each host is a source of its own; without hosts, the app from any host.
 - **List sources** in the form shows the sources the rule would watch and when each last sent a log.
 

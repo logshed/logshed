@@ -331,6 +331,17 @@ describe('HostAliasManager client certificate names', () => {
     );
   });
 
+  it('each certificate name has its own Last seen beside its addresses\' ones', async () => {
+    const seen = new Date(Date.now() - 5 * 60_000 - 10_000).toISOString();
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([
+      { ...vps, certificates: [{ name: 'vps.example', last_seen: seen }], last_seen: seen },
+    ]);
+    renderManager();
+
+    const times = await screen.findByRole('list', { name: 'Last seen, by address and certificate, for vps' });
+    expect(within(times).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Not seen', '5 min ago']);
+  });
+
   it('a host can be added with a certificate name and no address', async () => {
     const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(vps);
     renderManager();

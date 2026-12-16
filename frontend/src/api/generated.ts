@@ -831,6 +831,13 @@ export interface HostAliasAddress {
   last_seen: string | null;
 }
 
+/** One client certificate name a syslog host alias names. */
+export interface HostAliasCertificate {
+  name: string;
+  /** When a sender with this certificate last sent a log, from any address (ISO 8601, UTC); null when none has since LogShed 2.0.0. */
+  last_seen: string | null;
+}
+
 /**
  * Payload for saving a syslog host alias: its name, notes and every address and client
  * certificate name it names (at least one of either). With id, the host is changed and keeps
@@ -851,7 +858,8 @@ export interface HostAliasCreate {
 
 /**
  * A syslog host alias: its name and notes, the addresses it names (oldest first) and the
- * client certificate names it names (oldest first).
+ * client certificate names it names (oldest first, as names in certificate_names and with
+ * their Last seen in certificates).
  */
 export interface HostAliasResponse {
   id: number;
@@ -860,7 +868,8 @@ export interface HostAliasResponse {
   created_at: string;
   addresses: HostAliasAddress[];
   certificate_names: string[];
-  /** When any of its addresses last sent a log (ISO 8601, UTC). */
+  certificates: HostAliasCertificate[];
+  /** When any of its addresses or certificate names last sent a log (ISO 8601, UTC). */
   last_seen: string | null;
 }
 
