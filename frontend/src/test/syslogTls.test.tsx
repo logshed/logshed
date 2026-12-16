@@ -31,6 +31,14 @@ describe('describeSyslogTls', () => {
     expect(tls(NOW + 3600_000).text).toBe('certificate expires in less than a day');
   });
 
+  it('follows warn_from from the server for a short-lived certificate', () => {
+    // A 72-hour certificate: the server warns from 24 hours before it expires
+    const tls = (notAfterMs: number) =>
+      describeSyslogTls(makeSyslogTlsStatus({ not_after: iso(notAfterMs), warn_from: iso(notAfterMs - DAY) }), 'UTC', NOW);
+    expect(tls(NOW + 30 * 3600_000)).toMatchObject({ text: 'port 6514 · certificate expires 6 Mar 2027', attention: false });
+    expect(tls(NOW + 20 * 3600_000)).toMatchObject({ text: 'certificate expires in less than a day', attention: true });
+  });
+
   it('gives the date an expired certificate expired on', () => {
     const view = describeSyslogTls(makeSyslogTlsStatus({ not_after: '2027-03-01T08:00:00Z' }), 'UTC', NOW);
     expect(view).toMatchObject({ text: 'certificate expired on 1 Mar 2027', attention: true });

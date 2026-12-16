@@ -217,7 +217,7 @@ export const makeHealthResponse = (fields: Partial<HealthResponse> = {}): Health
 });
 
 export const makeSyslogTlsStatus = (fields: Partial<SyslogTLSStatus> = {}): SyslogTLSStatus => ({
-  port: 6514, not_after: null, error: null, error_stage: null, error_at: null,
+  port: 6514, not_after: null, warn_from: null, error: null, error_stage: null, error_at: null,
   ...fields,
 });
 

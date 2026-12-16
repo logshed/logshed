@@ -1804,6 +1804,8 @@ export interface SyslogTLSStatus {
   port?: number | null;
   /** When the certificate in use expires (UTC); null before a certificate has loaded */
   not_after?: string | null;
+  /** When its expiry warning starts (UTC): 14 days before it expires, or a third of its lifetime before when that is shorter; null with not_after */
+  warn_from?: string | null;
   /** Why it last failed to start or to load renewed files; null after a good start or reload */
   error?: string | null;
   /** load: the files could not be loaded at start; listen: its port could not be opened; reload: renewed files could not be loaded, so the previous certificate is still in use */

@@ -100,15 +100,15 @@ LogShed checks the certificate files every 5 minutes, so a renewed certificate i
 Once TLS is configured, the **Ingestion health** panel (click or tap the rate in the navbar) has a **Syslog TLS** row:
 
 - `port 6514 · certificate expires 14 Mar 2027` while all is well;
-- `certificate expires in 9 days` from 14 days before the certificate expires, and `certificate expired on 14 Mar 2027` after;
+- `certificate expires in 9 days` from 14 days before the certificate expires (a certificate that lives less than six weeks: for the last third of its life, so a 24-hour certificate from 8 hours before), and `certificate expired on 14 Mar 2027` after;
 - `off: the certificate files could not be loaded` or `off: its port could not be opened` when the listener could not start, with the reason below;
 - the reason below the date when renewed files could not be loaded, so the previous certificate is still in use.
 
 Each of the last three turns the navbar's health dot amber. They do not make LogShed unhealthy for Docker's health check, so a certificate problem never restarts the container.
 
-From 14 days before the certificate expires, LogShed also logs one warning a day, `Syslog TLS certificate expires in 9 days (14 Mar 2027): renew it, LogShed picks it up within 5 minutes.` (`... expired on ...` once it has expired). The **LogShed's Own Failures** alert preset (**Presets** on the Alert Rules tab) catches it, along with a failed start of the TLS listener and renewed files that could not be loaded, so you hear about a broken renewal before senders stop delivering. To watch only the certificate, make a pattern rule on host `127.0.0.1` matching `Syslog TLS certificate expire`, with a cooldown of a day.
+From the same point, LogShed also logs one warning a day, `Syslog TLS certificate expires in 9 days (14 Mar 2027): renew it, LogShed picks it up within 5 minutes.` (`... expired on ...` once it has expired). The **LogShed's Own Failures** alert preset (**Presets** on the Alert Rules tab) catches it, along with renewed files that could not be loaded and a TLS listener still off 5 minutes after its first failed start (`Syslog over TLS is still off after 5 minutes: ...`; the first failure alone is not matched, since certificate files that appear a few seconds after LogShed starts are picked up within 30 seconds), so you hear about a broken renewal before senders stop delivering. To watch only the certificate, make a pattern rule on host `127.0.0.1` matching `Syslog TLS certificate expire`, with a cooldown of a day.
 
-The same state is `syslog_tls` in `GET /api/health` (signed in) and `GET /api/v1/system/metrics`: `null` when TLS is not configured, otherwise `port` (`null` while it is off), `not_after`, and `error`, `error_stage` (`load`, `listen` or `reload`) and `error_at` for the last failure, cleared by the next good start or reload.
+The same state is `syslog_tls` in `GET /api/health` (signed in) and `GET /api/v1/system/metrics`: `null` when TLS is not configured, otherwise `port` (`null` while it is off), `not_after`, `warn_from` (when the expiry warning starts), and `error`, `error_stage` (`load`, `listen` or `reload`) and `error_at` for the last failure, cleared by the next good start or reload.
 
 ### Certificate files in the container
 
@@ -207,7 +207,7 @@ The figures next to the LogShed logo show how LogShed is keeping up with the log
 | **Queue** | Logs received but not yet stored. The queue holds up to 10,000. | Close to 0. It may climb briefly in a burst and then drain. |
 | **Lost** (only when above 0) | Logs LogShed had to turn away because the queue was full, since it last started. Logs removed by drop rules are not counted here. | Not shown. |
 | **UDP lost** (only when above 0) | Syslog UDP messages the operating system threw away before LogShed could read them, since it last started. They are not part of Lost. See [UDP or TCP Syslog](#udp-or-tcp-syslog). | Not shown. |
-| **Amber dot** | LogShed is near its processing limit, the health check failed, or syslog over TLS needs attention (its certificate expires within 14 days or has expired, its listener is off, or a renewal could not be loaded: see [Certificate expiry and the health panel](#certificate-expiry-and-the-health-panel)). Rest the mouse on it for the reason. | Not shown. |
+| **Amber dot** | LogShed is near its processing limit, the health check failed, or syslog over TLS needs attention (its certificate is near its expiry or has expired, its listener is off, or a renewal could not be loaded: see [Certificate expiry and the health panel](#certificate-expiry-and-the-health-panel)). Rest the mouse on it for the reason. | Not shown. |
 
 ### Event loop lag (in the Ingestion health panel)
 

@@ -29,6 +29,7 @@ from app.collectors.syslog_tls import (
     SyslogTLSState,
     build_tls_context,
     expiry_warning,
+    expiry_warning_from,
     report_certificate_key,
 )
 from app.core.config import get_syslog_tls_files, get_syslog_tls_port
@@ -53,6 +54,7 @@ def _name(cn: str) -> x509.Name:
 def _issue(
     subject_key, cn: str, issuer_key=None, issuer_cn: str | None = None, ca: bool = False, usage=None,
     valid_for: datetime.timedelta = datetime.timedelta(days=365), dns_names: tuple[str, ...] = ("localhost",),
+    issued_ago: datetime.timedelta = datetime.timedelta(days=1),
 ):
     now = datetime.datetime.now(datetime.timezone.utc)
     builder = (
@@ -61,7 +63,7 @@ def _issue(
         .issuer_name(_name(issuer_cn or cn))
         .public_key(subject_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_before(now - issued_ago)
         .not_valid_after(now + valid_for)
         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(subject_key.public_key()), critical=False)
@@ -516,10 +518,15 @@ class TestCertificateReload:
         assert state.context is not first
 
 
-def _expiring_in(pki: dict[str, Path], valid_for: datetime.timedelta) -> datetime.datetime:
-    """Replace the server certificate with one that expires after valid_for; returns its notAfter."""
+def _expiring_in(
+    pki: dict[str, Path], valid_for: datetime.timedelta, issued_ago: datetime.timedelta = datetime.timedelta(days=80)
+) -> datetime.datetime:
+    """
+    Replace the server certificate with one that expires after valid_for, issued issued_ago (by
+    default a 90-day certificate near its end, so the 14-day warning window applies); returns its notAfter.
+    """
     key = ec.generate_private_key(ec.SECP384R1())
-    cert = _issue(key, "localhost", valid_for=valid_for)
+    cert = _issue(key, "localhost", valid_for=valid_for, issued_ago=issued_ago)
     _write_key(pki["key"], key)
     _write_cert(pki["cert"], cert)
     return cert.not_valid_after_utc
@@ -538,7 +545,8 @@ class TestHealthState:
         assert state.reload_if_changed() is True
         assert state.not_after == second.replace(microsecond=0)
         assert state.snapshot(6514) == {
-            "port": 6514, "not_after": state.not_after, "error": None, "error_stage": None, "error_at": None,
+            "port": 6514, "not_after": state.not_after, "warn_from": state.not_after - datetime.timedelta(days=14),
+            "error": None, "error_stage": None, "error_at": None,
         }
 
     def test_failed_reload_is_recorded_and_cleared_by_a_good_one(self, pki):
@@ -607,6 +615,7 @@ class TestHealthState:
         state.load()
         now = datetime.datetime(2027, 3, 5, 12, 0, tzinfo=datetime.timezone.utc)
         state.not_after = now + datetime.timedelta(days=9, hours=3)
+        state.warn_from = None  # the 14-day default
         with caplog.at_level(logging.WARNING, logger="app.collectors.syslog_tls"):
             state.warn_if_expiring(now)
             state.warn_if_expiring(now + datetime.timedelta(hours=11))  # the same UTC day
@@ -619,6 +628,7 @@ class TestHealthState:
 
         caplog.clear()
         state.not_after = now + datetime.timedelta(days=20)
+        state.warn_from = None
         with caplog.at_level(logging.WARNING, logger="app.collectors.syslog_tls"):
             state.warn_if_expiring(now + datetime.timedelta(days=2))
         assert caplog.records == []
@@ -631,6 +641,49 @@ class TestHealthState:
         assert "expires in 1 day (" in expiry_warning(now + day, now)
         assert "expires in less than a day (" in expiry_warning(now + datetime.timedelta(hours=2), now)
         assert expiry_warning(now - day, now).startswith("Syslog TLS certificate expired on ")
+
+    def test_short_lived_certificate_warns_for_the_last_third_of_its_life(self, pki):
+        # A 72-hour certificate warns from 24 hours before it expires
+        not_after = _expiring_in(pki, datetime.timedelta(hours=48), issued_ago=datetime.timedelta(hours=24))
+        not_after = not_after.replace(microsecond=0)
+        state = SyslogTLSState(SyslogTLSFiles(str(pki["cert"]), str(pki["key"])))
+        state.load()
+        assert state.warn_from == not_after - datetime.timedelta(hours=24)
+        assert state.snapshot(6514)["warn_from"] == state.warn_from
+        hours = datetime.timedelta(hours=1)
+        assert expiry_warning(not_after, not_after - 25 * hours, state.warn_from) is None
+        assert "expires in less than a day (" in expiry_warning(not_after, not_after - 23 * hours, state.warn_from)
+
+    def test_warning_window_is_fourteen_days_or_a_third_of_the_lifetime(self):
+        not_after = datetime.datetime(2027, 3, 14, 9, 30, tzinfo=datetime.timezone.utc)
+        day = datetime.timedelta(days=1)
+        assert expiry_warning_from(not_after - 90 * day, not_after) == not_after - 14 * day
+        assert expiry_warning_from(not_after - 6 * day, not_after) == not_after - 2 * day
+        assert expiry_warning_from(None, not_after) == not_after - 14 * day
+        assert expiry_warning_from(not_after, not_after) == not_after - 14 * day  # unreadable lifetime
+
+    @pytest.mark.asyncio
+    async def test_still_off_is_logged_once_after_a_while(self, db_path, tmp_path, dispatched, monkeypatch, caplog):
+        monkeypatch.setattr(syslog_mod, "TLS_START_RETRY_INTERVAL", 0.02)
+        monkeypatch.setattr(syslog_mod, "TLS_STILL_OFF_AFTER", 0.3)
+        server = SyslogServer(
+            KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0, tls_port=0,
+            tls_files=SyslogTLSFiles(str(tmp_path / "never.pem"), str(tmp_path / "never-key.pem")),
+        )
+
+        def still_off() -> list[str]:
+            return [r.getMessage() for r in caplog.records if "is still off" in r.getMessage()]
+
+        with caplog.at_level(logging.ERROR, logger="app.collectors.syslog"):
+            async with _Running(server):
+                await wait_until(lambda: any("Syslog over TLS is off:" in r.getMessage() for r in caplog.records))
+                assert still_off() == []  # the first failure alone is not the preset's line
+                await wait_until(lambda: still_off())
+                await asyncio.sleep(0.2)
+        lines = still_off()
+        assert len(lines) == 1
+        assert lines[0].startswith("Syslog over TLS is still off after ")
+        assert "the certificate or key could not be loaded" in lines[0]
 
     @pytest.mark.asyncio
     async def test_warning_logged_right_after_the_start(self, db_path, pki, dispatched, caplog):

@@ -709,6 +709,7 @@ class TestSystemHealthcheck:
         server.tls_snapshot.return_value = {
             "port": None,
             "not_after": datetime.datetime(2027, 3, 14, 9, 30, tzinfo=datetime.timezone.utc),
+            "warn_from": datetime.datetime(2027, 2, 28, 9, 30, tzinfo=datetime.timezone.utc),
             "error": "could not listen on 0.0.0.0:6514: [Errno 98] Address in use",
             "error_stage": "listen",
             "error_at": datetime.datetime(2026, 12, 16, 8, 0, tzinfo=datetime.timezone.utc),
@@ -719,6 +720,7 @@ class TestSystemHealthcheck:
         assert data["syslog_tls"] == {
             "port": None,
             "not_after": "2027-03-14T09:30:00+00:00",
+            "warn_from": "2027-02-28T09:30:00+00:00",
             "error": "could not listen on 0.0.0.0:6514: [Errno 98] Address in use",
             "error_stage": "listen",
             "error_at": "2026-12-16T08:00:00+00:00",

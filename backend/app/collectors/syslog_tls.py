@@ -10,7 +10,7 @@ import os
 import ssl
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from app.core.tls_keys import RECOMMENDED_KEYS, describe_key
@@ -27,8 +27,13 @@ CERT_RELOAD_INTERVAL = 300.0
 TLS_START_RETRY_INTERVAL = 30.0
 # At most one handshake failure warning per sender address in this many seconds
 HANDSHAKE_WARNING_INTERVAL = 60.0
-# From this many days before the certificate expires, LogShed logs one warning a day
+# From this many days before the certificate expires, LogShed logs one warning a day; a certificate
+# that lives less than three times as long warns for the last third of its life instead (a 24-hour
+# step-ca certificate from 8 hours before, as ACME clients renew), so it does not warn all the time
 TLS_EXPIRY_WARNING_DAYS = 14
+# A TLS listener that could not start logs "is still off" once after this many seconds, which the
+# LogShed's Own Failures preset matches (the first failure may be a certificate sidecar starting late)
+TLS_STILL_OFF_AFTER = 300.0
 
 # Why the listener is off or kept an old certificate: its files could not be loaded at start,
 # its port could not be bound, or renewed files could not be loaded
@@ -95,15 +100,27 @@ def build_tls_context(files: SyslogTLSFiles) -> ssl.SSLContext:
     return ctx
 
 
-def read_certificate_expiry(cert_file: str) -> Optional[datetime]:
-    """The listener certificate's notAfter (UTC), or None when it cannot be read."""
+def read_certificate_validity(cert_file: str) -> tuple[Optional[datetime], Optional[datetime]]:
+    """The listener certificate's notBefore and notAfter (UTC), or (None, None) when it cannot be read."""
     try:
         from cryptography import x509
 
         with open(cert_file, "rb") as f:
-            return x509.load_pem_x509_certificates(f.read())[0].not_valid_after_utc
+            cert = x509.load_pem_x509_certificates(f.read())[0]
+        return cert.not_valid_before_utc, cert.not_valid_after_utc
     except Exception:
-        return None
+        return None, None
+
+
+def expiry_warning_from(not_before: Optional[datetime], not_after: datetime) -> datetime:
+    """
+    When the expiry warning starts: TLS_EXPIRY_WARNING_DAYS before notAfter, or a third of the
+    certificate's lifetime before it when that is shorter.
+    """
+    window = timedelta(days=TLS_EXPIRY_WARNING_DAYS)
+    if not_before is not None and not_after > not_before:
+        window = min(window, (not_after - not_before) / 3)
+    return not_after - window
 
 
 def format_expiry_date(when: datetime) -> str:
@@ -112,15 +129,18 @@ def format_expiry_date(when: datetime) -> str:
     return f"{local.day} {local:%b %Y}"
 
 
-def expiry_warning(not_after: datetime, now: datetime) -> Optional[str]:
-    """The daily warning for a certificate that expires within TLS_EXPIRY_WARNING_DAYS or has expired."""
+def expiry_warning(not_after: datetime, now: datetime, warn_from: Optional[datetime] = None) -> Optional[str]:
+    """
+    The daily warning for a certificate past warn_from (default TLS_EXPIRY_WARNING_DAYS before it
+    expires; expiry_warning_from) or expired.
+    """
     renew = "renew it, LogShed picks it up within 5 minutes."
     when = format_expiry_date(not_after)
     if not_after <= now:
         return f"Syslog TLS certificate expired on {when}: {renew}"
-    days = (not_after - now).days
-    if days >= TLS_EXPIRY_WARNING_DAYS:
+    if now <= (warn_from or expiry_warning_from(None, not_after)):
         return None
+    days = (not_after - now).days
     left = "less than a day" if days == 0 else ("1 day" if days == 1 else f"{days} days")
     return f"Syslog TLS certificate expires in {left} ({when}): {renew}"
 
@@ -165,6 +185,8 @@ class SyslogTLSState:
         self._last_warned: dict[str, float] = {}
         # The certificate in use: when it expires (None before a good load or when it cannot be read)
         self.not_after: Optional[datetime] = None
+        # When its expiry warning starts (expiry_warning_from), None with not_after
+        self.warn_from: Optional[datetime] = None
         # The last failure to start or reload, cleared by the next good start or reload
         self.error: Optional[str] = None
         self.error_stage: Optional[TLSErrorStage] = None
@@ -187,6 +209,7 @@ class SyslogTLSState:
         return {
             "port": port,
             "not_after": self.not_after,
+            "warn_from": self.warn_from,
             "error": self.error,
             "error_stage": self.error_stage,
             "error_at": self.error_at,
@@ -205,10 +228,14 @@ class SyslogTLSState:
             raise
         self.context = ctx
         self._mtimes = mtimes
-        self.not_after = read_certificate_expiry(self.files.cert_file)
+        self._read_validity()
         self.clear_error()
         report_certificate_key(self.files.cert_file)
         return ctx
+
+    def _read_validity(self) -> None:
+        not_before, self.not_after = read_certificate_validity(self.files.cert_file)
+        self.warn_from = expiry_warning_from(not_before, self.not_after) if self.not_after else None
 
     def warn_if_expiring(self, now: Optional[datetime] = None) -> None:
         """Log the expiry warning, at most once per UTC day, while the certificate is near or past its expiry."""
@@ -217,7 +244,7 @@ class SyslogTLSState:
         now = now or datetime.now(timezone.utc)
         if self._expiry_warned_on == now.date():
             return
-        message = expiry_warning(self.not_after, now)
+        message = expiry_warning(self.not_after, now, self.warn_from)
         if message is None:
             return
         self._expiry_warned_on = now.date()
@@ -251,7 +278,7 @@ class SyslogTLSState:
         self.context = ctx
         self._mtimes = mtimes
         self._failed_mtimes = None
-        self.not_after = read_certificate_expiry(self.files.cert_file)
+        self._read_validity()
         self.clear_error()
         logger.info("Syslog TLS certificate files changed: new TLS connections use the new certificate.")
         report_certificate_key(self.files.cert_file)

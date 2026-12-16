@@ -800,6 +800,11 @@ class SyslogTLSStatus(BaseModel):
     not_after: Optional[str] = Field(
         None, description="When the certificate in use expires (UTC); null before a certificate has loaded"
     )
+    warn_from: Optional[str] = Field(
+        None,
+        description="When its expiry warning starts (UTC): 14 days before it expires, or a third of its "
+        "lifetime before when that is shorter; null with not_after",
+    )
     error: Optional[str] = Field(
         None, description="Why it last failed to start or to load renewed files; null after a good start or reload"
     )

@@ -23,6 +23,7 @@ from app.collectors.syslog_tls import (
     CERT_RELOAD_INTERVAL,
     TLS_HANDSHAKE_TIMEOUT,
     TLS_START_RETRY_INTERVAL,
+    TLS_STILL_OFF_AFTER,
     SyslogTLSFiles,
     SyslogTLSState,
     certificate_name,
@@ -1732,7 +1733,13 @@ class SyslogServer:
         self._tls_reload_task = asyncio.get_running_loop().create_task(self._retry_tls_start(state, error))
 
     async def _retry_tls_start(self, state: SyslogTLSState, last_error: str) -> None:
-        """Try to start the TLS listener again until it starts, then watch its files for renewals."""
+        """
+        Try to start the TLS listener again until it starts, then watch its files for renewals. Once
+        it has been off for TLS_STILL_OFF_AFTER seconds, log that once (the alert preset's line).
+        """
+        loop = asyncio.get_running_loop()
+        off_since = loop.time()
+        still_off_logged = False
         while not self._stopped:
             await asyncio.sleep(TLS_START_RETRY_INTERVAL)
             if self._stopped:
@@ -1744,6 +1751,10 @@ class SyslogServer:
             if error != last_error:  # a new reason is worth a line; the same one every 30 s is not
                 logger.error(f"{error} LogShed tries again every {TLS_START_RETRY_INTERVAL:.0f} seconds.")
                 last_error = error
+            if not still_off_logged and loop.time() - off_since >= TLS_STILL_OFF_AFTER:
+                minutes = round(TLS_STILL_OFF_AFTER / 60)
+                logger.error(error.replace("Syslog over TLS is off", f"Syslog over TLS is still off after {minutes} minutes", 1))
+                still_off_logged = True
 
     async def _try_start_tls(self, state: SyslogTLSState) -> Optional[str]:
         """

@@ -416,6 +416,7 @@ class TestSystemMetricsSyslogTLS:
         server.tls_snapshot.return_value = {
             "port": 6514,
             "not_after": datetime.datetime(2027, 3, 14, 9, 30, tzinfo=datetime.timezone.utc),
+            "warn_from": datetime.datetime(2027, 2, 28, 9, 30, tzinfo=datetime.timezone.utc),
             "error": None,
             "error_stage": None,
             "error_at": None,
@@ -423,7 +424,7 @@ class TestSystemMetricsSyslogTLS:
         monkeypatch.setattr(main_mod, "get_syslog_server", lambda: server)
         res = await client.get("/api/v1/system/metrics", headers=full_token_headers)
         assert res.json()["syslog_tls"] == {
-            "port": 6514, "not_after": "2027-03-14T09:30:00+00:00", "error": None, "error_stage": None, "error_at": None,
+            "port": 6514, "not_after": "2027-03-14T09:30:00+00:00", "warn_from": "2027-02-28T09:30:00+00:00", "error": None, "error_stage": None, "error_at": None,
         }
 
 

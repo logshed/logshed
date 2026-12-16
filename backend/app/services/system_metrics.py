@@ -324,6 +324,7 @@ def syslog_tls_status() -> Optional[SyslogTLSStatus]:
     return SyslogTLSStatus(
         port=snap["port"],
         not_after=_iso_or_none(snap["not_after"]),
+        warn_from=_iso_or_none(snap["warn_from"]),
         error=snap["error"],
         error_stage=snap["error_stage"],
         error_at=_iso_or_none(snap["error_at"]),

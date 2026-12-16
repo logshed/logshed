@@ -445,7 +445,8 @@ ALERT_PRESET_SAMPLES = {
             "Syslog TLS certificate expires in less than a day (14 Mar 2027): renew it, LogShed picks it up within 5 minutes.",
             "Syslog TLS certificate expired on 14 Mar 2027: renew it, LogShed picks it up within 5 minutes.",
             "Syslog TLS certificate files changed but could not be loaded; keeping the previous ones and trying again every 5 minutes: [SSL] PEM lib (_ssl.c:4123)",
-            "Syslog over TLS is off: could not listen on 0.0.0.0:6514: [Errno 98] Address in use. LogShed tries again every 30 seconds.",
+            "Syslog over TLS is still off after 5 minutes: could not listen on 0.0.0.0:6514: [Errno 98] Address in use.",
+            "Syslog over TLS is still off after 5 minutes: the certificate or key could not be loaded ([Errno 2] No such file or directory). Check SYSLOG_TLS_CERT_FILE, SYSLOG_TLS_KEY_FILE and SYSLOG_TLS_CLIENT_CA_FILE.",
         ],
         "miss": [
             "Failed to dispatch alert notification for LogShed's Own Failures: connection refused",
@@ -463,6 +464,10 @@ ALERT_PRESET_SAMPLES = {
             "Could not delete older scheduled backups (tried again after the next one): permission denied",
             "Syslog TLS certificate files changed: new TLS connections use the new certificate.",
             "Syslog TLS handshake from 10.0.0.5 failed: [SSL: WRONG_VERSION_NUMBER] wrong version number.",
+            # The first failed start: certificate files written a few seconds after LogShed starts
+            # (a sidecar) are picked up within 30 s, so only "is still off" alerts
+            "Syslog over TLS is off: the certificate or key could not be loaded ([Errno 2] No such file or directory). Check SYSLOG_TLS_CERT_FILE, SYSLOG_TLS_KEY_FILE and SYSLOG_TLS_CLIENT_CA_FILE. LogShed tries again every 30 seconds.",
+            "Syslog over TLS is off: could not listen on 0.0.0.0:6514: [Errno 98] Address in use. LogShed tries again every 30 seconds.",
         ],
     },
     "oom_killer": {
