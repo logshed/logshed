@@ -1447,14 +1447,17 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
               openDrawerDialog({ kind: 'alias', initial: { ips: [ip] } });
               return;
             }
-            // The Console knows names only: the alias's other addresses and notes are read first, so saving keeps them
+            // The Console knows names only: the alias's other addresses, certificate names and notes are read first, so saving keeps them
             await afterDrawerRead(
               () => fetchAliases().then((list) => hostOfAddress(list, ip) ?? null, () => undefined),
               (stored) =>
                 stored
                   ? openDrawerDialog({
                       kind: 'alias',
-                      initial: { id: stored.id, alias: stored.alias, notes: stored.notes, ips: stored.addresses.map((a) => a.ip) },
+                      initial: {
+                        id: stored.id, alias: stored.alias, notes: stored.notes, ips: stored.addresses.map((a) => a.ip),
+                        certificateNames: stored.certificate_names,
+                      },
                     })
                   : openDrawerDialog({
                       kind: 'alias',

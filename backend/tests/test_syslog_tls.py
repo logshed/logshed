@@ -12,6 +12,7 @@ import logging
 import os
 import socket
 import ssl
+from typing import Optional
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -51,7 +52,7 @@ def _name(cn: str) -> x509.Name:
 
 def _issue(
     subject_key, cn: str, issuer_key=None, issuer_cn: str | None = None, ca: bool = False, usage=None,
-    valid_for: datetime.timedelta = datetime.timedelta(days=365),
+    valid_for: datetime.timedelta = datetime.timedelta(days=365), dns_names: tuple[str, ...] = ("localhost",),
 ):
     now = datetime.datetime.now(datetime.timezone.utc)
     builder = (
@@ -78,7 +79,9 @@ def _issue(
         )
     if not ca:
         builder = builder.add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            x509.SubjectAlternativeName(
+                [*(x509.DNSName(n) for n in dns_names), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
             critical=False,
         )
     if usage:
@@ -104,7 +107,9 @@ def pki(tmp_path: Path) -> dict[str, Path]:
     server_key = ec.generate_private_key(ec.SECP384R1())
     server = _issue(server_key, "localhost", ca_key, "Test CA", usage=ExtendedKeyUsageOID.SERVER_AUTH)
     client_key = ec.generate_private_key(ec.SECP384R1())
-    client = _issue(client_key, "sender", ca_key, "Test CA", usage=ExtendedKeyUsageOID.CLIENT_AUTH)
+    client = _issue(
+        client_key, "sender", ca_key, "Test CA", usage=ExtendedKeyUsageOID.CLIENT_AUTH, dns_names=("sender.example",)
+    )
     paths = {
         "ca": tmp_path / "ca.pem",
         "cert": tmp_path / "server.pem",
@@ -124,8 +129,20 @@ def pki(tmp_path: Path) -> dict[str, Path]:
 def dispatched(monkeypatch) -> list[tuple[bytes, str]]:
     received: list[tuple[bytes, str]] = []
 
-    async def fake_dispatch(data, source_ip, alias_cache, assembler):
+    async def fake_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
         received.append((data, source_ip))
+
+    monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", fake_dispatch)
+    return received
+
+
+@pytest.fixture
+def dispatched_names(monkeypatch) -> list[tuple[bytes, Optional[str]]]:
+    """Each frame dispatched, with the client certificate name it came with."""
+    received: list[tuple[bytes, Optional[str]]] = []
+
+    async def fake_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
+        received.append((data, cert_name))
 
     monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", fake_dispatch)
     return received
@@ -238,6 +255,39 @@ class TestSyslogTLSListener:
             await wait_until(lambda: len(dispatched) == 1)
             writer.close()
         assert dispatched == [(b"<14>accepted", "127.0.0.1")]
+
+    @on_both_loops
+    async def test_each_frame_carries_the_client_certificate_name(self, db_path, pki, dispatched_names):
+        async with _Running(_server(db_path, pki, client_ca=True)) as server:
+            await wait_until(lambda: server.tls_listening)
+            _, writer = await asyncio.open_connection(
+                "127.0.0.1", _tls_port(server), ssl=_client_context(pki, with_cert=True), server_hostname="localhost"
+            )
+            writer.write(b"<14>one\n<14>two\n")
+            await writer.drain()
+            await wait_until(lambda: len(dispatched_names) == 2)
+            writer.close()
+            # Plain TCP beside it has no certificate
+            _, plain = await asyncio.open_connection("127.0.0.1", server.tcp_server.sockets[0].getsockname()[1])
+            plain.write(b"<14>plain\n")
+            await plain.drain()
+            await wait_until(lambda: len(dispatched_names) == 3)
+            plain.close()
+        assert dispatched_names == [(b"<14>one", "sender.example"), (b"<14>two", "sender.example"), (b"<14>plain", None)]
+
+    @on_both_loops
+    async def test_no_certificate_name_without_a_client_ca(self, db_path, pki, dispatched_names):
+        # The listener asks for no certificate, so one the sender has is never sent or verified
+        async with _Running(_server(db_path, pki)) as server:
+            await wait_until(lambda: server.tls_listening)
+            _, writer = await asyncio.open_connection(
+                "127.0.0.1", _tls_port(server), ssl=_client_context(pki, with_cert=True), server_hostname="localhost"
+            )
+            writer.write(b"<14>anonymous\n")
+            await writer.drain()
+            await wait_until(lambda: len(dispatched_names) == 1)
+            writer.close()
+        assert dispatched_names == [(b"<14>anonymous", None)]
 
     @on_both_loops
     async def test_failed_handshake_frees_the_slot_and_is_logged_once(self, db_path, pki, dispatched, caplog):

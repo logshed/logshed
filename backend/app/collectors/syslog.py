@@ -25,6 +25,7 @@ from app.collectors.syslog_tls import (
     TLS_START_RETRY_INTERVAL,
     SyslogTLSFiles,
     SyslogTLSState,
+    certificate_name,
 )
 from app.core.config import get_syslog_udp_receive_buffer_bytes
 from app.core.day_files import KIND_SYSLOG, REPORTED_HIDDEN_KEY
@@ -570,6 +571,8 @@ class AliasCache:
         self._db_path = Path(db_path)
         self._refresh_interval = refresh_interval
         self._aliases: dict[str, str] = {}
+        # Client certificate names, lowercased, mapped to the alias of the host they name
+        self._certificate_aliases: dict[str, str] = {}
         # Every name a configured host uses, lowercased (load_taken_host_names): a reported
         # HOSTNAME equal to one is never shown
         self._taken_names: frozenset[str] = frozenset()
@@ -584,6 +587,11 @@ class AliasCache:
         with self._lock:
             return self._aliases.get(source_ip, source_ip)
 
+    def resolve_certificate(self, name: str) -> Optional[str]:
+        """The alias of the host a client certificate name names (letter case ignored), or None."""
+        with self._lock:
+            return self._certificate_aliases.get(name.lower())
+
     def is_taken(self, name: str) -> bool:
         """True when a configured host already uses name (letter case ignored), see _taken_names."""
         with self._lock:
@@ -592,6 +600,7 @@ class AliasCache:
     def load_aliases(self) -> None:
         """Synchronous: bulk-load all aliases from host_aliases, and the Docker host aliases."""
         new_aliases: dict[str, str] = {}
+        new_certificates: dict[str, str] = {}
         new_taken: frozenset[str] = frozenset()
         try:
             conn = get_connection(self._db_path)
@@ -601,6 +610,11 @@ class AliasCache:
                 for row in cursor.fetchall():
                     new_aliases[row[0]] = row[1]
                 new_taken = load_taken_host_names(conn)
+                cursor.execute(
+                    "SELECT c.name, h.alias FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id"
+                )
+                for name, alias in cursor.fetchall():
+                    new_certificates[name.lower()] = alias
             finally:
                 conn.close()
         except sqlite3.OperationalError:
@@ -612,6 +626,7 @@ class AliasCache:
 
         with self._lock:
             self._aliases = new_aliases
+            self._certificate_aliases = new_certificates
             self._taken_names = new_taken
 
     async def start(self) -> None:
@@ -832,7 +847,8 @@ class SyslogParseQueue:
         self.alias_cache = alias_cache
         self.max_items = max_items
         self.max_bytes = max_bytes
-        self._items: deque[tuple[bytes, str]] = deque()
+        # (frame, source address, client certificate name or None)
+        self._items: deque[tuple[bytes, str, Optional[str]]] = deque()
         self._bytes = 0
         # Paused TCP connections in the order they paused (a dict keeps that order)
         self._paused: dict["SyslogTCPProtocol", None] = {}
@@ -870,7 +886,7 @@ class SyslogParseQueue:
             return False
         if self._unlogged_drops:
             self._log_udp_drops(first=False)
-        self._put(data, source_ip)
+        self._put(data, source_ip, None)
         return True
 
     def _log_udp_drops(self, first: bool) -> None:
@@ -893,16 +909,17 @@ class SyslogParseQueue:
         self._unlogged_drops = 0
         self._drop_warned_at = now
 
-    def put_tcp(self, frame: bytes, source_ip: str) -> bool:
+    def put_tcp(self, frame: bytes, source_ip: str, cert_name: Optional[str] = None) -> bool:
         """
-        Queue a TCP frame. It always fits; returns True once the queue has reached the TCP pause
-        marks, so the connection stops framing and pauses.
+        Queue a TCP frame, with the name in its connection's verified client certificate (TLS
+        with a client CA only). It always fits; returns True once the queue has reached the TCP
+        pause marks, so the connection stops framing and pauses.
         """
-        self._put(frame, source_ip)
+        self._put(frame, source_ip, cert_name)
         return len(self._items) >= TCP_PAUSE_ITEMS or self._bytes >= TCP_PAUSE_BYTES
 
-    def _put(self, data: bytes, source_ip: str) -> None:
-        self._items.append((data, source_ip))
+    def _put(self, data: bytes, source_ip: str, cert_name: Optional[str]) -> None:
+        self._items.append((data, source_ip, cert_name))
         self._bytes += len(data)
         wakeup = self._wakeup
         if wakeup is not None:
@@ -966,11 +983,11 @@ class SyslogParseQueue:
             for _ in range(PARSE_SLICE):
                 if not items:
                     break
-                data, source_ip = items.popleft()
+                data, source_ip, cert_name = items.popleft()
                 self._bytes -= len(data)
                 await self._wait_for_ingest_room()
                 try:
-                    await dispatch_syslog_message(data, source_ip, self.alias_cache, self.assembler)
+                    await dispatch_syslog_message(data, source_ip, self.alias_cache, self.assembler, cert_name)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
@@ -1030,16 +1047,31 @@ def _is_ip_address(name: str) -> bool:
     return True
 
 
-def name_syslog_host(parsed: dict[str, Any], source_ip: str, alias_cache: "AliasCache") -> None:
+def name_syslog_host(
+    parsed: dict[str, Any], source_ip: str, alias_cache: "AliasCache", cert_name: Optional[str] = None
+) -> None:
     """
     Set the host name of a parsed message, and keep the HOSTNAME its device sent as
     reported_host. An address with an alias is named by it, and the reported name is kept
     hidden (REPORTED_HIDDEN_KEY), to be shown again if the alias is deleted. An address with no
     alias is shown by the reported name (marked as self-reported) unless a configured host
     already uses that name, so a device cannot pose as another host; otherwise by its address.
+
+    cert_name is the name in the connection's verified client certificate (mutual TLS only). A
+    host alias naming that certificate wins over one naming the address. With neither, the
+    certificate name takes the reported HOSTNAME's place, under the same rules.
     In-memory lookups only.
     """
-    source_alias = alias_cache.resolve(source_ip)
+    source_alias = alias_cache.resolve_certificate(cert_name) if cert_name else None
+    if source_alias is None:
+        source_alias = alias_cache.resolve(source_ip)
+        if (
+            cert_name and source_alias == source_ip
+            and not alias_cache.is_taken(cert_name) and not _is_ip_address(cert_name)
+        ):
+            parsed["reported_host"] = cert_name
+            parsed["source_alias"] = cert_name
+            return
     hostname = parsed.get("hostname")
     if hostname and hostname not in ("-", "unknown") and hostname != source_ip:
         parsed["reported_host"] = hostname
@@ -1056,15 +1088,16 @@ async def dispatch_syslog_message(
     source_ip: str,
     alias_cache: AliasCache,
     assembler: KeyedMultilineAssembler,
+    cert_name: Optional[str] = None,
 ) -> None:
     """
     Shared dispatch logic for UDP and TCP syslog messages:
     parsing, alias lookup, continuation/multiline stream key resolution,
-    and assembler feeding.
+    and assembler feeding. cert_name: see name_syslog_host.
     """
     try:
         parsed = parse_syslog_message(data, source_ip)
-        name_syslog_host(parsed, source_ip, alias_cache)
+        name_syslog_host(parsed, source_ip, alias_cache, cert_name)
         stream_key = f"{source_ip}:{parsed['app_name']}"
 
         if (
@@ -1164,6 +1197,8 @@ class SyslogTCPProtocol(asyncio.Protocol):
         self.buffer = b""
         self.peername = None
         self._source_ip = "unknown"
+        # The name in the verified client certificate of a mutual-TLS connection, else None
+        self.cert_name: Optional[str] = None
         self.transport = None
         # The server passes its shared queue; a protocol made on its own keeps one of its own
         self._owns_queue = parse_queue is None
@@ -1231,6 +1266,8 @@ class SyslogTCPProtocol(asyncio.Protocol):
         self.peername = transport.get_extra_info('peername')
         if self.peername:
             self._source_ip = self.peername[0]
+        # Only a TLS listener with a client CA asks for (and verifies) a client certificate
+        self.cert_name = certificate_name(transport.get_extra_info('peercert'))
         sock = transport.get_extra_info('socket')
         if sock is not None:
             try:
@@ -1264,6 +1301,7 @@ class SyslogTCPProtocol(asyncio.Protocol):
         """
         put = self.queue.put_tcp
         source_ip = self._source_ip
+        cert_name = self.cert_name
         full = False
         # Frames are read by offset and the buffer is cut once at the end, so a chunk holding
         # many frames costs linear time instead of a copy of the rest per frame
@@ -1297,7 +1335,7 @@ class SyslogTCPProtocol(asyncio.Protocol):
 
                 frame = buffer[pos + header_len:frame_end]
                 pos = frame_end
-                if frame and put(frame, source_ip) and until_full:
+                if frame and put(frame, source_ip, cert_name) and until_full:
                     full = True
                     break
             else:
@@ -1308,7 +1346,7 @@ class SyslogTCPProtocol(asyncio.Protocol):
                     break
                 line = buffer[pos:newline].rstrip(b"\r")
                 pos = newline + 1
-                if line and put(line, source_ip) and until_full:
+                if line and put(line, source_ip, cert_name) and until_full:
                     full = True
                     break
 
@@ -1331,7 +1369,7 @@ class SyslogTCPProtocol(asyncio.Protocol):
             self._frame(self.buffer, until_full=False)
 
     async def process_message(self, data: bytes, source_ip: str):
-        await dispatch_syslog_message(data, source_ip, self.alias_cache, self.assembler)
+        await dispatch_syslog_message(data, source_ip, self.alias_cache, self.assembler, self.cert_name)
 
     def connection_lost(self, exc):
         if self._inactivity_handle:

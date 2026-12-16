@@ -286,10 +286,14 @@ def load_taken_host_names(conn: Any) -> frozenset[str]:
     syslog sender reports is never shown when it is one of these.
     """
     names = {a.lower() for a in load_docker_source_aliases(conn)} | {INTERNAL_HOST_NAME}
-    try:
-        names.update(str(r[0]).strip().lower() for r in conn.execute("SELECT alias FROM host_aliases") if r[0])
-    except Exception:
-        pass
+    # syslog_hosts also holds hosts named by client certificate only, which host_aliases (one row
+    # per address) leaves out; before schema 6 there is only host_aliases
+    for query in ("SELECT alias FROM syslog_hosts", "SELECT alias FROM host_aliases"):
+        try:
+            names.update(str(r[0]).strip().lower() for r in conn.execute(query) if r[0])
+            break
+        except Exception:
+            continue
     return frozenset(names)
 
 

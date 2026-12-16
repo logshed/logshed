@@ -865,7 +865,7 @@ class TestSyslogNetworkAndProtocol:
 
         dispatched = []
 
-        async def record(data, source_ip, alias_cache, assembler):
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
             dispatched.append(data)
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
@@ -907,7 +907,7 @@ class TestSyslogNetworkAndProtocol:
 
         dispatched = []
 
-        async def record(data, source_ip, alias_cache, assembler):
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
             dispatched.append(data)
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
@@ -942,7 +942,7 @@ class TestSyslogNetworkAndProtocol:
 
         dispatched = []
 
-        async def record(data, source_ip, alias_cache, assembler):
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
             dispatched.append(data)
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
@@ -1984,7 +1984,7 @@ class TestSyslogShutdownDrain:
 
         dispatched = []
 
-        async def fake_dispatch(data, source_ip, alias_cache, assembler):
+        async def fake_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             await asyncio.sleep(0)
             dispatched.append(data)
 
@@ -2004,7 +2004,7 @@ class TestSyslogShutdownDrain:
 
         dispatched = []
 
-        async def fake_dispatch(data, source_ip, alias_cache, assembler):
+        async def fake_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             await asyncio.sleep(0)
             dispatched.append(data)
 
@@ -2023,7 +2023,7 @@ class TestSyslogShutdownDrain:
     async def test_udp_stop_cancels_stuck_workers_after_timeout(self, db_path: Path, monkeypatch):
         import app.collectors.syslog as syslog_mod
 
-        async def stuck_dispatch(data, source_ip, alias_cache, assembler):
+        async def stuck_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             await asyncio.Event().wait()
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", stuck_dispatch)
@@ -2107,7 +2107,7 @@ class TestSyslogSharedParseQueue:
         monkeypatch.setattr(syslog_mod, "PARSE_SLICE_SECONDS", 0.01)
         order: list[str] = []
 
-        async def slow_dispatch(data, source_ip, alias_cache, assembler):
+        async def slow_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             # Parsing that holds the loop, as it does while the insert thread holds the interpreter
             time_mod.sleep(0.006)
             order.append("frame")
@@ -2191,7 +2191,7 @@ class TestSyslogSharedParseQueue:
         monkeypatch.setattr(pipeline_mod, "_log_queue", ingest)
         monkeypatch.setattr(syslog_mod, "INGEST_ROOM_WAIT", 0.05)
 
-        async def enqueue_only(data, source_ip, alias_cache, assembler):
+        async def enqueue_only(data, source_ip, alias_cache, assembler, cert_name=None):
             pipeline_mod.enqueue_entry({"message": data})
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", enqueue_only)
@@ -2384,7 +2384,7 @@ class TestSyslogTcpDisconnectDrain:
         release = asyncio.Event()
         dispatched = []
 
-        async def slow_dispatch(data, source_ip, alias_cache, assembler):
+        async def slow_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             await release.wait()
             dispatched.append(data)
 
@@ -2412,7 +2412,7 @@ class TestSyslogTcpDisconnectDrain:
         release = asyncio.Event()
         dispatched = []
 
-        async def slow_dispatch(data, source_ip, alias_cache, assembler):
+        async def slow_dispatch(data, source_ip, alias_cache, assembler, cert_name=None):
             await release.wait()
             dispatched.append(data)
 
@@ -2685,7 +2685,7 @@ class TestSyslogListensOnIpv4AndIpv6:
 
         received: list[tuple[str, bytes]] = []
 
-        async def record(data, source_ip, alias_cache, assembler):
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
             received.append((source_ip, data))
 
         monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)

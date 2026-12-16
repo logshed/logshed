@@ -95,6 +95,7 @@ describe('HostAliasManager Component', () => {
         alias: 'gateway',
         notes: null,
         ips: ['10.0.0.1'],
+        certificate_names: [],
       });
       expect(bumpAliasVersion).toHaveBeenCalledTimes(1);
     });
@@ -246,7 +247,9 @@ describe('HostAliasManager hosts with several addresses', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Update Mapping' }));
 
     await waitFor(() =>
-      expect(saveSpy).toHaveBeenCalledWith({ id: dualStack.id, alias: 'nas', notes: 'Rack 2', ips: ['2001:db8::20', 'fd00::20'] })
+      expect(saveSpy).toHaveBeenCalledWith({
+        id: dualStack.id, alias: 'nas', notes: 'Rack 2', ips: ['2001:db8::20', 'fd00::20'], certificate_names: [],
+      })
     );
   });
 
@@ -277,6 +280,91 @@ describe('HostAliasManager hosts with several addresses', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('192.168.1.20, 2001:db8::20')).toBeInTheDocument();
     expect(within(dialog).getByText(/logs from these IP addresses/)).toBeInTheDocument();
+  });
+});
+
+describe('HostAliasManager client certificate names', () => {
+  const vps = makeHostAlias({
+    alias: 'vps',
+    notes: null,
+    created_at: '2026-09-01T10:00:00Z',
+    addresses: [{ ip: '203.0.113.7', created_at: '2026-09-01T10:00:00Z', last_seen: null }],
+    certificate_names: ['vps.example'],
+  });
+
+  const renderManager = () =>
+    render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <HostAliasManager />
+      </AliasContext.Provider>
+    );
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([vps]);
+    vi.spyOn(aliasesApi, 'fetchSelfReportedHosts').mockResolvedValue({ hosts: [], truncated: false, limit: 200 });
+  });
+
+  it('lists a host\'s certificate names after its addresses, and an edit saves them', async () => {
+    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(vps);
+    renderManager();
+
+    const addresses = await screen.findByRole('list', { name: 'Addresses of vps' });
+    expect(within(addresses).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '203.0.113.7', 'Client certificate vps.example',
+    ]);
+
+    fireEvent.click(getAllByTooltip(document.body, 'Edit Alias')[0]);
+    const dialog = screen.getByRole('dialog', { name: 'Edit Host Alias - vps' });
+    expect(within(dialog).getByRole('textbox', { name: 'Certificate name 1' })).toHaveValue('vps.example');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Certificate Name' }));
+    const added = within(dialog).getByRole('textbox', { name: 'Certificate name 2' });
+    expect(added).toHaveFocus();
+    fireEvent.change(added, { target: { value: ' vps2.example ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove certificate name vps.example' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update Mapping' }));
+
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenCalledWith({
+        id: vps.id, alias: 'vps', notes: null, ips: ['203.0.113.7'], certificate_names: ['vps2.example'],
+      })
+    );
+  });
+
+  it('a host can be added with a certificate name and no address', async () => {
+    const saveSpy = vi.spyOn(aliasesApi, 'saveAlias').mockResolvedValue(vps);
+    renderManager();
+    await screen.findByRole('list', { name: 'Addresses of vps' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Host Alias/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Add Host Alias' });
+    // No certificate box until one is asked for
+    expect(within(dialog).queryByRole('textbox', { name: /Certificate name/ })).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByPlaceholderText('e.g. Proxmox-Node-01'), { target: { value: 'router' } });
+    const save = within(dialog).getByRole('button', { name: 'Add Mapping' });
+    expect(save).toBeDisabled();
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).toBeRequired();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Certificate Name' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Certificate name 1' }), { target: { value: 'router.example' } });
+    expect(within(dialog).getByRole('textbox', { name: 'Address 1' })).not.toBeRequired();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(saveSpy).toHaveBeenCalledWith({ id: null, alias: 'router', notes: null, ips: [], certificate_names: ['router.example'] })
+    );
+  });
+
+  it('the delete question names the certificate names', async () => {
+    renderManager();
+    await screen.findByRole('list', { name: 'Addresses of vps' });
+
+    fireEvent.click(getAllByTooltip(document.body, 'Delete Alias')[0]);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('vps.example')).toBeInTheDocument();
+    expect(within(dialog).getByText(/logs from its addresses and client certificates/)).toBeInTheDocument();
   });
 });
 

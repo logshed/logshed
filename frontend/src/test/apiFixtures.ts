@@ -61,7 +61,7 @@ let nextHostAliasId = 1;
  * last_seen). Each gets its own id unless one is given.
  */
 export const makeHostAlias = ({ ip, ...fields }: Partial<HostAlias> & { ip?: string } = {}): HostAlias => ({
-  id: nextHostAliasId++, alias: '', notes: null, created_at: '', last_seen: null,
+  id: nextHostAliasId++, alias: '', notes: null, created_at: '', last_seen: null, certificate_names: [],
   addresses: ip === undefined ? [] : [{ ip, created_at: fields.created_at ?? '', last_seen: fields.last_seen ?? null }],
   ...fields,
 });

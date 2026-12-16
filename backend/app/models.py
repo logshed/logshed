@@ -571,6 +571,22 @@ SettingsUpdate = SettingsUpdateRequest
 
 # At most this many addresses per syslog host alias
 HOST_ALIAS_MAX_ADDRESSES = 32
+# At most this many client certificate names per syslog host alias
+HOST_ALIAS_MAX_CERTIFICATES = 32
+# Longest client certificate name (a DNS name is at most 253 characters)
+CERTIFICATE_NAME_MAX = 253
+
+
+def normalize_certificate_name(value: str) -> str:
+    """A client certificate name as stored: trimmed, one line of printable characters."""
+    name = value.strip()
+    if not name:
+        raise ValueError("A certificate name cannot be blank.")
+    if len(name) > CERTIFICATE_NAME_MAX:
+        raise ValueError(f"A certificate name has at most {CERTIFICATE_NAME_MAX} characters.")
+    if not name.isprintable():
+        raise ValueError("A certificate name cannot hold control characters.")
+    return name
 
 
 def normalize_alias_address(value: str) -> str:
@@ -587,16 +603,24 @@ def normalize_alias_address(value: str) -> str:
 
 class HostAliasCreate(BaseModel):
     """
-    Payload for saving a syslog host alias: its name, notes and every address it names. With id,
-    the host is changed and keeps exactly these addresses; without, a host of that name (letter
-    case ignored) gets these addresses added, or a new host is made.
+    Payload for saving a syslog host alias: its name, notes and every address and client
+    certificate name it names (at least one of either). With id, the host is changed and keeps
+    exactly these; without, a host of that name (letter case ignored) gets these added, or a new
+    host is made.
     """
     id: Optional[int] = Field(None, description="The host to change; omit to add one, or to add addresses to the host of that name.")
     alias: str = Field(..., min_length=1, max_length=255, description="Human-readable host name")
     notes: Optional[str] = None
     ips: list[str] = Field(
-        ..., min_length=1, max_length=HOST_ALIAS_MAX_ADDRESSES,
+        default_factory=list, max_length=HOST_ALIAS_MAX_ADDRESSES,
         description="IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own).",
+    )
+    certificate_names: list[str] = Field(
+        default_factory=list, max_length=HOST_ALIAS_MAX_CERTIFICATES,
+        description=(
+            "Names of client certificates (the first subjectAltName DNS name, else the subject CN) whose "
+            "senders over mutual TLS this host is, from any address. Letter case is ignored."
+        ),
     )
 
     @field_validator("alias")
@@ -616,6 +640,22 @@ class HostAliasCreate(BaseModel):
                 clean.append(ip)
         return clean
 
+    @field_validator("certificate_names")
+    @classmethod
+    def validate_certificate_names(cls, v: list[str]) -> list[str]:
+        clean: list[str] = []
+        for raw in v:
+            name = normalize_certificate_name(raw)
+            if name.lower() not in (c.lower() for c in clean):
+                clean.append(name)
+        return clean
+
+    @model_validator(mode="after")
+    def needs_an_address_or_certificate(self) -> "HostAliasCreate":
+        if not self.ips and not self.certificate_names:
+            raise ValueError("Give the alias at least one address or certificate name.")
+        return self
+
 
 class HostAliasAddress(BaseModel):
     """One address a syslog host alias names."""
@@ -627,12 +667,16 @@ class HostAliasAddress(BaseModel):
 
 
 class HostAliasResponse(BaseModel):
-    """A syslog host alias: its name and notes, and the addresses it names (oldest first)."""
+    """
+    A syslog host alias: its name and notes, the addresses it names (oldest first) and the
+    client certificate names it names (oldest first).
+    """
     id: int
     alias: str
     notes: Optional[str] = None
     created_at: str
     addresses: list[HostAliasAddress]
+    certificate_names: list[str] = []
     last_seen: Optional[str] = Field(
         None, description="When any of its addresses last sent a log (ISO 8601, UTC)."
     )

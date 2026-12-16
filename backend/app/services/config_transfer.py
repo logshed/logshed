@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id, stored_provider_setting
 from app.core.config import get_all_system_settings, parse_bool
 from app.core.security import decrypt_value
+from app.models import normalize_certificate_name
 
 FORMAT = "logshed-config"
 FORMAT_VERSION = 1
@@ -276,6 +277,15 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
     aliases = [
         {"ip": row["ip"], "alias": row["alias"], "notes": row["notes"]}
         for row in conn.execute("SELECT ip, alias, notes FROM host_aliases ORDER BY ip")
+    ]
+    # A client certificate name is an entry of its own, beside the addresses: a server that does not
+    # know them skips it as an entry with no address
+    aliases += [
+        {"certificate_name": row["name"], "alias": row["alias"], "notes": row["notes"]}
+        for row in conn.execute(
+            "SELECT c.name, h.alias, h.notes FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id"
+            " ORDER BY lower(c.name)"
+        )
     ]
 
     channel_names = {row[0]: row[1] for row in conn.execute("SELECT id, name FROM notification_channels")}
@@ -559,9 +569,30 @@ def _plan_docker_hosts(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan
 def _plan_aliases(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     plan = SectionPlan("host_aliases")
     existing = {row[0] for row in conn.execute("SELECT ip FROM host_aliases")}
+    certificates = {row[0].lower() for row in conn.execute("SELECT name FROM syslog_host_certificates")}
     for raw in _item_dicts(cfg, "host_aliases", plan):
-        ip = raw.get("ip").strip() if isinstance(raw.get("ip"), str) else ""
         alias = raw.get("alias").strip() if isinstance(raw.get("alias"), str) else ""
+        if "certificate_name" in raw and "ip" not in raw:
+            cert = raw["certificate_name"].strip() if isinstance(raw["certificate_name"], str) else ""
+            try:
+                cert = normalize_certificate_name(cert)
+            except ValueError:
+                cert = ""
+            if not cert or not alias:
+                plan.items.append(PlanItem(
+                    label=cert or "(no certificate name)", action="skip",
+                    note="A certificate name entry needs a certificate name and an alias.",
+                ))
+                continue
+            known = cert.lower() in certificates
+            data = {
+                "certificate_name": cert, "alias": alias,
+                "notes": raw.get("notes") if isinstance(raw.get("notes"), str) else None,
+            }
+            plan.items.append(PlanItem(label=f"certificate {cert} = {alias}", action="replace" if known else "add",
+                                       data=data, existing_id=cert.lower() if known else None))
+            continue
+        ip = raw.get("ip").strip() if isinstance(raw.get("ip"), str) else ""
         if not ip or not alias:
             plan.items.append(PlanItem(label=ip or "(no address)", action="skip", note="An alias needs an address and a name."))
             continue
@@ -806,9 +837,12 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
         if _same(item.data, cur, fields) and (key is None or key == client_keys.get(cur["name"])):
             item.action, item.note = "unchanged", None
 
-    aliases = by("host_aliases", lambda a: a["ip"])
+    def alias_key(a: dict[str, Any]) -> Any:
+        return a["ip"] if "ip" in a else ("certificate", a["certificate_name"].lower())
+
+    aliases = by("host_aliases", alias_key)
     for item in plans["host_aliases"].items:
-        if item.action == "replace" and _same(item.data, aliases.get(item.data["ip"]), ("alias", "notes")):
+        if item.action == "replace" and _same(item.data, aliases.get(alias_key(item.data)), ("alias", "notes")):
             item.action = "unchanged"
 
     # A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults

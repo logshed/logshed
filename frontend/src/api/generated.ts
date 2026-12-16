@@ -832,9 +832,10 @@ export interface HostAliasAddress {
 }
 
 /**
- * Payload for saving a syslog host alias: its name, notes and every address it names. With id,
- * the host is changed and keeps exactly these addresses; without, a host of that name (letter
- * case ignored) gets these addresses added, or a new host is made.
+ * Payload for saving a syslog host alias: its name, notes and every address and client
+ * certificate name it names (at least one of either). With id, the host is changed and keeps
+ * exactly these; without, a host of that name (letter case ignored) gets these added, or a new
+ * host is made.
  */
 export interface HostAliasCreate {
   /** The host to change; omit to add one, or to add addresses to the host of that name. */
@@ -843,16 +844,22 @@ export interface HostAliasCreate {
   alias: string;
   notes?: string | null;
   /** IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). */
-  ips: string[];
+  ips?: string[];
+  /** Names of client certificates (the first subjectAltName DNS name, else the subject CN) whose senders over mutual TLS this host is, from any address. Letter case is ignored. */
+  certificate_names?: string[];
 }
 
-/** A syslog host alias: its name and notes, and the addresses it names (oldest first). */
+/**
+ * A syslog host alias: its name and notes, the addresses it names (oldest first) and the
+ * client certificate names it names (oldest first).
+ */
 export interface HostAliasResponse {
   id: number;
   alias: string;
   notes: string | null;
   created_at: string;
   addresses: HostAliasAddress[];
+  certificate_names: string[];
   /** When any of its addresses last sent a log (ISO 8601, UTC). */
   last_seen: string | null;
 }

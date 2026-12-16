@@ -146,7 +146,16 @@ openssl x509 -req -in sender.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -d
          - SYSLOG_TLS_CLIENT_CA_FILE=/data/certs/ca.pem
 ```
 
-A sender without a certificate from that CA is refused during the handshake. Logs are still named by the sender's address (and its host alias), not by the certificate's name. A change to the client CA file applies to new connections only: a sender that is already connected stays connected until it reconnects, so restart LogShed to cut it off at once. LogShed does not read certificate revocation lists, so to stop trusting one sender, issue the other senders' certificates from a new CA (or block the sender's address at your firewall). Either way, TLS connections count against the same TCP limits as the plain port (`SYSLOG_MAX_TCP_CONNECTIONS`, `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`), checked before the handshake.
+A sender without a certificate from that CA is refused during the handshake. A change to the client CA file applies to new connections only: a sender that is already connected stays connected until it reconnects, so restart LogShed to cut it off at once. LogShed does not read certificate revocation lists, so to stop trusting one sender, issue the other senders' certificates from a new CA (or block the sender's address at your firewall). Either way, TLS connections count against the same TCP limits as the plain port (`SYSLOG_MAX_TCP_CONNECTIONS`, `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`), checked before the handshake.
+
+### Naming senders by their certificate
+
+With a client CA, each sender is named by its certificate, so give each sender a certificate of its own with its name in it: the `-subj "/CN=vps1"` above, or a DNS name in the certificate's subject alternative names, which comes first when it has one. A sender whose address changes, such as a VPS or a home router on a dynamic address, then keeps its name:
+
+- **With no host alias,** a sender's logs are shown under its certificate name, marked as self-reported, in place of the `HOSTNAME` it sends. As with `HOSTNAME`, a certificate name that a configured host already uses (a syslog host alias, a Docker host, or `logshed`) is not taken: the logs are named as without a certificate.
+- **A host alias** in **Settings > Sources** can name certificate names as well as addresses (**Add Certificate Name** in its dialog). Logs over TLS with that certificate are shown under the alias from any address, and this wins over an alias of the address they came from. An alias may have certificate names and no address.
+
+Logs are stored without their certificate, so adding a certificate name to an alias, renaming that alias or deleting it does not rename logs already received; logs by address follow alias changes as before. The **Last seen** times in Settings > Sources are kept by address, so a certificate name has none of its own. Plain UDP and TCP, and TLS without a client CA, are named by address and `HOSTNAME` as before.
 
 ### rsyslog (8.2108 or later)
 

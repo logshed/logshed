@@ -279,10 +279,13 @@ async def _apply_aliases(plan: SectionPlan, result: SectionResult, user: dict, b
     from app.models import HostAliasCreate
 
     async def one(item: PlanItem) -> None:
-        # One entry per address: it joins the host of its name (made when there is none), moving
-        # from the host that named it before, and the file's notes become the host's
+        # One entry per address or certificate name: it joins the host of its name (made when there
+        # is none), moving from the host that named it before, and the file's notes become the host's
         d = item.data
-        req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), ips=[d["ip"]])
+        if "certificate_name" in d:
+            req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), certificate_names=[d["certificate_name"]])
+        else:
+            req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), ips=[d["ip"]])
         await save_host_alias(req, bg, move_addresses=True, replace_notes=True)
 
     await _apply_items(plan, result, one)

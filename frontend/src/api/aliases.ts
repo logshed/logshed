@@ -31,7 +31,13 @@ export async function fetchSelfReportedHosts(): Promise<SelfReportedHosts> {
  * Saves a host alias. With id, that host is changed and keeps exactly these addresses; without,
  * a host already called alias gets them added (keeping its notes when none are sent), or one is made.
  */
-export async function saveAlias(aliasData: { id?: number | null; alias: string; notes?: string | null; ips: string[] }): Promise<HostAlias> {
+export async function saveAlias(aliasData: {
+  id?: number | null;
+  alias: string;
+  notes?: string | null;
+  ips: string[];
+  certificate_names?: string[];
+}): Promise<HostAlias> {
   return apiFetch<HostAlias>('/api/aliases', {
     method: 'POST',
     body: JSON.stringify(aliasData),

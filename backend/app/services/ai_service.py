@@ -72,7 +72,7 @@ def fetch_and_validate_logs(
 
 def get_aggregated_host_notes(conn: sqlite3.Connection, rows: list) -> Optional[str]:
     """
-    Aggregate host notes from host_aliases matching any source_ip or source_alias in the batch.
+    Aggregate host notes from the syslog host aliases matching any source_ip or source_alias in the batch.
     For a single host with notes, returns the direct notes string.
     For multiple hosts with notes, returns structured host-attributed notes.
     """
@@ -80,7 +80,11 @@ def get_aggregated_host_notes(conn: sqlite3.Connection, rows: list) -> Optional[
     unique_aliases = list({r["source_alias"] for r in rows if r["source_alias"]})
 
     cursor = conn.cursor()
-    cursor.execute("SELECT ip, alias, notes FROM host_aliases")
+    # A host named only by client certificate names has no address
+    cursor.execute(
+        "SELECT a.ip AS ip, h.alias AS alias, h.notes AS notes"
+        " FROM syslog_hosts h LEFT JOIN syslog_host_addresses a ON a.host_id = h.id"
+    )
     all_aliases = cursor.fetchall()
 
     notes_by_host: dict[str, str] = {}

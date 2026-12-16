@@ -15,6 +15,7 @@ from typing import Literal, Optional
 
 from app.core.tls_keys import RECOMMENDED_KEYS, describe_key
 from app.core.tls_policy import hybrid_only_enabled, with_hybrid_only_hint
+from app.models import normalize_certificate_name
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,24 @@ TLSErrorStage = Literal["load", "listen", "reload"]
 # timeout is a ConnectionAbortedError, which stays a warning).
 _HUNG_UP = (ConnectionResetError, BrokenPipeError)
 _HANDSHAKE_WARNING_MAX_ADDRESSES = 1024
+
+def certificate_name(peercert: object) -> Optional[str]:
+    """
+    The name a verified client certificate gives its sender: its first subjectAltName DNS name,
+    else its subject CN. peercert is ssl.SSLSocket.getpeercert()'s dict, which is empty or None
+    when no certificate was asked for (a listener with no client CA). None when it has no name
+    LogShed can show (blank, too long or with control characters).
+    """
+    if not isinstance(peercert, dict) or not peercert:
+        return None
+    names = [value for kind, value in peercert.get("subjectAltName", ()) if kind == "DNS"]
+    names += [value for rdn in peercert.get("subject", ()) for key, value in rdn if key == "commonName"]
+    for name in names:
+        try:
+            return normalize_certificate_name(str(name))
+        except ValueError:
+            continue
+    return None
 
 
 @dataclass(frozen=True)

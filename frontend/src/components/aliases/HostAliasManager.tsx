@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Server, Plus, Trash2, Edit2, AlertCircle, ScrollText } from 'lucide-react';
+import { Server, Plus, Trash2, Edit2, AlertCircle, ScrollText, ShieldCheck } from 'lucide-react';
 import { HostAlias, SelfReportedHost } from '../../types.ts';
 import { fetchAliases, fetchSelfReportedHosts, saveAlias, deleteAlias } from '../../api/aliases.ts';
 import { HostAliasFormModal, HostAliasFormValues } from './HostAliasFormModal.tsx';
@@ -10,6 +10,7 @@ import { Button, IconButton } from '../common/Button.tsx';
 import { Card, CardHeader, SECTION_TITLE_CLASS } from '../common/Card.tsx';
 import { Badge } from '../common/Badge.tsx';
 import { TABLE_HEAD_ROW } from '../common/Table.tsx';
+import { Tooltip } from '../common/Tooltip.tsx';
 import { LastSeen } from '../common/LastSeen.tsx';
 
 // How often the rows' last-seen times are fetched again while the page is open
@@ -75,6 +76,17 @@ const SelfReportedRowActions: React.FC<{
       <Edit2 className="w-3.5 h-3.5" />
     </IconButton>
   </>
+);
+
+/** A client certificate name an alias names, marked apart from its addresses. */
+const CertificateName: React.FC<{ name: string }> = ({ name }) => (
+  <span className="flex items-center gap-1.5 min-w-0">
+    <Tooltip content="Client certificate">
+      <ShieldCheck className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+    </Tooltip>
+    <span className="sr-only">Client certificate </span>
+    <span title={name} className="font-mono text-accent-400 font-semibold truncate">{name}</span>
+  </span>
 );
 
 /** The badge on a name a device reported for itself; its other names, if any, on hover. */
@@ -152,7 +164,10 @@ export const HostAliasManager: React.FC = () => {
   const openAddModal = () => openForm({});
 
   const openEditModal = (item: HostAlias) =>
-    openForm({ id: item.id, alias: item.alias, notes: item.notes, ips: item.addresses.map((a) => a.ip) });
+    openForm({
+      id: item.id, alias: item.alias, notes: item.notes, ips: item.addresses.map((a) => a.ip),
+      certificateNames: item.certificate_names,
+    });
 
   /** Add Host Alias with the address and the name it reported filled in. */
   const openAddFromReported = (host: SelfReportedHost) => openForm({ ips: [host.ip], alias: host.names[0] ?? '' });
@@ -213,7 +228,7 @@ export const HostAliasManager: React.FC = () => {
           className="p-3.5 sm:p-5 border-b border-line"
           icon={<Server />}
           title="Syslog Host Aliases"
-          help="Give a syslog sender's IP addresses a name (192.168.1.1 to OPNsense Firewall). One alias can name several addresses, such as a host's IPv4 and IPv6 address. A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
+          help="Give a syslog sender's IP addresses a name (192.168.1.1 to OPNsense Firewall). One alias can name several addresses, such as a host's IPv4 and IPv6 address, and the client certificate names of senders over syslog TLS, whatever their address. A host without an alias appears in the Console by the name it reports for itself, listed below as self-reported, or by its IP address."
           actions={
             <Button variant="primary" onClick={openAddModal} icon={<Plus className="w-3.5 h-3.5" />}>
               Add Host Alias
@@ -262,6 +277,11 @@ export const HostAliasManager: React.FC = () => {
                         <span className="text-fg-muted">Last seen </span>
                         <LastSeen at={lastSeen[a.ip]} now={now} timeZone={serverTimezone} />
                       </span>
+                    </li>
+                  ))}
+                  {item.certificate_names.map((name) => (
+                    <li key={`cert-${name}`}>
+                      <CertificateName name={name} />
                     </li>
                   ))}
                 </ul>
@@ -320,6 +340,11 @@ export const HostAliasManager: React.FC = () => {
                   {item.addresses.map((a) => (
                     <li key={a.ip} title={a.ip} className="font-mono text-accent-400 font-semibold truncate leading-5">{a.ip}</li>
                   ))}
+                  {item.certificate_names.map((name) => (
+                    <li key={`cert-${name}`} className="leading-5">
+                      <CertificateName name={name} />
+                    </li>
+                  ))}
                 </ul>
                 <div className="font-mono text-fg leading-5 truncate pr-2" title={item.alias}>{item.alias}</div>
                 <div className="text-fg-muted truncate pr-2 leading-5">
@@ -329,6 +354,12 @@ export const HostAliasManager: React.FC = () => {
                   {item.addresses.map((a) => (
                     <li key={a.ip} className="leading-5">
                       <LastSeen at={lastSeen[a.ip]} now={now} timeZone={serverTimezone} />
+                    </li>
+                  ))}
+                  {/* Activity is kept by address, so a certificate name has no time of its own */}
+                  {item.certificate_names.map((name) => (
+                    <li key={`cert-${name}`} className="leading-5" aria-hidden="true">
+                      &nbsp;
                     </li>
                   ))}
                 </ul>
@@ -406,18 +437,28 @@ export const HostAliasManager: React.FC = () => {
             Remove host alias mapping?
           </p>
           <p className="text-fg-muted leading-relaxed">
-            {deleteTarget.addresses.length > 1
-              ? 'Incoming logs from these IP addresses will no longer be assigned a friendly alias.'
-              : 'Incoming logs from this IP address will no longer be assigned a friendly alias.'}
+            {deleteTarget.certificate_names.length > 0
+              ? 'Incoming logs from its addresses and client certificates will no longer be assigned a friendly alias.'
+              : deleteTarget.addresses.length > 1
+                ? 'Incoming logs from these IP addresses will no longer be assigned a friendly alias.'
+                : 'Incoming logs from this IP address will no longer be assigned a friendly alias.'}
           </p>
           <div className="p-2.5 rounded-sm bg-canvas/80 border border-line font-mono text-[11px] text-fg-soft space-y-1">
             <div>
               <span className="text-fg-muted">Alias:</span> {deleteTarget.alias}
             </div>
-            <div>
-              <span className="text-fg-muted">{deleteTarget.addresses.length > 1 ? 'IPs:' : 'IP:'}</span>{' '}
-              {deleteTarget.addresses.map((a) => a.ip).join(', ')}
-            </div>
+            {deleteTarget.addresses.length > 0 && (
+              <div>
+                <span className="text-fg-muted">{deleteTarget.addresses.length > 1 ? 'IPs:' : 'IP:'}</span>{' '}
+                {deleteTarget.addresses.map((a) => a.ip).join(', ')}
+              </div>
+            )}
+            {deleteTarget.certificate_names.length > 0 && (
+              <div>
+                <span className="text-fg-muted">{deleteTarget.certificate_names.length > 1 ? 'Certificates:' : 'Certificate:'}</span>{' '}
+                {deleteTarget.certificate_names.join(', ')}
+              </div>
+            )}
           </div>
         </ConfirmDialog>
       )}

@@ -965,6 +965,8 @@ def migrate_v6(conn: sqlite3.Connection) -> None:
       host is one alias with an IPv4 and an IPv6 address. The host_aliases table becomes a view
       (ip, alias, notes, created_at) over them, one row per address, so its readers are unchanged;
       rows with the same name become one host (the newest row's spelling and notes, when it has any).
+    - syslog_host_certificates: the client certificate names (a mutual-TLS sender's first
+      subjectAltName DNS name, else its subject CN) that name a syslog host, beside its addresses.
     """
     logger.info("Running migration v6...")
     _add_column(conn, "alert_history", "trigger_bucket", "TEXT")
@@ -1028,11 +1030,20 @@ CREATE TABLE IF NOT EXISTS syslog_host_addresses (
     FOREIGN KEY (host_id) REFERENCES syslog_hosts(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_syslog_host_addresses_host ON syslog_host_addresses(host_id);
+
+CREATE TABLE IF NOT EXISTS syslog_host_certificates (
+    name TEXT NOT NULL PRIMARY KEY COLLATE NOCASE,
+    host_id INTEGER NOT NULL,
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (host_id) REFERENCES syslog_hosts(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_syslog_host_certificates_host ON syslog_host_certificates(host_id);
 """
 
 # One row per address, as the table was before schema 6. Writes through the view keep working: an
 # insert adds the address to the host of that name (made when there is none), an update renames the
-# address's host (or changes the address), and a delete removes the address and a host left with none.
+# address's host (or changes the address), and a delete removes the address and a host left with none
+# (and no certificate names).
 HOST_ALIASES_VIEW = """
 CREATE VIEW IF NOT EXISTS host_aliases AS
     SELECT a.ip AS ip, h.alias AS alias, h.notes AS notes, a.created_at AS created_at
@@ -1044,7 +1055,8 @@ CREATE TRIGGER IF NOT EXISTS host_aliases_insert INSTEAD OF INSERT ON host_alias
         WHERE NOT EXISTS (SELECT 1 FROM syslog_hosts WHERE lower(trim(alias)) = lower(trim(NEW.alias)));
     INSERT INTO syslog_host_addresses (ip, host_id, created_at)
         VALUES (NEW.ip, (SELECT id FROM syslog_hosts WHERE lower(trim(alias)) = lower(trim(NEW.alias))), NEW.created_at);
-    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id);
+    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id)
+        AND NOT EXISTS (SELECT 1 FROM syslog_host_certificates c WHERE c.host_id = syslog_hosts.id);
 END;
 
 CREATE TRIGGER IF NOT EXISTS host_aliases_update INSTEAD OF UPDATE ON host_aliases BEGIN
@@ -1055,7 +1067,8 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS host_aliases_delete INSTEAD OF DELETE ON host_aliases BEGIN
     DELETE FROM syslog_host_addresses WHERE ip = OLD.ip;
-    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id);
+    DELETE FROM syslog_hosts WHERE NOT EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = syslog_hosts.id)
+        AND NOT EXISTS (SELECT 1 FROM syslog_host_certificates c WHERE c.host_id = syslog_hosts.id);
 END;
 """
 

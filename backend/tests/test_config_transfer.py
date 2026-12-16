@@ -452,6 +452,44 @@ class TestMerge:
         assert again["sections"]["drop_rules"] == doc["sections"]["drop_rules"]
 
 
+class TestCertificateNameAliases:
+    @pytest.mark.asyncio
+    async def test_certificate_names_go_with_their_host_and_move_from_another(self, client, auth_headers, tmp_path, monkeypatch):
+        h = auth_headers
+        res = await client.post(
+            "/api/aliases",
+            json={"alias": "vps", "notes": "rented", "ips": ["203.0.113.7"], "certificate_names": ["vps.example"]},
+            headers=h,
+        )
+        assert res.status_code == 200, res.text
+        await client.post("/api/aliases", json={"alias": "router", "certificate_names": ["router.example"]}, headers=h)
+        doc = await _export(client, h)
+        entries = doc["sections"]["host_aliases"]
+        assert {"certificate_name": "vps.example", "alias": "vps", "notes": "rented"} in entries
+        assert {"certificate_name": "router.example", "alias": "router", "notes": None} in entries
+
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        await client.post("/api/aliases", json={"alias": "old", "certificate_names": ["VPS.example"]}, headers=h)
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=h)
+        preview = {s["name"]: s for s in res.json()["sections"]}
+        assert (preview["host_aliases"]["add"], preview["host_aliases"]["replace"]) == (2, 1)
+
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
+        assert res.status_code == 200, res.text
+        rows = _rows(
+            db_b,
+            "SELECT c.name, h.alias, h.notes FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id ORDER BY c.name",
+        )
+        assert [tuple(r) for r in rows] == [("router.example", "router", None), ("vps.example", "vps", "rented")]
+        # The host left with no address or certificate name is gone
+        assert [r[0] for r in _rows(db_b, "SELECT alias FROM syslog_hosts ORDER BY alias")] == ["router", "vps"]
+
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=h)
+        aliases = {s["name"]: s for s in res.json()["sections"]}["host_aliases"]
+        assert (aliases["add"], aliases["replace"]) == (0, 0)
+
+
 class TestFilesRefused:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("document, detail", [

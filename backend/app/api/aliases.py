@@ -61,8 +61,14 @@ def raise_if_alias_used_by_docker(conn, alias: str) -> None:
 
 def raise_if_alias_used_by_syslog(conn, alias: str) -> None:
     """409 when a Docker host alias would match a syslog host alias (letter case ignored)."""
+    # A host named only by the local Docker host's alias ('docker') is that Docker host's own name
     row = conn.execute(
-        "SELECT 1 FROM host_aliases WHERE ip != 'docker' AND lower(alias) = lower(?) LIMIT 1",
+        """
+        SELECT 1 FROM syslog_hosts h WHERE lower(trim(h.alias)) = lower(?)
+          AND (EXISTS (SELECT 1 FROM syslog_host_addresses a WHERE a.host_id = h.id AND a.ip != 'docker')
+               OR EXISTS (SELECT 1 FROM syslog_host_certificates c WHERE c.host_id = h.id))
+        LIMIT 1
+        """,
         (alias.strip(),),
     ).fetchone()
     if row:
@@ -73,25 +79,40 @@ def raise_if_alias_used_by_syslog(conn, alias: str) -> None:
 
 
 def _host_responses(conn, host_ids: Optional[list[int]] = None, seen=None, docker_seen=None) -> list[HostAliasResponse]:
-    """The syslog host aliases (all, or those in host_ids) with their addresses, by name."""
-    where = f"WHERE h.id IN ({','.join('?' * len(host_ids))})" if host_ids is not None else ""
+    """The syslog host aliases (all, or those in host_ids) with their addresses and certificate names, by name."""
+    marks = ",".join("?" * len(host_ids)) if host_ids is not None else None
+    where = f"WHERE h.id IN ({marks})" if marks is not None else ""
+    # A host named only by certificate names has no address rows
     rows = conn.execute(
         f"""
         SELECT h.id, h.alias, h.notes, h.created_at, a.ip, a.created_at AS ip_created_at
-        FROM syslog_hosts h JOIN syslog_host_addresses a ON a.host_id = h.id
+        FROM syslog_hosts h LEFT JOIN syslog_host_addresses a ON a.host_id = h.id
         {where}
         ORDER BY lower(h.alias), h.id, a.created_at, a.ip
         """,
         tuple(host_ids or ()),
     ).fetchall()
+    certificates: dict[int, list[str]] = {}
+    for host_id, name in conn.execute(
+        f"""
+        SELECT c.host_id, c.name FROM syslog_host_certificates c
+        {f"WHERE c.host_id IN ({marks})" if marks is not None else ""}
+        ORDER BY c.created_at, c.name
+        """,
+        tuple(host_ids or ()),
+    ):
+        certificates.setdefault(host_id, []).append(name)
     hosts: dict[int, HostAliasResponse] = {}
     newest: dict[int, int] = {}
     for r in rows:
         host = hosts.get(r["id"])
         if host is None:
             host = hosts[r["id"]] = HostAliasResponse(
-                id=r["id"], alias=r["alias"], notes=r["notes"], created_at=str(r["created_at"]), addresses=[]
+                id=r["id"], alias=r["alias"], notes=r["notes"], created_at=str(r["created_at"]), addresses=[],
+                certificate_names=certificates.get(r["id"], []),
             )
+        if r["ip"] is None:
+            continue
         at = None
         if seen is not None:
             at = docker_seen if r["ip"] == "docker" else seen.get(r["ip"])
@@ -204,6 +225,12 @@ def _addresses_of(conn, host_id: int) -> list[str]:
     )]
 
 
+def _certificates_of(conn, host_id: int) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT name FROM syslog_host_certificates WHERE host_id = ? ORDER BY created_at, name", (host_id,)
+    )]
+
+
 async def save_host_alias(
     req: HostAliasCreate,
     background_tasks: BackgroundTasks,
@@ -214,9 +241,11 @@ async def save_host_alias(
     """
     Save a syslog host alias (the route below, and configuration import) and rename the past logs
     of each address it gained, lost or renamed. Without req.id, a host already called req.alias
-    (letter case and surrounding spaces ignored) gets the addresses added, keeping its name, and
-    its notes when req.notes is blank unless replace_notes. An address another host names is
-    refused, or with move_addresses taken from it (a host left with no address is deleted).
+    (letter case and surrounding spaces ignored) gets the addresses and certificate names added,
+    keeping its name, and its notes when req.notes is blank unless replace_notes. An address or
+    certificate name another host names is refused, or with move_addresses taken from it (a host
+    left with neither is deleted). Logs are stored without their certificate, so logs already
+    received over mutual TLS keep their name when certificate names change.
     """
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     change = _HostChange(name=req.alias)
@@ -250,13 +279,33 @@ async def save_host_alias(
         if held and not move_addresses:
             ip, _, owner = held[0]
             raise _conflict(f"{ip} already belongs to the host alias '{owner}'. Remove it there first.")
+        # Certificate names, letter case ignored (the column compares without case)
+        before_certs = _certificates_of(conn, host["id"]) if host else []
+        before_folded = {n.lower() for n in before_certs}
+        if req.id is not None:
+            target_certs = list(req.certificate_names)
+        else:
+            target_certs = before_certs + [n for n in req.certificate_names if n.lower() not in before_folded]
+        held_certs = conn.execute(
+            f"""
+            SELECT c.name, c.host_id, h.alias FROM syslog_host_certificates c JOIN syslog_hosts h ON h.id = c.host_id
+            WHERE c.name IN ({','.join('?' * len(target_certs))}) AND c.host_id IS NOT ?
+            ORDER BY c.name
+            """,
+            (*target_certs, host["id"] if host else None),
+        ).fetchall()
+        if held_certs and not move_addresses:
+            cert, _, owner = held_certs[0]
+            raise _conflict(
+                f"The certificate name '{cert}' already belongs to the host alias '{owner}'. Remove it there first."
+            )
 
         # A host found by its name keeps its spelling: the other addresses' logs already carry it
         name = req.alias if req.id is not None or host is None else host["alias"]
         change.name = name
         # The local Docker host's alias ('docker') may share a host with syslog addresses, as in v5,
         # when the same machine's container logs and syslog carry one name
-        change.docker = target == ["docker"]
+        change.docker = target == ["docker"] and not target_certs
         renamed = host is not None and host["alias"] != name
         if not change.docker and (host is None or renamed):
             raise_if_alias_used_by_docker(conn, name)
@@ -273,12 +322,16 @@ async def save_host_alias(
                 (name, host["notes"] if keep_notes else req.notes, host_id),
             )
         emptied: list[str] = []
-        for owner_id in sorted({r[1] for r in held}):
+        for owner_id in sorted({r[1] for r in held} | {r[1] for r in held_certs}):
             conn.execute(
                 f"DELETE FROM syslog_host_addresses WHERE host_id = ? AND ip IN ({','.join('?' * len(held))})",
                 (owner_id, *[r[0] for r in held]),
             )
-            if not _addresses_of(conn, owner_id):
+            conn.execute(
+                f"DELETE FROM syslog_host_certificates WHERE host_id = ? AND name IN ({','.join('?' * len(held_certs))})",
+                (owner_id, *[r[0] for r in held_certs]),
+            )
+            if not _addresses_of(conn, owner_id) and not _certificates_of(conn, owner_id):
                 emptied.append(conn.execute("SELECT alias FROM syslog_hosts WHERE id = ?", (owner_id,)).fetchone()[0])
                 conn.execute("DELETE FROM syslog_hosts WHERE id = ?", (owner_id,))
         change.removed = [ip for ip in before if ip not in target]
@@ -293,6 +346,19 @@ async def save_host_alias(
             [(ip, host_id, now) for ip in change.added],
         )
         change.relabel = target if renamed else change.added
+        target_folded = {n.lower() for n in target_certs}
+        for cert in before_certs:
+            if cert.lower() not in target_folded:
+                conn.execute("DELETE FROM syslog_host_certificates WHERE name = ?", (cert,))
+        for cert in target_certs:
+            if cert.lower() in before_folded:
+                # A kept name takes the spelling sent
+                conn.execute("UPDATE syslog_host_certificates SET name = ? WHERE name = ?", (cert, cert))
+            else:
+                conn.execute(
+                    "INSERT INTO syslog_host_certificates (name, host_id, created_at) VALUES (?, ?, ?)",
+                    (cert, host_id, now),
+                )
 
         # Rules and views naming the host by its previous alias follow the rename, as do those naming
         # a host whose last address moved here. A first alias rewrites nothing: rules written against
@@ -343,9 +409,10 @@ async def create_or_update_alias(
     user: dict = Depends(get_current_user),
 ) -> HostAliasResponse:
     """
-    Save a syslog host alias and its addresses. With id, the host is changed and keeps exactly the
-    addresses sent; without, a host of that name gets them added, or a new host is made. An address
-    another host names is refused. Past logs from each address gained, lost or renamed are renamed.
+    Save a syslog host alias, its addresses and its client certificate names. With id, the host is
+    changed and keeps exactly those sent; without, a host of that name gets them added, or a new
+    host is made. An address or certificate name another host names is refused. Past logs from
+    each address gained, lost or renamed are renamed (logs do not keep their certificate).
     """
     return await save_host_alias(req, background_tasks)
 
@@ -365,6 +432,7 @@ async def delete_alias(
             return False
         addresses = _addresses_of(conn, host_id)
         conn.execute("DELETE FROM syslog_host_addresses WHERE host_id = ?", (host_id,))
+        conn.execute("DELETE FROM syslog_host_certificates WHERE host_id = ?", (host_id,))
         conn.execute("DELETE FROM syslog_hosts WHERE id = ?", (host_id,))
         gone.update(name=host[0], addresses=addresses, followed=None)
         # The host's logs go back to its addresses, so rules and views naming the alias follow to

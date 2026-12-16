@@ -813,6 +813,15 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     const named = store.aliases.find((a) => (req.id != null ? a.id === req.id : a.alias.toLowerCase() === req.alias.trim().toLowerCase()));
     const held = store.aliases.find((a) => a !== named && a.addresses.some((ad) => ips.includes(ad.ip)));
     if (held) throw new DemoHttpError(409, `${ips.find((ip) => held.addresses.some((ad) => ad.ip === ip))} already belongs to the host alias '${held.alias}'. Remove it there first.`);
+    // Certificate names compare without letter case
+    const keepNames = req.id != null ? [] : (named?.certificate_names ?? []);
+    const names = [...keepNames];
+    for (const raw of req.certificate_names ?? []) {
+      const name = raw.trim();
+      if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+    const heldName = store.aliases.find((a) => a !== named && a.certificate_names.some((n) => names.some((m) => m.toLowerCase() === n.toLowerCase())));
+    if (heldName) throw new DemoHttpError(409, `The certificate name '${heldName.certificate_names.find((n) => names.some((m) => m.toLowerCase() === n.toLowerCase()))}' already belongs to the host alias '${heldName.alias}'. Remove it there first.`);
     const keep = req.id != null ? [] : (named?.addresses ?? []);
     const entry: store.StoredAlias = {
       id: named?.id ?? Math.max(0, ...store.aliases.map((a) => a.id)) + 1,
@@ -822,6 +831,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
       addresses: [...keep, ...ips.filter((ip) => !keep.some((ad) => ad.ip === ip)).map((ip) => ({
         ip, created_at: named?.addresses.find((ad) => ad.ip === ip)?.created_at ?? nowIso(),
       }))],
+      certificate_names: names,
     };
     store.setAliases([...store.aliases.filter((a) => a.id !== entry.id), entry]);
     return { ...entry, addresses: entry.addresses.map((ad) => ({ ...ad, last_seen: null })), last_seen: null } satisfies G.HostAliasResponse;

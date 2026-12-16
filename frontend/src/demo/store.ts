@@ -142,6 +142,7 @@ export let aliases: StoredAlias[] = DEMO_HOSTS
     notes: hostNotes[h.alias] ?? null,
     created_at: ago(40 * DAY),
     addresses: [h.ip, ...(extraAddresses[h.alias] ?? [])].map((ip) => ({ ip, created_at: ago(40 * DAY) })),
+    certificate_names: [],
   }));
 export function setAliases(next: StoredAlias[]) { aliases = next; }
 
