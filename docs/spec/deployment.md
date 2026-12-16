@@ -59,9 +59,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 if [ $# -gt 0 ]; then
     exec gosu appuser tini -- "$@"
 else
-    exec gosu appuser tini -- uvicorn app.main:app --app-dir /app/backend --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log --no-proxy-headers
+    exec gosu appuser tini -- python3 -m app.serve
 fi
 ```
+* `app/serve.py` runs uvicorn as `uvicorn app.main:app --workers 1 --no-access-log --no-proxy-headers` would, on `PORT` (8080), with two listening sockets it binds itself and hands to `uvicorn.Server.run(sockets=...)`: one on `0.0.0.0` and one on `::` with `IPV6_V6ONLY` (`make_ipv6_only_socket` in `app/core/sockets.py`, shared with the syslog listeners). A single dual-stack socket on `::` would give IPv4 clients `::ffff:1.2.3.4` addresses, putting every IPv4 client into one login-limit /64 and changing the address HTTP ingest records. When the container has no IPv6 (`EAFNOSUPPORT`, `EPROTONOSUPPORT`, `EADDRNOTAVAIL`), it logs one line and listens on IPv4 only; any other bind error (a port in use) stops it with exit code 1. The health check's `curl http://localhost:8080` reaches either socket.
 
 ## 4. Unraid Template Directives
 * The template is `unraid-template.xml` at the repository root (container name `LogShed`), with its own raw GitHub URL in `<TemplateURL>`, categories `Tools:Utilities Network:Management` and a `<Requires>` note that `/data` must be a pool path. `ca_profile.xml` beside it is the repository profile Community Applications shows (it refuses a submission without a non-empty `<Profile>`).

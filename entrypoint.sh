@@ -107,14 +107,11 @@ esac
 # Keep new files (logs.db, -wal, -shm) unreadable by other users on the host
 umask 027
 
-# Default port
-PORT=${PORT:-8080}
-
-# Execute custom command or default single-worker uvicorn process with gosu privilege drop.
-# --no-proxy-headers: LogShed decides which proxies may set X-Forwarded-For and X-Forwarded-Proto
-# (TRUSTED_PROXIES); uvicorn would otherwise trust any connection from loopback.
+# Execute custom command or the web server with gosu privilege drop. app.serve runs uvicorn with one
+# worker and no proxy headers (LogShed decides which proxies may set X-Forwarded-For, TRUSTED_PROXIES)
+# on PORT (8080), on every IPv4 address and, where the container has IPv6, every IPv6 address.
 if [ $# -gt 0 ]; then
     exec gosu appuser tini -- "$@"
 else
-    exec gosu appuser tini -- uvicorn app.main:app --app-dir /app/backend --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log --no-proxy-headers
+    exec gosu appuser tini -- python3 -m app.serve
 fi

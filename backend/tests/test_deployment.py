@@ -280,10 +280,10 @@ class TestEntrypointStatic:
         assert "usermod -aG root appuser" in content
         assert "CURRENT_OWNER" in content
         assert "chown -R appuser:appuser /data" in content
-        assert "--workers 1" in content
+        # The web server starts through app.serve (one uvicorn worker on IPv4 and IPv6, test_serve.py)
+        assert "exec gosu appuser tini -- python3 -m app.serve" in content
         assert "gosu" in content
         assert "tini" in content
-        assert "uvicorn" in content
 
 
 # ===================================================================
@@ -425,12 +425,12 @@ class TestDockerLiveContainer:
                 text=True,
             )
             assert ps_res.returncode == 0
-            python_uvicorn_lines = [
+            server_lines = [
                 line for line in ps_res.stdout.splitlines()
-                if "python" in line and "uvicorn" in line
+                # tini's own line names the command it runs
+                if "python" in line and "app.serve" in line and "tini" not in line
             ]
-            assert len(python_uvicorn_lines) == 1, f"Expected 1 uvicorn worker process, found: {python_uvicorn_lines}"
-            assert "--workers 1" in python_uvicorn_lines[0]
+            assert len(server_lines) == 1, f"Expected 1 web server process, found: {server_lines}"
 
         finally:
             remove_test_containers()

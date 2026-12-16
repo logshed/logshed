@@ -680,6 +680,25 @@ class TestLoginLimiterHardening:
         assert res_other_64.status_code == 401
 
     @pytest.mark.asyncio
+    async def test_direct_ipv6_clients_share_a_bucket_per_slash_64_and_ipv4_clients_keep_their_own(self, monkeypatch):
+        # The web server listens on an IPv6-only socket beside the IPv4 one (app/serve.py), so a
+        # direct IPv4 client is 198.51.100.9 here, never ::ffff:198.51.100.9 inside one shared /64
+        monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
+        app = create_app()
+
+        async def login(peer: str) -> int:
+            transport = ASGITransport(app=app, client=(peer, 50000))
+            async with AsyncClient(transport=transport, base_url="http://test", headers={"X-Requested-With": "XMLHttpRequest"}) as ac:
+                if peer == "2001:db8:1:2::1":
+                    await ac.post("/api/auth/setup", json={"password": "correct_password"})
+                return (await ac.post("/api/auth/login", json={"password": "wrong_password"})).status_code
+
+        assert [await login("2001:db8:1:2::1") for _ in range(5)] == [401] * 5
+        assert await login("2001:db8:1:2::abcd") == 429
+        assert await login("198.51.100.9") == 401
+        assert await login("198.51.100.10") == 401
+
+    @pytest.mark.asyncio
     async def test_password_verification_runs_on_dedicated_executor(self, client: AsyncClient, monkeypatch):
         """Argon2 runs on its own small pool so a login burst cannot starve DB reads."""
         await client.post("/api/auth/setup", json={"password": "correct_password"})
@@ -1205,7 +1224,10 @@ class TestLoopbackProxyTrust:
 
 def test_the_image_starts_uvicorn_without_its_own_proxy_header_handling():
     """uvicorn would trust X-Forwarded-For from loopback itself, before LogShed's TRUSTED_PROXIES check."""
+    from app.serve import make_config
+
     entrypoint = (Path(__file__).resolve().parents[2] / "entrypoint.sh").read_text()
-    (command,) = [line for line in entrypoint.splitlines() if "uvicorn app.main:app" in line]
-    assert "--no-proxy-headers" in command.split()
+    (command,) = [line for line in entrypoint.splitlines() if line.strip().startswith("exec ") and "app.serve" in line]
+    assert command.split()[-3:] == ["python3", "-m", "app.serve"]
+    assert make_config().proxy_headers is False
 

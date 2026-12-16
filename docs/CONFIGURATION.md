@@ -89,7 +89,7 @@ services:
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `PORT` | `8080` | Docker Compose only | HTTP listening port for the web dashboard and REST API. | 1.0.0 |
+| `PORT` | `8080` | Docker Compose only | HTTP listening port for the web dashboard, REST API, MCP and HTTP ingest, on every IPv4 and IPv6 address of the container (IPv4 only when the container has no IPv6). | 1.0.0 |
 | `DATA_DIR` | `/data` | Docker Compose only | Path to persistent storage directory for the SQLite database, encryption key, and custom rule presets. | 1.0.0 |
 | `PUID` | `1000` | Docker Compose only | User ID used for internal execution after privilege dropping via `gosu`. Use a non-root user: `0` (also `00` and so on) makes LogShed refuse to start, with an error that names the variable. The files in `/data` are handed to this user on start. New database files are created with `umask 027`, so they are not world-readable on the host bind mount. | 1.0.0 |
 | `PGID` | `1000` | Docker Compose only | Group ID used for internal execution after privilege dropping via `gosu`. Use a non-root group: `0` makes LogShed refuse to start, like `PUID=0`. | 1.0.0 |

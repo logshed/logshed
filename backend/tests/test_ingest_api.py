@@ -1090,6 +1090,13 @@ class TestIngestSenderAddress:
         assert entry["source_ip"] == "192.0.2.40"
 
     @pytest.mark.asyncio
+    async def test_a_direct_ipv6_sender_is_its_own_address(self, write_token: str, monkeypatch):
+        # The web server's IPv6 socket gives IPv6 clients their own address (app/serve.py)
+        monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
+        entry = await self._ingest_through("2001:db8::40", write_token, None)
+        assert entry["source_ip"] == "2001:db8::40"
+
+    @pytest.mark.asyncio
     async def test_an_unlisted_loopback_peer_is_not_a_proxy(self, write_token: str, monkeypatch):
         monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
         entry = await self._ingest_through("127.0.0.1", write_token, "203.0.113.7")

@@ -41,7 +41,7 @@ LogShed separates configuration into **bootstrap primitives** (required before t
 The following environment variables are supplied at container start and are strictly container-level primitives:
 - `PUID` and `PGID` - User and group IDs for the application to run as via `gosu` privilege reduction (defaults to `1000:1000`).
 - `TZ` - Container runtime timezone (defaults to `UTC`). Resolved at runtime and exposed through `/api/settings` to align UI presentation and AI timeline analysis with the homelab host or container clock. `server_timezone` is always an IANA zone name (a leading `:` in `TZ` is dropped), or `null` when the server zone has none (an unknown `TZ`, or `TZ` unset with a non-UTC `/etc/localtime`); the UI then shows browser time. It is never an abbreviation such as `BST`, which browsers can read as a different zone.
-- `PORT` - Web/API HTTP port (defaults to `8080`).
+- `PORT` - Web/API HTTP port (defaults to `8080`), on every IPv4 and IPv6 address (`app/serve.py`).
 - `SYSLOG_PORT` - Syslog listening port for UDP and TCP (defaults to `1514`).
 - `SYSLOG_TLS_CERT_FILE`, `SYSLOG_TLS_KEY_FILE`, `SYSLOG_TLS_PORT`, `SYSLOG_TLS_CLIENT_CA_FILE` - Syslog over TLS: certificate and key files (the listener starts only when both are set), its port (default `6514`) and an optional client CA file that makes client certificates required ([pipeline.md](pipeline.md), section 1).
 - `DATA_DIR` - Mount path for persistent SQLite database, master key, and presets (defaults to `/data`).
