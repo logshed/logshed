@@ -497,7 +497,7 @@ class TestDockerLiveContainer:
             assert res.returncode == 1, res.stderr
             assert f"{variable}=0" in res.stderr
             assert "refuses to start" in res.stderr
-            assert "Uvicorn running" not in res.stdout + res.stderr
+            assert "Web interface listening" not in res.stdout + res.stderr
         finally:
             subprocess.run(["docker", "rm", "-f", container_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
