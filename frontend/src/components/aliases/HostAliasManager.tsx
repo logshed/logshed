@@ -438,7 +438,9 @@ export const HostAliasManager: React.FC = () => {
           </p>
           <p className="text-fg-muted leading-relaxed">
             {deleteTarget.certificate_names.length > 0
-              ? 'Incoming logs from its addresses and client certificates will no longer be assigned a friendly alias.'
+              ? deleteTarget.addresses.length > 0
+                ? 'Incoming logs from its addresses and client certificates will no longer be assigned a friendly alias.'
+                : 'Incoming logs from its client certificates will no longer be assigned a friendly alias.'
               : deleteTarget.addresses.length > 1
                 ? 'Incoming logs from these IP addresses will no longer be assigned a friendly alias.'
                 : 'Incoming logs from this IP address will no longer be assigned a friendly alias.'}

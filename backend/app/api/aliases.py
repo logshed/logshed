@@ -146,12 +146,18 @@ async def list_self_reported_hosts(user: dict = Depends(get_current_user)) -> Se
     """
     Addresses with no alias whose logs are shown by the host name they reported, with their names
     and when each last sent a log, for Settings -> Sources to offer as aliases. A name a configured
-    host uses is not listed (the Console shows that address by its IP), as in the host lists.
+    host uses is not listed (the Console shows that address by its IP), as in the host lists, nor
+    a client certificate name a host alias names (its logs from then on are named by that alias).
     """
     seen = get_source_activity().by_address(exclude_kinds={KIND_DOCKER})
 
     def _query(conn) -> SelfReportedHostsResponse:
-        taken = sorted(load_taken_host_names(conn))
+        hidden = set(load_taken_host_names(conn))
+        try:
+            hidden.update(str(r[0]).lower() for r in conn.execute("SELECT name FROM syslog_host_certificates"))
+        except sqlite3.OperationalError:
+            pass  # before schema 6
+        taken = sorted(hidden)
         try:
             rows = conn.execute(
                 """

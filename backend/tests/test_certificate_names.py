@@ -158,6 +158,23 @@ class TestAliasesApi:
         assert _named(env, VPS_IP, "Vps.Example")["source_alias"] == "vps"
 
     @pytest.mark.asyncio
+    async def test_self_reported_sources_drop_a_certificate_name_once_an_alias_names_it(self, client, headers, env):
+        # A certificate name with no alias is self-reported from the address it came from; aliasing
+        # it by address there would be the wrong kind for a sender whose address changes
+        with open_db(env) as conn:
+            conn.execute("INSERT INTO reported_hosts VALUES ('vps.example', ?, 1000)", (VPS_IP,))
+
+        async def listed() -> list:
+            res = await client.get("/api/aliases/self-reported", headers=headers)
+            assert res.status_code == 200
+            return [(h["ip"], h["names"]) for h in res.json()["hosts"]]
+
+        assert await listed() == [(VPS_IP, ["vps.example"])]
+        res = await client.post("/api/aliases", json={"alias": "vps", "certificate_names": ["VPS.example"]}, headers=headers)
+        assert res.status_code == 200, res.text
+        assert await listed() == []
+
+    @pytest.mark.asyncio
     async def test_an_alias_needs_an_address_or_a_certificate_name(self, client, headers):
         res = await client.post("/api/aliases", json={"alias": "nothing"}, headers=headers)
         assert res.status_code == 422

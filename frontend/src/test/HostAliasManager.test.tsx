@@ -366,6 +366,17 @@ describe('HostAliasManager client certificate names', () => {
     expect(within(dialog).getByText('vps.example')).toBeInTheDocument();
     expect(within(dialog).getByText(/logs from its addresses and client certificates/)).toBeInTheDocument();
   });
+
+  it('the delete question for a host with certificate names only mentions no addresses', async () => {
+    vi.spyOn(aliasesApi, 'fetchAliases').mockResolvedValue([{ ...vps, addresses: [] }]);
+    renderManager();
+    await screen.findByText('vps.example');
+
+    fireEvent.click(getAllByTooltip(document.body, 'Delete Alias')[0]);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Incoming logs from its client certificates will no longer be assigned a friendly alias.')).toBeInTheDocument();
+  });
 });
 
 describe('HostAliasManager View logs action', () => {

@@ -65,7 +65,7 @@ class _Sink:
     def __init__(self) -> None:
         self.count = 0
 
-    def put_tcp(self, frame, source_ip) -> bool:
+    def put_tcp(self, frame, source_ip, cert_name=None) -> bool:
         self.count += 1
         return False
 
