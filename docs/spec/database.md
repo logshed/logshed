@@ -70,7 +70,7 @@ CREATE TABLE syslog_hosts (
 CREATE UNIQUE INDEX idx_syslog_hosts_name ON syslog_hosts(lower(trim(alias)));
 
 CREATE TABLE syslog_host_addresses (
-    ip TEXT NOT NULL PRIMARY KEY,         -- an address in the form peers arrive in, or 'docker' (alone in its host)
+    ip TEXT NOT NULL PRIMARY KEY,         -- an address in the form peers arrive in, or 'docker' (the local Docker host's alias; it may share a host with the same machine's syslog addresses, as v5 allowed)
     host_id INTEGER NOT NULL,
     created_at DATETIME NOT NULL,
     FOREIGN KEY (host_id) REFERENCES syslog_hosts(id) ON DELETE CASCADE

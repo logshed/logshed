@@ -403,6 +403,23 @@ class TestMerge:
         ]
 
     @pytest.mark.asyncio
+    async def test_the_local_docker_alias_and_an_address_with_one_name_arrive_as_one_host(
+        self, client, auth_headers
+    ):
+        doc = await _export(client, auth_headers)
+        # A file from 1.5.x may name the local Docker host and the same machine's syslog alike
+        doc["sections"]["host_aliases"] = [
+            {"ip": "192.168.1.10", "alias": "unraid", "notes": None},
+            {"ip": "docker", "alias": "unraid", "notes": "Local Docker"},
+        ]
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        hosts = (await client.get("/api/aliases", headers=auth_headers)).json()
+        assert [(h["alias"], sorted(a["ip"] for a in h["addresses"])) for h in hosts] == [
+            ("unraid", ["192.168.1.10", "docker"])
+        ]
+
+    @pytest.mark.asyncio
     async def test_an_ipv6_alias_written_in_another_form_matches_the_saved_one(self, client, auth_headers):
         await set_alias(client, "2001:db8::1", "router", headers=auth_headers)
         doc = await _export(client, auth_headers)

@@ -239,11 +239,6 @@ async def save_host_alias(
             ).fetchone()
         before = _addresses_of(conn, host["id"]) if host else []
         target = list(req.ips) if req.id is not None else before + [ip for ip in req.ips if ip not in before]
-        if "docker" in target and len(target) > 1:
-            raise _conflict(
-                f"'{host['alias'] if host else req.alias}' is the local Docker host's alias ('docker'), "
-                "which cannot also name syslog addresses. Choose a different name."
-            )
         held = conn.execute(
             f"""
             SELECT a.ip, a.host_id, h.alias FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id
@@ -259,9 +254,11 @@ async def save_host_alias(
         # A host found by its name keeps its spelling: the other addresses' logs already carry it
         name = req.alias if req.id is not None or host is None else host["alias"]
         change.name = name
-        change.docker = "docker" in target
+        # The local Docker host's alias ('docker') may share a host with syslog addresses, as in v5,
+        # when the same machine's container logs and syslog carry one name
+        change.docker = target == ["docker"]
         renamed = host is not None and host["alias"] != name
-        if "docker" not in target and (host is None or renamed):
+        if not change.docker and (host is None or renamed):
             raise_if_alias_used_by_docker(conn, name)
 
         if host is None:
@@ -326,8 +323,8 @@ async def save_host_alias(
                     conn,
                     taken=change.name,
                     freed=change.previous,
-                    aliased_ips=change.added,
-                    unaliased_ips=change.removed,
+                    aliased_ips=[ip for ip in change.added if ip != "docker"],
+                    unaliased_ips=[ip for ip in change.removed if ip != "docker"],
                 )
             for name in change.freed:
                 if name != change.previous:

@@ -446,6 +446,26 @@ class TestSystemMetricsSourcesAndBackup:
         assert by_name["Primary Docker"]["address"] == "docker"
 
     @pytest.mark.asyncio
+    async def test_a_host_with_two_addresses_is_one_source_with_its_newest_log(
+        self, client: AsyncClient, full_token_headers: dict, tmp_path: Path
+    ):
+        from app.core.day_files import KIND_SYSLOG
+        from app.services.source_activity import get_source_activity, us_to_iso
+
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.executemany(
+                "INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, 'nas', ?)",
+                [("10.0.0.5", "2026-01-01"), ("2001:db8::5", "2026-01-02")],
+            )
+            conn.commit()
+        # Only the IPv6 address sends: the host is not silent, and keeps its first address
+        get_source_activity().note([{"source_ip": "2001:db8::5", "source_kind": KIND_SYSLOG}], now_us=3_000_000)
+        data = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()
+        assert [s for s in data["sources"] if s["kind"] == "alias"] == [
+            {"name": "nas", "kind": "alias", "address": "10.0.0.5", "last_seen": us_to_iso(3_000_000)}
+        ]
+
+    @pytest.mark.asyncio
     async def test_primary_docker_host_left_out_when_env_turns_it_off(
         self, client: AsyncClient, full_token_headers: dict, monkeypatch
     ):

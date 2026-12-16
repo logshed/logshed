@@ -167,7 +167,9 @@ async def get_system_metrics() -> SystemMetricsResponse:
         # Configured sources ("docker" is the alias of the first Docker host's containers, not an address)
         aliases = [
             (r["ip"], r["alias"])
-            for r in cur.execute("SELECT ip, alias FROM host_aliases WHERE ip != 'docker' ORDER BY ip").fetchall()
+            for r in cur.execute(
+                "SELECT ip, alias FROM host_aliases WHERE ip != 'docker' ORDER BY created_at, ip"
+            ).fetchall()
         ]
         docker_hosts = [
             (effective_source_ip(r["url"], r["source_alias"], r["id"]), r["name"])
@@ -272,14 +274,25 @@ def _sources_last_seen(
 ) -> list[SourceLastSeen]:
     """
     Each host alias and enabled Docker host with when it last sent a log, as Settings -> Sources
-    shows them: an alias by its address's newest log of any kind but Docker (container logs from
-    that address belong to the Docker host), a Docker host by its containers' newest log.
+    shows them: an alias by the newest log of any kind but Docker from any of its addresses
+    (container logs from an address belong to the Docker host), given with its first address
+    (aliases come oldest address first), a Docker host by its containers' newest log.
     """
     activity = get_source_activity()
     seen = activity.by_address(exclude_kinds={KIND_DOCKER})
+    # One entry per host: a dual-stack host whose IPv4 address is idle is not silent
+    hosts: dict[str, tuple[str, str, Optional[int]]] = {}
+    for ip, alias in aliases:
+        key = alias.strip().lower()
+        at = seen.get(ip)
+        if key not in hosts:
+            hosts[key] = (alias, ip, at)
+        else:
+            name, first, newest = hosts[key]
+            hosts[key] = (name, first, newest if at is None or (newest is not None and newest >= at) else at)
     sources = [
-        SourceLastSeen(name=alias, kind="alias", address=ip, last_seen=us_to_iso(seen.get(ip)))
-        for ip, alias in aliases
+        SourceLastSeen(name=name, kind="alias", address=ip, last_seen=us_to_iso(at))
+        for name, ip, at in hosts.values()
     ]
     sources += [
         SourceLastSeen(

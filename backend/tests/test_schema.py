@@ -1784,6 +1784,8 @@ def test_v6_makes_one_host_per_alias_name_with_its_addresses(tmp_path: Path, mon
         ("docker", "unraid", "Local Docker", "2026-01-04"),
         ("192.168.1.30", "", None, "2026-01-05"),
         (None, "no-address", None, "2026-01-06"),
+        # The same machine's syslog under the local Docker host's name, which v5 allowed
+        ("192.168.1.10", "Unraid", None, "2026-01-07"),
     ]
     with open_db(p) as conn:
         conn.executemany("INSERT INTO host_aliases (ip, alias, notes, created_at) VALUES (?, ?, ?, ?)", rows)
@@ -1800,16 +1802,17 @@ def test_v6_makes_one_host_per_alias_name_with_its_addresses(tmp_path: Path, mon
         assert hosts == [
             ("NAS", "Rack 2", "192.168.1.20 2001:db8::20"),
             ("router", "", "192.168.1.1"),
-            ("unraid", "Local Docker", "docker"),
+            ("Unraid", "Local Docker", "docker 192.168.1.10"),
             ("192.168.1.30", None, "192.168.1.30"),
         ]
         assert conn.execute("SELECT type FROM sqlite_master WHERE name = 'host_aliases'").fetchone()[0] == "view"
         assert sorted(conn.execute("SELECT ip, alias, notes FROM host_aliases").fetchall()) == [
             ("192.168.1.1", "router", ""),
+            ("192.168.1.10", "Unraid", "Local Docker"),
             ("192.168.1.20", "NAS", "Rack 2"),
             ("192.168.1.30", "192.168.1.30", None),
             ("2001:db8::20", "NAS", "Rack 2"),
-            ("docker", "unraid", "Local Docker"),
+            ("docker", "Unraid", "Local Docker"),
         ]
 
 

@@ -614,8 +614,6 @@ class HostAliasCreate(BaseModel):
             ip = normalize_alias_address(raw)
             if ip not in clean:
                 clean.append(ip)
-        if "docker" in clean and len(clean) > 1:
-            raise ValueError("The local Docker host's alias ('docker') cannot also name syslog addresses.")
         return clean
 
 

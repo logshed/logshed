@@ -1149,14 +1149,24 @@ class TestHostAliases:
         ]
 
     @pytest.mark.asyncio
-    async def test_the_local_docker_alias_names_no_syslog_address(self, client: AsyncClient, auth_cookie: dict):
+    async def test_the_local_docker_alias_can_share_a_host_with_syslog_addresses(
+        self, client: AsyncClient, auth_cookie: dict
+    ):
+        # As in v5, the machine LogShed runs on can name its container logs and its syslog alike
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        res = await client.post("/api/aliases", json={"alias": "unraid", "ips": ["docker", "10.0.0.2"]})
-        assert res.status_code == 422
         assert (await client.post("/api/aliases", json={"alias": "unraid", "ips": ["docker"]})).status_code == 200
         res = await client.post("/api/aliases", json={"alias": "Unraid", "ips": ["10.0.0.2"]})
-        assert res.status_code == 409
-        assert "local Docker host" in res.json()["detail"]
+        assert res.status_code == 200
+        host = res.json()
+        assert [a["ip"] for a in host["addresses"]] == ["docker", "10.0.0.2"]
+        # Its notes and name can still be edited with both addresses
+        res = await client.post(
+            "/api/aliases", json={"id": host["id"], "alias": "tower", "notes": "Rack", "ips": ["docker", "10.0.0.2"]}
+        )
+        assert res.status_code == 200
+        assert (res.json()["alias"], res.json()["notes"]) == ("tower", "Rack")
+        res = await client.post("/api/aliases", json={"alias": "nas", "ips": ["docker", "10.0.0.3"]})
+        assert res.status_code == 409  # 'docker' belongs to tower
 
     @pytest.mark.asyncio
     async def test_a_host_needs_at_least_one_address_and_a_name(self, client: AsyncClient, auth_cookie: dict):
