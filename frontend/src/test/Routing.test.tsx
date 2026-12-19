@@ -176,7 +176,7 @@ describe('URL Routing and History API Synchronization', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
 
       // Click Brand logo to return to console stream
-      const brandLogo = getByTooltip(document.body, 'Go to Console View');
+      const brandLogo = getByTooltip(document.body, 'Go to Console');
       await act(async () => {
         fireEvent.click(brandLogo);
       });

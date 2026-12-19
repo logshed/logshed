@@ -132,8 +132,8 @@ describe('UnsavedChangesGuard Integration', () => {
     const select = screen.getByLabelText('Internal Log Severity Threshold');
     chooseOption(select, /^ERROR /);
 
-    // Attempt to navigate to Console View
-    const consoleTabBtn = screen.getByRole('button', { name: /Console View/i });
+    // Attempt to navigate to Console
+    const consoleTabBtn = screen.getByRole('button', { name: /^Console$/i });
     fireEvent.click(consoleTabBtn);
 
     await waitFor(() => {
@@ -204,8 +204,8 @@ describe('UnsavedChangesGuard Integration', () => {
     const select = screen.getByLabelText('Internal Log Severity Threshold');
     chooseOption(select, /^DEBUG /);
 
-    // Attempt to navigate to Console View
-    const consoleTabBtn = screen.getByRole('button', { name: /Console View/i });
+    // Attempt to navigate to Console
+    const consoleTabBtn = screen.getByRole('button', { name: /^Console$/i });
     fireEvent.click(consoleTabBtn);
 
     await waitFor(() => {
@@ -259,8 +259,8 @@ describe('UnsavedChangesGuard Integration', () => {
     const select = screen.getByLabelText('Internal Log Severity Threshold');
     chooseOption(select, /^ERROR /);
 
-    // Click brand logo (title="Go to Console View")
-    const brandLogo = getByTooltip(document.body, 'Go to Console View');
+    // Click brand logo (title="Go to Console")
+    const brandLogo = getByTooltip(document.body, 'Go to Console');
     fireEvent.click(brandLogo);
 
     await waitFor(() => {
@@ -464,7 +464,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     expect(window.location.search).toBe('');
 
     // The held-back link is forgotten: a Navbar click afterwards does not reuse it
-    fireEvent.click(screen.getByRole('button', { name: /Console View/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Console$/i }));
     await waitFor(() => expect(screen.getByText('Unsaved Changes')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
     await waitFor(() => expect(screen.getByTestId('live-log-stream')).toBeInTheDocument());

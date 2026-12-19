@@ -51,7 +51,7 @@ describe('Navbar Component', () => {
       expect(systemApi.fetchHealth).toHaveBeenCalled();
     });
 
-    const brandLogo = getByTooltip(document.body, 'Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console');
     // The logshed.dev wordmark: one word in white sans, not LOG plus a monospace SHED
     expect(brandLogo).toHaveTextContent(/^LogShed$/);
     expect(within(brandLogo).getByText('LogShed')).toHaveClass('font-bold', 'text-fg-strong', 'relative', 'top-px');
@@ -112,7 +112,7 @@ describe('Navbar Component', () => {
       expect(systemApi.fetchHealth).toHaveBeenCalled();
     });
 
-    const brandLogo = getByTooltip(document.body, 'Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console');
     expect(brandLogo).toHaveAttribute('role', 'button');
     expect(brandLogo).toHaveAttribute('tabIndex', '0');
 
@@ -129,7 +129,7 @@ describe('Navbar Component', () => {
   it('outlines the brand logo only for keyboard focus, not after a click', () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ status: 'ok' });
     render(<Navbar activeTab="settings" onTabChange={vi.fn()} />);
-    const brandLogo = getByTooltip(document.body, 'Go to Console View');
+    const brandLogo = getByTooltip(document.body, 'Go to Console');
     expect(brandLogo.className).toContain('focus-visible:ring-1');
     expect(brandLogo.className).not.toMatch(/(^|\s)focus:ring/);
   });
@@ -156,7 +156,7 @@ describe('Navbar Component', () => {
       expect(systemApi.fetchHealth).toHaveBeenCalled();
     });
 
-    const consoleBtn = screen.getByRole('button', { name: /Console View/i });
+    const consoleBtn = screen.getByRole('button', { name: /^Console$/i });
     const rulesBtn = screen.getByRole('button', { name: /Rules & Operations/i });
     const storageBtn = screen.getByRole('button', { name: /Storage/i });
     const settingsBtn = screen.getByRole('button', { name: /^Settings$/i });

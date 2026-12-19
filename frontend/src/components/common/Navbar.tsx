@@ -169,7 +169,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         {/* Brand & Status Indicator */}
         <div className="flex items-center gap-x-4">
-          <Tooltip content="Go to Console View">
+          <Tooltip content="Go to Console">
             <div
               onClick={handleLogoClick}
               onKeyDown={(e) => {
@@ -266,7 +266,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <Radio className="w-3.5 h-3.5" />
-              <span>Console View</span>
+              <span>Console</span>
             </button>
 
             {/* "Rules" alone below 1024 px, where the full name crowds Logout off the bar; the name stays whole for screen readers */}
