@@ -424,7 +424,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // No unsaved changes initially
@@ -459,7 +459,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     const select = screen.getByLabelText('Internal Log Severity Threshold');
@@ -488,7 +488,7 @@ describe('SettingsPanel Component', () => {
     renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     expect(onDirtyChange).toHaveBeenCalledWith(false);
@@ -944,8 +944,8 @@ describe('SettingsPanel Component', () => {
       // The bar is a named navigation landmark that wraps; only the shown tab is marked current
       const tabBar = screen.getByRole('navigation', { name: 'Settings sections' });
       expect(tabBar).toContainElement(tokensTab);
-      // One row of five tiles on a phone, a wrapping row of pills from 768 px.
-      expect(tabBar).toHaveClass('max-md:grid-cols-5', 'md:flex-wrap');
+      // A wrapping row of pills from 768 px (below 768 px it portals into the mobile bottom dock).
+      expect(tabBar).toHaveClass('flex-wrap');
       expect(tokensTab).toHaveClass('shrink-0');
       expect(appTab).toHaveAttribute('aria-current', 'page');
       expect(tokensTab).not.toHaveAttribute('aria-current');
@@ -1793,7 +1793,7 @@ describe('SettingsPanel Component', () => {
       const fetchSpy = vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(twoProviderSettings);
       renderWithQuery(<SettingsPanel />);
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
       });
       expect(fetchSpy).toHaveBeenCalledWith(true);
     });
@@ -1914,7 +1914,7 @@ describe('SettingsPanel Component', () => {
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} />);
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
       });
       fireEvent.click(screen.getByRole('checkbox', { name: /Enable AI Features/i }));
       await waitFor(() => {
@@ -1964,7 +1964,7 @@ describe('SettingsPanel Component', () => {
       renderWithQuery(<SettingsPanel onDirtyChange={onDirtyChange} saveTriggerRef={saveTriggerRef} />);
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
       });
       fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
       await waitFor(() => {

@@ -1,9 +1,13 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronRight } from 'lucide-react';
+import { useMediaQuery } from '../../utils/hooks.ts';
+import { useMobileDock } from './MobileBottomDock.tsx';
 
 export interface TabItem<T extends string> {
   id: T;
   label: string;
-  /** One word shown under the icon below 768 px (`label` when left out); screen readers still get `label`. */
+  /** Short label shown in the phone bottom dock shelf below 768 px (`label` when left out); screen readers still get `label`. */
   shortLabel?: string;
   icon: React.ReactElement<{ className?: string }>;
   /** A count or status after the label, from 768 px only. */
@@ -21,47 +25,104 @@ export interface TabsProps<T extends string> {
 }
 
 const TAB_BASE =
-  'flex items-center gap-2 px-3 py-1.5 xl:py-2 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 border xl:w-full max-md:min-w-0 max-md:min-h-11 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:px-1 max-md:text-[10px]';
+  'flex items-center gap-2 px-3 py-1.5 xl:py-2 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 border xl:w-full';
 const TAB_ACTIVE = 'bg-raised text-accent-400 border-line-strong shadow-xs';
-const TAB_IDLE = 'text-fg-muted hover:text-fg hover:bg-surface border-line hover:border-line-strong';
-// Idle tabs have no border in the rail (from 1280 px) and in the phone bar (below 768 px), as in the bottom navigation.
-const TAB_IDLE_BORDERLESS = 'xl:border-transparent max-md:border-transparent';
-/** The phone bar's columns: one per tab, as whole class names so Tailwind finds them. */
-const PHONE_COLUMNS: Record<number, string> = {
-  1: 'max-md:grid-cols-1',
-  2: 'max-md:grid-cols-2',
-  3: 'max-md:grid-cols-3',
-  4: 'max-md:grid-cols-4',
-  5: 'max-md:grid-cols-5',
-  6: 'max-md:grid-cols-6',
-};
+const TAB_IDLE = 'text-fg-muted hover:text-fg hover:bg-surface border-line hover:border-line-strong xl:border-transparent';
 const GROUP_HEADING =
   'hidden xl:block px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted';
 
+/** Equal columns for 1 to 5 tabs in the phone bottom dock shelf, as whole class names so Tailwind finds them. */
+const MOBILE_GRID_COLUMNS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+  5: 'grid-cols-5',
+};
+
 /**
  * A page's sub-tabs. Each tab changes the page's path, so they are a navigation landmark and the
- * chosen tab is marked aria-current. Below 1280 px they are a bar, which in a window at least 500 px tall (`tabs-stick`) stays
- * at the top of the page's scroll area (main) while the page scrolls under it, and scrolls away in a shorter one (a phone held
- * sideways). The 8 px top padding, taken back by the negative margin, keeps the stuck bar off the navbar's edge. From 768 px
- * (`md`, where the main navigation moves from the bottom bar to the top) the bar is a row of pills with full labels and counts; below 768 px it is one row of equal tiles (up to six), each an
- * icon over a one-word label (`shortLabel`), like the bottom navigation, without counts. The full label stays the tab's
- * accessible name.
- * From 1280 px (`xl`) they are a sticky left rail in `TabsLayout`, one tab per row, under the headings of their groups.
- * The page's scroll area (main) is shared by every tab, so a newly shown tab (a click, Back or Forward, or after the
- * unsaved-changes prompt) would open at the old tab's scroll position: each change of `active`, and showing the page,
- * brings it back to the top.
+ * chosen tab is marked aria-current.
+ * - Below 768 px (`max-md`): pure text-only labels portalled into the connected two-level bottom
+ *   dock (`MobileBottomDock.tsx`) directly above the primary bottom navigation: equal edge-to-edge
+ *   columns for up to 5 tabs, and a horizontal-scroll pill strip fallback if any page ever exceeds
+ *   5 sub-tabs. Icons, counts, badges and group headings are left out there, while screen readers
+ *   keep each item's full `label` and `aria-current="page"`.
+ * - From 768 px (`md`, where the main navigation moves to the top navbar) to 1279 px: a wrapping
+ *   row of pills with icons, full labels and counts/statuses, sticky at the top of `<main>` in a
+ *   window at least 500 px tall (`tabs-stick`).
+ * - From 1280 px (`xl`): a sticky left rail in `TabsLayout`, one tab per row under group headings.
+ *
+ * The page's scroll area (`<main>`) is shared by every tab, so each change of `active`, and showing
+ * the page, brings `<main>` back to the top even when the shelf is portalled into the bottom dock.
  */
 export function Tabs<T extends string>({ label, items, active, onSelect }: TabsProps<T>) {
   const navRef = useRef<HTMLElement>(null);
+  const isMobile = useMediaQuery('(max-width: 767px)');
+  const { hasProvider, shelfHost, registerSubTabs, getMainElement } = useMobileDock();
+
   useLayoutEffect(() => {
-    const main = navRef.current?.closest('main');
+    if (!isMobile || !hasProvider || !shelfHost) return;
+    return registerSubTabs();
+  }, [isMobile, hasProvider, shelfHost, registerSubTabs]);
+
+  useLayoutEffect(() => {
+    const main = navRef.current?.closest('main') ?? getMainElement();
     if (main && main.scrollTop > 0) main.scrollTop = 0;
-  }, [active]);
+  }, [active, getMainElement]);
+
+  if (isMobile) {
+    const isScrollable = items.length > 5;
+    const shelfLayout = isScrollable
+      ? 'flex items-center gap-1 overflow-x-auto w-full'
+      : `grid ${MOBILE_GRID_COLUMNS[items.length] ?? 'grid-cols-5'} gap-0.5 w-full`;
+
+    const mobileNav = (
+      <nav ref={navRef} aria-label={label} className={shelfLayout}>
+        {items.map((item) => {
+          const isActive = item.id === active;
+          const hasShortLabel = item.shortLabel !== undefined && item.shortLabel !== item.label;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex items-center justify-center min-h-10 rounded-lg text-[11px] sm:text-xs transition cursor-pointer focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500 ${
+                isScrollable ? 'shrink-0 px-3' : 'min-w-0 px-0.5 min-[390px]:px-1'
+              } ${
+                isActive
+                  ? 'bg-accent-900/50 light:bg-accent-950 text-accent-400 font-semibold'
+                  : 'text-fg-muted hover:text-fg font-medium'
+              }`}
+            >
+              {hasShortLabel ? (
+                <>
+                  <span aria-hidden="true" className="truncate whitespace-nowrap">
+                    {item.shortLabel}
+                  </span>
+                  <span className="sr-only">{item.label}</span>
+                </>
+              ) : (
+                <span className="truncate whitespace-nowrap">{item.label}</span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    );
+
+    if (hasProvider) {
+      return shelfHost ? createPortal(mobileNav, shelfHost) : null;
+    }
+    return mobileNav;
+  }
+
   return (
     <nav
       ref={navRef}
       aria-label={label}
-      className={`grid ${PHONE_COLUMNS[items.length] ?? ''} gap-1 md:flex md:flex-wrap md:items-center md:gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas xl:flex-col xl:flex-nowrap xl:items-stretch xl:gap-1 xl:border-b-0 xl:pb-0`}
+      className="flex flex-wrap items-center gap-2 border-b border-line pb-2 tabs-stick:sticky tabs-stick:top-0 tabs-stick:z-20 tabs-stick:-mt-2 tabs-stick:pt-2 bg-canvas xl:flex-col xl:flex-nowrap xl:items-stretch xl:gap-1 xl:border-b-0 xl:pb-0"
     >
       {items.map((item, index) => {
         const isActive = item.id === active;
@@ -75,20 +136,11 @@ export function Tabs<T extends string>({ label, items, active, onSelect }: TabsP
               type="button"
               onClick={() => onSelect(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`${TAB_BASE} ${isActive ? TAB_ACTIVE : `${TAB_IDLE} ${TAB_IDLE_BORDERLESS}`}`}
+              className={`${TAB_BASE} ${isActive ? TAB_ACTIVE : TAB_IDLE}`}
             >
-              {React.cloneElement(item.icon, { className: 'w-4 h-4 md:w-3.5 md:h-3.5 shrink-0' })}
-              {item.shortLabel !== undefined && item.shortLabel !== item.label ? (
-                <>
-                  <span aria-hidden="true" className="md:hidden max-w-full truncate">
-                    {item.shortLabel}
-                  </span>
-                  <span className="max-md:sr-only xl:flex-1 xl:text-left">{item.label}</span>
-                </>
-              ) : (
-                <span className="max-md:max-w-full max-md:truncate xl:flex-1 xl:text-left">{item.label}</span>
-              )}
-              {item.extra !== undefined && <span className="max-md:hidden md:contents">{item.extra}</span>}
+              {React.cloneElement(item.icon, { className: 'w-3.5 h-3.5 shrink-0' })}
+              <span className="xl:flex-1 xl:text-left">{item.label}</span>
+              {item.extra}
             </button>
           </React.Fragment>
         );
@@ -98,38 +150,105 @@ export function Tabs<T extends string>({ label, items, active, onSelect }: TabsP
 }
 
 export interface TabsLayoutProps {
-  /** The page's heading: first, across the page, below 1280 px; at the top of the rail from 1280 px. */
+  /** The page's section heading: at the top of the left rail from 1280 px, and used below 1280 px when `activeLabel` is omitted. */
   title: React.ReactNode;
   /** The page's `Tabs`. */
   nav: React.ReactNode;
   /** An error or success banner: above the bar below 1280 px, at the top of the content column beside the rail from 1280 px. */
   notice?: React.ReactNode;
+  /** Active sub-tab's full label: shown as a breadcrumb below 1280 px and as a plain-text heading above the content cards from 1280 px. */
+  activeLabel?: string;
+  /** Parent label shown before `activeLabel` in the `< 1280 px` breadcrumb (for example "Storage", "Settings", "Rules" or "Operations"). */
+  breadcrumbParent?: string;
+  /** Leading accent icon for the `< 1280 px` breadcrumb heading. */
+  icon?: React.ReactElement<{ className?: string }>;
   /** The shown tab's content. */
   children: React.ReactNode;
 }
 
 /**
- * Places a page's heading, `Tabs` and the shown tab's content. Below 1280 px: the heading, the banner, the bar and the
- * content in one column, as before. From 1280 px: a 224 px left column holding the heading over the rail, which stay in
- * place together while the content column (the rest of the width, starting level with the heading) scrolls; a window under
- * 500 px tall scrolls them away, as it does the bar (`tabs-stick`). The banner comes first in the markup so the heading and
- * rail can share one sticky box; below 1280 px the heading is put back first with `order`, and the boxes around the heading
- * and rail are `display: contents`, so the bar's sticky box is the whole column as before. The rows are `auto` (banner) and
- * `1fr` (content); the left column spans both, so a banner never moves the rail.
+ * Places a page's heading, `Tabs` and the shown tab's content. Below 768 px: `Tabs` portals into the
+ * bottom dock, leaving the breadcrumb heading, optional banner and content with a 12 px vertical gap
+ * (`gap-3`). From 768 px to 1279 px: breadcrumb heading, banner, sticky pill bar and content
+ * (`md:gap-8`). From 1280 px: a 224 px left column holding the section heading over the sticky rail,
+ * beside a content column headed by the active sub-tab's plain-text name; a window under 500 px tall
+ * scrolls the rail away (`tabs-stick`).
  */
-export function TabsLayout({ title, nav, notice, children }: TabsLayoutProps) {
+export function TabsLayout({
+  title,
+  nav,
+  notice,
+  activeLabel,
+  breadcrumbParent,
+  icon,
+  children,
+}: TabsLayoutProps) {
   const hasNotice = Boolean(notice);
+  const isDesktop = useMediaQuery('(min-width: 1280px)');
+  const hasDesktopHeading = isDesktop && Boolean(activeLabel);
+  const headingNode =
+    !isDesktop && activeLabel ? (
+      <div>
+        <h2 className="text-base font-bold text-fg-strong flex items-center gap-1.5 min-w-0">
+          {icon && React.cloneElement(icon, { className: 'w-5 h-5 text-accent-500 shrink-0 mr-0.5' })}
+          {breadcrumbParent && (
+            <>
+              <span className="text-fg-muted font-semibold shrink-0">{breadcrumbParent}</span>
+              {' '}
+              <span className="sr-only">/</span>
+              {' '}
+              <ChevronRight aria-hidden="true" className="w-4 h-4 text-fg-subtle shrink-0" />
+            </>
+          )}
+          <span className="truncate">{activeLabel}</span>
+        </h2>
+      </div>
+    ) : (
+      title
+    );
+
   return (
-    <div className="flex flex-col gap-6 sm:gap-8 xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-x-7 xl:gap-y-6">
-      {hasNotice && <div className="xl:col-start-2 xl:row-start-1">{notice}</div>}
-      <div className="contents xl:block xl:col-start-1 xl:row-start-1 xl:row-span-2">
+    <div
+      className={`flex flex-col gap-3 md:gap-8 xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:gap-x-7 ${
+        hasDesktopHeading ? 'xl:grid-rows-[auto_auto_1fr] xl:gap-y-0' : 'xl:grid-rows-[auto_1fr] xl:gap-y-6'
+      }`}
+    >
+      {hasNotice && (
+        <div
+          className={
+            hasDesktopHeading
+              ? 'xl:col-start-2 xl:row-start-2 xl:mb-6'
+              : 'xl:col-start-2 xl:row-start-1'
+          }
+        >
+          {notice}
+        </div>
+      )}
+      <div
+        className={`contents xl:block xl:col-start-1 xl:row-start-1 ${
+          hasDesktopHeading ? 'xl:row-span-3' : 'xl:row-span-2'
+        }`}
+      >
         <div className="contents xl:block xl:tabs-stick:sticky xl:tabs-stick:top-6 xl:z-20">
-          <div className="max-xl:-order-1 xl:mb-6">{title}</div>
+          <div className="max-xl:-order-1 xl:mb-6">{headingNode}</div>
           {nav}
         </div>
       </div>
-      <div className={`min-w-0 space-y-6 sm:space-y-8 xl:col-start-2 ${hasNotice ? 'xl:row-start-2' : 'xl:row-start-1 xl:row-span-2'}`}>
-        {children}
+      {hasDesktopHeading && (
+        <h2 className="text-base font-bold text-fg-strong leading-6 xl:col-start-2 xl:row-start-1 xl:mb-6">
+          {activeLabel}
+        </h2>
+      )}
+      <div
+        className={`min-w-0 xl:col-start-2 ${
+          hasDesktopHeading
+            ? 'xl:row-start-3'
+            : hasNotice
+              ? 'xl:row-start-2'
+              : 'xl:row-start-1 xl:row-span-2'
+        }`}
+      >
+        <div className="space-y-6 sm:space-y-8">{children}</div>
       </div>
     </div>
   );

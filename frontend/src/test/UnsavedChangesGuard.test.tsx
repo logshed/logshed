@@ -97,7 +97,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -125,7 +125,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -148,7 +148,7 @@ describe('UnsavedChangesGuard Integration', () => {
     await waitFor(() => {
       expect(screen.queryByText('Unsaved Changes')).toBeNull();
     });
-    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     expect(screen.queryByTestId('live-log-stream')).toBeNull();
   });
 
@@ -161,7 +161,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -197,7 +197,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -252,7 +252,7 @@ describe('UnsavedChangesGuard Integration', () => {
     fireEvent.click(settingsTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     });
 
     // Make an edit
@@ -291,7 +291,7 @@ describe('UnsavedChangesGuard Integration', () => {
     const openSettings = async () => {
       fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
       });
     };
 
@@ -430,7 +430,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
   const followLinkWithUnsavedEdits = async (url: string) => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument());
     chooseOption(screen.getByLabelText('Internal Log Severity Threshold'), /^ERROR /);
     act(() => {
       window.history.pushState(null, '', url);
@@ -460,7 +460,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     await followLinkWithUnsavedEdits('/?source=nas');
     fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
     await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
-    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
     expect(window.location.search).toBe('');
 
     // The held-back link is forgotten: a Navbar click afterwards does not reuse it
@@ -506,7 +506,7 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
       fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /^Settings \/ / })).toBeInTheDocument();
       });
       expect(storageSave).toHaveBeenCalledTimes(1);
     });

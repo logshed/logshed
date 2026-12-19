@@ -79,7 +79,7 @@ describe('StoragePanel Component', () => {
     render(<StoragePanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Storage \/ / })).toBeInTheDocument();
     });
 
     expect(screen.getByTestId('db-size-display')).toHaveTextContent('16.99 GB');
@@ -93,7 +93,7 @@ describe('StoragePanel Component', () => {
     render(<StoragePanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Storage \/ / })).toBeInTheDocument();
     });
     expect(fetchSpy).toHaveBeenCalledWith(true);
   });
@@ -104,7 +104,7 @@ describe('StoragePanel Component', () => {
     render(<StoragePanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Storage \/ / })).toBeInTheDocument();
     });
     // The slider copies the stored retention in an effect after it mounts; let that run first, or a
     // slow runner can apply it after the change below and put the slider back to 14
@@ -139,7 +139,7 @@ describe('StoragePanel Component', () => {
     render(<StoragePanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: /^Storage \/ / })).toBeInTheDocument();
     });
 
     expect(screen.queryByRole('button', { name: /Compact Database/i })).not.toBeInTheDocument();

@@ -648,9 +648,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     );
   }
 
+  const settingsTabs = [
+    { id: 'app' as const, label: 'Application', shortLabel: 'App', icon: <Settings /> },
+    { id: 'sources' as const, label: 'Sources', icon: <Server /> },
+    { id: 'tokens' as const, label: 'API & MCP Access', shortLabel: 'API & MCP', icon: <Key /> },
+    { id: 'security' as const, label: 'Security', icon: <Shield /> },
+    { id: 'advanced' as const, label: 'Advanced', icon: <Sliders /> },
+  ];
+  const activeTabItem = settingsTabs.find((item) => item.id === activeSubTab) ?? settingsTabs[0];
+
   return (
     <div className="max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
       <TabsLayout
+        icon={<Settings />}
+        breadcrumbParent="Settings"
+        activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
@@ -672,13 +684,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             label="Settings sections"
             active={activeSubTab}
             onSelect={handleSubTabChange}
-            items={[
-              { id: 'app', label: 'Application', shortLabel: 'App', icon: <Settings /> },
-              { id: 'sources', label: 'Sources', icon: <Server /> },
-              { id: 'tokens', label: 'API & MCP Access', shortLabel: 'API & MCP', icon: <Key /> },
-              { id: 'security', label: 'Security', icon: <Shield /> },
-              { id: 'advanced', label: 'Advanced', icon: <Sliders /> },
-            ]}
+            items={settingsTabs}
           />
         }
       >

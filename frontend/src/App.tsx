@@ -4,6 +4,7 @@ import { useAuth } from './context/AuthContext.tsx';
 import { AliasProvider } from './context/AliasContext.tsx';
 import { QueryProvider } from './api/queryClient.tsx';
 import { Navbar } from './components/common/Navbar.tsx';
+import { MobileDockProvider } from './components/common/MobileBottomDock.tsx';
 import { UnsavedChangesModal } from './components/common/UnsavedChangesModal.tsx';
 import { LoginForm } from './components/auth/LoginForm.tsx';
 import { SetupModal } from './components/auth/SetupModal.tsx';
@@ -65,6 +66,7 @@ export const App: React.FC = () => {
     setPendingSettingsSubTab(null);
   }, []);
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const mainRef = useRef<HTMLElement | null>(null);
 
   const {
     pullDistance,
@@ -210,6 +212,7 @@ export const App: React.FC = () => {
   return (
     <QueryProvider>
     <AliasProvider>
+    <MobileDockProvider mainRef={mainRef}>
       <div className="h-dvh max-h-dvh w-full max-w-full bg-canvas text-fg flex flex-col overflow-hidden select-text">
       {activeTab === 'stream' && (
         <a
@@ -261,11 +264,12 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main
+        ref={mainRef}
         className={`flex-1 min-h-0 relative ${
           activeTab === 'stream'
-            ? 'overflow-hidden flex flex-col'
-            : 'overflow-y-auto overflow-x-hidden scrollbar-gutter-stable tabs-stick:scroll-pt-24'
-        } pb-14 md:pb-0`}
+            ? 'overflow-hidden flex flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))]'
+            : 'overflow-y-auto overflow-x-hidden scrollbar-gutter-stable md:tabs-stick:scroll-pt-24 pb-[calc(7rem+env(safe-area-inset-bottom))] scroll-pb-[calc(7rem+env(safe-area-inset-bottom))] md:scroll-pb-0'
+        } md:pb-0`}
       >
         <h1 className="sr-only">{PAGE_TITLES[activeTab]}</h1>
         {activeTab === 'stream' && (
@@ -332,6 +336,7 @@ export const App: React.FC = () => {
         zIndex="z-50"
       />
       </div>
+    </MobileDockProvider>
     </AliasProvider>
     </QueryProvider>
   );

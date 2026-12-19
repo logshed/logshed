@@ -155,9 +155,18 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
     );
   }
 
+  const storageTabs = [
+    { id: 'overview' as const, label: 'Overview', icon: <Database /> },
+    { id: 'insights' as const, label: 'Insights', icon: <BarChart3 /> },
+  ];
+  const activeTabItem = storageTabs.find((item) => item.id === subTab) ?? storageTabs[0];
+
   return (
     <div className="max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8">
       <TabsLayout
+        icon={<Database />}
+        breadcrumbParent="Storage"
+        activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
@@ -179,10 +188,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
             label="Storage sections"
             active={subTab}
             onSelect={selectSubTab}
-            items={[
-              { id: 'overview', label: 'Overview', icon: <Database /> },
-              { id: 'insights', label: 'Insights', icon: <BarChart3 /> },
-            ]}
+            items={storageTabs}
           />
         }
       >

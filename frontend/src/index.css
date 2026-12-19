@@ -134,6 +134,10 @@
   --color-marker-300: #a5b4fc;
   --color-marker-400: #818cf8;
   --color-marker-500: #6366f1;
+
+  /* Mobile connected bottom dock silhouette (MobileBottomDock.tsx) */
+  --color-dock-fill: #111827;
+  --color-dock-stroke: rgb(56 189 248 / 0.52);
 }
 
 /* The light theme (Settings > Application > Appearance; utils/theme.ts sets data-theme on <html>). The
@@ -236,6 +240,9 @@
     --color-marker-300: #4338ca;
     --color-marker-400: #4f46e5;
     --color-marker-500: #6366f1;
+
+    --color-dock-fill: #ffffff;
+    --color-dock-stroke: rgb(2 132 199 / 0.65);
   }
 }
 

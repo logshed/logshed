@@ -13,6 +13,7 @@ import { announceNearLimit, type NearLimitReason } from '../../utils/nearLimit.t
 import { describeSyslogTls } from '../../utils/syslogTls.ts';
 import { Tooltip } from './Tooltip.tsx';
 import { IngestionHealth, LOOP_LAG_WARNING_MS, QUEUE_WARNING_DEPTH, NEAR_LIMIT_DURATION_MS, getNearLimitTooltip } from './IngestionHealth.tsx';
+import { MobileBottomDock } from './MobileBottomDock.tsx';
 
 export const formatInitiator = (initiatedBy: string): string => {
   if (!initiatedBy) return '';
@@ -406,61 +407,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         </section>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      {isMobile && (
-        <nav
-          aria-label="Mobile navigation"
-          className="grid grid-cols-4 fixed bottom-0 inset-x-0 bg-canvas/95 backdrop-blur-md border-t border-line z-40 px-1 py-1 select-none"
-        >
-          <button
-            onClick={() => onTabChange('stream')}
-            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[10px] font-medium transition-all ${
-              activeTab === 'stream'
-                ? 'text-accent-400 font-semibold bg-raised/80'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <Radio className="w-4 h-4 mb-0.5" />
-            <span>Console</span>
-          </button>
-
-          <button
-            onClick={() => onTabChange('rules')}
-            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[10px] font-medium transition-all ${
-              activeTab === 'rules'
-                ? 'text-accent-400 font-semibold bg-raised/80'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <Bell className="w-4 h-4 mb-0.5" />
-            <span>Rules</span>
-          </button>
-
-          <button
-            onClick={() => onTabChange('storage')}
-            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[10px] font-medium transition-all ${
-              activeTab === 'storage'
-                ? 'text-accent-400 font-semibold bg-raised/80'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <Database className="w-4 h-4 mb-0.5" />
-            <span>Storage</span>
-          </button>
-
-          <button
-            onClick={() => onTabChange('settings')}
-            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[10px] font-medium transition-all ${
-              activeTab === 'settings'
-                ? 'text-accent-400 font-semibold bg-raised/80'
-                : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            <Settings className="w-4 h-4 mb-0.5" />
-            <span>Settings</span>
-          </button>
-        </nav>
-      )}
+      {/* Mobile Fixed Bottom Dock (connected two-level dock on sub-tab pages, single-row on Console) */}
+      {isMobile && <MobileBottomDock activeTab={activeTab} onTabChange={onTabChange} />}
     </>
   );
 };

@@ -134,7 +134,7 @@ describe('AlertsPanel Component', () => {
   it('renders Rules & Operations heading, subtitle with drop rules, and enabled drop rules tab count', async () => {
     render(<AlertsPanel />);
 
-    expect(screen.getByRole('heading', { level: 2, name: /Rules & Operations/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Rules / Alert Rules' })).toBeInTheDocument();
     // The page opens on its controls: no subtitle under the heading
     expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 

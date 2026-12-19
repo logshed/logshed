@@ -413,10 +413,83 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     return getChannelStatus(channelId).name;
   };
 
+  const subTabItems = [
+    {
+      id: 'rules' as const,
+      group: 'Rules',
+      label: 'Alert Rules',
+      shortLabel: 'Alerts',
+      icon: <Bell />,
+      extra: (
+        <SplitCountBadge
+          active={enabledRulesCount}
+          total={rules.length}
+          title={`${enabledRulesCount} of ${rules.length} alert rules active`}
+        />
+      ),
+    },
+    {
+      id: 'drop-rules' as const,
+      group: 'Rules',
+      label: 'Drop Rules',
+      shortLabel: 'Drop',
+      icon: <FilterX />,
+      extra: (
+        <SplitCountBadge
+          active={enabledDropRulesCount}
+          total={dropRules.length}
+          title={`${enabledDropRulesCount} of ${dropRules.length} drop rules active`}
+        />
+      ),
+    },
+    {
+      id: 'severity-rules' as const,
+      group: 'Rules',
+      label: 'Severity Rules',
+      shortLabel: 'Severity',
+      icon: <ArrowDownUp />,
+      extra: (
+        <SplitCountBadge
+          active={enabledSeverityRulesCount}
+          total={severityRules.length}
+          title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
+        />
+      ),
+    },
+    {
+      id: 'maintenance' as const,
+      group: 'Operations',
+      label: 'Maintenance',
+      shortLabel: 'Maint.',
+      icon: <Clock />,
+      extra: isMaintenanceActiveNow ? (
+        <Badge tone="warning" className="font-semibold animate-pulse">
+          Active
+        </Badge>
+      ) : (
+        <SimpleCountBadge
+          count={maintenance.schedules?.length || 0}
+          title={`${maintenance.schedules?.length || 0} recurring schedules`}
+        />
+      ),
+    },
+    {
+      id: 'history' as const,
+      group: 'Operations',
+      label: 'History',
+      icon: <History />,
+      extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
+    },
+  ];
+  const activeTabItem = subTabItems.find((item) => item.id === activeSubTab) ?? subTabItems[0];
+
   return (
     <div className="w-full max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8 min-w-0">
       {/* Global Toast Feedback */}
       <TabsLayout
+        icon={<ShieldAlert />}
+        breadcrumbParent={activeTabItem.group}
+        activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
@@ -449,74 +522,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
             label="Rules & Operations sections"
             active={activeSubTab}
             onSelect={handleSubTabChange}
-            items={[
-              {
-                id: 'rules',
-                group: 'Rules',
-                label: 'Alert Rules',
-                shortLabel: 'Alerts',
-                icon: <Bell />,
-                extra: (
-                  <SplitCountBadge
-                    active={enabledRulesCount}
-                    total={rules.length}
-                    title={`${enabledRulesCount} of ${rules.length} alert rules active`}
-                  />
-                ),
-              },
-              {
-                id: 'drop-rules',
-                group: 'Rules',
-                label: 'Drop Rules',
-                shortLabel: 'Drop',
-                icon: <FilterX />,
-                extra: (
-                  <SplitCountBadge
-                    active={enabledDropRulesCount}
-                    total={dropRules.length}
-                    title={`${enabledDropRulesCount} of ${dropRules.length} drop rules active`}
-                  />
-                ),
-              },
-              {
-                id: 'severity-rules',
-                group: 'Rules',
-                label: 'Severity Rules',
-                shortLabel: 'Severity',
-                icon: <ArrowDownUp />,
-                extra: (
-                  <SplitCountBadge
-                    active={enabledSeverityRulesCount}
-                    total={severityRules.length}
-                    title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
-                  />
-                ),
-              },
-              {
-                id: 'maintenance',
-                group: 'Operations',
-                label: 'Maintenance',
-                shortLabel: 'Maint.',
-                icon: <Clock />,
-                extra: isMaintenanceActiveNow ? (
-                  <Badge tone="warning" className="font-semibold animate-pulse">
-                    Active
-                  </Badge>
-                ) : (
-                  <SimpleCountBadge
-                    count={maintenance.schedules?.length || 0}
-                    title={`${maintenance.schedules?.length || 0} recurring schedules`}
-                  />
-                ),
-              },
-              {
-                id: 'history',
-                group: 'Operations',
-                label: 'History',
-                icon: <History />,
-                extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
-              },
-            ]}
+            items={subTabItems}
           />
         }
       >
