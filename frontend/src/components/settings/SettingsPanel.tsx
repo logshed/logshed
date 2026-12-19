@@ -295,7 +295,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const loggingForm = useSavedForm<LoggingValues>(savedLogging, LOGGING_DEFAULTS);
   const savedDigest = useMemo(() => (settings ? digestValues(settings) : null), [settings]);
   const digestForm = useSavedForm<DigestValues>(savedDigest, DIGEST_DEFAULTS, {
-    daily_digest_schedule_time: (v) => v.trim() || '09:00',
+    daily_digest_schedule_time: (v) => v.trim(),
   });
   const savedUpdates = useMemo(() => (settings ? updatesValues(settings) : null), [settings]);
   const updatesForm = useSavedForm<UpdatesValues>(savedUpdates, UPDATES_DEFAULTS);
@@ -378,14 +378,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           : null,
     });
 
-  const saveDigest = () =>
-    digestSave.save(digestForm.changes(), {
+  const saveDigest = () => {
+    const changes = digestForm.changes();
+    const timeValid = /^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim());
+    // Turning the digest off with a cleared draft time leaves the saved time alone
+    if (!digestEnabled && !timeValid) {
+      delete changes.daily_digest_schedule_time;
+    }
+    return digestSave.save(changes, {
       validate: () =>
-        digestEnabled && digestScheduleTime && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim())
-          ? 'Enter a valid 24-hour time for the daily digest schedule, e.g. 09:00 or 23:30.'
+        digestEnabled && !timeValid
+          ? 'Choose a schedule time for the daily digest.'
           : null,
       onSaved: reloadAfterSave,
     });
+  };
 
   const saveAppearance = () => {
     if (themeDirty) {

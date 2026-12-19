@@ -45,7 +45,6 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
 }) => {
   const [feedback, onFeedback] = useState<Feedback | null>(null);
   const serverTimezone = settings?.server_timezone || undefined;
-  const [scheduleTimeError, setScheduleTimeError] = useState<string | null>(null);
   const [digestLastRun, setDigestLastRun] = useState<string | null>(null);
   const [isSendingDigest, setIsSendingDigest] = useState<boolean>(false);
 
@@ -56,6 +55,10 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
   }, [settings]);
 
   const hasActiveChannel = channels.some((c) => c.is_enabled);
+  const scheduleTimeError =
+    digestEnabled && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestScheduleTime.trim())
+      ? 'Choose a time.'
+      : null;
 
   const handleSendDigestNow = async () => {
     try {
@@ -183,38 +186,19 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
                 <span className="font-mono">({serverTimezone || 'server time'})</span>
               </>
             }
-            hint="24-hour format (e.g. 09:00)."
-            error={scheduleTimeError}
             className="min-w-0"
-            mono
-            type="text"
+            type="time"
             id="digest-schedule-time"
             value={digestScheduleTime}
-            placeholder="HH:MM"
-            maxLength={5}
+            error={scheduleTimeError}
             disabled={!digestEnabled || isSavingSettings}
-            onChange={(e) => {
-              onDigestScheduleTimeChange(e.target.value);
-              setScheduleTimeError(null);
-            }}
-            onBlur={() => {
-              const val = digestScheduleTime;
-              if (!val || val.trim() === '') {
-                setScheduleTimeError(null);
-                return;
-              }
-              if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) {
-                setScheduleTimeError('Enter a valid 24-hour time, e.g. 09:00 or 23:30.');
-                return;
-              }
-              setScheduleTimeError(null);
-            }}
+            onChange={(e) => onDigestScheduleTimeChange(e.target.value)}
           />
         </div>
 
         {digestLastRun && (
           <div className="text-[11px] text-fg-muted pt-1 font-mono flex items-center gap-1.5">
-            <span>Last scheduled run:</span>
+            <span>Last sent:</span>
             <span className="text-fg-muted">{formatLocalTimestamp(digestLastRun, true, serverTimezone)}</span>
           </div>
         )}

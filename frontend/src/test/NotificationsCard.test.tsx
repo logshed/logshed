@@ -268,13 +268,8 @@ describe('NotificationsCard Component', () => {
     expect(onDigestChange).toHaveBeenLastCalledWith('channelId', 1);
 
     const timeInput = screen.getByLabelText(/Schedule Time/i);
-    fireEvent.change(timeInput, { target: { value: '25:00' } });
-    expect(onDigestChange).toHaveBeenLastCalledWith('scheduleTime', '25:00');
-    fireEvent.blur(timeInput);
-    expect(screen.getByText('Enter a valid 24-hour time, e.g. 09:00 or 23:30.')).toBeInTheDocument();
+    expect(timeInput).toHaveAttribute('type', 'time');
     fireEvent.change(timeInput, { target: { value: '14:30' } });
-    fireEvent.blur(timeInput);
-    expect(screen.getByText('24-hour format (e.g. 09:00).')).toBeInTheDocument();
     expect(onDigestChange).toHaveBeenLastCalledWith('scheduleTime', '14:30');
 
     fireEvent.click(screen.getByRole('button', { name: 'Send Digest Now' }));
@@ -283,6 +278,7 @@ describe('NotificationsCard Component', () => {
       expect(
         screen.getByText(/Daily digest dispatched successfully to Homelab Discord and saved to History \(1,250 logs\)\./i)
       ).toBeInTheDocument();
+      expect(screen.getByText('Last sent:')).toBeInTheDocument();
     });
   });
 

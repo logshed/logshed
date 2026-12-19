@@ -257,7 +257,9 @@ describe('DatabaseBackupsCard', () => {
     expect(includeLogsBox).not.toBeChecked();
     fireEvent.click(includeLogsBox);
 
-    fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '04:15' } });
+    const timeInput = screen.getByLabelText(/Time/);
+    expect(timeInput).toHaveAttribute('type', 'time');
+    fireEvent.change(timeInput, { target: { value: '04:15' } });
     fireEvent.change(screen.getByLabelText('Keep last'), { target: { value: '6' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
@@ -306,7 +308,8 @@ describe('DatabaseBackupsCard', () => {
     expect(
       await screen.findByText(/Last scheduled backup failed.*Not enough free space.*\. The next one runs at the next scheduled time\./),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '99:99' } });
+    fireEvent.change(screen.getByLabelText(/Time/), { target: { value: '' } });
+    expect(screen.getByText('Choose a time.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
 
     // Unchecking Scheduled backups still lets the user save turning it off

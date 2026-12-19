@@ -1255,6 +1255,7 @@ describe('SettingsPanel Component', () => {
 
       // Change schedule time
       const timeInput = screen.getByLabelText(/Schedule Time/i);
+      expect(timeInput).toHaveAttribute('type', 'time');
       fireEvent.change(timeInput, { target: { value: '18:30' } });
 
       // Click Save
@@ -1266,6 +1267,38 @@ describe('SettingsPanel Component', () => {
           daily_digest_enabled: true,
           daily_digest_schedule_time: '18:30',
         });
+      });
+    });
+
+    it('keeps a cleared digest schedule time empty with an error instead of snapping back, blocks save while enabled, and still allows turning the digest off', async () => {
+      vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+        daily_digest_enabled: true,
+        daily_digest_channel_id: null,
+        daily_digest_schedule_time: '09:00',
+      }));
+      vi.spyOn(notifApi, 'fetchNotificationChannels').mockResolvedValue([]);
+      const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+
+      renderWithQuery(<SettingsPanel />);
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Daily Digest' })).toBeInTheDocument();
+      });
+
+      const timeInput = screen.getByLabelText(/Schedule Time/i) as HTMLInputElement;
+      fireEvent.change(timeInput, { target: { value: '' } });
+      expect(timeInput.value).toBe('');
+      expect(screen.getByText('Choose a time.')).toBeInTheDocument();
+
+      const saveBtn = await screen.findByRole('button', { name: 'Save Daily Digest' });
+      fireEvent.click(saveBtn);
+      expect(await screen.findByText('Choose a schedule time for the daily digest.')).toBeInTheDocument();
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // Turning the digest off still saves cleanly without sending an empty time
+      fireEvent.click(screen.getByLabelText(/Enable 24-hour daily digest rollup/i));
+      fireEvent.click(saveBtn);
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({ daily_digest_enabled: false });
       });
     });
   });

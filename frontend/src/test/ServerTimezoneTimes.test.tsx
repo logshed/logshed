@@ -141,6 +141,7 @@ describe('times shown in the server time zone', () => {
       />
     );
     expect(await screen.findByText('2026-10-14 00:00:00')).toBeInTheDocument();
+    expect(screen.getByText('Last sent:')).toBeInTheDocument();
   });
 
   it('maintenance end time uses the server day and clock', () => {

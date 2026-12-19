@@ -228,7 +228,7 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
       : null;
   const timeError = TIME_PATTERN.test(schedTime.trim())
     ? null
-    : 'Enter a valid 24-hour time, e.g. 03:00 or 23:30.';
+    : 'Choose a time.';
   const scheduleDirty =
     schedEnabled !== savedSchedule.enabled ||
     schedFrequency !== savedSchedule.frequency ||
@@ -388,13 +388,11 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
                   </>
                 }
                 id="backup-schedule-time"
-                type="text"
+                className="min-w-0"
+                type="time"
                 value={schedTime}
-                placeholder="03:00"
-                maxLength={5}
                 disabled={isSavingSchedule}
                 error={timeError}
-                hint="24-hour format (e.g. 03:00)."
                 onChange={(e) => {
                   setSchedTime(e.target.value);
                   setScheduleNotice(null);
