@@ -279,4 +279,132 @@ The kernel log indicates a lockup.
     expect(innermost('- '.repeat(10) + 'ten')).toEqual([{ type: 'paragraph', lines: ['ten'] }]);
     expect(innermost('- '.repeat(12) + 'twelve')).toEqual([{ type: 'paragraph', lines: ['- - twelve'] }]);
   });
+
+  it('nests indented sub-bullets inside numbered steps, with or without blank lines and nested code blocks', () => {
+    const markdown = `1. **Trigger a manual metadata refresh:**
+   - Open Jellyfin and refresh metadata.
+     \`\`\`bash
+     echo "refresh"
+       echo "nested"
+     \`\`\`
+   - Confirm the file lock cleared.
+
+2. **Verify no external process is locking \`/config/cache/omdb\`:**
+
+   - Check backup jobs on the host.
+   - Check mover scripts.
+
+Closing note.`;
+
+    const blocks = parseMarkdownBlocks(markdown);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].type).toBe('ordered_list');
+    const ol = blocks[0] as Extract<BlockNode, { type: 'ordered_list' }>;
+    expect(ol.items).toHaveLength(2);
+    expect(ol.items[0].num).toBe('1');
+    expect(ol.items[0].blocks.map((b) => b.type)).toEqual(['paragraph', 'unordered_list']);
+    const firstSubList = ol.items[0].blocks[1] as Extract<BlockNode, { type: 'unordered_list' }>;
+    expect(firstSubList.items).toHaveLength(2);
+    expect(firstSubList.items[0].blocks).toEqual([
+      { type: 'paragraph', lines: ['Open Jellyfin and refresh metadata.'] },
+      { type: 'code_block', language: 'bash', code: 'echo "refresh"\n  echo "nested"' },
+    ]);
+    expect(firstSubList.items[1].blocks).toEqual([
+      { type: 'paragraph', lines: ['Confirm the file lock cleared.'] },
+    ]);
+
+    expect(ol.items[1].num).toBe('2');
+    expect(ol.items[1].blocks.map((b) => b.type)).toEqual(['paragraph', 'unordered_list']);
+    const secondSubList = ol.items[1].blocks[1] as Extract<BlockNode, { type: 'unordered_list' }>;
+    expect(secondSubList.items).toHaveLength(2);
+
+    expect(blocks[1]).toEqual({ type: 'paragraph', lines: ['Closing note.'] });
+
+    // Rendered nested list sits inside the parent step's text column without outer margin or top-level pl-3
+    const { container } = render(<MarkdownRenderer content={markdown} />);
+    const stepOneRow = screen.getByText('1').parentElement?.parentElement;
+    const stepOneContent = stepOneRow?.children[1];
+    expect(stepOneContent?.textContent).toContain('Open Jellyfin and refresh metadata.');
+    const nestedUl = stepOneContent?.children[1];
+    expect(nestedUl?.className.split(' ')).not.toContain('pl-3');
+    expect(nestedUl?.className.split(' ')).not.toContain('my-1.5');
+    expect(container.querySelector('pre code')?.textContent).toBe('echo "refresh"\n  echo "nested"');
+  });
+
+  it('nests indented unordered-in-unordered and ordered-in-ordered lists and indents only top-level bullet lists', () => {
+    const markdown = `### Stopped logging
+- **backup-pi**
+  - last seen 22:15
+    - check cron
+- **proxmox-02**
+
+1. Parent step
+   1. Child step A
+   2. Child step B`;
+
+    const blocks = parseMarkdownBlocks(markdown);
+    expect(blocks.map((b) => b.type)).toEqual(['heading', 'unordered_list', 'ordered_list']);
+
+    const ul = blocks[1] as Extract<BlockNode, { type: 'unordered_list' }>;
+    expect(ul.items).toHaveLength(2);
+    expect(ul.items[0].blocks.map((b) => b.type)).toEqual(['paragraph', 'unordered_list']);
+    const midUl = ul.items[0].blocks[1] as Extract<BlockNode, { type: 'unordered_list' }>;
+    expect(midUl.items[0].blocks.map((b) => b.type)).toEqual(['paragraph', 'unordered_list']);
+
+    const ol = blocks[2] as Extract<BlockNode, { type: 'ordered_list' }>;
+    expect(ol.items).toHaveLength(1);
+    expect(ol.items[0].blocks.map((b) => b.type)).toEqual(['paragraph', 'ordered_list']);
+    const subOl = ol.items[0].blocks[1] as Extract<BlockNode, { type: 'ordered_list' }>;
+    expect(subOl.items.map((item) => item.num)).toEqual(['1', '2']);
+
+    const { container } = render(<MarkdownRenderer content={markdown} />);
+    const rootChildren = [...(container.firstElementChild?.children ?? [])];
+    const topUlEl = rootChildren[1];
+    const topOlEl = rootChildren[2];
+    expect(topUlEl.className.split(' ')).toContain('pl-3');
+    expect(topUlEl.className.split(' ')).toContain('my-1.5');
+    expect(topOlEl.className.split(' ')).not.toContain('pl-3');
+    expect(topOlEl.className.split(' ')).toContain('my-2');
+
+    // Nested unordered list omits pl-3 and my-1.5; nested ordered list omits my-2
+    const nestedUlEl = topUlEl.querySelector('.flex-1 > div');
+    expect(nestedUlEl?.className.split(' ')).not.toContain('pl-3');
+    expect(nestedUlEl?.className.split(' ')).not.toContain('my-1.5');
+    const nestedOlEl = topOlEl.querySelector('.flex-1 > div');
+    expect(nestedOlEl?.className.split(' ')).not.toContain('my-2');
+  });
+
+  it('handles tab indentation and enforces MAX_LIST_DEPTH on indented nested lists', () => {
+    const tabbed = '1. Step\n\t- Level 2\n\t\t- Level 3';
+    const blocks = parseMarkdownBlocks(tabbed);
+    expect(blocks).toHaveLength(1);
+    const ol = blocks[0] as Extract<BlockNode, { type: 'ordered_list' }>;
+    expect(ol.items[0].blocks[1].type).toBe('unordered_list');
+    const lvl2 = ol.items[0].blocks[1] as Extract<BlockNode, { type: 'unordered_list' }>;
+    expect(lvl2.items[0].blocks[1].type).toBe('unordered_list');
+
+    // 12 indented levels stop nesting at depth 10 and keep deeper text
+    const deepIndented = Array.from({ length: 12 }, (_, idx) => `${'  '.repeat(idx)}- level ${idx + 1}`).join('\n');
+    let cur = parseMarkdownBlocks(deepIndented);
+    for (let level = 1; level <= 10; level++) {
+      expect(cur.some((b) => b.type === 'unordered_list')).toBe(true);
+      const list = cur.find((b) => b.type === 'unordered_list') as Extract<BlockNode, { type: 'unordered_list' }>;
+      cur = list.items[0].blocks;
+    }
+    expect(cur.every((b) => b.type !== 'unordered_list')).toBe(true);
+    expect(cur.map((b) => (b.type === 'paragraph' ? b.lines.join(' ') : '')).join(' ')).toContain('level 12');
+  });
+
+  it('handles unclosed nested code fences and linksAsText inside sub-bullets while streaming', () => {
+    const streaming = `1. **Inspect the host:**
+   - See [runbook](https://example.com/runbook)
+   - Run:
+     \`\`\`bash
+     docker logs --tail 20 app`;
+
+    const { container } = render(<MarkdownRenderer content={streaming} linksAsText />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(container.textContent).toContain('runbook (https://example.com/runbook)');
+    expect(container.querySelector('pre code')?.textContent).toBe('docker logs --tail 20 app');
+  });
 });

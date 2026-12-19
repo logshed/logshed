@@ -158,6 +158,39 @@ export type BlockNode =
   | { type: 'unordered_list'; items: Array<{ blocks: BlockNode[] }> }
   | { type: 'paragraph'; lines: string[] };
 
+/** Visual indentation width, expanding tabs to 4-column stops as in CommonMark. */
+function getIndentWidth(line: string): number {
+  let width = 0;
+  for (let k = 0; k < line.length; k++) {
+    if (line[k] === ' ') width += 1;
+    else if (line[k] === '\t') width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+/** Removes up to `cols` visual columns of leading whitespace from `line`. */
+function stripIndentWidth(line: string, cols: number): string {
+  let width = 0;
+  let k = 0;
+  while (k < line.length && width < cols) {
+    if (line[k] === ' ') {
+      width += 1;
+      k += 1;
+    } else if (line[k] === '\t') {
+      const nextWidth = width + (4 - (width % 4));
+      k += 1;
+      if (nextWidth > cols) {
+        return ' '.repeat(nextWidth - cols) + line.slice(k);
+      }
+      width = nextWidth;
+    } else {
+      break;
+    }
+  }
+  return line.slice(k);
+}
+
 /**
  * Strips common leading whitespace prefix from all non-empty lines (similar to Python textwrap.dedent).
  * Preserves relative indentation within the block.
@@ -168,8 +201,7 @@ export function dedentLines(lines: string[]): string[] {
 
   let minIndent = Infinity;
   for (const line of nonEmptyLines) {
-    const match = line.match(/^[ \t]*/);
-    const indent = match ? match[0].length : 0;
+    const indent = getIndentWidth(line);
     if (indent < minIndent) {
       minIndent = indent;
     }
@@ -181,13 +213,86 @@ export function dedentLines(lines: string[]): string[] {
 
   return lines.map((line) => {
     if (line.trim() === '') return '';
-    return line.length >= minIndent ? line.slice(minIndent) : line;
+    return stripIndentWidth(line, minIndent);
   });
 }
 
 // Deepest list nesting parsed as lists. Each level parses its items again, so without a limit
 // thousands of nested markers ("- - - ...") in an AI answer would overflow the call stack.
 const MAX_LIST_DEPTH = 10;
+
+/**
+ * Collects continuation lines belonging to a list item opened at `itemIndent`.
+ * Lines indented deeper than the parent marker (nested sub-lists, indented paragraphs and fenced
+ * code blocks) stay with the item so recursive parsing keeps them nested inside it.
+ */
+function collectListItemLines(
+  lines: string[],
+  startIndex: number,
+  itemIndent: number,
+): { continuationLines: string[]; nextIndex: number } {
+  const continuationLines: string[] = [];
+  let i = startIndex;
+
+  while (i < lines.length) {
+    // Fenced code block indented under this item: consume verbatim so YAML dashes are not read as bullets
+    if (lines[i].match(/^\s*```/)) {
+      if (getIndentWidth(lines[i]) <= itemIndent) {
+        break;
+      }
+      continuationLines.push(lines[i]);
+      i++;
+      while (i < lines.length && !lines[i].match(/^\s*```/)) {
+        continuationLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) {
+        continuationLines.push(lines[i]);
+        i++;
+      }
+      continue;
+    }
+
+    // Blank line: look ahead to see if the next non-blank line is indented under this item
+    if (lines[i].trim() === '') {
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() === '') j++;
+      if (j < lines.length && !lines[j].match(/^#{1,6}\s+/) && getIndentWidth(lines[j]) > itemIndent) {
+        continuationLines.push('');
+        i++;
+        continue;
+      }
+      break;
+    }
+
+    // A heading or a list marker at the same or shallower indent finishes this item
+    if (lines[i].match(/^#{1,6}\s+/)) {
+      break;
+    }
+    if (
+      (lines[i].match(/^\s*\d+\.\s+/) || lines[i].match(/^\s*[-*+]\s+/)) &&
+      getIndentWidth(lines[i]) <= itemIndent
+    ) {
+      break;
+    }
+
+    continuationLines.push(lines[i]);
+    i++;
+  }
+
+  return { continuationLines, nextIndex: i };
+}
+
+/** Skips blank lines only when the next non-blank line continues the same list at or shallower than `listIndent`. */
+function advanceToNextListItem(lines: string[], index: number, itemPattern: RegExp, listIndent: number): number {
+  if (index >= lines.length || lines[index].trim() !== '') return index;
+  let j = index + 1;
+  while (j < lines.length && lines[j].trim() === '') j++;
+  if (j < lines.length && itemPattern.test(lines[j]) && getIndentWidth(lines[j]) <= listIndent) {
+    return j;
+  }
+  return index;
+}
 
 /** A list item's content: its blocks, or one paragraph of its text once lists are MAX_LIST_DEPTH deep. */
 function parseListItem(rawLines: string[], depth: number): BlockNode[] {
@@ -252,74 +357,27 @@ export function parseMarkdownBlocks(content: string, depth = 0): BlockNode[] {
     }
 
     // 4. Ordered list item (e.g., "1. ...", "2. ...")
-    const orderedMatch = line.match(/^\s*(\d+)\.\s+(.*)$/);
+    const orderedPattern = /^\s*(\d+)\.\s+(.*)$/;
+    const orderedMatch = line.match(orderedPattern);
     if (orderedMatch) {
       const items: Array<{ num: string; blocks: BlockNode[] }> = [];
+      const listIndent = getIndentWidth(line);
 
       while (i < lines.length) {
-        const itemMatch = lines[i].match(/^\s*(\d+)\.\s+(.*)$/);
+        const itemMatch = lines[i].match(orderedPattern);
         if (!itemMatch) break;
 
+        const itemIndent = getIndentWidth(lines[i]);
         const num = itemMatch[1];
         const rawFirstLine = itemMatch[2];
-        const rawLines: string[] = [rawFirstLine];
         i++;
 
-        // Collect all subsequent lines belonging to this list item
-        while (i < lines.length) {
-          // If we encounter a fenced code block inside this list item, consume entire code block verbatim
-          if (lines[i].match(/^\s*```/)) {
-            rawLines.push(lines[i]);
-            i++;
-            while (i < lines.length && !lines[i].match(/^\s*```/)) {
-              rawLines.push(lines[i]);
-              i++;
-            }
-            if (i < lines.length) {
-              rawLines.push(lines[i]);
-              i++;
-            }
-            continue;
-          }
+        const { continuationLines, nextIndex } = collectListItemLines(lines, i, itemIndent);
+        i = nextIndex;
 
-          // If blank line, look ahead
-          if (lines[i].trim() === '') {
-            let j = i + 1;
-            while (j < lines.length && lines[j].trim() === '') j++;
-            if (j < lines.length) {
-              // Next line starts a new list item or heading -> current item is finished
-              if (
-                lines[j].match(/^\s*\d+\.\s+/) ||
-                lines[j].match(/^\s*[-*+]\s+/) ||
-                lines[j].match(/^#{1,6}\s+/)
-              ) {
-                break;
-              }
-              // Next line is indented or code fence -> belongs to current item
-              if (lines[j].startsWith(' ') || lines[j].startsWith('\t') || lines[j].match(/^\s*```/)) {
-                rawLines.push('');
-                i++;
-                continue;
-              }
-            }
-            break;
-          }
-
-          // If next line starts a new list item or heading
-          if (
-            lines[i].match(/^\s*\d+\.\s+/) ||
-            lines[i].match(/^\s*[-*+]\s+/) ||
-            lines[i].match(/^#{1,6}\s+/)
-          ) {
-            break;
-          }
-
-          rawLines.push(lines[i]);
-          i++;
-        }
-
-        // Parse list item's internal content into blocks
+        const rawLines = [rawFirstLine, ...dedentLines(continuationLines)];
         items.push({ num, blocks: parseListItem(rawLines, depth) });
+        i = advanceToNextListItem(lines, i, orderedPattern, listIndent);
       }
 
       blocks.push({ type: 'ordered_list', items });
@@ -327,66 +385,26 @@ export function parseMarkdownBlocks(content: string, depth = 0): BlockNode[] {
     }
 
     // 5. Unordered list item (e.g., "- ...", "* ...")
-    const unorderedMatch = line.match(/^\s*[-*+]\s+(.*)$/);
+    const unorderedPattern = /^\s*[-*+]\s+(.*)$/;
+    const unorderedMatch = line.match(unorderedPattern);
     if (unorderedMatch) {
       const items: Array<{ blocks: BlockNode[] }> = [];
+      const listIndent = getIndentWidth(line);
 
       while (i < lines.length) {
-        const itemMatch = lines[i].match(/^\s*[-*+]\s+(.*)$/);
+        const itemMatch = lines[i].match(unorderedPattern);
         if (!itemMatch) break;
 
+        const itemIndent = getIndentWidth(lines[i]);
         const rawFirstLine = itemMatch[1];
-        const rawLines: string[] = [rawFirstLine];
         i++;
 
-        while (i < lines.length) {
-          if (lines[i].match(/^\s*```/)) {
-            rawLines.push(lines[i]);
-            i++;
-            while (i < lines.length && !lines[i].match(/^\s*```/)) {
-              rawLines.push(lines[i]);
-              i++;
-            }
-            if (i < lines.length) {
-              rawLines.push(lines[i]);
-              i++;
-            }
-            continue;
-          }
+        const { continuationLines, nextIndex } = collectListItemLines(lines, i, itemIndent);
+        i = nextIndex;
 
-          if (lines[i].trim() === '') {
-            let j = i + 1;
-            while (j < lines.length && lines[j].trim() === '') j++;
-            if (j < lines.length) {
-              if (
-                lines[j].match(/^\s*\d+\.\s+/) ||
-                lines[j].match(/^\s*[-*+]\s+/) ||
-                lines[j].match(/^#{1,6}\s+/)
-              ) {
-                break;
-              }
-              if (lines[j].startsWith(' ') || lines[j].startsWith('\t') || lines[j].match(/^\s*```/)) {
-                rawLines.push('');
-                i++;
-                continue;
-              }
-            }
-            break;
-          }
-
-          if (
-            lines[i].match(/^\s*\d+\.\s+/) ||
-            lines[i].match(/^\s*[-*+]\s+/) ||
-            lines[i].match(/^#{1,6}\s+/)
-          ) {
-            break;
-          }
-
-          rawLines.push(lines[i]);
-          i++;
-        }
-
+        const rawLines = [rawFirstLine, ...dedentLines(continuationLines)];
         items.push({ blocks: parseListItem(rawLines, depth) });
+        i = advanceToNextListItem(lines, i, unorderedPattern, listIndent);
       }
 
       blocks.push({ type: 'unordered_list', items });
@@ -433,7 +451,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
   const blocks = parseMarkdownBlocks(content);
 
-  // inListItem: the block is inside a list item, whose space-y-1 spaces its blocks, so a paragraph adds no margin of its own
+  // inListItem: the block is inside a list item, whose space-y-1 spaces its blocks, so paragraphs and
+  // nested lists omit outer vertical margin, and only top-level unordered lists take the 12 px indent
   const renderBlock = (block: BlockNode, index: number, inListItem = false): React.ReactNode => {
     switch (block.type) {
       case 'code_block':
@@ -455,7 +474,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
       case 'ordered_list':
         return (
-          <div key={`ol-${index}`} className="space-y-2.5 my-2">
+          <div key={`ol-${index}`} className={`space-y-2.5${inListItem ? '' : ' my-2'}`}>
             {block.items.map((item, itemIdx) => (
               <div key={`item-${itemIdx}`} className="flex items-start gap-2.5 text-xs leading-relaxed">
                 <span className={MARKER_LINE_CLASS}>
@@ -473,7 +492,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
       case 'unordered_list':
         return (
-          <div key={`ul-${index}`} className="space-y-1 my-1.5">
+          <div key={`ul-${index}`} className={`space-y-1${inListItem ? '' : ' my-1.5 pl-3'}`}>
             {block.items.map((item, itemIdx) => (
               <div key={`uitem-${itemIdx}`} className="flex items-start gap-2 text-xs leading-relaxed">
                 <span className={MARKER_LINE_CLASS}>
