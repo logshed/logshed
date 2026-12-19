@@ -7,7 +7,7 @@ import * as notifApi from '../api/notifications.ts';
 import type { SystemSettings } from '../types.ts';
 import { chooseOption, shownValue } from './selectDropdownHelpers.ts';
 import { makeDailyDigestRunResponse } from './apiFixtures.ts';
-import { tooltipOf } from './tooltipQueries.ts';
+import { helpText, tooltipOf } from './tooltipQueries.ts';
 
 vi.mock('../api/notifications.ts', () => ({
   fetchNotificationChannels: vi.fn(),
@@ -441,5 +441,14 @@ describe('NotificationsCard layout', () => {
     await waitFor(() => expect(within(item).getByText('Disabled')).toBeInTheDocument());
     expect(notifApi.updateNotificationChannel).toHaveBeenCalledWith(1, { is_enabled: false });
     media.mockRestore();
+  });
+
+  it('explains the 2.0 daily digest contents in the Daily Digest help tooltip', async () => {
+    vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValueOnce([]);
+    renderWithQuery(<DigestHarness />);
+    await screen.findByText('Daily Digest');
+    expect(helpText('Daily Digest')).toBe(
+      'A daily roll-up of what changed in the last 24 hours: quiet sources, new error patterns, alerts fired and maintenance windows, or an all-clear summary with any sources that started or stopped logging.'
+    );
   });
 });

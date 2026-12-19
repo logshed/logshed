@@ -115,7 +115,7 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
       <CardHeader
         icon={<Calendar />}
         title="Daily Digest"
-        help="A daily summary of the last 24 hours: log volume, the top error sources, the busiest senders and the change in database size."
+        help="A daily roll-up of what changed in the last 24 hours: quiet sources, new error patterns, alerts fired and maintenance windows, or an all-clear summary with any sources that started or stopped logging."
         actions={
           <Button
             size="sm"
