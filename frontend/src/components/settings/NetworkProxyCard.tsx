@@ -102,7 +102,7 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
           mono
         />
 
-        <div className="space-y-2 pt-1">
+        <div className="space-y-2">
           <div>
             <Checkbox
               label="Trust Docker Bridge Networks"

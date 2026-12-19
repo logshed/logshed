@@ -108,7 +108,7 @@ Connecting your AI assistant takes less than a minute:
 ### Step 1: Enable the MCP Server in LogShed
 1. Navigate to **Settings > API & MCP Access** in the LogShed web dashboard.
 2. Under the **Model Context Protocol (MCP)** card, tick **Enable Model Context Protocol**, then click **Save** at the foot of the card.
-3. The card updates to **Active** and displays your instance's Streamable HTTP MCP URL (for example, `http://192.168.1.50:8080/api/v1/mcp`).
+3. Once saved, the card displays your instance's Streamable HTTP MCP URL (for example, `http://192.168.1.50:8080/api/v1/mcp`).
 
 ### Step 2: Generate an API Token
 1. In the same tab, click **Generate API Token** (or **Generate Token** in the External API card).

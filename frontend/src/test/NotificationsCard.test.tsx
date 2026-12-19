@@ -63,11 +63,15 @@ describe('NotificationsCard Component', () => {
   it('labels the digest schedule time with the server time zone it runs in', async () => {
     vi.mocked(notifApi.fetchNotificationChannels).mockResolvedValue([]);
     // The runner is in UTC, so a browser-time label could not pass for this one
-    const { unmount } = renderWithQuery(<DigestHarness settings={{ server_timezone: 'Asia/Kolkata' } as SystemSettings} />);
+    const { unmount } = renderWithQuery(
+      <DigestHarness settings={{ daily_digest_enabled: true, server_timezone: 'Asia/Kolkata' } as SystemSettings} />
+    );
     expect(await screen.findByLabelText('Schedule Time (Asia/Kolkata)')).toBeInTheDocument();
     unmount();
 
-    renderWithQuery(<DigestHarness settings={{ server_timezone: null } as SystemSettings} />);
+    renderWithQuery(
+      <DigestHarness settings={{ daily_digest_enabled: true, server_timezone: null } as SystemSettings} />
+    );
     expect(await screen.findByLabelText('Schedule Time (server time)')).toBeInTheDocument();
   });
 
@@ -217,10 +221,18 @@ describe('NotificationsCard Component', () => {
 
     const checkbox = screen.getByLabelText(/Enable 24-hour daily digest rollup/i);
     expect(checkbox).not.toBeDisabled();
+    expect(checkbox).toHaveAttribute('aria-describedby', 'digest-no-target-note');
     expect(
       screen.getByText('No active notification target: digests are kept in History only.')
     ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Target Channel/i)).toBeNull();
+    expect(screen.queryByLabelText(/Schedule Time/i)).toBeNull();
     expect(screen.getByText('Send Digest Now')).toBeInTheDocument();
+
+    // Ticking the checkbox reveals Target Channel (disabled with History-only fallback) and Schedule Time
+    fireEvent.click(checkbox);
+    expect(screen.getByLabelText(/Target Channel/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Schedule Time/i)).not.toBeDisabled();
   });
 
   it('reports digest changes to the settings page and dispatches a digest', async () => {
@@ -255,9 +267,9 @@ describe('NotificationsCard Component', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Delete Homelab Discord')).toBeInTheDocument();
     });
-    // The channel list and time stay shut while the digest is off
-    expect(screen.getByLabelText(/Target Channel/i)).toBeDisabled();
-    expect(screen.getByLabelText(/Schedule Time/i)).toBeDisabled();
+    // The channel list and schedule time are hidden while the digest is off
+    expect(screen.queryByLabelText(/Target Channel/i)).toBeNull();
+    expect(screen.queryByLabelText(/Schedule Time/i)).toBeNull();
 
     fireEvent.click(screen.getByLabelText(/Enable 24-hour daily digest rollup/i));
     expect(onDigestChange).toHaveBeenLastCalledWith('enabled', true);

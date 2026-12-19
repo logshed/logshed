@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { Bot, Shield } from 'lucide-react';
 import { Key } from '../common/icons.ts';
-import { Badge } from '../common/Badge.tsx';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
@@ -43,7 +42,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
   const saved = useMemo<McpValues | null>(() => (loaded ? { enable_mcp: mcpRunning } : null), [loaded, mcpRunning]);
   const form = useSavedForm<McpValues>(saved, { enable_mcp: false });
   const enableMcp = form.values.enable_mcp;
-  // The badge and the connection details (mcpRunning) show what the server runs, not an unsaved switch
+  // Checking waits for Save before showing connection details (mcpRunning); unchecking hides them at once
   const saveState = useCardSave('Failed to update MCP setting.');
 
   useEffect(() => {
@@ -123,35 +122,24 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
     >
       <Card>
         <CardHeader
-          className="pb-4 border-b border-line-subtle"
           icon={<Bot />}
-          title={
-            <>
-              Model Context Protocol (MCP)
-              <Badge tone={mcpRunning ? 'success' : 'neutral'} className="ml-2 normal-case tracking-normal align-middle">
-                {mcpRunning ? 'Active' : 'Disabled'}
-              </Badge>
-            </>
-          }
+          title="Model Context Protocol (MCP)"
           helpTopic="Model Context Protocol"
           help="Lets AI assistants such as Claude Desktop, Cursor and Windsurf search your logs, alerts and metrics through MCP."
-          actions={
-            <div className="flex items-center gap-3">
-              <label htmlFor="enable-mcp" className="text-xs text-fg-soft font-medium cursor-pointer">
-                Enable Model Context Protocol
-              </label>
-              <Checkbox
-                id="enable-mcp"
-                checked={enableMcp}
-                disabled={saveState.isSaving}
-                onChange={(e) => form.set('enable_mcp', e.target.checked)}
-              />
-            </div>
-          }
         />
 
+        <div>
+          <Checkbox
+            id="enable-mcp"
+            label="Enable Model Context Protocol"
+            checked={enableMcp}
+            disabled={saveState.isSaving}
+            onChange={(e) => form.set('enable_mcp', e.target.checked)}
+          />
+        </div>
+
         {enableMcp && (
-          <div className="p-3 bg-warning-950/30 border border-warning-800/40 rounded-xl flex items-start gap-2.5 text-warning-200/90 text-xs leading-relaxed">
+          <div className="p-3 bg-warning-950/30 border border-warning-800/40 rounded-lg flex items-start gap-2.5 text-warning-200/90 text-xs leading-relaxed">
             <Shield className="w-4 h-4 text-warning-400 shrink-0 mt-0.5" />
             <span>
               <strong className="font-semibold text-warning-300">Automated AI Redaction Notice:</strong> Log events and alert diagnoses returned to MCP clients are passed to the connected AI assistant, and through it to its provider, without prior review. Automated credential scrubbing operates on a best-effort basis and may not catch every sensitive token or secret. Ensure the logs your assistant can query do not contain unredacted secrets.
@@ -159,7 +147,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
           </div>
         )}
 
-        {mcpRunning ? (
+        {enableMcp && mcpRunning ? (
           <div className="space-y-5">
             {/* Streamable HTTP Endpoint Field */}
             <div className="space-y-1.5">
@@ -245,11 +233,11 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
               />
             </div>
           </div>
-        ) : (
-          <div className="p-4 bg-canvas border border-line-subtle rounded-lg text-xs text-fg-muted text-center">
-            MCP is off. Tick Enable Model Context Protocol above and save.
-          </div>
-        )}
+        ) : enableMcp ? (
+          <p className="text-xs text-fg-muted">
+            Save to enable the MCP server and view endpoint and client setup.
+          </p>
+        ) : null}
 
         <CardSaveFooter cardName="MCP" isDirty={form.isDirty} state={saveState} onDiscard={handleDiscard} />
       </Card>

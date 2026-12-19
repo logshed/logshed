@@ -324,7 +324,7 @@ describe('ApiTokensTab Component', () => {
     expect(help).toMatch(/untrusted/i);
   });
 
-  it('renders MCP section disabled by default and shows disabled message', async () => {
+  it('renders MCP section collapsed by default with no status badge or dark off box', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
     renderWithQuery(<ApiTokensTab settings={{ enable_mcp: false }} />);
@@ -335,12 +335,16 @@ describe('ApiTokensTab Component', () => {
 
     const mcpToggle = screen.getByLabelText(/Enable Model Context Protocol/i);
     expect(mcpToggle).not.toBeChecked();
-    expect(screen.getByText('Disabled')).toBeInTheDocument();
-    expect(screen.getByText(/MCP is off/i)).toBeInTheDocument();
+    expect(mcpToggle).toHaveAttribute('id', 'enable-mcp');
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    expect(screen.queryByText(/MCP is off/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Automated AI Redaction Notice/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Save to enable the MCP server/i)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/\/api\/v1\/mcp$/)).not.toBeInTheDocument();
   });
 
-  it('renders MCP section with SSE endpoint and collapsible client configuration options when enabled', async () => {
+  it('renders MCP section with endpoint and collapsible client configuration options when enabled', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
 
     renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} />);
@@ -351,7 +355,8 @@ describe('ApiTokensTab Component', () => {
 
     const mcpToggle = screen.getByLabelText(/Enable Model Context Protocol/i);
     expect(mcpToggle).toBeChecked();
-    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
     expect(screen.getByText(/Automated AI Redaction Notice/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue(/\/api\/v1\/mcp$/)).toBeInTheDocument();
 
@@ -413,10 +418,12 @@ describe('ApiTokensTab Component', () => {
     expect(mcpToggle).not.toBeChecked();
 
     fireEvent.click(mcpToggle);
-    // Nothing is saved yet: the card waits for its Save
+    // Nothing is saved yet: the card waits for its Save, showing the redaction notice and save prompt
     expect(mcpToggle).toBeChecked();
     expect(updateSpy).not.toHaveBeenCalled();
-    expect(screen.getByText('Disabled')).toBeInTheDocument();
+    expect(screen.getByText(/Automated AI Redaction Notice/i)).toBeInTheDocument();
+    expect(screen.getByText(/Save to enable the MCP server and view endpoint and client setup\./i)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/\/api\/v1\/mcp$/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save MCP' }));
     await waitFor(() => {
@@ -426,19 +433,23 @@ describe('ApiTokensTab Component', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Saved');
   });
 
-  it('Discard puts the MCP switch back and saves nothing', async () => {
+  it('Discard puts the MCP switch back, restores hidden details, and saves nothing', async () => {
     vi.spyOn(tokensApi, 'fetchApiTokens').mockResolvedValue([]);
     const updateSpy = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
     const onDirtyChange = vi.fn();
     renderWithQuery(<ApiTokensTab settings={{ enable_mcp: true }} onDirtyChange={onDirtyChange} />);
 
     const mcpToggle = await screen.findByLabelText(/Enable Model Context Protocol/i);
+    expect(screen.getByDisplayValue(/\/api\/v1\/mcp$/)).toBeInTheDocument();
     fireEvent.click(mcpToggle);
     expect(mcpToggle).not.toBeChecked();
+    expect(screen.queryByDisplayValue(/\/api\/v1\/mcp$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Automated AI Redaction Notice/i)).not.toBeInTheDocument();
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard MCP changes' }));
     expect(mcpToggle).toBeChecked();
+    expect(screen.getByDisplayValue(/\/api\/v1\/mcp$/)).toBeInTheDocument();
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
     expect(updateSpy).not.toHaveBeenCalled();
   });

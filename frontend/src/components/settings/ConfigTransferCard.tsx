@@ -211,7 +211,7 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
 
       <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
-      <form onSubmit={handleExport} className="space-y-3">
+      <form onSubmit={handleExport} className="space-y-4">
         <Checkbox
           label="Include secrets and API tokens"
           help="AI keys, notification URLs, Docker TLS keys and API tokens, encrypted in the file with a password you choose."
@@ -219,7 +219,7 @@ export const ConfigTransferCard: React.FC<ConfigTransferCardProps> = ({ serverTi
           onChange={(e) => setIncludeSecrets(e.target.checked)}
         />
         {includeSecrets && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <TextField
               label="Admin Password"
               id="config-export-admin-password"

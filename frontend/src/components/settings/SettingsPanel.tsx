@@ -810,7 +810,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   </Field>
                 </div>
 
-                <div className="pt-4">
+                <div>
                   <Checkbox
                     label="Mark logs whose severity was rewritten by a rule"
                     help="Shows a corner marker on the severity badge of rows changed by a severity rule. The log drawer always shows the original severity."
@@ -836,7 +836,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   help="LogShed checks GitHub Container Registry for new stable releases and shows a badge in the header when one is out. When this is off, it contacts no registry and shows no badge."
                 />
 
-                <div className="pt-1">
+                <div>
                   <Checkbox
                     label="Check for new versions"
                     checked={checkForUpdates}

@@ -1156,8 +1156,10 @@ describe('SettingsPanel Component', () => {
       const aiCheckbox = screen.getByRole('checkbox', { name: /Enable AI Features/i });
       expect(aiCheckbox).not.toBeChecked();
 
-      // What turning AI off does is behind the checkbox's help
+      // What turning AI off does is behind the checkbox's help, and clicking ? does not toggle the checkbox
       expect(helpText('Enable AI Features')).toMatch(/alert rules set to use AI still fire and notify, without the diagnosis/);
+      fireEvent.click(screen.getByRole('button', { name: 'About Enable AI Features' }));
+      expect(aiCheckbox).not.toBeChecked();
 
       // AI configuration fields should NOT be rendered
       expect(screen.queryByText(/^AI Provider$/)).toBeNull();

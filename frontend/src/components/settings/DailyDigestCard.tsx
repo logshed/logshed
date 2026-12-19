@@ -131,29 +131,23 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
 
       <FeedbackBanner feedback={feedback} onDismiss={() => onFeedback(null)} />
 
-      <div className="p-3.5 bg-canvas/60 rounded-lg border border-line-subtle space-y-3">
-        {/* Enable checkbox */}
-        <div>
-          <label className="flex items-start gap-2 text-xs select-none cursor-pointer text-fg-soft">
-            <Checkbox
-              checked={digestEnabled}
-              disabled={isSavingSettings}
-              onChange={(e) => onDigestEnabledChange(e.target.checked)}
-              className="mt-0.5"
-            />
-            <div>
-              <span className="font-medium">Enable 24-hour daily digest rollup</span>
-              {!hasActiveChannel && (
-                <p className="text-[11px] text-fg-muted mt-0.5">
-                  No active notification target: digests are kept in History only.
-                </p>
-              )}
-            </div>
-          </label>
-        </div>
+      <div>
+        <Checkbox
+          label="Enable 24-hour daily digest rollup"
+          checked={digestEnabled}
+          disabled={isSavingSettings}
+          aria-describedby={!hasActiveChannel ? 'digest-no-target-note' : undefined}
+          onChange={(e) => onDigestEnabledChange(e.target.checked)}
+        />
+        {!hasActiveChannel && (
+          <p id="digest-no-target-note" className="text-[11px] text-fg-muted mt-1 ml-6">
+            No active notification target: digests are kept in History only.
+          </p>
+        )}
+      </div>
 
-        {/* Configuration options */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+      {digestEnabled && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Target Channel" id="digest-target-channel" className="min-w-0">
             {({ id, labelId }) => (
               <SelectDropdown
@@ -172,7 +166,7 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
                     })),
                 ]}
                 value={String(digestChannelId ?? '')}
-                disabled={!digestEnabled || !hasActiveChannel || isSavingSettings}
+                disabled={!hasActiveChannel || isSavingSettings}
                 onChange={(v) => onDigestChannelIdChange(v ? Number(v) : null)}
               />
             )}
@@ -191,18 +185,18 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
             id="digest-schedule-time"
             value={digestScheduleTime}
             error={scheduleTimeError}
-            disabled={!digestEnabled || isSavingSettings}
+            disabled={isSavingSettings}
             onChange={(e) => onDigestScheduleTimeChange(e.target.value)}
           />
         </div>
+      )}
 
-        {digestLastRun && (
-          <div className="text-[11px] text-fg-muted pt-1 font-mono flex items-center gap-1.5">
-            <span>Last sent:</span>
-            <span className="text-fg-muted">{formatLocalTimestamp(digestLastRun, true, serverTimezone)}</span>
-          </div>
-        )}
-      </div>
+      {digestLastRun && (
+        <div className="text-[11px] text-fg-muted font-mono flex items-center gap-1.5">
+          <span>Last sent:</span>
+          <span className="text-fg-muted">{formatLocalTimestamp(digestLastRun, true, serverTimezone)}</span>
+        </div>
+      )}
       {footer}
     </Card>
     </form>

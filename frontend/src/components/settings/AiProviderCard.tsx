@@ -84,10 +84,10 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
         }
       />
 
-      {/* AI Enablement Checkbox */}
-      <div className="p-3 bg-canvas/80 border border-line-subtle rounded-lg flex items-start gap-3">
+      <div>
         <Checkbox
           id="ai-enabled-checkbox"
+          label="Enable AI Features"
           checked={aiEnabled}
           onChange={(e) => {
             const nextVal = e.target.checked;
@@ -96,17 +96,8 @@ export const AiProviderCard: React.FC<AiProviderCardProps> = ({ ai, onApiKeyEnte
               loadModels(aiProvider);
             }
           }}
-          className="mt-0.5"
+          help="Explain logs with AI, and add an AI diagnosis to alerts. While this is off, the AI settings are hidden, and alert rules set to use AI still fire and notify, without the diagnosis."
         />
-        <div className="flex-1 flex items-center gap-2.5">
-          <label htmlFor="ai-enabled-checkbox" className="text-xs font-semibold text-fg cursor-pointer select-none">
-            Enable AI Features
-          </label>
-          <HelpTip topic="Enable AI Features">
-            Explain logs with AI, and add an AI diagnosis to alerts. While this is off, the AI settings are hidden, and
-            alert rules set to use AI still fire and notify, without the diagnosis.
-          </HelpTip>
-        </div>
       </div>
 
       {!aiEnabled ? null : (

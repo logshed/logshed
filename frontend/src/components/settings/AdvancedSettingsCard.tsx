@@ -108,7 +108,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Section 1: AI Engine Limits */}
-        <div className="space-y-3 pt-1 border-t border-line-subtle">
+        <div className="space-y-3">
           <h4 className="text-xs font-semibold text-fg-soft flex items-center gap-2">
             <Cpu className="w-3.5 h-3.5 text-accent-400" />
             <span>AI Engine Limits</span>
@@ -134,7 +134,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
             <Bell className="w-3.5 h-3.5 text-accent-400" />
             <span>Notifications & Webhooks</span>
           </h4>
-          <div className="pt-1">
+          <div>
             <Checkbox
               label="Allow Local / LAN Webhook Targets"
               checked={allowPrivate}

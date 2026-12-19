@@ -37,6 +37,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
 
 ### Changed
+- **Consistent Settings cards across every tab.** AI Provider, Daily Digest, MCP and the other Settings cards now share one flat layout with no inner inset boxes or header dividers: each feature card puts its enable checkbox first in the card body and hides its configuration fields while turned off.
 - **Console View is now Console** in the top navigation bar, matching the phone bar.
 - **Daily Digest and Scheduled Backups use time pickers.** Both schedule time fields now open the browser's time picker instead of taking plain `HH:MM` text, and the Daily Digest card labels its last timestamp **Last sent:** so manual sends and scheduled runs share one clear label.
 - **The search help opens when you point at it.** With a mouse, resting on the `?` in the Console's search box shows the search syntax, and you can move into it to read it; it closes when you move away, and a click keeps it open. On a phone, tap `?` as before; from the keyboard, Tab to it and press Enter or Space.

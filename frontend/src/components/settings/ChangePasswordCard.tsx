@@ -66,7 +66,7 @@ export const ChangePasswordCard: React.FC = () => {
         </div>
       )}
 
-      <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+      <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
         <TextField
           label="Current Password"
           id="current-password"
