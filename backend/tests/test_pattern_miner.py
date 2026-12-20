@@ -1,10 +1,19 @@
 """Tests for the Drain log template miner (app.core.pattern_miner)."""
 
+import random
+import re
+import time
+
+import pytest
+
 from app.services.pattern_membership import AppMatcher
 from app.core.pattern_miner import (
     WILD,
     WILD_MULTI,
     DrainMiner,
+    _looks_like_email,
+    _looks_like_ipv6,
+    _is_variable_value,
     _keeps_status,
     constant_tokens,
     extract_pattern_text,
@@ -495,3 +504,43 @@ def test_a_cross_length_merge_still_happens_at_the_cap_and_other_lines_overflow(
     assert miner.per_app_count["radarr"] == 2
     over = miner.match_or_create("radarr", "[Info] DownloadService: nothing alike at all")[0]
     assert over.is_overflow is True
+
+
+def _elapsed_ms(check, value) -> float:
+    start = time.perf_counter()
+    check(value)
+    return (time.perf_counter() - start) * 1000
+
+
+@pytest.mark.parametrize("line", ["error a" + ":" * 1200 + "g", "a" + ":" * 1996 + "g"], ids=["1200", "1996"])
+def test_a_word_of_colons_tokenizes_in_linear_time(line):
+    # The IPv6 check once backtracked on such a word, for seconds per line with the GIL held
+    assert _elapsed_ms(tokenize_message, line) < 500
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["a@" + "." * 20000 + "@", "a@" + "a." * 10000 + "@"],
+    ids=["dots", "labels"],
+)
+def test_the_email_check_takes_linear_time_on_a_long_word(word):
+    # Longer than a mined line (2,000 characters), so a check that grows faster than the word shows
+    assert _elapsed_ms(_is_variable_value, word) < 500
+
+
+def test_ipv6_and_email_words_mask_as_before():
+    for word in ["fe80::1", "2001:db8::1", "::1", "::ffff:10.0.0.1", "[2001:db8::1]:514", "fe80::abcd", "dead::beef", "DEAD::BEEF"]:
+        assert tokenize_message(f"peer {word} left") == ["peer", WILD, "left"], word
+    for word in ["a:b", "key:value", "std::vector", "::ab", "ab::", "user@host", "@a.b", "a@b."]:
+        assert tokenize_message(f"peer {word} left") == ["peer", word, "left"], word
+    assert tokenize_message("mail alice@example.org sent") == ["mail", WILD, "sent"]
+
+
+def test_address_checks_accept_the_same_words_as_the_regexes_they_replace():
+    old_ipv6 = re.compile(r"^[0-9a-fA-F:]{2,}:[0-9a-fA-F:]*:[0-9a-fA-F:]*$")
+    old_email = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    rng = random.Random(7)
+    for _ in range(20000):
+        word = "".join(rng.choice("aF9:g@.x\t") for _ in range(rng.randint(0, 9)))
+        assert _looks_like_ipv6(word) == bool(old_ipv6.match(word)), word
+        assert _looks_like_email(word) == bool(old_email.match(word)), word

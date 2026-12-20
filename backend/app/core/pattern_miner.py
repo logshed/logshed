@@ -46,9 +46,9 @@ _RE_HEX_OR_UUID = re.compile(
     r"|^(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$"
 )
 _RE_URL = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://\S+$")
-_RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RE_PATH = re.compile(r"^(?:~|\.\.?|)/[^\s/]+(?:/[^\s]*)+$")
-_RE_IPV6 = re.compile(r"^[0-9a-fA-F:]{2,}:[0-9a-fA-F:]*:[0-9a-fA-F:]*$")
+# Characters of an IPv6 address written without dotted IPv4 (one with digits is masked anyway)
+_IPV6_CHARS = "0123456789abcdefABCDEF:"
 _RE_OPAQUE_TOKEN = re.compile(r"^[A-Za-z0-9_+/\-]{24,}={0,2}$")
 # A CamelCase name (ClientConnectorCertificateError, HTTPServerError): kept, not masked as opaque
 _RE_CAMEL_CASE = re.compile(r"^[a-z]*(?:[A-Z]{1,6}[a-z]{2,})+[A-Z]{0,6}$")
@@ -210,6 +210,19 @@ def _premask(text: str) -> str:
     return text
 
 
+def _looks_like_ipv6(core: str) -> bool:
+    """Hex digits and colons, with two colons after the first two characters. A plain test, as a
+    regex for it backtracks for seconds on one word of many colons."""
+    return core.count(":", 2) >= 2 and not core.strip(_IPV6_CHARS)
+
+
+def _looks_like_email(core: str) -> bool:
+    """One "@" with text before it, a dot inside the part after it and no whitespace. A plain
+    test, as a regex for it takes time growing with the square of the word's length."""
+    local, at, domain = core.partition("@")
+    return bool(at and local) and "@" not in domain and "." in domain[1:-1] and not any(c.isspace() for c in core)
+
+
 def _is_variable_value(val: str) -> bool:
     """Return True when a token (or key=value right-hand side) looks like a variable."""
     if not val:
@@ -222,11 +235,11 @@ def _is_variable_value(val: str) -> bool:
         return True
     if _RE_HEX_OR_UUID.match(core):
         return True
-    if _RE_URL.match(core) or _RE_EMAIL.match(core):
+    if _RE_URL.match(core) or ("@" in core and _looks_like_email(core)):
         return True
     if "/" in core and _RE_PATH.match(core):
         return True
-    if ":" in core and _RE_IPV6.match(core):
+    if ":" in core and _looks_like_ipv6(core):
         return True
     # Long opaque tokens (base64, JWTs, random IDs): base64 punctuation, or mixed case that is not CamelCase
     if len(core) >= 24 and _RE_OPAQUE_TOKEN.match(core):
