@@ -1577,6 +1577,7 @@ export interface SettingsResponse {
   trust_docker_proxies: boolean;
   cookie_secure: boolean;
   syslog_max_tcp_connections: number;
+  syslog_max_tcp_connections_per_ip: number;
   syslog_tcp_inactivity_timeout: number;
   enable_mcp: boolean;
   oidc: OIDCSettings;
@@ -1631,6 +1632,8 @@ export interface SettingsUpdateRequest {
   cookie_secure?: boolean | null;
   /** Maximum concurrent Syslog TCP connections allowed (integer >= 1). */
   syslog_max_tcp_connections?: number | null;
+  /** Maximum concurrent Syslog TCP connections allowed from one source IP (integer >= 1). */
+  syslog_max_tcp_connections_per_ip?: number | null;
   /** Syslog TCP client inactivity timeout in seconds (float >= 0.0, 0 disables). */
   syslog_tcp_inactivity_timeout?: number | null;
   /** Enable Model Context Protocol (MCP) server integration. */

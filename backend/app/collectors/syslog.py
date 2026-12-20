@@ -1477,17 +1477,24 @@ class SyslogServer:
         self,
         max_connections: Optional[int] = None,
         inactivity_timeout: Optional[float] = None,
+        max_per_ip: Optional[int] = None,
     ) -> None:
         """
-        Dynamically update concurrent TCP connection limit and client inactivity timeout.
-        Live connections update their timers immediately; new connection ceilings apply
-        to subsequent inbound sockets.
+        Dynamically update the concurrent TCP connection limits (in total and from one source IP)
+        and the client inactivity timeout. Live connections update their timers immediately; new
+        connection ceilings apply to subsequent inbound sockets.
         """
         changed = False
         if max_connections is not None:
             new_max = max(1, max_connections)
             if new_max != self.max_tcp_connections:
                 self.max_tcp_connections = new_max
+                changed = True
+
+        if max_per_ip is not None:
+            new_per_ip = max(1, max_per_ip)
+            if new_per_ip != self.max_tcp_connections_per_ip:
+                self.max_tcp_connections_per_ip = new_per_ip
                 changed = True
 
         if inactivity_timeout is not None:
@@ -1502,6 +1509,7 @@ class SyslogServer:
         if changed:
             logger.info(
                 f"SyslogServer limits updated: max_tcp_connections={self.max_tcp_connections}, "
+                f"max_tcp_connections_per_ip={self.max_tcp_connections_per_ip}, "
                 f"tcp_inactivity_timeout={self.tcp_inactivity_timeout}s"
             )
 

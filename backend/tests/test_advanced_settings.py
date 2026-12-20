@@ -133,6 +133,7 @@ class TestEnvironmentWins:
         "trust_docker_proxies": ("yes", True, "1", True),
         "cookie_secure": ("true", True, "0", False),
         "syslog_max_tcp_connections": ("500", 500, "300", 300),
+        "syslog_max_tcp_connections_per_ip": ("40", 40, "5", 5),
         "syslog_tcp_inactivity_timeout": ("30", 30.0, "15.5", 15.5),
         "enable_mcp": ("on", True, "0", False),
         "backup_before_migration": ("false", False, "1", True),
@@ -188,6 +189,7 @@ class TestEnvironmentWins:
             ("cookie_secure", "maybe"),
             ("ai_timeout", "0"),
             ("syslog_max_tcp_connections", "0"),
+            ("syslog_max_tcp_connections_per_ip", "zero"),
             ("retention_days", "-5"),
             ("internal_log_level", "LOUD"),
             ("syslog_tcp_inactivity_timeout", "-1"),
@@ -986,6 +988,35 @@ class TestSubsystemIntegrations:
         server.update_limits(max_connections=500, inactivity_timeout=15.0)
         assert server.max_tcp_connections == 500
         assert server.tcp_inactivity_timeout == 15.0
+        assert server.max_tcp_connections_per_ip == 20
+
+        server.update_limits(max_per_ip=3)
+        assert server.max_tcp_connections_per_ip == 3
+        assert server.max_tcp_connections == 500
+
+    @pytest.mark.asyncio
+    async def test_saving_the_per_ip_limit_applies_it_to_the_running_listener(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        server = SyslogServer(assembler=KeyedMultilineAssembler(), db_path=tmp_path / "logs.db", port=1514)
+        with patch("app.main.get_syslog_server", return_value=server):
+            assert (await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 4})).status_code == 200
+        assert server.max_tcp_connections_per_ip == 4
+        assert server.max_tcp_connections == 250
+        data = (await client.get("/api/settings")).json()
+        assert data["syslog_max_tcp_connections_per_ip"] == 4
+        from app.core.config import get_syslog_max_tcp_connections_per_ip
+        assert get_syslog_max_tcp_connections_per_ip() == 4
+
+        assert (await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 0})).status_code == 422
+        monkeypatch.setenv("SYSLOG_MAX_TCP_CONNECTIONS_PER_IP", "12")
+        invalidate_settings_cache()
+        data = (await client.get("/api/settings")).json()
+        assert data["syslog_max_tcp_connections_per_ip"] == 12
+        assert data["env_overrides"] == {"syslog_max_tcp_connections_per_ip": "SYSLOG_MAX_TCP_CONNECTIONS_PER_IP"}
+        res = await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 6})
+        assert res.status_code == 409 and "SYSLOG_MAX_TCP_CONNECTIONS_PER_IP" in res.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_docker_tailer_dynamic_settings_update(self, tmp_path: Path):

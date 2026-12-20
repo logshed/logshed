@@ -17,6 +17,7 @@ interface AdvancedValues {
   ai_timeout: number;
   allow_private_notification_targets: boolean;
   syslog_max_tcp_connections: number;
+  syslog_max_tcp_connections_per_ip: number;
   syslog_tcp_inactivity_timeout: number;
 }
 
@@ -24,6 +25,7 @@ const ADVANCED_DEFAULTS: AdvancedValues = {
   ai_timeout: 45.0,
   allow_private_notification_targets: true,
   syslog_max_tcp_connections: 250,
+  syslog_max_tcp_connections_per_ip: 20,
   syslog_tcp_inactivity_timeout: 0.0,
 };
 
@@ -31,6 +33,7 @@ const advancedValues = (s: SystemSettings): AdvancedValues => ({
   ai_timeout: s.ai_timeout ?? ADVANCED_DEFAULTS.ai_timeout,
   allow_private_notification_targets: s.allow_private_notification_targets ?? true,
   syslog_max_tcp_connections: s.syslog_max_tcp_connections ?? 250,
+  syslog_max_tcp_connections_per_ip: s.syslog_max_tcp_connections_per_ip ?? 20,
   syslog_tcp_inactivity_timeout: s.syslog_tcp_inactivity_timeout ?? 0.0,
 });
 
@@ -53,6 +56,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
     ai_timeout: aiTimeout,
     allow_private_notification_targets: allowPrivate,
     syslog_max_tcp_connections: syslogMaxTcpConnections,
+    syslog_max_tcp_connections_per_ip: syslogMaxTcpPerIp,
     syslog_tcp_inactivity_timeout: syslogTcpInactivityTimeout,
   } = form.values;
   const isDirty = form.isDirty;
@@ -78,6 +82,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
       validate: () => {
         if (aiTimeout <= 0) return 'Request Timeout must be greater than 0 seconds.';
         if (syslogMaxTcpConnections < 1) return 'Max Concurrent TCP Connections must be at least 1.';
+        if (syslogMaxTcpPerIp < 1) return 'Max TCP Connections per IP must be at least 1.';
         if (syslogTcpInactivityTimeout < 0) return 'Client Inactivity Timeout cannot be negative.';
         return null;
       },
@@ -175,6 +180,19 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
             />
 
             <TextField
+              label="Max TCP Connections per IP"
+              id="syslog-max-tcp-connections-per-ip"
+              type="number"
+              min={1}
+              value={syslogMaxTcpPerIp}
+              onChange={(e) => form.set('syslog_max_tcp_connections_per_ip', parseInt(e.target.value, 10) || 1)}
+              disabled={Boolean(lock('syslog_max_tcp_connections_per_ip'))}
+              hint={lock('syslog_max_tcp_connections_per_ip') && <EnvLock envVar={lock('syslog_max_tcp_connections_per_ip')} />}
+              required
+              help="The most connections one sender address may hold open at once. A sender over the limit is refused and a warning is logged."
+            />
+
+            <TextField
               label="Client Inactivity Timeout (seconds)"
               id="syslog-tcp-inactivity-timeout"
               type="number"
@@ -185,7 +203,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               disabled={Boolean(lock('syslog_tcp_inactivity_timeout'))}
               hint={lock('syslog_tcp_inactivity_timeout') && <EnvLock envVar={lock('syslog_tcp_inactivity_timeout')} />}
               required
-              help="0 keeps connections open with no time limit. Both settings apply at once, without a restart."
+              help="0 keeps connections open with no time limit. These settings apply at once, without a restart."
             />
           </div>
         </div>

@@ -224,4 +224,30 @@ describe('AdvancedSettingsCard Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(settingsApi.updateSettings).toHaveBeenCalledWith({ syslog_max_tcp_connections: 300 }));
   });
+
+  it('edits and saves Max TCP Connections per IP, and locks it when the environment sets it', async () => {
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
+    const { unmount } = renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
+    const perIp = screen.getByLabelText('Max TCP Connections per IP');
+    expect(perIp).toHaveValue(20);
+    fireEvent.change(perIp, { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(settingsApi.updateSettings).toHaveBeenCalledWith({ syslog_max_tcp_connections_per_ip: 8 }));
+    unmount();
+
+    renderWithQuery(
+      <AdvancedSettingsCard
+        settings={{
+          ...mockBaseSettings,
+          syslog_max_tcp_connections_per_ip: 40,
+          env_overrides: { syslog_max_tcp_connections_per_ip: 'SYSLOG_MAX_TCP_CONNECTIONS_PER_IP' },
+        }}
+        onSettingsSaved={vi.fn()}
+      />
+    );
+    const locked = screen.getByLabelText('Max TCP Connections per IP');
+    expect(locked).toHaveValue(40);
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAccessibleDescription('Locked by SYSLOG_MAX_TCP_CONNECTIONS_PER_IP');
+  });
 });

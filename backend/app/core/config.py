@@ -91,18 +91,10 @@ def get_syslog_max_tcp_connections() -> int:
 
 def get_syslog_max_tcp_connections_per_ip() -> int:
     """
-    Returns the maximum concurrent Syslog TCP connections allowed from one source IP.
-    Reads SYSLOG_MAX_TCP_CONNECTIONS_PER_IP (default: 20); values that are not
-    integers >= 1 fall back to 20.
+    Returns the maximum concurrent Syslog TCP connections allowed from one source IP:
+    SYSLOG_MAX_TCP_CONNECTIONS_PER_IP, else Settings > Advanced, else 20.
     """
-    raw = os.environ.get("SYSLOG_MAX_TCP_CONNECTIONS_PER_IP", "20")
-    try:
-        val = int(raw.strip())
-        if val >= 1:
-            return val
-    except (ValueError, TypeError):
-        pass
-    return 20
+    return int(get_cached_setting("syslog_max_tcp_connections_per_ip", 20))
 
 DEFAULT_SYSLOG_UDP_RECEIVE_BUFFER_BYTES = 8 * 1024 * 1024
 _MAX_SOCKET_BUFFER_BYTES = 2**31 - 1
@@ -461,6 +453,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     ),
     SettingSpec("cookie_secure", "COOKIE_SECURE", False, _cast_bool),
     SettingSpec("syslog_max_tcp_connections", "SYSLOG_MAX_TCP_CONNECTIONS", 250, _cast_positive_int),
+    SettingSpec("syslog_max_tcp_connections_per_ip", "SYSLOG_MAX_TCP_CONNECTIONS_PER_IP", 20, _cast_positive_int),
     SettingSpec("syslog_tcp_inactivity_timeout", "SYSLOG_TCP_INACTIVITY_TIMEOUT", 0.0, _cast_syslog_inactivity_timeout),
     SettingSpec("enable_mcp", "LOGSHED_ENABLE_MCP", False, _cast_bool),
     SettingSpec("backup_before_migration", "AUTO_BACKUP_ON_MIGRATION", True, _cast_bool),
@@ -607,6 +600,7 @@ RUNTIME_SETTING_KEYS = (
     "trust_docker_proxies",
     "cookie_secure",
     "syslog_max_tcp_connections",
+    "syslog_max_tcp_connections_per_ip",
     "syslog_tcp_inactivity_timeout",
     "enable_mcp",
     *OIDC_SETTING_KEYS,

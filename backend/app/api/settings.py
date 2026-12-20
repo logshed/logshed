@@ -163,6 +163,7 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         trust_docker_proxies=resolved["trust_docker_proxies"],
         cookie_secure=resolved["cookie_secure"],
         syslog_max_tcp_connections=resolved["syslog_max_tcp_connections"],
+        syslog_max_tcp_connections_per_ip=resolved["syslog_max_tcp_connections_per_ip"],
         syslog_tcp_inactivity_timeout=resolved["syslog_tcp_inactivity_timeout"],
         enable_mcp=resolved["enable_mcp"],
         oidc=_oidc_settings(stored, resolved, locked),

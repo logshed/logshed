@@ -294,6 +294,9 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
         if req.syslog_max_tcp_connections is not None:
             updates.append(("syslog_max_tcp_connections", str(req.syslog_max_tcp_connections), 0))
 
+        if req.syslog_max_tcp_connections_per_ip is not None:
+            updates.append(("syslog_max_tcp_connections_per_ip", str(req.syslog_max_tcp_connections_per_ip), 0))
+
         if req.syslog_tcp_inactivity_timeout is not None:
             updates.append(("syslog_tcp_inactivity_timeout", str(req.syslog_tcp_inactivity_timeout), 0))
 
@@ -453,14 +456,19 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
             pass
 
     # Dynamic worker dispatch
-    if req.syslog_max_tcp_connections is not None or req.syslog_tcp_inactivity_timeout is not None:
+    if (
+        req.syslog_max_tcp_connections is not None
+        or req.syslog_max_tcp_connections_per_ip is not None
+        or req.syslog_tcp_inactivity_timeout is not None
+    ):
         try:
             from app.main import get_syslog_server
             syslog_server = get_syslog_server()
             if syslog_server is not None:
                 max_tcp = int(get_cached_setting("syslog_max_tcp_connections", 250)) if req.syslog_max_tcp_connections is not None else None
                 inact_to = float(get_cached_setting("syslog_tcp_inactivity_timeout", 0.0)) if req.syslog_tcp_inactivity_timeout is not None else None
-                syslog_server.update_limits(max_connections=max_tcp, inactivity_timeout=inact_to)
+                per_ip = int(get_cached_setting("syslog_max_tcp_connections_per_ip", 20)) if req.syslog_max_tcp_connections_per_ip is not None else None
+                syslog_server.update_limits(max_connections=max_tcp, inactivity_timeout=inact_to, max_per_ip=per_ip)
         except Exception:
             logger.exception("Failed to apply syslog limits after saving settings")
 

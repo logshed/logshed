@@ -905,3 +905,15 @@ class TestEnvironmentShadowedSettings:
         body = (await client.get("/api/settings", headers=auth_headers)).json()
         assert body["app_url"] == "https://env.example.com" and body["internal_log_level"] == "ERROR"
         assert body["oidc"]["client_secret"] == ""
+
+    @pytest.mark.asyncio
+    async def test_the_per_ip_syslog_limit_travels_in_the_file(self, client, auth_headers, tmp_path, monkeypatch):
+        assert (await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 7}, headers=auth_headers)).status_code == 200
+        doc = await _export(client, auth_headers)
+        assert doc["sections"]["settings"]["syslog_max_tcp_connections_per_ip"] == 7
+        db_b = _use_server(tmp_path, monkeypatch, "b")
+        auth_headers = _sign_in()
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
+        assert not res.json()["sections"][0]["failed"], res.text
+        assert _rows(db_b, "SELECT value FROM system_settings WHERE key = 'syslog_max_tcp_connections_per_ip'")[0][0] == "7"
+        assert (await client.get("/api/settings", headers=auth_headers)).json()["syslog_max_tcp_connections_per_ip"] == 7

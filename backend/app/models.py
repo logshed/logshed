@@ -353,6 +353,7 @@ class SettingsResponse(BaseModel):
     trust_docker_proxies: bool = False
     cookie_secure: bool = False
     syslog_max_tcp_connections: int = 250
+    syslog_max_tcp_connections_per_ip: int = 20
     syslog_tcp_inactivity_timeout: float = 0.0
     enable_mcp: bool = False
 
@@ -469,6 +470,11 @@ class SettingsUpdateRequest(BaseModel):
     syslog_max_tcp_connections: Optional[int] = Field(
         None,
         description="Maximum concurrent Syslog TCP connections allowed (integer >= 1).",
+    )
+    syslog_max_tcp_connections_per_ip: Optional[int] = Field(
+        None,
+        ge=1,
+        description="Maximum concurrent Syslog TCP connections allowed from one source IP (integer >= 1).",
     )
     syslog_tcp_inactivity_timeout: Optional[float] = Field(
         None,

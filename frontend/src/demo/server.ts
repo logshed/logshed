@@ -89,6 +89,7 @@ let settings: SystemSettings = {
   trust_docker_proxies: false,
   cookie_secure: false,
   syslog_max_tcp_connections: 250,
+  syslog_max_tcp_connections_per_ip: 20,
   syslog_tcp_inactivity_timeout: 0,
   enable_mcp: false,
   daily_digest_enabled: false,

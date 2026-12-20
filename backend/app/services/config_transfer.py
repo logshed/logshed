@@ -85,6 +85,7 @@ _SETTING_TYPES: dict[str, type] = {
     "trust_docker_proxies": bool,
     "cookie_secure": bool,
     "syslog_max_tcp_connections": int,
+    "syslog_max_tcp_connections_per_ip": int,
     "syslog_tcp_inactivity_timeout": float,
     "enable_mcp": bool,
     "oidc_enabled": bool,
