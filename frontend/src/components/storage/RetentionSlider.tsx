@@ -236,7 +236,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       {retentionOverridden && (
         <div className="space-y-1.5 pt-0.5">
           <div>
-            <EnvLock envVar={retentionLockedBy} />
+            <EnvLock id="env-lock-retention-days" envVar={retentionLockedBy} />
           </div>
           {max > 30 && (
             <p className="text-[11px] text-fg-muted leading-relaxed">
@@ -268,6 +268,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
           type="range"
           aria-label="Retention period in days"
           aria-valuetext={`${days} day${days === 1 ? '' : 's'}`}
+          aria-describedby={retentionOverridden ? 'env-lock-retention-days' : undefined}
           min={min}
           max={max}
           value={days}
@@ -291,6 +292,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
                     }
                   }}
                   role="button"
+                  aria-disabled={retentionOverridden || undefined}
                   tabIndex={retentionOverridden ? -1 : 0}
                   className={`absolute -translate-x-1/2 flex flex-col items-center group transition ${
                     retentionOverridden

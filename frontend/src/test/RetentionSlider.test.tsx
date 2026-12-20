@@ -453,6 +453,9 @@ describe('RetentionSlider Component', () => {
     // Slider is disabled
     const slider = screen.getByRole('slider') as HTMLInputElement;
     expect(slider).toBeDisabled();
+    // The badge describes the slider, and the locked tick marks say they are disabled
+    expect(slider).toHaveAccessibleDescription('Locked by MAX_RETENTION_DAYS');
+    expect(getByTooltip(document.body, 'Set retention to 14 days')).toHaveAttribute('aria-disabled', 'true');
 
     // Presets are disabled
     const preset30Btn = screen.getByRole('button', { name: '30 Days' });

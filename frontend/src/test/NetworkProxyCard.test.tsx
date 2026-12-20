@@ -88,6 +88,7 @@ describe('NetworkProxyCard', () => {
     const cookies = screen.getByLabelText('Force Secure Session Cookies');
     expect(cookies).toBeChecked();
     expect(cookies).toBeDisabled();
+    expect(cookies).toHaveAccessibleDescription('Locked by COOKIE_SECURE');
     const proxies = screen.getByLabelText('Trusted Reverse Proxies');
     expect(proxies).toBeDisabled();
     expect(proxies).toHaveAccessibleDescription('Locked by TRUSTED_PROXIES');

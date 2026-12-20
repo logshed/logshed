@@ -149,12 +149,13 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               label="Allow Local / LAN Webhook Targets"
               checked={allowPrivate}
               disabled={Boolean(lock('allow_private_notification_targets'))}
+              aria-describedby={lock('allow_private_notification_targets') ? 'env-lock-allow-private-notification-targets' : undefined}
               onChange={(e) => form.set('allow_private_notification_targets', e.target.checked)}
               help="Allows notification targets on private IPv4 and IPv6 ranges and local names, such as a Gotify or Home Assistant on your network."
             />
             {lock('allow_private_notification_targets') && (
               <div>
-                <EnvLock envVar={lock('allow_private_notification_targets')} />
+                <EnvLock id="env-lock-allow-private-notification-targets" envVar={lock('allow_private_notification_targets')} />
               </div>
             )}
           </div>

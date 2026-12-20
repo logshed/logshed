@@ -111,13 +111,14 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
             <Checkbox
               label="Trust Docker Bridge Networks"
               disabled={Boolean(lock('trust_docker_proxies'))}
+              aria-describedby={lock('trust_docker_proxies') ? 'env-lock-trust-docker-proxies' : undefined}
               checked={trustDockerProxies}
               onChange={(e) => form.set('trust_docker_proxies', e.target.checked)}
               help="Trusts every address in the Docker subnet 172.16.0.0/12 to set X-Forwarded-For. Prefer listing your reverse proxy above. Applies at once."
             />
             {lock('trust_docker_proxies') && (
               <div>
-                <EnvLock envVar={lock('trust_docker_proxies')} />
+                <EnvLock id="env-lock-trust-docker-proxies" envVar={lock('trust_docker_proxies')} />
               </div>
             )}
           </div>
@@ -126,13 +127,14 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
             <Checkbox
               label="Force Secure Session Cookies"
               disabled={Boolean(lock('cookie_secure'))}
+              aria-describedby={lock('cookie_secure') ? 'env-lock-cookie-secure' : undefined}
               checked={cookieSecure}
               onChange={(e) => form.set('cookie_secure', e.target.checked)}
               help="Marks the session cookie Secure, so browsers send it over HTTPS only. Turn on behind an HTTPS reverse proxy. Applies at once."
             />
             {lock('cookie_secure') && (
               <div>
-                <EnvLock envVar={lock('cookie_secure')} />
+                <EnvLock id="env-lock-cookie-secure" envVar={lock('cookie_secure')} />
               </div>
             )}
           </div>

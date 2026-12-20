@@ -276,12 +276,13 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
               label="Disable password sign-in"
               checked={v.oidc_disable_password_login}
               disabled={Boolean(lock('oidc_disable_password_login'))}
+              aria-describedby={lock('oidc_disable_password_login') ? 'env-lock-oidc-disable-password-login' : undefined}
               onChange={(e) => form.set('oidc_disable_password_login', e.target.checked)}
               help="Hides the password form once an SSO sign-in succeeds with these settings."
             />
             {lock('oidc_disable_password_login') && (
               <div>
-                <EnvLock envVar={lock('oidc_disable_password_login')} />
+                <EnvLock id="env-lock-oidc-disable-password-login" envVar={lock('oidc_disable_password_login')} />
               </div>
             )}
           </div>
@@ -290,12 +291,13 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
               label="Auto-redirect to provider"
               checked={v.oidc_auto_redirect}
               disabled={Boolean(lock('oidc_auto_redirect'))}
+              aria-describedby={lock('oidc_auto_redirect') ? 'env-lock-oidc-auto-redirect' : undefined}
               onChange={(e) => form.set('oidc_auto_redirect', e.target.checked)}
               help="Sends signed-out visitors straight to your provider."
             />
             {lock('oidc_auto_redirect') && (
               <div>
-                <EnvLock envVar={lock('oidc_auto_redirect')} />
+                <EnvLock id="env-lock-oidc-auto-redirect" envVar={lock('oidc_auto_redirect')} />
               </div>
             )}
           </div>

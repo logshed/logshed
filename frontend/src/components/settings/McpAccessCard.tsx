@@ -136,11 +136,12 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
             label="Enable Model Context Protocol"
             checked={enableMcp}
             disabled={saveState.isSaving || Boolean(mcpLock)}
+            aria-describedby={mcpLock ? 'env-lock-enable-mcp' : undefined}
             onChange={(e) => form.set('enable_mcp', e.target.checked)}
           />
           {mcpLock && (
             <div>
-              <EnvLock envVar={mcpLock} />
+              <EnvLock id="env-lock-enable-mcp" envVar={mcpLock} />
             </div>
           )}
         </div>

@@ -300,12 +300,13 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
           label="Back up the database before upgrades"
           checked={backupBeforeMigration}
           disabled={Boolean(backupBeforeMigrationLockedBy) || isSavingToggle}
+          aria-describedby={backupBeforeMigrationLockedBy ? 'env-lock-backup-before-migration' : undefined}
           onChange={(e) => handleToggle(e.target.checked)}
           help="Recommended. Before a new version changes the database, LogShed saves a copy here, and stops the upgrade if there is no room for it. Logging carries on while you create a backup by hand."
         />
         {backupBeforeMigrationLockedBy && (
           <div>
-            <EnvLock envVar={backupBeforeMigrationLockedBy} />
+            <EnvLock id="env-lock-backup-before-migration" envVar={backupBeforeMigrationLockedBy} />
           </div>
         )}
       </div>
