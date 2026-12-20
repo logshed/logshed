@@ -5,7 +5,8 @@ Logs keep no pattern id (the day files are not changed by mining), so membership
 from the stored templates: each app gets a DrainMiner loaded with its patterns, and a line belongs
 to the pattern the miner would put it in (pattern_miner.DrainMiner.best_match), or to the app's
 overflow pattern when none is similar enough. Each line is tokenized once and compared only with
-the templates of the leaves it routes to, so the overflow pattern costs no more than any other,
+the templates of the leaves it routes to and the app's variable templates with the same first
+routing keys, so the overflow pattern costs no more than any other,
 and a line belongs to one pattern only, as it is counted.
 
 Matchers are cached per app and rebuilt when the pattern worker has changed templates since

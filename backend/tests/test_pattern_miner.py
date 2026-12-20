@@ -1,9 +1,11 @@
 """Tests for the Drain log template miner (app.core.pattern_miner)."""
 
+from app.services.pattern_membership import AppMatcher
 from app.core.pattern_miner import (
     WILD,
     WILD_MULTI,
     DrainMiner,
+    _keeps_status,
     constant_tokens,
     extract_pattern_text,
     matches_template,
@@ -206,16 +208,16 @@ def test_spaced_paths_become_one_token_and_keep_their_comma():
 def test_words_after_a_path_stay_words():
     assert tokenize_message("Scanning /media/tv for new files") == ["Scanning", WILD, "for", "new", "files"]
     assert tokenize_message("Copied /a/b to /c/d done") == ["Copied", WILD, "to", WILD, "done"]
-    assert tokenize_message("GET /api/items 200 from server.local") == ["GET", WILD, WILD, "from", "server.local"]
+    assert tokenize_message("GET /api/items 200 from server.local") == ["GET", WILD, "200", "from", "server.local"]
     assert tokenize_message("GET /api/items 200 from host.example.com")[-1] == "host.example.com"
     assert tokenize_message("fetch /a/b via http://x/y/z now") == ["fetch", WILD, "via", WILD, "now"]
-    assert tokenize_message('"GET /api/x HTTP/1.1" 200') == ['"GET', WILD, WILD, WILD]
+    assert tokenize_message('"GET /api/x HTTP/1.1" 200') == ['"GET', WILD, WILD, "200"]
 
 
 def test_a_path_with_no_spaces_keeps_later_words_with_a_slash():
     # Words such as read/write, a MIME type, a fraction or a date do not carry a path on
     assert tokenize_message("Mounted /mnt/disk1 read/write") == ["Mounted", WILD, "read/write"]
-    assert tokenize_message("GET /api/items 200 text/html 12ms") == ["GET", WILD, WILD, "text/html", WILD]
+    assert tokenize_message("GET /api/items 200 text/html 12ms") == ["GET", WILD, "200", "text/html", WILD]
     assert tokenize_message("Request /api/v1 took 5ms 3/5 retries")[-1] == "retries"
     assert tokenize_message("Started /usr/bin/foo with args a b e/f") == ["Started", WILD, "with", "args", "a", "b", "e/f"]
     assert tokenize_message("Backup /mnt/x finished 12/14/2026") == ["Backup", WILD, "finished", WILD]
@@ -270,3 +272,226 @@ def test_quoted_phrases_that_are_not_json_values_stay_literal():
     assert tokenize_message('status "no route to host"') == ["status", '"no', "route", "to", 'host"']
     # A one-word JSON value is left to the usual word masking
     assert tokenize_message('done {"state":"ok"}') == ["done", '{"state":"ok"}']
+
+
+# HTTP status codes (BL-339)
+
+POCKET_ID = "INF {method} /api/users/{uid}/profile-picture.png {status} {ms}ms ip=172.22.2.{ip} request_id={rid}"
+
+
+def _pocket_id(miner, method, status, i):
+    line = POCKET_ID.format(
+        method=method, status=status, uid=f"{i:08x}-1111-2222-3333-444455556666", ms=f"{i % 9}.{i % 7}{i % 5}2",
+        ip=i % 250, rid=f"{i * 7:08x}-aaaa-bbbb-cccc-ddddeeeeffff",
+    )
+    return miner.match_or_create("pocket-id", line)[0]
+
+
+def test_http_status_codes_stay_apart_while_paths_latencies_and_ids_merge():
+    miner = DrainMiner()
+    ids = {}
+    for i in range(40):
+        for method in ("GET", "POST"):
+            for status in ("200", "401", "404", "500"):
+                node = _pocket_id(miner, method, status, i)
+                ids.setdefault((method, status), set()).add(node.pattern_id)
+    assert all(len(v) == 1 for v in ids.values())
+    assert len({next(iter(v)) for v in ids.values()}) == 8
+    node = miner.by_id[next(iter(ids[("GET", "404")]))]
+    assert node.template == f"INF GET {WILD} 404 {WILD} ip={WILD} request_id={WILD}"
+
+
+def test_status_code_after_a_protocol_token_is_kept():
+    line = '10.0.0.1 - - [20/Dec/2026:10:00:00 +0000] "GET /x/y HTTP/1.1" 404 512 "-" "curl/8.0"'
+    assert tokenize_message(line)[7:9] == ["404", WILD]
+    miner = DrainMiner()
+    a = miner.match_or_create("nginx", line)[0]
+    b = miner.match_or_create("nginx", line.replace("404 512", "200 9120").replace("/x/y", "/a/b"))[0]
+    c = miner.match_or_create("nginx", line.replace("404 512", "404 77").replace("10.0.0.1", "10.0.0.9"))[0]
+    assert a.pattern_id != b.pattern_id
+    assert a.pattern_id == c.pattern_id
+
+
+def test_three_digit_numbers_outside_http_context_are_masked():
+    assert tokenize_message("Processed 404 items in batch") == ["Processed", WILD, "items", "in", "batch"]
+    assert tokenize_message("GET 200 items") == ["GET", WILD, "items"]
+    assert tokenize_message("retry status=500 later") == ["retry", f"status={WILD}", "later"]
+    assert tokenize_message("DELETE /a/b 999 x")[2] == WILD
+
+
+# Cross-length <**> merges (BL-339)
+
+RADARR = "[Info] DownloadService: Report for {title} sent to SABnzbd from indexer NZBgeek. {release}"
+
+
+def _radarr(title, year):
+    release = title.replace(" ", ".").replace(":", "") + f".{year}.1080p.BluRay.x264-GRP"
+    return RADARR.format(title=f"{title} ({year})", release=release)
+
+
+def test_radarr_titles_of_different_lengths_share_one_variable_pattern():
+    miner = DrainMiner()
+    lines = [
+        _radarr("Dune", 2021),
+        _radarr("The Dark Knight", 2008),
+        _radarr("The Lord of the Rings The Return of", 2003),
+    ]
+    nodes = [miner.match_or_create("radarr", ln) for ln in lines]
+    assert nodes[0][1] is True
+    assert nodes[1] == (nodes[0][0], False, True)
+    node = nodes[0][0]
+    assert node.template == f"[Info] DownloadService: Report for {WILD_MULTI} {WILD} sent to SABnzbd from indexer NZBgeek. {WILD}"
+    assert nodes[2][0] is node and len(miner.by_id) == 1
+    assert node.in_multi and [node] == [n for g in miner.multi["radarr"].values() for n in g]
+    assert not any(leaf for length in miner.trees.get("radarr", {}).values() for leaf in _leaves(length))
+    for ln in lines + [_radarr("Alien", 1979)]:
+        assert matches_template(ln, node.template)
+    matcher = AppMatcher("radarr", 0, _reload(miner), None, "")
+    assert all(matcher.classify(ln) == node.pattern_id for ln in lines)
+
+
+def _leaves(tree):
+    out = []
+    stack = [tree]
+    while stack:
+        cur = stack.pop()
+        for k, v in cur.items():
+            if k == "":
+                out.append(v)
+            else:
+                stack.append(v)
+    return out
+
+
+def _reload(miner):
+    fresh = DrainMiner()
+    for pid, node in sorted(miner.by_id.items()):
+        fresh.load_existing(pid, node.app_name, node.template, node.is_overflow)
+    return fresh
+
+
+def test_a_variable_pattern_widens_to_the_anchor_floor_and_no_further():
+    miner = DrainMiner()
+    a = miner.match_or_create("radarr", _radarr("The Hobbit: An Unexpected Journey", 2012))[0]
+    miner.match_or_create("radarr", _radarr("The Hobbit: The Battle of the Five Armies", 2014))
+    assert a.template.startswith(f"[Info] DownloadService: Report for The Hobbit: {WILD_MULTI} {WILD} sent")
+    node, created, changed = miner.match_or_create("radarr", _radarr("Heat", 1995))
+    assert (node, created, changed) == (a, False, True)
+    assert a.template.startswith(f"[Info] DownloadService: Report for {WILD_MULTI} {WILD} sent")
+    # Below "Report for" only two anchors would stay before the <**>: a new pattern
+    other = "[Info] DownloadService: Report queued sent to SABnzbd from indexer NZBgeek. x.1080p"
+    node, created, _ = miner.match_or_create("radarr", other)
+    assert created and node is not a
+    assert a.template.startswith(f"[Info] DownloadService: Report for {WILD_MULTI}")
+
+
+def test_a_trailing_title_merges_after_five_anchors():
+    miner = DrainMiner()
+    a = miner.match_or_create("plex", "Generated new chapter thumbnails for Heat")[0]
+    node, created, changed = miner.match_or_create("plex", "Generated new chapter thumbnails for The Grand Budapest Hotel")
+    assert (node, created, changed) == (a, False, True)
+    assert a.template == f"Generated new chapter thumbnails for {WILD_MULTI}"
+    assert miner.match_or_create("plex", "Generated new chapter thumbnails for Up")[0] is a
+    assert matches_template("Generated new chapter thumbnails for A Quiet Place", a.template)
+    assert not matches_template("Generated new chapter thumbnails for", a.template)
+
+
+def test_formulaic_and_short_prefix_lines_do_not_merge_across_lengths():
+    miner = DrainMiner()
+    lines = [
+        "[Error] Worker: Failed to connect to the database after 3 retries",
+        "[Error] Worker: Timed out after 3 retries",
+        "[Error] AuthService: Failed to refresh token",
+        "[Error] AuthService: Failed to load the signing key from disk",
+        "User alice added to group admins",
+        "User bob removed from the group admins",
+        "Failed to connect to backup server",
+        "Failed to connect to the remote backup server at night",
+    ]
+    for ln in lines:
+        assert miner.match_or_create("app", ln)[1] is True
+    assert not miner.multi.get("app")
+
+
+def test_a_status_code_is_never_absorbed_by_a_cross_length_merge():
+    miner = DrainMiner()
+    a = miner.match_or_create("web", "INF Request handled for user GET /a/b 200 done at the edge proxy")[0]
+    b = miner.match_or_create("web", "INF Request handled for user GET /a/b/c x 404 done at the edge proxy")[0]
+    assert a is not b
+    assert "404" not in a.template
+
+
+def test_spaced_path_templates_match_as_before_at_the_same_length():
+    miner = DrainMiner()
+    a = miner.match_or_create("sonarr", "Scanning /media/TV Shows/Dune/ep1.mkv for new files")[0]
+    assert a.tokens == ["Scanning", WILD_MULTI, "for", "new", "files"] and a.in_multi
+    assert miner.match_or_create("sonarr", "Scanning /media/Other Show/x.mkv for new files")[0] is a
+    # A longer line with only one anchor before the <**> does not match it
+    node, created, _ = miner.match_or_create("sonarr", "Scanning some other thing for new files")
+    assert created and node is not a
+    fresh = _reload(miner)
+    assert fresh.best_match("sonarr", tokenize_message("Scanning /x/A B/c.mkv for new files")).pattern_id == a.pattern_id
+
+
+def test_a_variable_template_with_another_first_word_does_not_match():
+    miner = DrainMiner()
+    miner.load_existing(1, "app", f"Alpha beta gamma delta {WILD_MULTI} one two three", False)
+    assert miner.best_match("app", tokenize_message("Omega beta gamma delta x y one two three")) is None
+    assert miner.best_match("app", tokenize_message("Alpha beta gamma delta x y one two three")).pattern_id == 1
+
+
+def test_a_same_length_line_does_not_wear_a_variable_templates_anchors_away():
+    miner = DrainMiner()
+    a = miner.match_or_create("radarr", "[Info] DiskScanService: Completed scanning disk for Heat")[0]
+    miner.match_or_create("radarr", "[Info] DiskScanService: Completed scanning disk for The Big Lebowski")
+    assert a.template == f"[Info] DiskScanService: Completed scanning disk for {WILD_MULTI}"
+    # Same length, other words: matching would leave one anchor before the <**>
+    node, created, _ = miner.match_or_create("radarr", "[Info] DiskScanService: Skipping refresh of series: Up")
+    assert created and node is not a
+    assert a.template == f"[Info] DiskScanService: Completed scanning disk for {WILD_MULTI}"
+    assert miner.match_or_create("radarr", "[Info] DiskScanService: Completed scanning disk for Up")[0] is a
+
+
+def test_status_codes_after_other_forms_and_other_protocols():
+    # After a URL, a spaced path's <**> and an unquoted HTTP/2: kept
+    assert tokenize_message("GET https://a.example/x 503 9ms")[2] == "503"
+    assert _keeps_status(["GET", WILD_MULTI, "206", "12ms"], 2)
+    assert tokenize_message("10.0.0.1 HTTP/2 301 0")[2] == "301"
+    assert tokenize_message("SIP/2.0 180 Ringing")[1] == "180"
+    # Other protocols' numbers stay masked
+    assert tokenize_message("TLS/1.3 256 bits") == [WILD, WILD, "bits"]
+    assert tokenize_message("NFS/4 100 clients") == [WILD, WILD, "clients"]
+    # A tab before the only 3-digit word skips the check (the fast pre-check looks for a space)
+    assert tokenize_message("GET /x\t404 hi")[2] == WILD
+
+
+def test_a_template_mined_before_status_codes_were_kept_no_longer_takes_http_lines():
+    # Patterns are unreleased (2.0.0), so only test data has such rows: the hand-over says to refresh it
+    miner = DrainMiner()
+    miner.load_existing(1, "app", f"GET {WILD} {WILD} {WILD}", False)
+    node, created, _ = miner.match_or_create("app", "GET /x 404 12ms")
+    assert created is True and node.template == f"GET /x 404 {WILD}"
+
+
+def test_a_shorter_title_that_starts_the_longer_one_keeps_the_fixed_words_after_it():
+    miner = DrainMiner()
+    line = "Search report for {} sent to SABnzbd for download now"
+    a = miner.match_or_create("radarr", line.format("Dune"))[0]
+    b = miner.match_or_create("radarr", line.format("Dune Part Two"))[0]
+    assert a.pattern_id == b.pattern_id
+    assert b.template == f"Search report for {WILD_MULTI} sent to SABnzbd for download now"
+    c, created, _ = miner.match_or_create("radarr", line.format("Arrival"))
+    assert c.pattern_id == a.pattern_id and created is False
+
+
+def test_a_cross_length_merge_still_happens_at_the_cap_and_other_lines_overflow():
+    miner = DrainMiner(cap_per_app=2)
+    line = "[Info] DownloadService: Report for {} sent to SABnzbd from indexer"
+    a = miner.match_or_create("radarr", line.format("Dune"))[0]
+    miner.match_or_create("radarr", "something else entirely here")
+    # At the cap: a title of another length still joins the existing pattern rather than overflowing
+    b, created, changed = miner.match_or_create("radarr", line.format("The Long Title Here"))
+    assert (b.pattern_id, created, changed) == (a.pattern_id, False, True)
+    assert miner.per_app_count["radarr"] == 2
+    over = miner.match_or_create("radarr", "[Info] DownloadService: nothing alike at all")[0]
+    assert over.is_overflow is True

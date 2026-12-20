@@ -436,3 +436,23 @@ async def test_backlog_waits_while_ingest_has_logs_waiting(env: Path, monkeypatc
     finally:
         worker.close()
         pattern_worker.set_pattern_worker(None)
+
+
+def test_a_cross_length_merge_updates_the_stored_pattern_in_place(env: Path):
+    line = "[Info] DownloadService: Report for {} sent to SABnzbd from indexer NZBgeek. {}.1080p-GRP"
+    ts = _ago(hours=1)
+    store_logs(env, _row(line.format("Heat (1995)", "Heat.1995"), ts, app="radarr"))
+    assert mine_pending_logs(env) == 1
+    with open_db(env) as conn:
+        (pid,) = conn.execute("SELECT id FROM log_patterns WHERE app_name = 'radarr'").fetchone()
+    store_logs(
+        env,
+        _row(line.format("The Dark Knight (2008)", "The.Dark.Knight.2008"), ts, app="radarr"),
+        _row(line.format("The Lord of the Rings (2001)", "LotR.2001"), ts, app="radarr"),
+    )
+    assert mine_pending_logs(env) == 2
+    template = "[Info] DownloadService: Report for <**> <*> sent to SABnzbd from indexer NZBgeek. <*>"
+    with open_db(env) as conn:
+        rows = conn.execute("SELECT id, template, total_count FROM log_patterns WHERE app_name = 'radarr'").fetchall()
+        assert rows == [(pid, template, 3)]
+        assert _bucket_sums(conn) == {("radarr", template, "nas"): 3}
