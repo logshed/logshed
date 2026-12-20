@@ -38,11 +38,8 @@ def get_secret_key_path() -> Path:
     return get_data_dir() / ".secret_key"
 
 def get_secret_key_override() -> Optional[str]:
-    """Returns the secret key override from environment if provided (SECRET_KEY, or its old name LOGSHED_SECRET_KEY)."""
-    for value in (os.environ.get("SECRET_KEY"), os.environ.get("LOGSHED_SECRET_KEY")):
-        if value is not None and value.strip():
-            return value
-    return None
+    """Returns the secret key override from environment if provided."""
+    return os.environ.get("LOGSHED_SECRET_KEY")
 
 def get_syslog_port() -> int:
     """
@@ -471,7 +468,8 @@ class SettingSpec:
 # otherwise the default. The stored value stays in SQLite underneath and applies again once the
 # variable is removed. An invalid environment value is reported at startup and ignored.
 SETTING_SPECS: tuple[SettingSpec, ...] = (
-    # INTERNAL_LOG_LEVEL, AI_TIMEOUT, ENABLE_MCP (and SECRET_KEY) were LOGSHED_-prefixed before 2.0.0
+    # INTERNAL_LOG_LEVEL, AI_TIMEOUT and ENABLE_MCP were LOGSHED_-prefixed before 2.0.0 (LOGSHED_SECRET_KEY keeps
+    # its prefix: a bare SECRET_KEY from another app's env file would replace the master key)
     SettingSpec(
         "internal_log_level", "INTERNAL_LOG_LEVEL", "WARNING", _cast_log_level,
         aliases=("LOGSHED_INTERNAL_LOG_LEVEL",),

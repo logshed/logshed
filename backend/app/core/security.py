@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 _password_hasher = PasswordHasher()
 
 
-# The master key (SECRET_KEY, or the .secret_key file) is never used as it is. Three keys are
+# The master key (LOGSHED_SECRET_KEY, or the .secret_key file) is never used as it is. Three keys are
 # derived from it with HKDF: one encrypts session cookies, one the OIDC sign-in state cookie, and one
 # the secrets stored in the database (AI keys, notification URLs, Docker TLS keys), so none can be used
 # for another's job.
@@ -220,7 +220,7 @@ def get_or_create_master_key(custom_key_path: Optional[Path] = None) -> bytes:
     """
     Retrieves or generates the master Fernet encryption key.
     
-    1. Checks the SECRET_KEY (or LOGSHED_SECRET_KEY) environment variable.
+    1. Checks LOGSHED_SECRET_KEY environment variable.
     2. Reads from .secret_key file if present.
     3. If neither exists, generates a new Fernet key and writes to file with 0600 permissions.
     """

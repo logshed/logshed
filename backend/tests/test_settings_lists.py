@@ -25,7 +25,6 @@ NOT_DOCUMENTED = {
     "LOGSHED_INTERNAL_LOG_LEVEL": "pre-2.0.0 name of INTERNAL_LOG_LEVEL",
     "LOGSHED_AI_TIMEOUT": "pre-2.0.0 name of AI_TIMEOUT",
     "LOGSHED_ENABLE_MCP": "pre-2.0.0 name of ENABLE_MCP",
-    "LOGSHED_SECRET_KEY": "pre-2.0.0 name of SECRET_KEY",
 }
 
 # Documented but read by a library rather than LogShed's own code.

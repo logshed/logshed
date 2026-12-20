@@ -45,7 +45,7 @@ The following environment variables are supplied at container start and are stri
 - `SYSLOG_PORT` - Syslog listening port for UDP and TCP (defaults to `1514`).
 - `SYSLOG_TLS_CERT_FILE`, `SYSLOG_TLS_KEY_FILE`, `SYSLOG_TLS_PORT`, `SYSLOG_TLS_CLIENT_CA_FILE` - Syslog over TLS: certificate and key files (the listener starts only when both are set), its port (default `6514`) and an optional client CA file that makes client certificates required ([pipeline.md](pipeline.md), section 1).
 - `DATA_DIR` - Mount path for persistent SQLite database, master key, and presets (defaults to `/data`).
-- `SECRET_KEY` (before 2.0.0 `LOGSHED_SECRET_KEY`, still read) - Optional master key (a 32-byte URL-safe base64 key, or a passphrase, which goes through scrypt) from which the session and stored-secrets keys are derived; if unset, auto-generated at `/data/.secret_key`.
+- `LOGSHED_SECRET_KEY` - Optional master key (a 32-byte URL-safe base64 key, or a passphrase, which goes through scrypt) from which the session and stored-secrets keys are derived; if unset, auto-generated at `/data/.secret_key`.
 - `DOCKER_HOST` - Docker endpoint socket or proxy address (defaults to `unix:///var/run/docker.sock`).
 - `DOCKER_ADDITIONAL_HOSTS` - JSON array of remote Docker host endpoints to pre-seed on container boot.
 - `ENVIRONMENT` / `DEBUG` - `ENVIRONMENT=development` adds the localhost development CORS origins and debug logging (`production` by default). `DEBUG=true` alone no longer trusts localhost origins.
