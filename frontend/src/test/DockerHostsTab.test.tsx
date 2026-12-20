@@ -579,3 +579,86 @@ describe('DockerHostsTab row controls', () => {
     expect(getByTooltip(row, 'Edit Host').parentElement!.className).toContain('gap-1.5');
   });
 });
+
+describe('DockerHostsTab fields an environment variable sets on Primary Docker', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const lockedPrimary = makeDockerEndpoint({
+    ...mockEndpoints[0],
+    url: 'tcp://socket-proxy:2375',
+    exclude_containers: 'logshed',
+    env_overrides: { url: 'DOCKER_HOST', enabled: 'ENABLE_DOCKER', exclude_containers: 'DOCKER_EXCLUDE_CONTAINERS' },
+  });
+
+  it('disables the row toggle with a badge naming the variable, and leaves other hosts alone', async () => {
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([lockedPrimary, mockEndpoints[1]]);
+    renderWithQuery(<DockerHostsTab />);
+    await waitFor(() => expect(screen.getByText('Remote Worker')).toBeInTheDocument());
+
+    const toggle = screen.getByRole('button', { name: 'Disable host Primary Docker' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAccessibleDescription('Locked by ENABLE_DOCKER');
+    expect(screen.getByRole('button', { name: 'Disable host Remote Worker' })).toBeEnabled();
+    expect(screen.getAllByTestId('env-lock')).toHaveLength(1);
+  });
+
+  it('shows a host DOCKER_HOST turns off as disabled and locked by DOCKER_HOST', async () => {
+    const off = makeDockerEndpoint({
+      ...mockEndpoints[0], url: 'none', enabled: false, is_connected: false,
+      env_overrides: { url: 'DOCKER_HOST', enabled: 'DOCKER_HOST' },
+    });
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([off]);
+    renderWithQuery(<DockerHostsTab />);
+    await waitFor(() => expect(screen.getByText('Disabled')).toBeInTheDocument());
+    const toggle = screen.getByRole('button', { name: 'Enable host Primary Docker' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAccessibleDescription('Locked by DOCKER_HOST');
+
+    await openEditFor('Primary Docker');
+    expect(screen.getByRole('button', { name: /Test Connection/ })).toBeDisabled();
+    expect(screen.getByLabelText('Enable container collection')).toHaveAccessibleDescription('Locked by DOCKER_HOST');
+  });
+
+  it('disables the locked fields in the edit dialog and leaves them out of the save', async () => {
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([lockedPrimary]);
+    const updateSpy = vi.spyOn(dockerHostsApi, 'updateDockerEndpoint').mockResolvedValue(lockedPrimary);
+    renderWithQuery(<DockerHostsTab />);
+    await openEditFor('Primary Docker');
+
+    const urlField = screen.getByRole('textbox', { name: /Docker Endpoint URL/ });
+    expect(urlField).toBeDisabled();
+    expect(urlField).toHaveValue('tcp://socket-proxy:2375');
+    expect(urlField).toHaveAccessibleDescription(expect.stringContaining('Locked by DOCKER_HOST'));
+    const exclude = screen.getByRole('textbox', { name: /Excluded Containers/ });
+    expect(exclude).toBeDisabled();
+    expect(exclude).toHaveAccessibleDescription(expect.stringContaining('Locked by DOCKER_EXCLUDE_CONTAINERS'));
+    const enabled = screen.getByLabelText('Enable container collection');
+    expect(enabled).toBeDisabled();
+    expect(enabled).toHaveAccessibleDescription('Locked by ENABLE_DOCKER');
+    expect(screen.getByRole('textbox', { name: /Host Alias/ })).toBeEnabled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: /Host Alias/ }), { target: { value: 'local-docker' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update Host' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    const sent = updateSpy.mock.calls[0][1];
+    expect(sent.source_alias).toBe('local-docker');
+    expect(sent).not.toHaveProperty('url');
+    expect(sent).not.toHaveProperty('enabled');
+    expect(sent).not.toHaveProperty('exclude_containers');
+  });
+
+  it('sends every field for a host with nothing locked', async () => {
+    vi.spyOn(dockerHostsApi, 'fetchDockerEndpoints').mockResolvedValue([mockEndpoints[0]]);
+    const updateSpy = vi.spyOn(dockerHostsApi, 'updateDockerEndpoint').mockResolvedValue(mockEndpoints[0]);
+    renderWithQuery(<DockerHostsTab />);
+    await openEditFor('Primary Docker');
+    expect(screen.queryByTestId('env-lock')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update Host' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    expect(updateSpy.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ url: 'unix:///var/run/docker.sock', enabled: true, exclude_containers: 'gluetun' })
+    );
+  });
+});

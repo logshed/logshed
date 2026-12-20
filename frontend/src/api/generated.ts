@@ -566,6 +566,7 @@ export interface DockerEndpointResponse {
   latency_ms: number | null;
   last_seen: string | null;
   key_warnings: string[];
+  env_overrides: Record<string, string>;
 }
 
 export interface DockerEndpointTestRequest {

@@ -27,6 +27,7 @@ from app.collectors.docker_collector import (
 )
 from app.collectors.docker_pool import TLS_HOSTNAME_HINT, is_tls_hostname_mismatch
 from app.collectors.syslog import reload_active_alias_caches
+from app.core.config import apply_primary_docker_env, primary_docker_env
 from app.core.day_files import KIND_DOCKER
 from app.core.net_guard import DOCKER_HOSTS, is_blocked_docker_address, parse_ip, resolves_to_blocked_address
 from app.core.security import decrypt_value, encrypt_value
@@ -179,6 +180,9 @@ class DockerEndpointResponse(BaseModel):
     last_seen: Optional[str] = None
     # Weak CA or client certificate keys (P-256, Ed25519, RSA under 3072 bits) while TLS is on
     key_warnings: list[str] = Field(default_factory=list)
+    # Host 1 only: {field: variable} for url, enabled and exclude_containers when DOCKER_HOST,
+    # ENABLE_DOCKER or DOCKER_EXCLUDE_CONTAINERS sets them; the fields above show those values
+    env_overrides: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _fill_key_warnings(self) -> "DockerEndpointResponse":
@@ -394,6 +398,33 @@ def _batch_update_docker_aliases(
         log_store.relabel_host(conn, "docker", target_alias, batch_size=batch_size)
 
 
+def _drop_primary_env_locked(payload: DockerEndpointUpdateRequest) -> DockerEndpointUpdateRequest:
+    """
+    For the local host (id 1): the request without the fields an environment variable sets that it
+    sends with the variable's own value, so they keep their stored values (a client that sends every
+    field back keeps working). Raises HTTPException (409) naming the variables when it would change one.
+    """
+    same: list[str] = []
+    conflicts: list[str] = []
+    for field, (name, value) in primary_docker_env().items():
+        sent = getattr(payload, field)
+        if sent is None:
+            continue
+        if (sent if field == "enabled" else sent.strip()) == value:
+            same.append(field)
+        else:
+            conflicts.append(f"{field} ({name})")
+    if conflicts:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Set by an environment variable on this server, so it cannot be changed here: "
+                f"{', '.join(conflicts)}. Remove the variable from the container's settings to change it in LogShed."
+            ),
+        )
+    return payload.model_copy(update={field: None for field in same}) if same else payload
+
+
 @router.put("/{endpoint_id}", response_model=DockerEndpointResponse)
 async def update_docker_endpoint(
     endpoint_id: int,
@@ -401,7 +432,22 @@ async def update_docker_endpoint(
     background_tasks: BackgroundTasks,
     user: dict = Depends(get_current_user),
 ) -> DockerEndpointResponse:
-    """Update configuration for a Docker endpoint and reload its worker."""
+    """Update configuration for a Docker endpoint and reload its worker; 409 for a field the environment locks."""
+    if endpoint_id == 1:
+        payload = _drop_primary_env_locked(payload)
+    return await save_docker_endpoint(endpoint_id, payload, background_tasks)
+
+
+async def save_docker_endpoint(
+    endpoint_id: int,
+    payload: DockerEndpointUpdateRequest,
+    background_tasks: BackgroundTasks,
+) -> DockerEndpointResponse:
+    """
+    Store the fields a request carries on a Docker endpoint and reload its worker. Fields the
+    environment locks on host 1 are stored too (a configuration import), and keep the environment's
+    values in force while it sets them.
+    """
     await _ensure_url_target_allowed(payload.url)
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     old_alias_box: list[Optional[str]] = [None]
@@ -460,8 +506,11 @@ async def update_docker_endpoint(
                 key_val = None
 
         old_alias_box[0] = row["source_alias"]
-        # Historical rows carry the source_ip derived from the endpoint's previous URL and alias
-        effective_ip_box[0] = effective_source_ip(row["url"], row["source_alias"], endpoint_id)
+        # Historical rows carry the source_ip derived from the endpoint's previous URL (the one in
+        # force, which DOCKER_HOST may set for host 1) and alias
+        effective_ip_box[0] = effective_source_ip(
+            apply_primary_docker_env(dict(row))["url"], row["source_alias"], endpoint_id
+        )
 
         cur.execute(
             """
@@ -519,7 +568,7 @@ async def update_docker_endpoint(
             "updated_at": now_iso,
         }
 
-    updated = await run_db_query(_update)
+    updated = apply_primary_docker_env(await run_db_query(_update))
     await reload_after_alias_rename(followed_box[0])
 
     from app.main import get_docker_pool
@@ -551,7 +600,8 @@ async def update_docker_endpoint(
 
         background_tasks.add_task(run_db_query, _run_docker_batch)
 
-    return DockerEndpointResponse(**updated)
+    overrides = {field: name for field, (name, _value) in primary_docker_env().items()} if endpoint_id == 1 else {}
+    return DockerEndpointResponse(**updated, env_overrides=overrides)
 
 
 @router.delete("/{endpoint_id}")

@@ -907,6 +907,32 @@ class TestEnvironmentShadowedSettings:
         assert body["oidc"]["client_secret"] == ""
 
     @pytest.mark.asyncio
+    async def test_import_stores_the_local_docker_fields_variables_set_and_says_so(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+        monkeypatch.setenv("ENABLE_DOCKER", "true")
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "env-excluded")
+        local = {"local": True, "source_alias": "docker", "enabled": False, "exclude_containers": "file-excluded"}
+        doc = _file({"docker_hosts": [local]})
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        notes = next(s for s in res.json()["sections"] if s["name"] == "docker_hosts")["notes"]
+        assert notes == [
+            "Primary Docker's enabled is set by ENABLE_DOCKER on this server: the imported value is saved and "
+            "takes effect only if ENABLE_DOCKER is removed.",
+            "Primary Docker's exclude_containers is set by DOCKER_EXCLUDE_CONTAINERS on this server: the imported "
+            "value is saved and takes effect only if DOCKER_EXCLUDE_CONTAINERS is removed.",
+        ]  # the import never writes the local host's URL, so DOCKER_HOST shadows nothing
+
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["docker_hosts"]}, headers=auth_headers)
+        assert not res.json()["sections"][0]["failed"], res.text
+        row = _rows(tmp_path / "a" / "logs.db", "SELECT url, enabled, exclude_containers FROM docker_endpoints WHERE id = 1")[0]
+        assert (row["enabled"], row["exclude_containers"]) == (0, "file-excluded")
+        assert row["url"] == "unix:///var/run/docker.sock"
+        host = (await client.get("/api/docker/hosts", headers=auth_headers)).json()[0]
+        assert (host["url"], host["enabled"], host["exclude_containers"]) == ("tcp://socket-proxy:2375", True, "env-excluded")
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("env_days,imported,stored", [("7", 20, "20"), ("90", 60, "30")])
     async def test_retention_a_variable_sets_is_saved_within_the_limit_without_it(
         self, client, auth_headers, tmp_path, monkeypatch, env_days, imported, stored

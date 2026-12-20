@@ -385,6 +385,16 @@ async def _start_services(db_path) -> None:
         warn_env_overrides(await run_db_query(get_all_system_settings, custom_db_path=Path(db_path)))
     except Exception as e:
         logger.warning(f"Could not compare the environment with the saved settings: {e}")
+    # The same for Primary Docker's fields that DOCKER_HOST, ENABLE_DOCKER and DOCKER_EXCLUDE_CONTAINERS set
+    from app.core.config import warn_primary_docker_env
+    from app.services.docker_endpoints import load_docker_endpoints
+    try:
+        primary = await run_db_query(
+            lambda conn: load_docker_endpoints(conn, endpoint_id=1, stored=True), custom_db_path=Path(db_path)
+        )
+        warn_primary_docker_env(primary[0] if primary else None)
+    except Exception as e:
+        logger.warning(f"Could not compare the environment with Primary Docker's saved settings: {e}")
 
     # TLS_HYBRID_ONLY works through OpenSSL's configuration: say whether it took effect
     from app.core.tls_policy import log_hybrid_only_status

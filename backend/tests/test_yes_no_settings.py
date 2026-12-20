@@ -69,7 +69,9 @@ class TestEnableDockerOff:
                 patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
             mock_run.side_effect = _idle
             await pool.start()
-            assert pool.get_tailer(1).enable_docker is False
+            # Started like a host saved as off: no tailer
+            assert pool.get_tailer(1) is None
+            mock_run.assert_not_called()
             await pool.stop()
 
     def test_env_off_gives_no_local_docker_url(self):

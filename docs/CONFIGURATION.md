@@ -10,7 +10,7 @@ Configuration is divided into three distinct groups:
 
 | Configuration Group | Where to Configure | Examples | Persisted In |
 |---|---|---|---|
-| **1. Container Bootstrap** | `docker-compose.yml` only | `PORT`, `SYSLOG_PORT`, `DATA_DIR`, `PUID`, `PGID`, `TZ`, `DOCKER_HOST` | Container environment |
+| **1. Container Bootstrap** | `docker-compose.yml` only | `PORT`, `SYSLOG_PORT`, `DATA_DIR`, `PUID`, `PGID`, `TZ` | Container environment |
 | **2. Settings in Both** | Web UI (**Settings > Application**, **Security**, **Advanced**, **API & MCP Access**, **Storage**) OR `docker-compose.yml` (a variable wins and locks the field) | `AI_TIMEOUT`, `TRUSTED_PROXIES`, `APP_URL`, `SYSLOG_MAX_TCP_CONNECTIONS`, `OIDC_ISSUER_URL`, `MAX_RETENTION_DAYS` | Container environment when set, else SQLite database (UI) |
 | **3. Secrets, Rules & Integrations** | Web UI only | AI API Keys, Notification Targets, Alert Rules, Ingestion Drop Rules, Host Aliases | SQLite database (encrypted at rest) |
 
@@ -55,7 +55,9 @@ services:
       # Set TZ to your own time zone (for example Europe/London or America/New_York).
       # LogShed uses it for syslog timestamps that carry no zone, maintenance schedules, the daily digest and the local times in AI prompts.
       - TZ=UTC
-      - DOCKER_HOST=unix:///var/run/docker.sock
+      # The Docker socket or socket proxy (this socket is the default). Set, it locks
+      # Primary Docker's URL in Settings > Sources.
+      # - DOCKER_HOST=unix:///var/run/docker.sock
 
       # --- Optional: also configurable in the Web UI. A variable set here wins and locks
       # the field there, so leave these commented out to manage them in the Web UI ---
@@ -144,17 +146,17 @@ Set this on the Docker host, not in the Compose file: Docker refuses `net.core.r
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Compose only | Docker daemon endpoint (`unix:///path/to/socket` or `tcp://host:port`). Set to `none` or `disabled` to deactivate Docker log tailing. | 1.0.0 |
-| `ENABLE_DOCKER` | `true` | Web UI or Compose | Enable or disable log collection from the local Docker host (`DOCKER_HOST`, shown as "Primary Docker" in Settings > Sources; `true` or `false`). `false` keeps it off even if it is switched on in the Web UI, and on a new install also starts it switched off there. Other Docker hosts have their own switches and keep collecting. | 1.1.0 |
-| `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Host or source name assigned to logs collected from the local Docker host. Read only when LogShed creates its database: after that, change it on the host in Settings > Sources (a change to the variable does nothing). | 1.1.0 |
-| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web UI or Compose | Comma-separated list of container names or container IDs the local Docker host leaves out of log tailing. Read only when LogShed creates its database: after that, change it on the host in Settings > Sources. | 1.1.0 |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web UI or Compose | Docker daemon endpoint of the local Docker host, "Primary Docker" in Settings > Sources (`unix:///path/to/socket` or `tcp://host:port`). Set, it wins over the URL saved for that host and locks the field (the saved URL is kept for when the variable is removed). `none`, `off` or `disabled` also turns the host off and locks its switch. Unset, the URL saved in Settings > Sources applies (this socket on a new install). Other Docker hosts are not affected. | 1.0.0 |
+| `ENABLE_DOCKER` | `true` | Web UI or Compose | Enable or disable log collection from the local Docker host ("Primary Docker" in Settings > Sources; `true` or `false`). Set, it wins over the switch saved in Settings > Sources, both ways, and locks it; on a new install it also sets the saved switch. A value LogShed cannot read is ignored with a warning at startup. `DOCKER_HOST=none` keeps the host off whatever this says. Other Docker hosts have their own switches and keep collecting. | 1.1.0 |
+| `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Host or source name assigned to logs collected from the local Docker host. Read only when LogShed creates its database: after that, change it on the host in Settings > Sources (a change to the variable does nothing, and it never locks the field, since renaming an alias also renames it in rules and views). | 1.1.0 |
+| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web UI or Compose | Comma-separated list of container names or container IDs the local Docker host leaves out of log tailing. Set, it wins over the list saved in Settings > Sources and locks the field; unset, the saved list applies (on a new install it starts as this variable's value). | 1.1.0 |
 | `DOCKER_READ_TIMEOUT` | `60.0` | Docker Compose only | Read timeout in seconds for streaming container log output from the Docker API. | 1.1.0 |
 | `DOCKER_HEARTBEAT_INTERVAL` | `30.0` | Docker Compose only | Interval in seconds between Docker API connection health checks. | 1.1.0 |
 | `DOCKER_SOCKET_POLL_INTERVAL` | `5.0` | Docker Compose only | Initial delay in seconds when polling for socket availability during startup or reconnect. | 1.1.0 |
 | `DOCKER_SOCKET_POLL_MAX` | `60.0` | Docker Compose only | Maximum backoff duration in seconds for Docker socket reconnect attempts. | 1.1.0 |
 | `DOCKER_DISCOVERY_INTERVAL` | `60.0` | Docker Compose only | Interval in seconds between periodic container discovery scans to detect newly started or stopped containers. | 1.2.0 |
 | `DOCKER_ALLOWED_SOCKETS` | *(empty)* | Docker Compose only | Comma-separated list of extra Unix socket paths that Docker hosts may use. By default a `unix://` host URL must end in `docker.sock` or be the `DOCKER_HOST` socket; any other path is refused with `422` when you save the host. Stored hosts are not re-checked, so collection from an already saved host keeps running. Example: `/run/podman/podman.sock`. | 1.3.0 |
-| `DOCKER_ADDITIONAL_HOSTS` | *(empty)* | Docker Compose only | JSON-encoded array of remote Docker endpoints to pre-seed on startup (for example, `[{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]`). | 1.3.0 |
+| `DOCKER_ADDITIONAL_HOSTS` | *(empty)* | Docker Compose only | JSON-encoded array of remote Docker endpoints to pre-seed on startup (for example, `[{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]`). A host whose name already exists is left as it is, and the hosts never lock: change them in Settings > Sources. | 1.3.0 |
 
 > [!WARNING]
 > **Docker socket owned by group 0:** when the mounted Docker socket belongs to the `root` group (some Docker Desktop and rootful setups), the container adds its app user to the root group so it can read the socket, as in 1.2.x, and logs a warning at startup. Any process that can use the Docker socket can already control the host, so prefer a Docker socket proxy (such as `tecnativa/docker-socket-proxy`) with `DOCKER_HOST=tcp://proxy:2375` instead.

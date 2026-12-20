@@ -256,7 +256,7 @@ async def _apply_docker_hosts(plan: SectionPlan, result: SectionResult, user: di
         DockerEndpointCreateRequest,
         DockerEndpointUpdateRequest,
         create_docker_endpoint,
-        update_docker_endpoint,
+        save_docker_endpoint,
     )
 
     async def one(item: PlanItem) -> None:
@@ -267,9 +267,8 @@ async def _apply_docker_hosts(plan: SectionPlan, result: SectionResult, user: di
             # Replacing: certificates the file has none of are cleared ("" clears, absent keeps)
             d["ca_cert"] = d.get("ca_cert") or ""
             d["client_cert"] = d.get("client_cert") or ""
-            await update_docker_endpoint(
-                item.existing_id, DockerEndpointUpdateRequest(**d), background_tasks=bg, user=user
-            )
+            # Stored even where a variable sets it on this server (the preview notes say so)
+            await save_docker_endpoint(item.existing_id, DockerEndpointUpdateRequest(**d), background_tasks=bg)
 
     await _apply_items(plan, result, one)
 

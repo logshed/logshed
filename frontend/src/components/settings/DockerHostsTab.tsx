@@ -30,6 +30,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { DockerHostFormModal } from './DockerHostFormModal.tsx';
 import { useAlias } from '../../context/AliasContext.tsx';
 import { Badge } from '../common/Badge.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { Button, IconButton } from '../common/Button.tsx';
 import { Card, CardHeader, SECTION_TITLE_CLASS } from '../common/Card.tsx';
 import { TableHead } from '../common/Table.tsx';
@@ -314,6 +315,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
 
                     <span className="text-fg-muted ml-2">Status:</span>
                     <HostStatusBadge host={host} />
+                    <EnvLock id={`env-lock-docker-enabled-${host.id}`} envVar={lockedBy(host, 'enabled')} />
 
                     <span className="ml-2 whitespace-nowrap">
                       <span className="text-fg-muted">Last seen: </span>
@@ -350,7 +352,8 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                       size="sm"
                       variant={host.enabled ? 'secondary' : 'soft'}
                       onClick={() => handleToggleEnabled(host)}
-                      disabled={togglingIds.has(host.id)}
+                      disabled={togglingIds.has(host.id) || Boolean(lockedBy(host, 'enabled'))}
+                      aria-describedby={lockedBy(host, 'enabled') ? `env-lock-docker-enabled-${host.id}` : undefined}
                     >
                       {host.enabled ? 'Disable' : 'Enable'}
                     </Button>
@@ -419,6 +422,7 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                             </span>
                           )}
                         </div>
+                        <EnvLock id={`env-lock-docker-enabled-${host.id}`} envVar={lockedBy(host, 'enabled')} className="mt-1" />
                       </td>
                       <td className="py-3 px-4 w-28 text-fg-soft">
                         <LastSeen at={host.last_seen} now={now} timeZone={serverTimezone} />
@@ -454,7 +458,8 @@ export const DockerHostsTab: React.FC<DockerHostsTabProps> = ({ initialAddHost }
                           <IconButton
                             size="sm"
                             onClick={() => handleToggleEnabled(host)}
-                            disabled={togglingIds.has(host.id)}
+                            disabled={togglingIds.has(host.id) || Boolean(lockedBy(host, 'enabled'))}
+                            aria-describedby={lockedBy(host, 'enabled') ? `env-lock-docker-enabled-${host.id}` : undefined}
                             label={`${host.enabled ? 'Disable' : 'Enable'} host ${host.name}`}
                           >
                             <Power className={`w-3.5 h-3.5 ${host.enabled ? 'text-accent-400' : 'text-fg-faint'}`} />

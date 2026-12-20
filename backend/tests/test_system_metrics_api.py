@@ -535,6 +535,18 @@ class TestSystemMetricsSourcesAndBackup:
         assert data["sources"] == []
 
     @pytest.mark.asyncio
+    async def test_primary_docker_host_listed_when_env_turns_on_a_host_saved_as_off(
+        self, client: AsyncClient, full_token_headers: dict, monkeypatch, tmp_path: Path
+    ):
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute("UPDATE docker_endpoints SET enabled = 0 WHERE id = 1")
+            conn.commit()
+        monkeypatch.setenv("ENABLE_DOCKER", "true")
+        monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+        data = (await client.get("/api/v1/system/metrics", headers=full_token_headers)).json()
+        assert [(s["name"], s["address"]) for s in data["sources"]] == [("Primary Docker", "socket-proxy")]
+
+    @pytest.mark.asyncio
     async def test_last_backup_is_the_newest_archive(
         self, client: AsyncClient, full_token_headers: dict, tmp_path: Path
     ):

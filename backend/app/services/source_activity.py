@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Iterable, Optional, Union
 
-from app.core.config import get_db_path
+from app.core.config import apply_primary_docker_env, get_db_path
 from app.core.day_files import CERTIFICATE_NAME_KEY
 from app.core.migrations import get_connection
 
@@ -184,6 +184,8 @@ class SourceActivity:
                 except sqlite3.OperationalError:  # before schema 6
                     addresses = {r[0] for r in c.execute("SELECT ip FROM host_aliases WHERE ip != 'docker'")}
                 for endpoint_id, url, alias in c.execute("SELECT id, url, source_alias FROM docker_endpoints"):
+                    if endpoint_id == 1:  # the URL in force, which DOCKER_HOST may set
+                        url = apply_primary_docker_env({"id": 1, "url": url})["url"]
                     addresses.add(effective_source_ip(url, alias, endpoint_id))
             except sqlite3.OperationalError:
                 return set()  # a database still to be upgraded

@@ -394,9 +394,71 @@ def env_bool(name: str, default: _Default) -> Union[bool, _Default]:
     return parse_bool(os.environ.get(name), default)
 
 
-def env_docker_disabled() -> bool:
-    """True when ENABLE_DOCKER turns the local Docker host off, whatever the stored setting says (as in 1.2.x)."""
-    return not env_bool("ENABLE_DOCKER", True)
+DOCKER_HOST_OFF_WORDS = frozenset({"none", "off", "disabled"})
+
+
+def primary_docker_env() -> dict[str, tuple[str, Any]]:
+    """
+    {field: (variable, value)} for each field of the local Docker host (Primary Docker, id 1) that
+    an environment variable sets: url (DOCKER_HOST), enabled (ENABLE_DOCKER, or DOCKER_HOST=none,
+    off or disabled, which turns the host off) and exclude_containers (DOCKER_EXCLUDE_CONTAINERS).
+    These win over the stored row, which is left as it is; an invalid ENABLE_DOCKER sets nothing.
+    """
+    locked: dict[str, tuple[str, Any]] = {}
+    docker_host = os.environ.get("DOCKER_HOST", "").strip()
+    if docker_host:
+        locked["url"] = ("DOCKER_HOST", docker_host)
+        if docker_host.lower() in DOCKER_HOST_OFF_WORDS:
+            locked["enabled"] = ("DOCKER_HOST", False)
+    if "enabled" not in locked:
+        enable = env_bool("ENABLE_DOCKER", None)
+        if enable is not None:
+            locked["enabled"] = ("ENABLE_DOCKER", enable)
+    exclude = os.environ.get("DOCKER_EXCLUDE_CONTAINERS", "").strip()
+    if exclude:
+        locked["exclude_containers"] = ("DOCKER_EXCLUDE_CONTAINERS", exclude)
+    return locked
+
+
+def apply_primary_docker_env(row: dict[str, Any]) -> dict[str, Any]:
+    """A Docker host row with the environment's values in force: host 1 only, other rows unchanged."""
+    if int(row["id"]) != 1:
+        return row
+    locked = primary_docker_env()
+    if not locked:
+        return row
+    row = dict(row)
+    for field, (_name, value) in locked.items():
+        row[field] = (1 if value else 0) if field == "enabled" else value
+    return row
+
+
+def warn_primary_docker_env(stored: Optional[dict[str, Any]]) -> None:
+    """
+    At startup: a warning when ENABLE_DOCKER is invalid (it is ignored), and one for each variable
+    that overrides a different value stored on the local Docker host, as warn_env_overrides does
+    for settings.
+    """
+    raw = os.environ.get("ENABLE_DOCKER")
+    if raw is not None and raw.strip() and parse_bool(raw, None) is None:
+        logger.warning(
+            f"ENABLE_DOCKER is set to a value LogShed cannot use ({raw.strip()!r}), so it is ignored and Primary "
+            "Docker can be turned on or off in the web UI. Correct or remove it in the container's settings."
+        )
+    if not stored:
+        return
+    for field, (name, value) in primary_docker_env().items():
+        current: Any = stored.get(field)
+        if field == "enabled":
+            current = bool(current)
+        else:
+            current = str(current or "").strip()
+        if current == value:
+            continue
+        logger.warning(
+            f"{name} overrides Primary Docker's saved {field} ({current!r} replaced by {value!r}), and the field "
+            f"is locked. Remove {name} from the container's settings to use the saved value again."
+        )
 
 
 def _cast_bool(v: Any) -> bool:

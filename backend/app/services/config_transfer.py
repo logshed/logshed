@@ -32,7 +32,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id, stored_provider_setting
-from app.core.config import env_overrides, get_all_system_settings, parse_bool
+from app.core.config import env_overrides, get_all_system_settings, parse_bool, primary_docker_env
 from app.core.security import decrypt_value
 from app.models import normalize_certificate_name
 
@@ -564,6 +564,13 @@ def _plan_docker_hosts(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan
             data.pop("url")
             plan.items.append(PlanItem(label="Local Docker host", action="replace", data=data, existing_id=1,
                                        note="Keeps this server's client key." if missing_key else None))
+            # The import stores these, but the environment's values keep applying on this server
+            for field, (var, _value) in primary_docker_env().items():
+                if field in data:
+                    plan.notes.append(
+                        f"Primary Docker's {field} is set by {var} on this server: the imported value is saved "
+                        f"and takes effect only if {var} is removed."
+                    )
             continue
         match = existing.get(name)
         if match is not None:

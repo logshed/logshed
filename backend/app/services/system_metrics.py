@@ -16,7 +16,7 @@ from typing import Any, Optional
 from app.api.deps import run_db_query
 from app.collectors.docker_collector import effective_source_ip
 from app.core.backup import backups_dir, list_backups
-from app.core.config import env_docker_disabled, get_db_path
+from app.core.config import get_db_path
 from app.core.day_files import KIND_DOCKER
 from app.core.redactor import redact
 from app.core.pipeline import (
@@ -169,7 +169,6 @@ async def get_system_metrics() -> SystemMetricsResponse:
         docker_hosts = [
             (effective_source_ip(r["url"], r["source_alias"], r["id"]), r["name"])
             for r in load_docker_endpoints(conn, enabled_only=True)
-            if not (r["id"] == 1 and env_docker_disabled())
         ]
 
         return (

@@ -206,8 +206,29 @@ class TestDockerCollectorPool:
                 patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
             mock_run.side_effect = _run_until_cancelled
             await pool.start()
-            assert pool.get_tailer(1).enable_docker is False
+            assert pool.get_tailer(1) is None  # started like a host saved as off
             assert pool.get_tailer(2).enable_docker is True
+            await pool.stop()
+
+    @pytest.mark.asyncio
+    async def test_local_host_uses_the_environment_values_and_remote_hosts_their_own(
+        self, test_db: Path, assembler: KeyedMultilineAssembler
+    ):
+        """DOCKER_HOST and DOCKER_EXCLUDE_CONTAINERS reach the local host's tailer, also after a reload."""
+        self._add_remote(test_db)
+        pool = DockerCollectorPool(assembler=assembler, db_path=test_db)
+        env = {"DOCKER_HOST": "tcp://socket-proxy:2375", "DOCKER_EXCLUDE_CONTAINERS": "logshed"}
+        with patch.dict("os.environ", env), \
+                patch.object(DockerTailer, "run", new_callable=AsyncMock) as mock_run:
+            mock_run.side_effect = _run_until_cancelled
+            await pool.start()
+            local, remote = pool.get_tailer(1), pool.get_tailer(2)
+            assert (local.url, local.exclude_containers) == ("tcp://socket-proxy:2375", "logshed")
+            assert remote.url != "tcp://socket-proxy:2375" and remote.exclude_containers != "logshed"
+            # A reload passes the stored row; the environment's values still apply
+            await pool.reload_endpoint(1, {"id": 1, "name": "Primary Docker", "url": "unix:///var/run/docker.sock",
+                                           "source_alias": "docker", "enabled": 1, "exclude_containers": ""})
+            assert pool.get_tailer(1).url == "tcp://socket-proxy:2375"
             await pool.stop()
 
     def test_docker_tailer_backward_compatibility(self, test_db: Path, assembler: KeyedMultilineAssembler):

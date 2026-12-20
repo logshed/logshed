@@ -118,7 +118,8 @@ services:
       - TZ=UTC
       - PORT=8080
       - SYSLOG_PORT=1514
-      - DOCKER_HOST=unix:///var/run/docker.sock
+      # A socket proxy instead of the socket (the default), see below
+      # - DOCKER_HOST=tcp://socket-proxy:2375
     volumes:
       - ./data:/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -146,7 +147,6 @@ docker run -d \
   -e PUID=1000 \
   -e PGID=1000 \
   -e TZ=UTC \
-  -e DOCKER_HOST=unix:///var/run/docker.sock \
   -v /path/to/appdata:/data \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   ghcr.io/logshed/logshed:latest

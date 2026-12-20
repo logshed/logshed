@@ -51,7 +51,7 @@ export const makeAiPreviewResponse = (fields: Partial<AiPreviewResponse> = {}): 
 });
 
 export const makeDockerEndpoint = (fields: Partial<DockerEndpoint> = {}): DockerEndpoint => ({
-  id: 1, name: '', url: '', source_alias: '', enabled: false, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: '', created_at: '', updated_at: '', is_connected: false, active_containers: 0, last_error: null, last_activity: null, latency_ms: null, last_seen: null, key_warnings: [],
+  id: 1, name: '', url: '', source_alias: '', enabled: false, tls_enabled: false, ca_cert: null, client_cert: null, has_client_key: false, verify_hostname: true, exclude_containers: '', created_at: '', updated_at: '', is_connected: false, active_containers: 0, last_error: null, last_activity: null, latency_ms: null, last_seen: null, key_warnings: [], env_overrides: {},
   ...fields,
 });
 

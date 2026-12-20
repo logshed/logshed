@@ -6,6 +6,7 @@ import { Modal } from '../common/Modal.tsx';
 import { HOST_ALIAS_MAX_LENGTH, NAME_MAX_LENGTH } from '../../utils/fieldLimits.ts';
 import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, REQUIRED_MARK, TextArea, TextField } from '../common/Field.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { useUnsavedChangesPrompt } from '../common/useUnsavedChangesPrompt.tsx';
 
 export interface DockerHostFormModalProps {
@@ -21,6 +22,8 @@ export interface DockerHostFormModalProps {
 /**
  * Adds or edits a Docker host: its name, Engine API address, source alias, excluded containers and
  * TLS settings, with a connection test. Mount it only while it is open; a new key starts it afresh.
+ * On Primary Docker, the fields an environment variable sets (`env_overrides`) show its value, are
+ * disabled and are left out of the save.
  */
 export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
   editingHost,
@@ -44,6 +47,12 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
   const [clientCert, setClientCert] = useState<string>(editingHost?.client_cert || '');
   const [clientKey, setClientKey] = useState<string>('');
   const [clearClientKey, setClearClientKey] = useState<boolean>(false);
+
+  const urlLock = lockedBy(editingHost, 'url');
+  const enabledLock = lockedBy(editingHost, 'enabled');
+  const excludeLock = lockedBy(editingHost, 'exclude_containers');
+  // DOCKER_HOST=none, off or disabled: there is no address to test
+  const turnedOffByDockerHost = urlLock === 'DOCKER_HOST' && enabledLock === 'DOCKER_HOST';
 
   const [modalTestLoading, setModalTestLoading] = useState<boolean>(false);
   const [modalTestResult, setModalTestResult] = useState<DockerEndpointTestResult | null>(null);
@@ -136,12 +145,13 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
     setModalError(null);
     try {
       if (editingHost) {
+        // Fields an environment variable locks are left out: the server keeps their stored values
         const updatePayload: DockerEndpointUpdate = {
           name: name.trim(),
-          url: url.trim(),
+          ...(urlLock ? {} : { url: url.trim() }),
           source_alias: sourceAlias.trim() || 'docker',
-          exclude_containers: excludeContainers.trim(),
-          enabled,
+          ...(excludeLock ? {} : { exclude_containers: excludeContainers.trim() }),
+          ...(enabledLock ? {} : { enabled }),
           tls_enabled: tlsEnabled,
           verify_hostname: verifyHostname,
           // An empty string clears a stored certificate (null would keep it)
@@ -230,6 +240,8 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
           onChange={(e) => setUrl(e.target.value)}
           required
           mono
+          disabled={Boolean(urlLock)}
+          hint={urlLock && <EnvLock envVar={urlLock} />}
         />
 
         <TextField
@@ -241,10 +253,22 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
           value={excludeContainers}
           onChange={(e) => setExcludeContainers(e.target.value)}
           mono
+          disabled={Boolean(excludeLock)}
+          hint={excludeLock && <EnvLock envVar={excludeLock} />}
         />
 
-        <div className="flex flex-wrap items-center gap-4 pt-1">
-          <Checkbox label="Enable container collection" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        <div className="flex flex-wrap items-start gap-4 pt-1">
+          {/* The switch's lock badge sits under it, not under both boxes */}
+          <div className="flex flex-col items-start gap-1.5">
+            <Checkbox
+              label="Enable container collection"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              disabled={Boolean(enabledLock)}
+              aria-describedby={enabledLock ? 'env-lock-docker-enabled' : undefined}
+            />
+            <EnvLock id="env-lock-docker-enabled" envVar={enabledLock} />
+          </div>
           <Checkbox label="Use Mutual TLS (mTLS)" checked={tlsEnabled} onChange={(e) => setTlsEnabled(e.target.checked)} />
         </div>
 
@@ -366,7 +390,7 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
         <div className="flex items-center justify-between pt-3 border-t border-line">
           <Button
             onClick={handleTestModal}
-            disabled={modalTestLoading || !url.trim()}
+            disabled={modalTestLoading || !url.trim() || turnedOffByDockerHost}
             icon={<Play className="w-3.5 h-3.5 text-accent-400" />}
           >
             {modalTestLoading ? 'Testing...' : 'Test Connection'}

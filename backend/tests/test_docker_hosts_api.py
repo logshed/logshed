@@ -4,6 +4,7 @@ Integration tests for Docker endpoints management REST API:
 """
 
 import asyncio
+import os
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import pytest
@@ -1002,3 +1003,148 @@ class TestAdditionalHostsEnvParsing:
         with caplog.at_level("WARNING", logger="app.core.config"):
             assert get_docker_additional_hosts() == []
         assert any("DOCKER_ADDITIONAL_HOSTS" in r.getMessage() for r in caplog.records)
+
+
+def _primary_row() -> dict:
+    with open_db(Path(os.environ["DB_PATH"])) as conn:
+        cur = conn.execute("SELECT url, enabled, exclude_containers FROM docker_endpoints WHERE id = 1")
+        url, enabled, exclude = cur.fetchone()
+    return {"url": url, "enabled": enabled, "exclude_containers": exclude}
+
+
+class TestPrimaryDockerEnvironment:
+    """DOCKER_HOST, ENABLE_DOCKER and DOCKER_EXCLUDE_CONTAINERS win over host 1's stored fields and lock them."""
+
+    @pytest.fixture(autouse=True)
+    def _clear_docker_env(self, monkeypatch):
+        for name in ("DOCKER_HOST", "ENABLE_DOCKER", "DOCKER_EXCLUDE_CONTAINERS"):
+            monkeypatch.delenv(name, raising=False)
+
+    async def _hosts(self, client, auth_headers) -> list[dict]:
+        resp = await client.get("/api/docker/hosts", headers=auth_headers)
+        assert resp.status_code == 200
+        return resp.json()
+
+    @pytest.mark.asyncio
+    async def test_no_variables_lock_nothing(self, client, auth_headers):
+        assert (await self._hosts(client, auth_headers))[0]["env_overrides"] == {}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["unix:///run/other/docker.sock", "tcp://socket-proxy:2375"])
+    async def test_docker_host_sets_the_url_without_storing_it(self, client, auth_headers, monkeypatch, value):
+        stored = _primary_row()
+        monkeypatch.setenv("DOCKER_HOST", value)
+        primary = (await self._hosts(client, auth_headers))[0]
+        assert primary["url"] == value and primary["enabled"] is True
+        assert primary["env_overrides"] == {"url": "DOCKER_HOST"}
+        assert _primary_row() == stored
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["none", "Disabled", "OFF"])
+    async def test_docker_host_off_words_turn_the_host_off_and_lock_both(self, client, auth_headers, monkeypatch, value):
+        monkeypatch.setenv("DOCKER_HOST", value)
+        monkeypatch.setenv("ENABLE_DOCKER", "true")  # DOCKER_HOST's off word still wins
+        primary = (await self._hosts(client, auth_headers))[0]
+        assert primary["enabled"] is False
+        assert primary["env_overrides"] == {"url": "DOCKER_HOST", "enabled": "DOCKER_HOST"}
+        assert _primary_row()["enabled"] == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value,stored,expected", [("true", 0, True), ("false", 1, False), ("off", 1, False)])
+    async def test_enable_docker_wins_both_ways(self, client, auth_headers, monkeypatch, value, stored, expected):
+        with open_db(Path(os.environ["DB_PATH"])) as conn:
+            conn.execute("UPDATE docker_endpoints SET enabled = ? WHERE id = 1", (stored,))
+            conn.commit()
+        monkeypatch.setenv("ENABLE_DOCKER", value)
+        primary = (await self._hosts(client, auth_headers))[0]
+        assert primary["enabled"] is expected
+        assert primary["env_overrides"] == {"enabled": "ENABLE_DOCKER"}
+        assert _primary_row()["enabled"] == stored
+
+    @pytest.mark.asyncio
+    async def test_invalid_enable_docker_locks_nothing_and_warns(self, client, auth_headers, monkeypatch, caplog):
+        from app.core.config import warn_primary_docker_env
+        monkeypatch.setenv("ENABLE_DOCKER", "maybe")
+        primary = (await self._hosts(client, auth_headers))[0]
+        assert primary["enabled"] is True and primary["env_overrides"] == {}
+        with caplog.at_level("WARNING"):
+            warn_primary_docker_env(_primary_row())
+        assert "ENABLE_DOCKER is set to a value LogShed cannot use ('maybe')" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_exclude_containers_wins_without_storing(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "logshed,redis")
+        primary = (await self._hosts(client, auth_headers))[0]
+        assert primary["exclude_containers"] == "logshed,redis"
+        assert primary["env_overrides"] == {"exclude_containers": "DOCKER_EXCLUDE_CONTAINERS"}
+        assert _primary_row()["exclude_containers"] == ""
+
+    @pytest.mark.asyncio
+    async def test_other_hosts_are_never_affected(self, client, auth_headers, monkeypatch):
+        resp = await client.post(
+            "/api/docker/hosts",
+            json={"name": "nas", "url": "tcp://192.168.1.50:2375", "source_alias": "nas", "enabled": False},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+        monkeypatch.setenv("ENABLE_DOCKER", "true")
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "x")
+        nas = next(h for h in await self._hosts(client, auth_headers) if h["name"] == "nas")
+        assert (nas["url"], nas["enabled"], nas["exclude_containers"], nas["env_overrides"]) == (
+            "tcp://192.168.1.50:2375", False, "", {}
+        )
+        resp = await client.put(f"/api/docker/hosts/{nas['id']}", json={"enabled": True, "exclude_containers": "y"},
+                                headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["env_overrides"] == {}
+
+    @pytest.mark.asyncio
+    async def test_put_changing_a_locked_field_is_409_naming_the_variable(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+        monkeypatch.setenv("ENABLE_DOCKER", "false")
+        stored = _primary_row()
+        for body, name in (({"url": "tcp://other:2375"}, "url (DOCKER_HOST)"), ({"enabled": True}, "enabled (ENABLE_DOCKER)")):
+            resp = await client.put("/api/docker/hosts/1", json=body, headers=auth_headers)
+            assert resp.status_code == 409, resp.text
+            assert name in resp.json()["detail"]
+        assert _primary_row() == stored
+
+    @pytest.mark.asyncio
+    async def test_put_with_locked_values_unchanged_saves_unlocked_fields(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "logshed")
+        stored = _primary_row()
+        body = {"name": "Primary Docker", "url": "tcp://socket-proxy:2375", "exclude_containers": "logshed",
+                "source_alias": "local-docker", "enabled": False}
+        resp = await client.put("/api/docker/hosts/1", json=body, headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        out = resp.json()
+        assert (out["url"], out["exclude_containers"], out["source_alias"], out["enabled"]) == (
+            "tcp://socket-proxy:2375", "logshed", "local-docker", False
+        )
+        assert out["env_overrides"] == {"url": "DOCKER_HOST", "exclude_containers": "DOCKER_EXCLUDE_CONTAINERS"}
+        # The locked fields keep their stored values; the unlocked one is saved
+        assert _primary_row() == {**stored, "enabled": 0}
+
+    def test_startup_warns_for_each_variable_overriding_a_different_stored_value(self, monkeypatch, caplog):
+        from app.core.config import warn_primary_docker_env
+        monkeypatch.setenv("DOCKER_HOST", "unix:///var/run/docker.sock")  # the same as stored: no warning
+        monkeypatch.setenv("ENABLE_DOCKER", "no")
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "redis")
+        with caplog.at_level("WARNING"):
+            warn_primary_docker_env(_primary_row())
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 2
+        assert warnings[0].startswith("ENABLE_DOCKER overrides Primary Docker's saved enabled (True replaced by False)")
+        assert warnings[1].startswith("DOCKER_EXCLUDE_CONTAINERS overrides Primary Docker's saved exclude_containers")
+
+    def test_enabled_only_loading_follows_the_values_in_force(self, monkeypatch):
+        from app.services.docker_endpoints import load_docker_endpoints
+        with open_db(Path(os.environ["DB_PATH"])) as conn:
+            conn.execute("UPDATE docker_endpoints SET enabled = 0 WHERE id = 1")
+            conn.commit()
+            assert load_docker_endpoints(conn, enabled_only=True) == []
+            monkeypatch.setenv("ENABLE_DOCKER", "1")
+            assert [r["id"] for r in load_docker_endpoints(conn, enabled_only=True)] == [1]
+            assert load_docker_endpoints(conn, enabled_only=True, stored=True) == []

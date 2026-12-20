@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.collectors.syslog import AliasCache
-from app.core.config import env_docker_disabled, get_db_path
+from app.core.config import env_bool, get_db_path
 from app.core.day_files import KIND_DOCKER
 from app.core.log_formats import parse_message_content
 from app.core.migrations import get_connection
@@ -153,7 +153,7 @@ def _parse_docker_host(
         return "", None
 
     if docker_host is None:
-        if env_docker_disabled():
+        if not env_bool("ENABLE_DOCKER", True):
             return "", None
         docker_host = os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock").strip()
     else:

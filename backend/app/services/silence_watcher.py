@@ -90,7 +90,6 @@ class ConfiguredSources:
 def read_configured_sources(conn: sqlite3.Connection) -> ConfiguredSources:
     """The host aliases and enabled Docker hosts, as Settings -> Sources lists them."""
     from app.collectors.docker_collector import effective_source_ip
-    from app.core.config import env_docker_disabled
     from app.services.docker_endpoints import load_docker_endpoints
 
     by_alias: dict[str, tuple[str, list[str], list[str]]] = {}
@@ -121,7 +120,6 @@ def read_configured_sources(conn: sqlite3.Connection) -> ConfiguredSources:
         (int(r["id"]), str(r["name"] or ""), str(r["source_alias"] or ""),
          effective_source_ip(r["url"], r["source_alias"], r["id"]))
         for r in load_docker_endpoints(conn, enabled_only=True)
-        if not (r["id"] == 1 and env_docker_disabled())
     )
     return ConfiguredSources(
         aliases=tuple((name, tuple(ips), tuple(certs)) for name, ips, certs in by_alias.values()),

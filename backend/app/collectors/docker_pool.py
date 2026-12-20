@@ -14,7 +14,7 @@ from typing import Any, Optional, Union
 from app.collectors.docker_collector import DockerTailer, create_docker_ssl_context
 from app.core.tls_policy import with_hybrid_only_hint
 from app.collectors.syslog import AliasCache
-from app.core.config import env_docker_disabled, get_db_path
+from app.core.config import apply_primary_docker_env, get_db_path
 from app.core.pipeline import KeyedMultilineAssembler
 from app.core.security import decrypt_value
 from app.services.docker_endpoints import load_docker_endpoints, public_endpoint
@@ -87,11 +87,8 @@ class DockerCollectorPool:
         return self._running
 
     def _endpoint_enabled(self, row: dict[str, Any]) -> bool:
-        """Whether an endpoint should collect: its own flag, and for the local host (id 1) also ENABLE_DOCKER."""
-        enabled = bool(row.get("enabled", 1))
-        if int(row["id"]) == 1:
-            enabled = enabled and not env_docker_disabled()
-        return enabled
+        """Whether an endpoint should collect: its flag, with the environment's value for the local host (id 1)."""
+        return bool(apply_primary_docker_env(row).get("enabled", 1))
 
     def get_tailer(self, endpoint_id: int = 1) -> Optional[DockerTailer]:
         """Retrieve a specific DockerTailer instance by endpoint ID."""
@@ -102,7 +99,8 @@ class DockerCollectorPool:
         return dict(self._tailers)
 
     def _build_tailer(self, row: dict[str, Any]) -> DockerTailer:
-        """Construct a DockerTailer instance from endpoint configuration."""
+        """Construct a DockerTailer instance from endpoint configuration, with the environment's values for host 1."""
+        row = apply_primary_docker_env(row)
         endpoint_id = int(row["id"])
         name = str(row["name"])
         url = str(row["url"])

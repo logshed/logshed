@@ -730,3 +730,19 @@ def test_configured_hosts_keep_address_order_with_certificate_only_hosts_last(en
         ("nas", (NAS,), ("nas.example",)),
         ("vps", (), ("vps.example",)),
     ]
+
+
+def test_configured_docker_hosts_follow_the_environment_on_the_local_host(env, monkeypatch):
+    def docker_hosts():
+        conn = sqlite3.connect(env.db)
+        try:
+            return read_configured_sources(conn).docker_hosts
+        finally:
+            conn.close()
+
+    # Seeded off by ENABLE_DOCKER=false; ENABLE_DOCKER=true turns it on, at DOCKER_HOST's address
+    monkeypatch.setenv("ENABLE_DOCKER", "true")
+    monkeypatch.setenv("DOCKER_HOST", "tcp://socket-proxy:2375")
+    assert [(i, ip) for i, _name, _alias, ip in docker_hosts()] == [(1, "socket-proxy")]
+    monkeypatch.setenv("DOCKER_HOST", "none")
+    assert docker_hosts() == ()
