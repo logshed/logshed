@@ -402,7 +402,8 @@ def _drop_primary_env_locked(payload: DockerEndpointUpdateRequest) -> DockerEndp
     """
     For the local host (id 1): the request without the fields an environment variable sets that it
     sends with the variable's own value, so they keep their stored values (a client that sends every
-    field back keeps working). Raises HTTPException (409) naming the variables when it would change one.
+    field back keeps working, except a url of DOCKER_HOST=none, which the URL check refuses first:
+    leave url out). Raises HTTPException (409) naming the variables when it would change one.
     """
     same: list[str] = []
     conflicts: list[str] = []
@@ -496,7 +497,10 @@ async def save_docker_endpoint(
         verify_val = (1 if payload.verify_hostname else 0) if payload.verify_hostname is not None else row["verify_hostname"]
         # Checked when the request touches TLS, the URL or the CA, so a plain enable toggle still works
         if payload.tls_enabled is not None or payload.url is not None or payload.ca_cert is not None:
-            _require_ca_for_remote_tls(url_val, bool(tls_val), ca_val)
+            # The URL in force: DOCKER_HOST's for host 1 while it is set
+            _require_ca_for_remote_tls(
+                apply_primary_docker_env({"id": endpoint_id, "url": url_val})["url"], bool(tls_val), ca_val
+            )
 
         key_val = row["client_key"]
         if payload.client_key is not None:
@@ -663,8 +667,10 @@ async def test_docker_connection(
             return cur.fetchone()
 
         db_row = await run_db_query(_get_stored_tls)
-        # Stored credentials only ever go to the URL they were saved for
-        if db_row and str(db_row["url"] or "").strip() == payload.url.strip():
+        # Stored credentials only ever go to the URL they are used with: the saved one, or for host 1
+        # the one DOCKER_HOST sets (where the collector sends them)
+        in_force = apply_primary_docker_env({"id": payload.endpoint_id, "url": db_row["url"]})["url"] if db_row else ""
+        if db_row and str(in_force or "").strip() == payload.url.strip():
             if not (ca_cert and ca_cert.strip()):
                 ca_cert = db_row["ca_cert"]
             if not (client_cert and client_cert.strip()):

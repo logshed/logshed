@@ -506,7 +506,7 @@ LogShed automatically structures container log records as follows:
 
 ### Excluding Containers
 
-If you run high-volume containers whose logs you do not want in LogShed, list them (container names or IDs, comma-separated) in the Docker host's **Excluded containers** in **Settings > Sources**. On a new install, the `DOCKER_EXCLUDE_CONTAINERS` environment variable fills in the local host's list; after that, change it in Settings > Sources.
+If you run high-volume containers whose logs you do not want in LogShed, list them (container names or IDs, comma-separated) in the Docker host's **Excluded containers** in **Settings > Sources**. For the local host, the `DOCKER_EXCLUDE_CONTAINERS` environment variable wins over that list while it is set, and the field shows it locked.
 
 ---
 

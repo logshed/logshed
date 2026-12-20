@@ -455,6 +455,9 @@ def warn_primary_docker_env(stored: Optional[dict[str, Any]]) -> None:
             current = str(current or "").strip()
         if current == value:
             continue
+        # A new install with DOCKER_HOST=none saves that URL with the switch on: nothing saved is overridden
+        if field == "enabled" and name == "DOCKER_HOST" and str(stored.get("url") or "").strip().lower() in DOCKER_HOST_OFF_WORDS:
+            continue
         logger.warning(
             f"{name} overrides Primary Docker's saved {field} ({current!r} replaced by {value!r}), and the field "
             f"is locked. Remove {name} from the container's settings to use the saved value again."

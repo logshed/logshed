@@ -49,7 +49,7 @@ The LogShed ingestion pipeline ingests high-volume syslog and Docker container l
   4. Primary container name (`Names[0]` or event `Attributes["name"]`)
   5. Fallback 12-character container ID (`cid[:12]`)
 - **Retroactive App Alias Updates:** When an aliased container resolves to a display name differing from its raw container name, a background batch task updates historical log records (`source_ip='docker'` and `app_name=raw_name`) in chunked batches (1000 rows with brief pauses) to avoid table lock contention. Session deduplication prevents redundant database queries on periodic discovery loops.
-- **Exclusion Matching:** `_should_ignore_container` evaluates raw container name, resolved display name, and container ID against the host's excluded containers (`docker_endpoints.exclude_containers`; `DOCKER_EXCLUDE_CONTAINERS` fills the local host's on a new install).
+- **Exclusion Matching:** `_should_ignore_container` evaluates raw container name, resolved display name, and container ID against the host's excluded containers (`docker_endpoints.exclude_containers`; `DOCKER_EXCLUDE_CONTAINERS` wins over the local host's while it is set).
 - **Reconnection Backoff:** Implements automated exponential backoff for socket reconnects:
   - Supervisor backoff: Initial backoff of `1.0s`, doubling on consecutive connection errors up to a maximum ceiling of `60.0s` (`DOCKER_SOCKET_POLL_MAX`), resetting to `1.0s` on successful connection.
   - Container tailer backoff: Initial backoff of `1.0s`, doubling up to `15.0s`, automatically reconnecting when containers restart.

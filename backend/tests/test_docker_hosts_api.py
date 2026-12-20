@@ -1148,3 +1148,41 @@ class TestPrimaryDockerEnvironment:
             monkeypatch.setenv("ENABLE_DOCKER", "1")
             assert [r["id"] for r in load_docker_endpoints(conn, enabled_only=True)] == [1]
             assert load_docker_endpoints(conn, enabled_only=True, stored=True) == []
+
+    def test_new_install_with_docker_host_none_logs_no_override_warning(self, monkeypatch, caplog):
+        from app.core.config import warn_primary_docker_env
+        monkeypatch.setenv("DOCKER_HOST", "none")
+        # What a new install under DOCKER_HOST=none saves: that URL, with the switch on
+        with caplog.at_level("WARNING"):
+            warn_primary_docker_env({"url": "none", "enabled": 1, "exclude_containers": ""})
+        assert not [r for r in caplog.records if r.levelname == "WARNING"]
+        # A saved socket URL is overridden, and says so through the URL
+        with caplog.at_level("WARNING"):
+            warn_primary_docker_env({"url": "unix:///var/run/docker.sock", "enabled": 1, "exclude_containers": ""})
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert [w.split(" (")[0] for w in warnings] == [
+            "DOCKER_HOST overrides Primary Docker's saved url", "DOCKER_HOST overrides Primary Docker's saved enabled"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_connection_test_uses_stored_secrets_for_the_docker_host_url(self, client, auth_headers, monkeypatch):
+        with open_db(Path(os.environ["DB_PATH"])) as conn:
+            conn.execute("UPDATE docker_endpoints SET tls_enabled = 1, ca_cert = ?, client_cert = ? WHERE id = 1",
+                         (_PEM_CERT, _PEM_CERT))
+            conn.commit()
+        monkeypatch.setenv("DOCKER_HOST", "tcp://127.0.0.1:2376")
+        with patch("app.api.docker_hosts.create_docker_ssl_context", side_effect=ValueError("bad pem")) as mock_ctx:
+            resp = await client.post(
+                "/api/docker/hosts/test",
+                json={"endpoint_id": 1, "url": "tcp://127.0.0.1:2376", "tls_enabled": True},
+                headers=auth_headers,
+            )
+        assert resp.status_code == 200
+        assert mock_ctx.call_args.kwargs["ca_cert"] == _PEM_CERT
+
+    @pytest.mark.asyncio
+    async def test_tls_save_checks_the_ca_against_the_docker_host_url(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("DOCKER_HOST", "tcp://192.168.1.60:2376")
+        resp = await client.put("/api/docker/hosts/1", json={"tls_enabled": True}, headers=auth_headers)
+        assert resp.status_code == 422, resp.text
+        assert "CA certificate is required" in resp.json()["detail"]
