@@ -815,4 +815,60 @@ describe('LiveLogStream passes the facets limit to the capped-list note', () => 
     fireEvent.click(screen.getByText('All Hosts'));
     expect(screen.getByText(/Showing the first 300 hosts/)).toBeInTheDocument();
   });
+
+  it('clears active filters, resumes auto-scroll, and resets the URL when resetSignal increments on Logs view', async () => {
+    window.history.replaceState(null, '', '/console?q=timeout&severity=3&source=host-a&app=nginx&time=1h&focus=99');
+    const fetchSpy = vi.mocked(logsApi.fetchLogs);
+    const { rerender } = render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={0} />
+      </AliasContext.Provider>
+    );
+
+    await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Auto-Scroll ON/i }));
+    expect(screen.getByRole('button', { name: /Paused/i })).toBeInTheDocument();
+
+    fetchSpy.mockClear();
+    rerender(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={1} />
+      </AliasContext.Provider>
+    );
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Auto-Scroll ON/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+    const lastParams = fetchSpy.mock.calls[fetchSpy.mock.calls.length - 1][0];
+    expect(lastParams?.query).toBeFalsy();
+    expect(lastParams?.severity_max).toBeUndefined();
+    expect(lastParams?.sources).toBeUndefined();
+    expect(lastParams?.apps).toBeUndefined();
+    expect(lastParams?.from).toBeUndefined();
+  });
+
+  it('returns from Patterns view to unfiltered Logs view when resetSignal increments', async () => {
+    window.history.replaceState(null, '', '/?q=timeout&view=patterns&psort=newest');
+    const { rerender } = render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={0} />
+      </AliasContext.Provider>
+    );
+
+    const patternsBtn = await screen.findByRole('button', { name: 'Patterns' });
+    expect(patternsBtn).toHaveAttribute('aria-pressed', 'true');
+
+    rerender(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={1} />
+      </AliasContext.Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Logs' })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+  });
 });

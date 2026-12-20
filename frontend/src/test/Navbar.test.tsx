@@ -126,6 +126,32 @@ describe('Navbar Component', () => {
     expect(onTabChange).toHaveBeenCalledWith('stream');
   });
 
+  it('shows Reset Console tooltip and calls onLogoClick on click, Enter, and Space while on Console', async () => {
+    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ status: 'ok' });
+    const onTabChange = vi.fn();
+    const onLogoClick = vi.fn();
+
+    render(
+      <Navbar
+        activeTab="stream"
+        onTabChange={onTabChange}
+        onLogoClick={onLogoClick}
+      />
+    );
+
+    await waitFor(() => {
+      expect(systemApi.fetchHealth).toHaveBeenCalled();
+    });
+
+    const brandLogo = getByTooltip(document.body, 'Reset Console');
+    fireEvent.click(brandLogo);
+    fireEvent.keyDown(brandLogo, { key: 'Enter' });
+    fireEvent.keyDown(brandLogo, { key: ' ' });
+
+    expect(onLogoClick).toHaveBeenCalledTimes(3);
+    expect(onTabChange).not.toHaveBeenCalled();
+  });
+
   it('outlines the brand logo only for keyboard focus, not after a click', () => {
     vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue({ status: 'ok' });
     render(<Navbar activeTab="settings" onTabChange={vi.fn()} />);

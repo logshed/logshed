@@ -60,12 +60,14 @@ export type { NearLimitReason };
 interface NavbarProps {
   activeTab: AppTab;
   onTabChange: (tab: AppTab) => void;
+  onLogoClick?: () => void;
   pullTouchHandlers?: PullTouchHandlers;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onTabChange,
+  onLogoClick,
   pullTouchHandlers,
 }) => {
   const { logout } = useAuth();
@@ -158,7 +160,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   const tlsView = health?.syslog_tls ? describeSyslogTls(health.syslog_tls, serverTimezone) : null;
 
   const handleLogoClick = () => {
-    onTabChange('stream');
+    if (onLogoClick) {
+      onLogoClick();
+    } else {
+      onTabChange('stream');
+    }
   };
 
   return (
@@ -170,7 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         {/* Brand & Status Indicator */}
         <div className="flex items-center gap-x-4">
-          <Tooltip content="Go to Console">
+          <Tooltip content={activeTab === 'stream' ? 'Reset Console' : 'Go to Console'}>
             <div
               onClick={handleLogoClick}
               onKeyDown={(e) => {

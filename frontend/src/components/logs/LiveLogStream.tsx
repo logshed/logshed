@@ -16,6 +16,7 @@ import { ProcessedLogEntry, prepareLogEntry } from '../../utils/logEntry.ts';
 import { CompiledSearchQuery, compileSearchQuery, matchesSearchQuery } from '../../utils/searchQuery.ts';
 import {
   appFilterList,
+  DEFAULT_PATTERN_SORT,
   hasActiveLogFilters,
   hostFilterList,
   parseFiltersFromUrl,
@@ -117,6 +118,7 @@ interface LiveLogStreamProps {
   /** Opens Settings on the Sources tab (used by the first-run card). */
   onOpenSourcesSettings?: () => void;
   clearSelectionSignal?: number;
+  resetSignal?: number;
   pullTouchHandlers?: PullTouchHandlers;
 }
 
@@ -137,6 +139,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   onDiagnoseAi,
   onOpenSourcesSettings,
   clearSelectionSignal,
+  resetSignal,
   pullTouchHandlers,
 }) => {
   // Host and app filters are lists only (utils/filters.ts); withHostAppLists converts any others
@@ -996,6 +999,28 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     scrollToTopLive('instant');
   }, [deselectAll, scrollToTopLive]);
 
+  const lastResetSignalRef = useRef<number>(resetSignal ?? 0);
+  useEffect(() => {
+    if (resetSignal === undefined || resetSignal === lastResetSignalRef.current) return;
+    lastResetSignalRef.current = resetSignal;
+    setZoomHistory([]);
+    setFilters({});
+    setActivePattern(null);
+    setMissingPatternId(null);
+    setFocusLogId(null);
+    setViewMode('logs');
+    setPatternSort(DEFAULT_PATTERN_SORT);
+    deselectAll();
+    scrollToTopLive('instant');
+    try {
+      if (window.location.pathname !== '/' || window.location.search !== '' || window.location.hash !== '') {
+        window.history.replaceState(null, '', '/');
+      }
+    } catch {
+      // Ignore URL manipulation failures in restricted environments
+    }
+  }, [resetSignal, deselectAll, scrollToTopLive]);
+
   // The logs fetched around one in the drawer join the list (in time order). The ticked rows stay as
   // they were, as when a row's own Explain with AI icon is used: the AI dialog lists what it sends.
   const explainFromDrawer = (target: LogEntry[]) => {
@@ -1086,6 +1111,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           onFilterChange={handleFilterChange}
           onSearch={() => buffer.loadInitialLogs()}
           onReset={handleResetFilters}
+          resetSignal={resetSignal}
           availableSources={facets.availableSourcesForSelectedApps}
           availableApps={facets.availableAppsForSelectedHosts}
           onApplySavedView={handleApplySavedView}

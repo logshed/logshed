@@ -174,6 +174,7 @@ interface LogSearchBarProps {
   /** Console view mode: raw log list or grouped patterns. */
   viewMode?: 'logs' | 'patterns';
   onChangeViewMode?: (mode: 'logs' | 'patterns') => void;
+  resetSignal?: number;
 }
 
 export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
@@ -195,6 +196,7 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   isMobile = false,
   viewMode = 'logs',
   onChangeViewMode,
+  resetSignal,
 }) => {
   const fieldId = useId();
   // The selected preset follows the filters (saved views, links, Reset); "Custom" chosen before any
@@ -209,6 +211,13 @@ export const LogSearchBar: React.FC<LogSearchBarProps> = React.memo(({
   }, [derivedTimePreset]);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const lastResetSignalRef = useRef<number>(resetSignal ?? 0);
+  useEffect(() => {
+    if (resetSignal === undefined || resetSignal === lastResetSignalRef.current) return;
+    lastResetSignalRef.current = resetSignal;
+    setCustomTimeRequested(false);
+    setIsMobileDrawerOpen(false);
+  }, [resetSignal]);
 
   const ownSavedViews = useSavedViews(!sharedSavedViews);
   const savedViewsState = sharedSavedViews ?? ownSavedViews;

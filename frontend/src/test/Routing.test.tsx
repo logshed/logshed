@@ -17,7 +17,11 @@ vi.mock('../context/AuthContext.tsx', () => ({
 }));
 
 vi.mock('../components/logs/LiveLogStream.tsx', () => ({
-  LiveLogStream: () => <div data-testid="live-log-stream">Console View Content</div>,
+  LiveLogStream: ({ resetSignal }: { resetSignal?: number }) => (
+    <div data-testid="live-log-stream" data-reset-signal={String(resetSignal ?? 0)}>
+      Console View Content
+    </div>
+  ),
 }));
 
 vi.mock('../components/aliases/HostAliasManager.tsx', () => ({
@@ -197,6 +201,20 @@ describe('URL Routing and History API Synchronization', () => {
 
       expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/');
       expect(screen.getByTestId('live-log-stream')).toBeInTheDocument();
+
+      // Clicking the brand logo while already on Console triggers a Console reset
+      const resetLogo = getByTooltip(document.body, 'Reset Console');
+      expect(screen.getByTestId('live-log-stream')).toHaveAttribute('data-reset-signal', '0');
+      await act(async () => {
+        fireEvent.click(resetLogo);
+      });
+      expect(screen.getByTestId('live-log-stream')).toHaveAttribute('data-reset-signal', '1');
+
+      // Clicking the Console tab button itself does not trigger the logo reset
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /^Console$/i }));
+      });
+      expect(screen.getByTestId('live-log-stream')).toHaveAttribute('data-reset-signal', '1');
     });
 
     it('switches tabs on popstate event (browser back and forward navigation)', async () => {

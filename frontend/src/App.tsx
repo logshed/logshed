@@ -62,6 +62,7 @@ export const App: React.FC = () => {
   const [aiSelectedLogs, setAiSelectedLogs] = useState<LogEntry[]>([]);
   const [pendingSettingsSubTab, setPendingSettingsSubTab] = useState<SettingsSubTab | null>(null);
   const [clearSelectionSignal, setClearSelectionSignal] = useState<number>(0);
+  const [consoleResetSignal, setConsoleResetSignal] = useState<number>(0);
   // The sub-tab the Console's first-run card asked for applies only to the visit it started
   const clearSettingsHandOffs = useCallback(() => {
     setPendingSettingsSubTab(null);
@@ -188,6 +189,14 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleLogoClick = () => {
+    if (activeTab === 'stream') {
+      setConsoleResetSignal((prev) => prev + 1);
+      return;
+    }
+    handleTabChange('stream');
+  };
+
   // The unsaved changes prompt was answered: stay on Settings (target null) or leave for the tab,
   // at the held-back link's full URL when there was one
   const finishPendingNavigation = (target: AppTab | null) => {
@@ -260,6 +269,7 @@ export const App: React.FC = () => {
       <Navbar
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        onLogoClick={handleLogoClick}
         pullTouchHandlers={pullTouchHandlers}
       />
 
@@ -278,6 +288,7 @@ export const App: React.FC = () => {
             onDiagnoseAi={handleOpenAiModal}
             onOpenSourcesSettings={handleOpenSourcesSettings}
             clearSelectionSignal={clearSelectionSignal}
+            resetSignal={consoleResetSignal}
             pullTouchHandlers={pullTouchHandlers}
           />
         )}
