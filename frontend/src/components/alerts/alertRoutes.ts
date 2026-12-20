@@ -1,18 +1,23 @@
-/** The Rules & Operations sub-tabs and their paths. */
+/** The Operations sub-tabs and their canonical paths (with /rules/* kept as permanent aliases). */
 export type AlertViewTab = 'rules' | 'drop-rules' | 'severity-rules' | 'history' | 'maintenance';
 
 export const pathToAlertSubTab = (pathname: string): AlertViewTab => {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
-  if (clean === '/rules/history') {
+  const sub = clean.startsWith('/operations/')
+    ? clean.slice('/operations/'.length)
+    : clean.startsWith('/rules/')
+      ? clean.slice('/rules/'.length)
+      : '';
+  if (sub === 'history') {
     return 'history';
   }
-  if (clean === '/rules/drop-rules' || clean === '/rules/drop') {
+  if (sub === 'drop-rules' || sub === 'drop') {
     return 'drop-rules';
   }
-  if (clean === '/rules/severity-rules') {
+  if (sub === 'severity-rules') {
     return 'severity-rules';
   }
-  if (clean === '/rules/maintenance') {
+  if (sub === 'maintenance') {
     return 'maintenance';
   }
   return 'rules';
@@ -21,22 +26,22 @@ export const pathToAlertSubTab = (pathname: string): AlertViewTab => {
 export const alertSubTabToPath = (subTab: AlertViewTab): string => {
   switch (subTab) {
     case 'history':
-      return '/rules/history';
+      return '/operations/history';
     case 'drop-rules':
-      return '/rules/drop-rules';
+      return '/operations/drop-rules';
     case 'severity-rules':
-      return '/rules/severity-rules';
+      return '/operations/severity-rules';
     case 'maintenance':
-      return '/rules/maintenance';
+      return '/operations/maintenance';
     case 'rules':
     default:
-      return '/rules/rules';
+      return '/operations/rules';
   }
 };
 
 /**
- * Id of the incident to open, from the `id` parameter of /rules/history (notification links set it
- * to the alert's history record).
+ * Id of the incident to open, from the `id` parameter of /operations/history or its /rules/history
+ * alias (notification links set it to the alert's history record).
  */
 export function parseIncidentIdFromUrl(): number | null {
   if (pathToAlertSubTab(window.location.pathname) !== 'history') return null;

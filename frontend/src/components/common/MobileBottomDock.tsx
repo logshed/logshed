@@ -179,7 +179,7 @@ export function buildConnectedDockPath({
 
 const PRIMARY_TABS: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stream', label: 'Console', icon: Radio },
-  { id: 'rules', label: 'Rules', icon: Bell },
+  { id: 'rules', label: 'Operations', icon: Bell },
   { id: 'storage', label: 'Storage', icon: Database },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -196,7 +196,7 @@ interface MeasuredBox {
 }
 
 /**
- * Fixed phone bottom navigation (`< 768 px`). On pages with sub-tabs (`Rules`, `Storage`,
+ * Fixed phone bottom navigation (`< 768 px`). On pages with sub-tabs (`Operations`, `Storage`,
  * `Settings`), a responsive SVG silhouette connects the active primary tab upward around the
  * portalled sub-tab shelf. On `Console`, the single-row bar styles the active button with the
  * matching elevated fill and accent outline.

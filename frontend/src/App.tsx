@@ -28,6 +28,7 @@ export const pathToTab = (pathname: string): AppTab => {
   if (clean === '/sources' || clean.startsWith('/sources/')) return 'settings';
   if (clean === '/aliases' || clean.startsWith('/aliases/')) return 'settings';
   if (clean === '/storage' || clean.startsWith('/storage/')) return 'storage';
+  if (clean === '/operations' || clean.startsWith('/operations/')) return 'rules';
   if (clean === '/rules' || clean.startsWith('/rules/')) return 'rules';
   if (clean === '/settings' || clean.startsWith('/settings/')) return 'settings';
   return 'stream';
@@ -36,7 +37,7 @@ export const pathToTab = (pathname: string): AppTab => {
 // The page's <h1>, read by screen readers; the navbar shows the same names
 const PAGE_TITLES: Record<AppTab, string> = {
   stream: 'Console',
-  rules: 'Rules & Operations',
+  rules: 'Operations',
   storage: 'Storage',
   settings: 'Settings',
 };
@@ -46,7 +47,7 @@ export const tabToPath = (tab: AppTab): string => {
     case 'storage':
       return '/storage';
     case 'rules':
-      return '/rules';
+      return '/operations';
     case 'settings':
       return '/settings';
     case 'stream':

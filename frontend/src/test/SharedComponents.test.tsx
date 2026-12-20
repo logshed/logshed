@@ -310,10 +310,10 @@ describe('Tabs', () => {
     const consoleBtn = screen.getByRole('button', { name: 'Console' });
     expect(consoleBtn.className).toContain('bg-dock-fill');
     expect(consoleBtn.className).toContain('border-dock-stroke');
-    const rulesBtn = screen.getByRole('button', { name: 'Rules' });
-    expect(rulesBtn.className).not.toContain('bg-dock-fill');
+    const operationsBtn = screen.getByRole('button', { name: 'Operations' });
+    expect(operationsBtn.className).not.toContain('bg-dock-fill');
 
-    fireEvent.click(rulesBtn);
+    fireEvent.click(operationsBtn);
     expect(onTabChange).toHaveBeenCalledWith('rules');
   });
 });

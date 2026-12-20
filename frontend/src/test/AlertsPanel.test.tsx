@@ -122,7 +122,7 @@ const mockDropRules = [
 describe('AlertsPanel Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    window.history.pushState(null, '', '/rules');
+    window.history.pushState(null, '', '/operations');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -131,10 +131,10 @@ describe('AlertsPanel Component', () => {
     vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
-  it('renders Rules & Operations heading, subtitle with drop rules, and enabled drop rules tab count', async () => {
+  it('renders Operations heading, subtitle-free layout, and enabled drop rules tab count', async () => {
     render(<AlertsPanel />);
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Rules / Alert Rules' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' })).toBeInTheDocument();
     // The page opens on its controls: no subtitle under the heading
     expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 
@@ -173,6 +173,15 @@ describe('AlertsPanel Component', () => {
   });
 
   it('maps pathname to corresponding AlertViewTab and vice versa', () => {
+    expect(pathToAlertSubTab('/operations')).toBe('rules');
+    expect(pathToAlertSubTab('/operations/rules')).toBe('rules');
+    expect(pathToAlertSubTab('/operations/history')).toBe('history');
+    expect(pathToAlertSubTab('/operations/drop-rules')).toBe('drop-rules');
+    expect(pathToAlertSubTab('/operations/drop')).toBe('drop-rules');
+    expect(pathToAlertSubTab('/operations/severity-rules')).toBe('severity-rules');
+    expect(pathToAlertSubTab('/operations/maintenance')).toBe('maintenance');
+
+    // Permanent /rules/* aliases
     expect(pathToAlertSubTab('/rules')).toBe('rules');
     expect(pathToAlertSubTab('/rules/rules')).toBe('rules');
     expect(pathToAlertSubTab('/rules/presets')).toBe('rules');
@@ -182,10 +191,10 @@ describe('AlertsPanel Component', () => {
     expect(pathToAlertSubTab('/rules/drop')).toBe('drop-rules');
     expect(pathToAlertSubTab('/rules/severity-rules')).toBe('severity-rules');
 
-    expect(alertSubTabToPath('rules')).toBe('/rules/rules');
-    expect(alertSubTabToPath('history')).toBe('/rules/history');
-    expect(alertSubTabToPath('drop-rules')).toBe('/rules/drop-rules');
-    expect(alertSubTabToPath('severity-rules')).toBe('/rules/severity-rules');
+    expect(alertSubTabToPath('rules')).toBe('/operations/rules');
+    expect(alertSubTabToPath('history')).toBe('/operations/history');
+    expect(alertSubTabToPath('drop-rules')).toBe('/operations/drop-rules');
+    expect(alertSubTabToPath('severity-rules')).toBe('/operations/severity-rules');
   });
 
   it('renders alert rules and switches between tabs, and opens Presets modal', async () => {
@@ -531,13 +540,17 @@ describe('AlertsPanel Component', () => {
     });
   });
 
-  it('reads the incident id only from /rules/history?id=N', () => {
+  it('reads the incident id from /operations/history?id=N and legacy /rules/history?id=N', () => {
+    window.history.pushState(null, '', '/operations/history?id=42');
+    expect(parseIncidentIdFromUrl()).toBe(42);
     window.history.pushState(null, '', '/rules/history?id=42');
     expect(parseIncidentIdFromUrl()).toBe(42);
+    window.history.pushState(null, '', '/operations/rules?id=42');
+    expect(parseIncidentIdFromUrl()).toBeNull();
     window.history.pushState(null, '', '/rules/rules?id=42');
     expect(parseIncidentIdFromUrl()).toBeNull();
     for (const bad of ['', '0', '-3', '4x', '1.5']) {
-      window.history.pushState(null, '', `/rules/history?id=${bad}`);
+      window.history.pushState(null, '', `/operations/history?id=${bad}`);
       expect(parseIncidentIdFromUrl()).toBeNull();
     }
   });
@@ -550,7 +563,7 @@ describe('AlertsPanel Component', () => {
       sample_log: 'No space left on device',
     });
     const fetchItem = vi.spyOn(alertsApi, 'fetchAlertHistoryItem').mockResolvedValue(linked);
-    window.history.pushState(null, '', '/rules/history?id=77');
+    window.history.pushState(null, '', '/operations/history?id=77');
     render(<AlertsPanel />);
 
     expect(await screen.findByRole('heading', { name: 'Incident Alert Details' })).toBeInTheDocument();
@@ -562,7 +575,23 @@ describe('AlertsPanel Component', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Incident Alert Details' })).toBeNull();
     });
-    expect(window.location.pathname + window.location.search).toBe('/rules/history');
+    expect(window.location.pathname + window.location.search).toBe('/operations/history');
+  });
+
+  it('opens the incident from a legacy /rules/history?id=N notification link', async () => {
+    const linked = makeAlertHistoryItem({
+      ...mockHistory.items[0],
+      id: 78,
+      rule_name: 'Legacy Link Test',
+      sample_log: 'Legacy path log line',
+    });
+    const fetchItem = vi.spyOn(alertsApi, 'fetchAlertHistoryItem').mockResolvedValue(linked);
+    window.history.pushState(null, '', '/rules/history?id=78');
+    render(<AlertsPanel />);
+
+    expect(await screen.findByRole('heading', { name: 'Incident Alert Details' })).toBeInTheDocument();
+    expect(screen.getByText('Legacy path log line')).toBeInTheDocument();
+    expect(fetchItem).toHaveBeenCalledWith(78);
   });
 
   it('says so when the linked incident no longer exists', async () => {
@@ -600,19 +629,19 @@ describe('AlertsPanel Component', () => {
     fireEvent.click(dropRulesTab);
     // Let the tab's data load land inside act
     await act(async () => {});
-    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/rules/drop-rules');
+    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/operations/drop-rules');
 
     // Click History
     const historyTab = screen.getByRole('button', { name: /^History/i });
     fireEvent.click(historyTab);
     await act(async () => {});
-    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/rules/history');
+    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/operations/history');
 
     // Click Alert Rules
     const rulesTab = screen.getByRole('button', { name: /Alert Rules/i });
     fireEvent.click(rulesTab);
     await act(async () => {});
-    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/rules/rules');
+    expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/operations/rules');
   });
 
   it('installs alert preset from presets modal with target channel', async () => {
@@ -1060,8 +1089,9 @@ describe('AlertsPanel Component', () => {
   });
 
   it('correctly maps maintenance sub-tab paths', () => {
+    expect(pathToAlertSubTab('/operations/maintenance')).toBe('maintenance');
     expect(pathToAlertSubTab('/rules/maintenance')).toBe('maintenance');
-    expect(alertSubTabToPath('maintenance')).toBe('/rules/maintenance');
+    expect(alertSubTabToPath('maintenance')).toBe('/operations/maintenance');
   });
 
   it('renders active maintenance banner on the main rules tab and switches to maintenance sub-tab via Manage Maintenance button', async () => {
@@ -1562,7 +1592,7 @@ describe('AlertsPanel maintenance end-time presets', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    window.history.pushState(null, '', '/rules');
+    window.history.pushState(null, '', '/operations');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -1673,7 +1703,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    window.history.pushState(null, '', '/rules');
+    window.history.pushState(null, '', '/operations');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -1765,13 +1795,15 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('orders Rules & Operations sub-tabs with History last', async () => {
+  it('orders Operations sub-tabs flat with History last and no group headings', async () => {
     render(<AlertsPanel />);
-    const nav = await screen.findByRole('navigation', { name: 'Rules & Operations sections' });
+    const nav = await screen.findByRole('navigation', { name: 'Operations sections' });
     // The full label: the first span not hidden from screen readers (the phone's short label is).
     const labels = Array.from(nav.querySelectorAll('button')).map(
       (b) => b.querySelector('span:not([aria-hidden])')?.textContent
     );
     expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Severity Rules', 'Maintenance', 'History']);
+    // Sub-tabs are listed flat with no group headings (matching Storage and Settings)
+    expect(nav.querySelectorAll(':scope > div')).toHaveLength(0);
   });
 });

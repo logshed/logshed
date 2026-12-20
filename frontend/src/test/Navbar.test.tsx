@@ -157,21 +157,18 @@ describe('Navbar Component', () => {
     });
 
     const consoleBtn = screen.getByRole('button', { name: /^Console$/i });
-    const rulesBtn = screen.getByRole('button', { name: /Rules & Operations/i });
+    const operationsBtn = screen.getByRole('button', { name: /^Operations$/i });
     const storageBtn = screen.getByRole('button', { name: /Storage/i });
     const settingsBtn = screen.getByRole('button', { name: /^Settings$/i });
 
     expect(consoleBtn).toBeInTheDocument();
-    expect(rulesBtn).toBeInTheDocument();
-    // "Rules" alone below 1024 px, the whole name from 1024 px; screen readers always hear the whole name
-    expect(rulesBtn).toHaveAccessibleName('Rules & Operations');
-    expect(within(rulesBtn).getByText('Rules').className).toContain('lg:hidden');
-    expect(within(rulesBtn).getByText('Rules & Operations').className).toContain('max-lg:hidden');
+    expect(operationsBtn).toBeInTheDocument();
+    expect(operationsBtn).toHaveAccessibleName('Operations');
     expect(storageBtn).toBeInTheDocument();
     expect(settingsBtn).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Host Aliases/i })).toBeNull();
 
-    fireEvent.click(rulesBtn);
+    fireEvent.click(operationsBtn);
     expect(onTabChange).toHaveBeenCalledWith('rules');
 
     fireEvent.click(storageBtn);
@@ -338,7 +335,7 @@ describe('Navbar Component', () => {
       expect(screen.getByText(/Maintenance window active - alerts silenced until/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/rules/maintenance');
+    expect(screen.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/operations/maintenance');
   });
 
   it('opens the maintenance page from the Manage link without ending the window', async () => {
@@ -368,7 +365,7 @@ describe('Navbar Component', () => {
     fireEvent.click(link);
 
     expect(onTabChange).toHaveBeenCalledWith('rules');
-    expect(window.location.pathname).toBe('/rules/maintenance');
+    expect(window.location.pathname).toBe('/operations/maintenance');
     expect(setMaintSpy).not.toHaveBeenCalled();
     expect(screen.getByText(/Maintenance window active - alerts silenced until/i)).toBeInTheDocument();
     window.history.replaceState(null, '', '/');
@@ -521,14 +518,14 @@ describe('Navbar maintenance and health handling', () => {
     cleanup();
     render(<Navbar activeTab="stream" onTabChange={onTabChange} />);
     const link = await screen.findByRole('link', { name: /Scheduled window/i });
-    expect(link).toHaveAttribute('href', '/rules/maintenance');
+    expect(link).toHaveAttribute('href', '/operations/maintenance');
     const popSpy = vi.fn();
     window.addEventListener('popstate', popSpy);
     const notPrevented = fireEvent.click(link);
     window.removeEventListener('popstate', popSpy);
     expect(notPrevented).toBe(false);
     expect(onTabChange).toHaveBeenCalledWith('rules');
-    expect(window.location.pathname).toBe('/rules/maintenance');
+    expect(window.location.pathname).toBe('/operations/maintenance');
     expect(popSpy).toHaveBeenCalled();
     window.history.replaceState(null, '', '/');
   });

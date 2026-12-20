@@ -416,7 +416,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   const subTabItems = [
     {
       id: 'rules' as const,
-      group: 'Rules',
       label: 'Alert Rules',
       shortLabel: 'Alerts',
       icon: <Bell />,
@@ -430,7 +429,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     },
     {
       id: 'drop-rules' as const,
-      group: 'Rules',
       label: 'Drop Rules',
       shortLabel: 'Drop',
       icon: <FilterX />,
@@ -444,7 +442,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     },
     {
       id: 'severity-rules' as const,
-      group: 'Rules',
       label: 'Severity Rules',
       shortLabel: 'Severity',
       icon: <ArrowDownUp />,
@@ -458,7 +455,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     },
     {
       id: 'maintenance' as const,
-      group: 'Operations',
       label: 'Maintenance',
       shortLabel: 'Maint.',
       icon: <Clock />,
@@ -475,7 +471,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     },
     {
       id: 'history' as const,
-      group: 'Operations',
       label: 'History',
       icon: <History />,
       extra: <SimpleCountBadge count={historyTotal} title={`${historyTotal} total history records`} />,
@@ -488,13 +483,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
       {/* Global Toast Feedback */}
       <TabsLayout
         icon={<ShieldAlert />}
-        breadcrumbParent={activeTabItem.group}
+        breadcrumbParent="Operations"
         activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
               <ShieldAlert className="w-5 h-5 text-accent-500" />
-              <span>Rules & Operations</span>
+              <span>Operations</span>
             </h2>
           </div>
         }
@@ -519,7 +514,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
         }
         nav={
           <Tabs
-            label="Rules & Operations sections"
+            label="Operations sections"
             active={activeSubTab}
             onSelect={handleSubTabChange}
             items={subTabItems}

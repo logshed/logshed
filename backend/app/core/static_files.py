@@ -140,7 +140,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
             raise HTTPException(status_code=404, detail="Not Found")
         file_stat = _regular_file_stat(str(resolved_file))
         if file_stat is None:
-            # Frontend routes such as /rules: the SPA's index.html routes them in the browser
+            # Frontend routes such as /operations (and legacy /rules): the SPA's index.html routes them in the browser
             resolved_file = static_dir / "index.html"
             file_stat = _regular_file_stat(str(resolved_file))
             if file_stat is None:

@@ -82,6 +82,12 @@ describe('URL Routing and History API Synchronization', () => {
       expect(pathToTab('/sources')).toBe('settings');
       expect(pathToTab('/sources/')).toBe('settings');
       expect(pathToTab('/storage')).toBe('storage');
+      expect(pathToTab('/operations')).toBe('rules');
+      expect(pathToTab('/operations/rules')).toBe('rules');
+      expect(pathToTab('/operations/drop-rules')).toBe('rules');
+      expect(pathToTab('/operations/severity-rules')).toBe('rules');
+      expect(pathToTab('/operations/maintenance')).toBe('rules');
+      expect(pathToTab('/operations/history')).toBe('rules');
       expect(pathToTab('/rules')).toBe('rules');
       expect(pathToTab('/rules/rules')).toBe('rules');
       expect(pathToTab('/rules/presets')).toBe('rules');
@@ -98,7 +104,7 @@ describe('URL Routing and History API Synchronization', () => {
     it('maps AppTab to canonical URL path', () => {
       expect(tabToPath('stream')).toBe('/');
       expect(tabToPath('storage')).toBe('/storage');
-      expect(tabToPath('rules')).toBe('/rules');
+      expect(tabToPath('rules')).toBe('/operations');
       expect(tabToPath('settings')).toBe('/settings');
     });
   });
@@ -132,7 +138,15 @@ describe('URL Routing and History API Synchronization', () => {
       });
     });
 
-    it('initializes on rules tab when URL pathname is /rules or /rules/history', async () => {
+    it('initializes on operations tab when URL pathname is /operations/history or legacy /rules/history', async () => {
+      window.history.pushState(null, '', '/operations/history');
+      const { unmount } = render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('alerts-panel')).toBeInTheDocument();
+      });
+      unmount();
+
       window.history.pushState(null, '', '/rules/history');
       render(<App />);
 
@@ -148,13 +162,13 @@ describe('URL Routing and History API Synchronization', () => {
       render(<App />);
       expect(screen.getByTestId('live-log-stream')).toBeInTheDocument();
 
-      // Click Rules & Operations tab
-      const rulesBtn = screen.getByRole('button', { name: /^Rules & Operations$/i });
+      // Click Operations tab
+      const operationsBtn = screen.getByRole('button', { name: /^Operations$/i });
       await act(async () => {
-        fireEvent.click(rulesBtn);
+        fireEvent.click(operationsBtn);
       });
 
-      expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/rules');
+      expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/operations');
       expect(screen.getByTestId('alerts-panel')).toBeInTheDocument();
 
       // Click Storage tab

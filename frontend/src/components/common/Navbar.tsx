@@ -270,10 +270,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Console</span>
             </button>
 
-            {/* "Rules" alone below 1024 px, where the full name crowds Logout off the bar; the name stays whole for screen readers */}
             <button
               onClick={() => onTabChange('rules')}
-              aria-label="Rules & Operations"
               className={`flex items-center gap-x-1.5 px-3 py-1 text-xs font-medium rounded-md transition-all ${
                 activeTab === 'rules'
                   ? 'bg-raised-strong text-fg-strong shadow-xs'
@@ -281,8 +279,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <Bell className="w-3.5 h-3.5" />
-              <span className="lg:hidden">Rules</span>
-              <span className="max-lg:hidden">Rules & Operations</span>
+              <span>Operations</span>
             </button>
 
             <button
@@ -388,13 +385,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </div>
             <a
-              href="/rules/maintenance"
+              href="/operations/maintenance"
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                 e.preventDefault();
                 onTabChange('rules');
-                if (window.location.pathname !== '/rules/maintenance') {
-                  window.history.pushState(null, '', '/rules/maintenance');
+                if (window.location.pathname !== '/operations/maintenance') {
+                  window.history.pushState(null, '', '/operations/maintenance');
                 }
                 window.dispatchEvent(new PopStateEvent('popstate'));
               }}

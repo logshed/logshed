@@ -58,7 +58,7 @@ const announce = (res: MaintenanceWindowResponse) =>
   window.dispatchEvent(new CustomEvent('maintenance-updated', { detail: res }));
 
 /**
- * The maintenance state on Rules & Operations: on-demand sessions and recurring schedules, kept in
+ * The maintenance state on Operations: on-demand sessions and recurring schedules, kept in
  * step with the Navbar's poll through the 'maintenance-updated' event, and refreshed the second a
  * window ends. Results and errors go to onFeedback; a change to the sessions, which records
  * maintenance history, calls onHistoryChanged.

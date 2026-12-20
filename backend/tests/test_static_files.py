@@ -131,7 +131,7 @@ async def test_missing_asset_is_404_without_long_caching(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/", "/rules", "/index.html"])
+@pytest.mark.parametrize("path", ["/", "/operations", "/rules", "/index.html"])
 async def test_index_html_is_revalidated_and_compressed(client: AsyncClient, path: str):
     res = await client.get(path, headers={"Accept-Encoding": "gzip, br"})
     assert res.status_code == 200
@@ -155,7 +155,7 @@ async def test_other_unhashed_files_are_revalidated(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", [f"/assets/{ASSET}", "/", "/rules"])
+@pytest.mark.parametrize("path", [f"/assets/{ASSET}", "/", "/operations", "/rules"])
 async def test_security_headers_apply_to_static_files_and_304s(client: AsyncClient, path: str):
     first = await client.get(path, headers={"Accept-Encoding": "br"})
     again = await client.get(path, headers={"Accept-Encoding": "br", "If-None-Match": first.headers["etag"]})
