@@ -135,7 +135,7 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' }).querySelector('svg.lucide-workflow')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' }).querySelector('svg.lucide-activity')).toBeTruthy();
     // The page opens on its controls: no subtitle under the heading
     expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 

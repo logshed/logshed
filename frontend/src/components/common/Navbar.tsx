@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, LogOut, Radio, Database, ArrowUpCircle, Workflow, AlertTriangle, ExternalLink } from 'lucide-react';
+import { Settings, LogOut, Radio, Database, ArrowUpCircle, Activity, AlertTriangle, ExternalLink } from 'lucide-react';
 import { LogShedLogo } from './LogShedLogo.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { fetchHealth, fetchVersion } from '../../api/system.ts';
@@ -284,7 +284,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   : 'text-fg-muted hover:text-fg hover:bg-raised'
               }`}
             >
-              <Workflow className="w-3.5 h-3.5" />
+              <Activity className="w-3.5 h-3.5" />
               <span>Operations</span>
             </button>
 

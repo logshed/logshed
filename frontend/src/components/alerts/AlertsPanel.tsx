@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
-  Workflow,
+  Activity,
   Bell,
   FilterX,
   ArrowDownUp,
@@ -483,13 +483,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     <div className="w-full max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8 min-w-0">
       {/* Global Toast Feedback */}
       <TabsLayout
-        icon={<Workflow />}
+        icon={<Activity />}
         breadcrumbParent="Operations"
         activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
-              <Workflow className="w-5 h-5 text-accent-500" />
+              <Activity className="w-5 h-5 text-accent-500" />
               <span>Operations</span>
             </h2>
           </div>

@@ -312,7 +312,7 @@ describe('Tabs', () => {
     expect(consoleBtn.className).toContain('border-dock-stroke');
     const operationsBtn = screen.getByRole('button', { name: 'Operations' });
     expect(operationsBtn.className).not.toContain('bg-dock-fill');
-    expect(operationsBtn.querySelector('svg.lucide-workflow')).toBeTruthy();
+    expect(operationsBtn.querySelector('svg.lucide-activity')).toBeTruthy();
 
     fireEvent.click(operationsBtn);
     expect(onTabChange).toHaveBeenCalledWith('rules');
