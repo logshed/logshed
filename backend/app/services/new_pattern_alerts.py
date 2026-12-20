@@ -114,7 +114,7 @@ def new_pattern_notification(
     history_id: Optional[int], app_url: str,
 ) -> tuple[str, str]:
     """Title and body of a new-pattern notification, redacted."""
-    from app.services.alert_incident import strip_markdown
+    from app.services.alert_incident import format_incident_link, strip_markdown
 
     if len(infos) == 1:
         title = f"LogShed: {rule.name}: new pattern from {infos[0].app_name or 'no app'}"
@@ -133,8 +133,9 @@ def new_pattern_notification(
             body.append(f"**AI Analysis:** {clean[:197] + '...' if len(clean) > 200 else clean}")
         elif ai_error:
             body.append(f"**AI Analysis:** Unavailable ({ai_error})")
-    if app_url:
-        body.append(f"**Link:** {app_url}/rules/history" + (f"?id={history_id}" if history_id else ""))
+    link_line = format_incident_link(app_url, history_id)
+    if link_line:
+        body.append(link_line)
     return str(redact(title)), str(redact("\n".join(body)))
 
 

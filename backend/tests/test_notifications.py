@@ -577,7 +577,7 @@ class TestNotificationsApi:
             "**App:** testapp\n"
             "**Log:** [ERROR] failed\n"
             "**AI Analysis:** System recovery active\n"
-            "**Link:** http://10.0.0.1/rules/history"
+            "[View in LogShed](http://10.0.0.1/operations/history?id=42)"
         )
 
         with patch("apprise.plugins.pushover.NotifyPushover._send", side_effect=fake_send):
@@ -592,12 +592,114 @@ class TestNotificationsApi:
             msg = dispatched_payloads[0].get("message")
             assert dispatched_payloads[0].get("html") == 1
             assert "<b>Host:</b> homelab-host\n<b>App:</b> testapp" in msg
+            assert '<a href="http://10.0.0.1/operations/history?id=42">View in LogShed</a>' in msg
             assert "<br" not in msg
             assert msg.startswith("<b>Host:</b>")
-            # Verify lock screen plain text retains clean line breaks
+            # Verify lock screen plain text retains clean line breaks and tidy label
             import re
             plain_text = re.sub(r"<[^>]+>", "", msg)
             assert "Host: homelab-host\nApp: testapp" in plain_text
+            assert "View in LogShed" in plain_text
+
+    def test_incident_link_builders_and_apprise_format_conversions(self):
+        """All four notification builders use tidy Markdown links that convert cleanly across Apprise formats."""
+        from types import SimpleNamespace
+        from apprise.common import NotifyFormat
+        from apprise.conversion import convert_between
+        from app.services.alert_incident import (
+            AiEnrichment,
+            AlertFacts,
+            format_alert_notification,
+            format_incident_link,
+        )
+        from app.services.new_pattern_alerts import PatternInfo, new_pattern_notification
+        from app.services.silence_watcher import (
+            QuietReport,
+            RecoveryReport,
+            WatchedSource,
+            recovery_notification,
+            silence_notification,
+        )
+
+        # Shared helper edge cases
+        assert format_incident_link("") == ""
+        assert format_incident_link("   ") == ""
+        assert format_incident_link("https://logshed.lan/") == "[View in LogShed](https://logshed.lan/operations/history)"
+        assert (
+            format_incident_link("https://logshed.lan/", 99)
+            == "[View in LogShed](https://logshed.lan/operations/history?id=99)"
+        )
+
+        rule = SimpleNamespace(
+            name="Test Rule",
+            rule_type="threshold",
+            threshold_count=1,
+            window_seconds=60,
+            ai_enrichment=False,
+        )
+        facts = AlertFacts(log_count=1, host="web-1", app="nginx", sample_log="502 Bad Gateway", sample_log_id=1)
+        ai_off = AiEnrichment(enabled=False)
+
+        # 1. format_alert_notification
+        _, body_with_id = format_alert_notification(rule, facts, ai_off, 12, "https://logshed.lan/")
+        assert body_with_id.endswith("[View in LogShed](https://logshed.lan/operations/history?id=12)")
+        assert "**Link:**" not in body_with_id
+        _, body_no_id = format_alert_notification(rule, facts, ai_off, None, "https://logshed.lan")
+        assert body_no_id.endswith("[View in LogShed](https://logshed.lan/operations/history)")
+        _, body_no_url = format_alert_notification(rule, facts, ai_off, 12, "")
+        assert "View in LogShed" not in body_no_url
+
+        # 2. silence_notification
+        source = WatchedSource(key="alias:nas", name="nas", kind="alias")
+        quiet_report = QuietReport(source=source, last_seen_us=None)
+        _, silence_with_id = silence_notification(rule, [quiet_report], 1_000_000, 34, "https://logshed.lan/")
+        assert silence_with_id.endswith("[View in LogShed](https://logshed.lan/operations/history?id=34)")
+        assert "**Link:**" not in silence_with_id
+        _, silence_no_id = silence_notification(rule, [quiet_report], 1_000_000, None, "https://logshed.lan")
+        assert silence_no_id.endswith("[View in LogShed](https://logshed.lan/operations/history)")
+        _, silence_no_url = silence_notification(rule, [quiet_report], 1_000_000, 34, "")
+        assert "View in LogShed" not in silence_no_url
+
+        # 3. recovery_notification
+        rec_report = RecoveryReport(source=source, quiet_from_us=None, back_at_us=2_000_000)
+        _, rec_with_id = recovery_notification(rule, [rec_report], 56, "https://logshed.lan/")
+        assert rec_with_id.endswith("[View in LogShed](https://logshed.lan/operations/history?id=56)")
+        assert "**Link:**" not in rec_with_id
+        _, rec_no_id = recovery_notification(rule, [rec_report], None, "https://logshed.lan")
+        assert rec_no_id.endswith("[View in LogShed](https://logshed.lan/operations/history)")
+        _, rec_no_url = recovery_notification(rule, [rec_report], 56, "")
+        assert "View in LogShed" not in rec_no_url
+
+        # 4. new_pattern_notification
+        info = PatternInfo(
+            id=1,
+            app_name="nginx",
+            template="upstream timed out",
+            sample_message="upstream timed out",
+            min_severity=3,
+            first_seen="2026-12-20T00:00:00Z",
+            last_seen="2026-12-20T00:01:00Z",
+            total_count=2,
+            hosts=[("web-1", "")],
+        )
+        _, np_with_id = new_pattern_notification(rule, [info], None, None, 78, "https://logshed.lan/")
+        assert np_with_id.endswith("[View in LogShed](https://logshed.lan/operations/history?id=78)")
+        assert "**Link:**" not in np_with_id
+        _, np_no_id = new_pattern_notification(rule, [info], None, None, None, "https://logshed.lan")
+        assert np_no_id.endswith("[View in LogShed](https://logshed.lan/operations/history)")
+        _, np_no_url = new_pattern_notification(rule, [info], None, None, 78, "")
+        assert "View in LogShed" not in np_no_url
+
+        # Apprise conversion across Markdown, HTML, and plain text (URL never dropped)
+        md_out = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.MARKDOWN, body_with_id)
+        assert "[View in LogShed](https://logshed.lan/operations/history?id=12)" in md_out
+
+        html_out = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, body_with_id)
+        assert '<a href="https://logshed.lan/operations/history?id=12">View in LogShed</a>' in html_out
+
+        text_out = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.TEXT, body_with_id)
+        assert "https://logshed.lan/operations/history?id=12" in text_out
+        assert "View in LogShed" in text_out
 
     def test_notification_worker_pool_configuration(self):
         """Verify that the notification thread pool is configured with 4 workers and proper thread prefix."""

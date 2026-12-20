@@ -132,7 +132,8 @@ async def test_one_firing_lists_every_new_error_pattern_redacted(mined: Path, se
     assert len(sent) == 1
     assert sent[0]["title"] == "LogShed: New errors: 2 new patterns"
     assert "Upstream timed out" in sent[0]["body"] and "hunter2" not in sent[0]["body"]
-    assert "https://logshed.lan/rules/history?id=" in sent[0]["body"]
+    assert "[View in LogShed](https://logshed.lan/operations/history?id=" in sent[0]["body"]
+    assert "**Link:**" not in sent[0]["body"]
 
 
 @pytest.mark.asyncio

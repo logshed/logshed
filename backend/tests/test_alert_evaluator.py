@@ -555,6 +555,8 @@ class TestAlertEvaluatorEngine:
         assert "**Log:** Failed password for invalid user admin from 192.168.1.105 port 55122 ssh2" in body
         assert "**AI Analysis:** Automated SSH brute-force attack detected." in body
         assert "**Link:**" not in body
+        assert "View in LogShed" not in body
+        assert "/operations/history" not in body
         # The body holds AI text, so link previews are turned off where the service allows it
         assert sent_payloads[0]["ai_text"] is True
 
@@ -578,7 +580,7 @@ class TestAlertEvaluatorEngine:
 
     @pytest.mark.asyncio
     async def test_app_url_configured_includes_link_in_notification(self, test_db: Path, monkeypatch):
-        """Verify that when APP_URL is configured, the notification links to the saved incident in /rules/history."""
+        """Verify that when APP_URL is configured, the notification links to the saved incident in /operations/history."""
         monkeypatch.setenv("APP_URL", "https://logshed.lan:8443")
         conn = get_connection(test_db)
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -635,7 +637,8 @@ class TestAlertEvaluatorEngine:
         conn = get_connection(test_db)
         history_id = conn.execute("SELECT id FROM alert_history").fetchone()[0]
         conn.close()
-        assert f"**Link:** https://logshed.lan:8443/rules/history?id={history_id}" in body
+        assert f"[View in LogShed](https://logshed.lan:8443/operations/history?id={history_id})" in body
+        assert "**Link:**" not in body
 
     async def test_app_url_included_for_non_enriched_alert(self, test_db: Path, monkeypatch):
         """Verify that non-enriched alerts also link to the saved incident when APP_URL is configured."""
@@ -680,7 +683,8 @@ class TestAlertEvaluatorEngine:
         conn = get_connection(test_db)
         history_id = conn.execute("SELECT id FROM alert_history").fetchone()[0]
         conn.close()
-        assert f"**Link:** https://logshed.lan:8443/rules/history?id={history_id}" in body
+        assert f"[View in LogShed](https://logshed.lan:8443/operations/history?id={history_id})" in body
+        assert "**Link:**" not in body
 
 
 
@@ -1040,6 +1044,8 @@ class TestQueueConsumerAlertIntegration:
         assert "**Log:** 500 Internal Server Error in payment endpoint" in body
         assert "**AI Analysis:** Unavailable (Gemini API error: 504 DEADLINE_EXCEEDED)" in body
         assert "**Link:**" not in body
+        assert "View in LogShed" not in body
+        assert "/operations/history" not in body
 
         # Verify incident history recorded failure
         conn = get_connection(test_db)
@@ -1243,6 +1249,8 @@ class TestQueueConsumerAlertIntegration:
         assert "**Log:** Critical hardware watchdog fired" in body
         assert "This model is currently experiencing high demand" in body
         assert "**Link:**" not in body
+        assert "View in LogShed" not in body
+        assert "/operations/history" not in body
 
         # Verify alert history recorded the failure
         conn = get_connection(test_db)

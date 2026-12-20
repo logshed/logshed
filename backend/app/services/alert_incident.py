@@ -296,6 +296,17 @@ def short_error_note(err: Exception) -> str:
     return clean_err
 
 
+def format_incident_link(app_url: str, history_id: Optional[int] = None) -> str:
+    """Format a tidy Markdown link to an Operations > History incident, or '' when app_url is blank."""
+    base = (app_url or "").strip().rstrip("/")
+    if not base:
+        return ""
+    url = f"{base}/operations/history"
+    if history_id:
+        url += f"?id={history_id}"
+    return f"[View in LogShed]({url})"
+
+
 def format_alert_notification(
     rule: "CompiledAlertRule",
     facts: AlertFacts,
@@ -339,10 +350,8 @@ def format_alert_notification(
         elif ai.error_note:
             body_lines.append(f"**AI Analysis:** Unavailable ({redact(ai.error_note)})")
 
-    if app_url:
-        link = f"{app_url}/rules/history"
-        if history_id:
-            link += f"?id={history_id}"
-        body_lines.append(f"**Link:** {link}")
+    link_line = format_incident_link(app_url, history_id)
+    if link_line:
+        body_lines.append(link_line)
 
     return title, "\n".join(body_lines)

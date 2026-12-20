@@ -289,28 +289,32 @@ def recovery_summary(reports: list[RecoveryReport]) -> str:
 def silence_notification(rule: Any, reports: list[QuietReport], now_us: int, history_id: Optional[int], app_url: str) -> tuple[str, str]:
     """Title and body of the notice that sources went quiet."""
     from app.core.redactor import redact
+    from app.services.alert_incident import format_incident_link
 
     if len(reports) == 1:
         title = f"LogShed: {rule.name}: {reports[0].source.label} has sent no logs"
     else:
         title = f"LogShed: {rule.name}: {len(reports)} sources have sent no logs"
     body = [silence_summary(rule, reports, now_us)]
-    if app_url:
-        body.append(f"**Link:** {app_url}/rules/history" + (f"?id={history_id}" if history_id else ""))
+    link_line = format_incident_link(app_url, history_id)
+    if link_line:
+        body.append(link_line)
     return str(redact(title)), str(redact("\n".join(body)))
 
 
 def recovery_notification(rule: Any, reports: list[RecoveryReport], history_id: Optional[int], app_url: str) -> tuple[str, str]:
     """Title and body of the notice that quiet sources are sending logs again."""
     from app.core.redactor import redact
+    from app.services.alert_incident import format_incident_link
 
     if len(reports) == 1:
         title = f"LogShed: {rule.name}: {reports[0].source.label} is sending logs again"
     else:
         title = f"LogShed: {rule.name}: {len(reports)} sources are sending logs again"
     body = [recovery_summary(reports)]
-    if app_url:
-        body.append(f"**Link:** {app_url}/rules/history" + (f"?id={history_id}" if history_id else ""))
+    link_line = format_incident_link(app_url, history_id)
+    if link_line:
+        body.append(link_line)
     return str(redact(title)), str(redact("\n".join(body)))
 
 
