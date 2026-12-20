@@ -492,7 +492,7 @@ const DropsCard: React.FC<{ data: Insights }> = ({ data }) => {
       />
       {names.length === 0 ? (
         <p className="text-xs text-fg-muted">
-          No drops counted per day yet. Counting started with LogShed 2.0.0; each rule&apos;s all-time count is under Rules &amp; Operations, Drop
+          No drops counted per day yet. Counting started with LogShed 2.0.0; each rule&apos;s all-time count is under Operations, Drop
           Rules.
         </p>
       ) : (

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, RefreshCw } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Download, RefreshCw } from 'lucide-react';
 import { Modal } from '../common/Modal.tsx';
 import { Button } from '../common/Button.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS } from '../common/Field.tsx';
@@ -175,7 +175,7 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
         )}
         {error && (
           <p role="alert" className="flex items-start gap-2 rounded-sm border border-danger-800/60 bg-danger-950/40 p-2.5 text-danger-300">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </p>
         )}

@@ -871,4 +871,24 @@ describe('LiveLogStream passes the facets limit to the capped-list note', () => 
     expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('');
   });
+
+  it('clears an empty Custom time selection when resetSignal increments', async () => {
+    const { rerender } = render(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={0} />
+      </AliasContext.Provider>
+    );
+
+    await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+    chooseOption(toolbarSelect('Time'), 'Custom...');
+    expect(shownValue(toolbarSelect('Time'))).toBe('Custom...');
+
+    rerender(
+      <AliasContext.Provider value={{ aliasVersion: 0, bumpAliasVersion: vi.fn() }}>
+        <LiveLogStream onDiagnoseAi={vi.fn()} resetSignal={1} />
+      </AliasContext.Provider>
+    );
+
+    await waitFor(() => expect(shownValue(toolbarSelect('Time'))).toBe('All Time'));
+  });
 });
