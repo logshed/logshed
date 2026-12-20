@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Zap,
   Download,
-  Upload,
   Plus,
   Sparkles,
   FlaskConical,
@@ -19,14 +18,13 @@ import { runningTargets } from '../../../utils/maintenanceSchedule.ts';
 import { useServerTimezone } from '../../../utils/hooks.ts';
 import { useReorderableList } from '../../../utils/useReorderableList.ts';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
-import { ResetCountersButton } from '../ResetCountersButton.tsx';
+import { RuleCardHeader } from '../RuleCardHeader.tsx';
 import { Button, IconButton } from '../../common/Button.tsx';
 import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
 import { formatSilenceWindow } from '../../../utils/silenceWindow.ts';
 import { moreSevereLabel } from '../../../utils/severityLabels.ts';
 import { Tooltip } from '../../common/Tooltip.tsx';
-import { HelpTip } from '../../common/HelpTip.tsx';
 import { HISTORY_ONLY_TARGET } from '../../../utils/targetChannel.ts';
 
 const GROUP_BY_LABELS: Record<AlertGroupBy, string> = {
@@ -139,69 +137,30 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
       )}
 
       <Card padding="flush">
-        <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-                <Bell className="w-4 h-4 text-accent-500" />
-                <span>Alert Rules</span>
-              </h3>
-              <HelpTip topic="Alert Rules">Each rule is checked against new logs as they arrive.</HelpTip>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 sm:shrink-0 self-start sm:self-auto">
-            <Button
-              variant="secondary"
-              onClick={onOpenPresetsModal}
-              title="Browse and install pre-configured alert presets"
-              icon={<Zap className="w-3.5 h-3.5 text-accent-500" />}
-            >
-              <span>Presets</span>
-            </Button>
-
-            <ResetCountersButton
-              ruleNoun="alert rule"
-              ruleCount={rules.filter((r) => r.trigger_count > 0).length}
-              total={rules.reduce((acc, r) => acc + (r.trigger_count || 0), 0)}
-              unit={['firing', 'firings']}
-              keeps="Last triggered times and the alert history stay."
-              onReset={onResetAllCounters}
-            />
-
-            <Button
-              variant="secondary"
-              onClick={onExportAll}
-              title="Export all alert rules"
-              icon={<Download className="w-3.5 h-3.5" />}
-            >
-              <span>Export All</span>
-            </Button>
-
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={onFileImport}
-              accept=".json,application/json"
-              className="hidden"
-            />
-            <Button
-              variant="secondary"
-              onClick={() => fileInputRef.current?.click()}
-              title="Import alert rules from JSON file"
-              icon={<Upload className="w-3.5 h-3.5" />}
-            >
-              <span>Import</span>
-            </Button>
-
-            <Button
-              variant="primary"
-              onClick={onOpenCreateModal}
-              icon={<Plus className="w-3.5 h-3.5" />}
-            >
-              <span>New Alert Rule</span>
-            </Button>
-          </div>
-        </div>
+        <RuleCardHeader
+          title="Alert Rules"
+          icon={<Bell />}
+          help="Each rule is checked against new logs as they arrive."
+          presets={{
+            onOpen: onOpenPresetsModal,
+            title: 'Browse and install pre-configured alert presets',
+            menuSubtitle: 'Install pre-built alert rules',
+          }}
+          onExportAll={onExportAll}
+          onFileImport={onFileImport}
+          fileInputRef={fileInputRef}
+          resetCounters={{
+            ruleNoun: 'alert rule',
+            ruleCount: rules.filter((r) => r.trigger_count > 0).length,
+            total: rules.reduce((acc, r) => acc + (r.trigger_count || 0), 0),
+            unit: ['firing', 'firings'],
+            subtitleUnit: ['firing', 'firings'],
+            keeps: 'Last triggered times and the alert history stay.',
+            onReset: onResetAllCounters,
+          }}
+          onCreateNew={onOpenCreateModal}
+          createTitle="Create a new alert rule"
+        />
 
         {rules.length === 0 ? (
           <div className="p-10 text-center space-y-3">

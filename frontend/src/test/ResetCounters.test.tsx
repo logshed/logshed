@@ -86,7 +86,10 @@ describe('Reset counters', () => {
     render(<DropRulesTab />);
     await screen.findByText('1,000,234 dropped');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all counters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const resetItem = screen.getByRole('menuitem', { name: /^Reset all counters/ });
+    expect(resetItem).toHaveTextContent('Clears 1,000,234 dropped across 2 rules');
+    fireEvent.click(resetItem);
     const dialog = await screen.findByTestId('reset-counters-dialog');
     expect(
       within(dialog).getByText('Sets the counters of 2 drop rules back to 0, clearing 1,000,234 dropped logs. Logs dropped from now on count from 1.')
@@ -98,25 +101,34 @@ describe('Reset counters', () => {
     await waitFor(() => expect(screen.queryByTestId('reset-counters-dialog')).not.toBeInTheDocument());
     expect(fetchRules).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/dropped$/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset all counters' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const disabledReset = screen.getByRole('menuitem', { name: /^Reset all counters/ });
+    expect(disabledReset).toBeDisabled();
+    expect(disabledReset).toHaveTextContent('Every counter is already 0');
   });
 
-  it('leaves the drop counters alone on Cancel', async () => {
+  it('leaves the drop counters alone on Cancel and returns focus to the overflow button', async () => {
     vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([dropRule(1, 1)]);
     const reset = vi.spyOn(dropRulesApi, 'resetAllDropRuleCounters').mockResolvedValue({ status: 'ok' });
     render(<DropRulesTab />);
     await screen.findByText('Drop 1');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all counters' }));
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Reset all counters/ }));
     const dialog = await screen.findByTestId('reset-counters-dialog');
     expect(within(dialog).getByText(/Sets the counters of 1 drop rule back to 0, clearing 1 dropped log\./)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId('reset-counters-dialog')).not.toBeInTheDocument());
     expect(reset).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('resets every alert rule counter after a dialog that says Last triggered stays', async () => {
     const onReset = renderAlertTab([alertRule(1, 3), alertRule(2, 2), alertRule(3, 0)]);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all counters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const resetItem = screen.getByRole('menuitem', { name: /^Reset all counters/ });
+    expect(resetItem).toHaveTextContent('Clears 5 firings across 2 rules');
+    fireEvent.click(resetItem);
     const dialog = await screen.findByTestId('reset-counters-dialog');
     expect(
       within(dialog).getByText('Sets the counters of 2 alert rules back to 0, clearing 5 firings. Last triggered times and the alert history stay.')
@@ -127,7 +139,10 @@ describe('Reset counters', () => {
 
   it('has nothing to reset when every alert counter is 0', () => {
     renderAlertTab([alertRule(1, 0)]);
-    expect(screen.getByRole('button', { name: 'Reset all counters' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const resetItem = screen.getByRole('menuitem', { name: /^Reset all counters/ });
+    expect(resetItem).toBeDisabled();
+    expect(resetItem).toHaveTextContent('Every counter is already 0');
   });
 
   it("resets one alert rule's counter from its editor and keeps the editor open", async () => {

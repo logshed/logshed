@@ -560,7 +560,7 @@ describe('DropRulesTab Component', () => {
     });
   });
 
-  it('exports all drop rules when Export All button is clicked', async () => {
+  it('exports all drop rules when Export all rules is clicked in the overflow menu', async () => {
     const exportSpy = vi.spyOn(dropRulesApi, 'exportAllDropRules').mockResolvedValue(
       new Blob([JSON.stringify({ version: '1', drop_rules: mockRules })], { type: 'application/json' })
     );
@@ -569,10 +569,11 @@ describe('DropRulesTab Component', () => {
     render(<DropRulesTab />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Export All/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Export All/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export all rules' }));
     expect(exportSpy).toHaveBeenCalled();
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export'));
     expect(URL.createObjectURL).toHaveBeenCalledWith(await exportSpy.mock.results[0].value);
@@ -607,7 +608,7 @@ describe('DropRulesTab Component', () => {
     const { container } = render(<DropRulesTab />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Import/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
     });
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -647,6 +648,15 @@ describe('DropRulesTab Component', () => {
     // Card elements are rendered with matching rule test IDs
     expect(screen.getByTestId('drop-rule-row-1')).toBeInTheDocument();
     expect(screen.getByTestId('drop-rule-row-2')).toBeInTheDocument();
+
+    // Opening Browse Presets from the mobile overflow menu and closing the modal returns focus to the overflow trigger
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Browse Presets/ }));
+    expect(await screen.findByText('Drop Presets Library')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await waitFor(() => expect(screen.queryByText('Drop Presets Library')).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('sends drop rule reorder requests one at a time and ends on the last move', async () => {
@@ -713,7 +723,7 @@ describe('DropRulesTab Component', () => {
       .spyOn(dropRulesApi, 'importDropRules')
       .mockResolvedValue({ imported: 0, skipped: 1, errors: ['Item #2: bad pattern'] });
     const { container } = render(<DropRulesTab />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Import/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument());
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
 
     fireEvent.change(fileInput, { target: { files: [new File(['{}'], 'rules.json')] } });

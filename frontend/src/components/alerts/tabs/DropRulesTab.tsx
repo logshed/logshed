@@ -4,10 +4,8 @@ import {
   Plus,
   Trash2,
   Edit2,
-  RefreshCw,
   Zap,
   Download,
-  Upload,
 } from 'lucide-react';
 import { DropPreset, DropRule } from '../../../types.ts';
 import {
@@ -33,12 +31,11 @@ import { CreateDropRuleModal } from '../CreateDropRuleModal.tsx';
 import { splitPatternList } from '../../../utils/patternList.ts';
 import { DropPresetsModal } from '../DropPresetsModal.tsx';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
-import { ResetCountersButton } from '../ResetCountersButton.tsx';
+import { RuleCardHeader } from '../RuleCardHeader.tsx';
 import { useFlash } from '../../../utils/hooks.ts';
 import { Button, IconButton } from '../../common/Button.tsx';
 import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
-import { HelpTip } from '../../common/HelpTip.tsx';
 import { Badge } from '../../common/Badge.tsx';
 import { Tooltip } from '../../common/Tooltip.tsx';
 import { TemplateText } from '../../logs/TemplateText.tsx';
@@ -171,91 +168,35 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
 
   return (
     <Card padding="flush">
-      {/* Header */}
-      <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-              <FilterX className="w-4 h-4 text-accent-500" />
-              <span>Drop Rules</span>
-            </h3>
-            <HelpTip topic="Drop Rules">Drop repetitive syslog or container chatter before it is stored. Dropped logs are counted, not kept.</HelpTip>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto sm:shrink-0">
-          {totalDropped > 0 && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-success-950/60 border border-success-800 text-success-300 font-mono whitespace-nowrap">
-              {totalDropped.toLocaleString()} dropped
-            </span>
-          )}
-
-          <IconButton
-            variant="secondary"
-            size="lg"
-            label="Refresh"
-            title="Refresh rules"
-            disabled={isLoading}
-            onClick={loadRules}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </IconButton>
-          <Button
-            variant="secondary"
-            onClick={() => setIsPresetsModalOpen(true)}
-            title="Browse and install pre-configured drop rule presets"
-            icon={<Zap className="w-3.5 h-3.5 text-accent-500" />}
-          >
-            <span>Presets</span>
-          </Button>
-
-          <ResetCountersButton
-            ruleNoun="drop rule"
-            ruleCount={countedRules}
-            total={totalDropped}
-            unit={['dropped log', 'dropped logs']}
-            keeps="Logs dropped from now on count from 1."
-            onReset={handleResetAll}
-          />
-
-          <Button
-            variant="secondary"
-            onClick={handleExportAll}
-            title="Export all drop rules"
-            icon={<Download className="w-3.5 h-3.5" />}
-          >
-            <span>Export All</span>
-          </Button>
-
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileImport}
-            accept=".json,application/json"
-            className="hidden"
-          />
-          <Button
-            variant="secondary"
-            onClick={() => fileInputRef.current?.click()}
-            title="Import drop rules from JSON file"
-            icon={<Upload className="w-3.5 h-3.5" />}
-          >
-            <span>Import</span>
-          </Button>
-
-          <Button
-            variant="primary"
-            onClick={() => {
-              setRuleToEdit(null);
-              setIsModalOpen(true);
-            }}
-            title="Create a new ingestion drop rule"
-            icon={<Plus className="w-3.5 h-3.5" />}
-          >
-            <span>New Rule</span>
-          </Button>
-        </div>
-      </div>
+      <RuleCardHeader
+        title="Drop Rules"
+        icon={<FilterX />}
+        help="Drop repetitive syslog or container chatter before it is stored. Dropped logs are counted, not kept."
+        counter={{ total: totalDropped, label: 'dropped' }}
+        refresh={{ onRefresh: loadRules, isLoading }}
+        presets={{
+          onOpen: () => setIsPresetsModalOpen(true),
+          title: 'Browse and install pre-configured drop rule presets',
+          menuSubtitle: 'Install pre-built drop rules',
+        }}
+        onExportAll={handleExportAll}
+        onFileImport={handleFileImport}
+        fileInputRef={fileInputRef}
+        resetCounters={{
+          ruleNoun: 'drop rule',
+          ruleCount: countedRules,
+          total: totalDropped,
+          unit: ['dropped log', 'dropped logs'],
+          subtitleUnit: ['dropped', 'dropped'],
+          keeps: 'Logs dropped from now on count from 1.',
+          onReset: handleResetAll,
+        }}
+        onCreateNew={() => {
+          setRuleToEdit(null);
+          setIsModalOpen(true);
+        }}
+        createTitle="Create a new ingestion drop rule"
+      />
 
       {feedbackMsg && (
         <div

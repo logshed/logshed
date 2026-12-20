@@ -37,6 +37,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **The legacy MCP SSE transport.** `GET /api/v1/mcp/sse` (without `mcp-session-id`) and `POST /api/v1/mcp/messages` now answer `410 Gone`, naming `/api/v1/mcp`. See Upgrade Notes.
 
 ### Changed
+- **Compact rule card headers with an overflow menu.** Alert Rules, Drop Rules and Severity Rules now share one responsive card header with a **New Rule** button and a **More actions** (`...`) menu for **Export all rules**, **Import rules (JSON)** and **Reset all counters** (which stays visible with a live summary or disabled at 0). On phones (below 768 px), the header stays on one row and moves **Browse Presets** and **Refresh counts** into the menu; on tablets and desktops, the total counter pill and a quiet refresh icon sit beside the title, and **Presets** stays one click beside the menu.
 - **Consistent Settings cards across every tab.** AI Provider, Daily Digest, MCP and the other Settings cards now share one flat layout with no inner inset boxes or header dividers: each feature card puts its enable checkbox first in the card body and hides its configuration fields while turned off.
 - **Console View is now Console** in the top navigation bar, matching the phone bar.
 - **Daily Digest and Scheduled Backups use time pickers.** Both schedule time fields now open the browser's time picker instead of taking plain `HH:MM` text, and the Daily Digest card labels its last timestamp **Last sent:** so manual sends and scheduled runs share one clear label.

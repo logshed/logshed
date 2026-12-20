@@ -123,4 +123,34 @@ describe('SeverityRulesTab', () => {
     render(<SeverityRulesTab onRulesChange={onRulesChange} />);
     await waitFor(() => expect(onRulesChange).toHaveBeenCalledWith(rules));
   });
+
+  it('shows the total changed counter and resets all counters from the overflow menu', async () => {
+    const fetchSpy = vi
+      .spyOn(severityApi, 'fetchSeverityRules')
+      .mockResolvedValueOnce([...rules])
+      .mockResolvedValue(rules.map((r) => ({ ...r, changed_count: 0 })));
+    const resetSpy = vi.spyOn(severityApi, 'resetAllSeverityRuleCounters').mockResolvedValue({ status: 'ok' });
+
+    render(<SeverityRulesTab />);
+    await screen.findByText('UPS self test');
+    expect(screen.getAllByText('14 changed').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const resetItem = screen.getByRole('menuitem', { name: /^Reset all counters/ });
+    expect(resetItem).toHaveTextContent('Clears 14 changed across 1 rule');
+    fireEvent.click(resetItem);
+
+    const dialog = await screen.findByTestId('reset-counters-dialog');
+    expect(
+      within(dialog).getByText(
+        'Sets the counters of 1 severity rule back to 0, clearing 14 changed lines. Lines changed from now on count from 1. Stored lines keep their severity.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset counters' }));
+
+    await waitFor(() => expect(resetSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: /^Reset all counters/ })).toBeDisabled();
+  });
 });

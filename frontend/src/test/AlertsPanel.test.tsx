@@ -149,16 +149,17 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByRole('button', { name: /Drop Rules.*1\s*\/\s*2/i })).toBeInTheDocument();
     });
 
-    // On alert rules tab, New Alert Rule is visible
-    expect(screen.getByRole('button', { name: /New Alert Rule/i })).toBeInTheDocument();
+    // On alert rules tab, New Rule and Alert Rules heading are visible
+    expect(screen.getByRole('heading', { name: 'Alert Rules' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Rule' })).toBeInTheDocument();
 
-    // Switch to Drop Rules tab: New Alert Rule is hidden, New Rule for drop rules is visible
+    // Switch to Drop Rules tab: Drop Rules heading and New Rule are visible
     const dropRulesTab = screen.getByRole('button', { name: /Drop Rules/i });
     fireEvent.click(dropRulesTab);
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /New Alert Rule/i })).toBeNull();
-      expect(screen.getByRole('button', { name: /New Rule/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Drop Rules' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'New Rule' })).toBeInTheDocument();
     });
   });
 
@@ -286,7 +287,7 @@ describe('AlertsPanel Component', () => {
       expect(screen.getByText('SSH Brute-Force Detection')).toBeInTheDocument();
     });
 
-    const newBtn = screen.getByRole('button', { name: /New Alert Rule/i });
+    const newBtn = screen.getByRole('button', { name: 'New Rule' });
     fireEvent.click(newBtn);
 
     expect(screen.getByRole('heading', { name: 'Create New Alert Rule' })).toBeInTheDocument();
@@ -707,7 +708,7 @@ describe('AlertsPanel Component', () => {
     });
 
     // Open Create Rule modal
-    const newRuleBtn = screen.getByRole('button', { name: /New Alert Rule/i });
+    const newRuleBtn = screen.getByRole('button', { name: 'New Rule' });
     fireEvent.click(newRuleBtn);
 
     await waitFor(() => {
@@ -782,7 +783,7 @@ describe('AlertsPanel Component', () => {
     });
   });
 
-  it('exports all alert rules when Export All button is clicked', async () => {
+  it('exports all alert rules when Export all rules is clicked in the overflow menu', async () => {
     const exportSpy = vi.spyOn(alertsApi, 'exportAllAlertRules').mockResolvedValue(
       new Blob([JSON.stringify({ version: '1', alert_rules: [] })], { type: 'application/json' })
     );
@@ -791,10 +792,11 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Export All/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Export All/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export all rules' }));
     expect(exportSpy).toHaveBeenCalled();
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export'));
     expect(URL.createObjectURL).toHaveBeenCalledWith(await exportSpy.mock.results[0].value);
@@ -829,7 +831,7 @@ describe('AlertsPanel Component', () => {
     const { container } = render(<AlertsPanel />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Import/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
     });
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -849,7 +851,7 @@ describe('AlertsPanel Component', () => {
       .spyOn(alertsApi, 'importAlertRules')
       .mockResolvedValue({ imported: 1, skipped: 0, errors: ["Rule 'X': invalid filter_severity value."] });
     const { container } = render(<AlertsPanel />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Import/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument());
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
 
     fireEvent.change(fileInput, { target: { files: [new File(['{}'], 'rules.json')] } });
@@ -939,7 +941,7 @@ describe('AlertsPanel Component', () => {
 
     const { container } = render(<AlertsPanel />);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Import/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
     });
 
     vi.useFakeTimers({ shouldAdvanceTime: true });

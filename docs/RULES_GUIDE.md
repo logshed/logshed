@@ -246,7 +246,7 @@ To see how often a rule would have matched real logs, click **Check last 24h** i
 Each alert rule counts how often it fired ("Fired 3x" in the list), and each drop rule how many logs it dropped. To start a count again:
 
 - **One rule:** open it with Edit and click **Reset counter to 0**. The editor stays open, and the count shows 0 at once.
-- **Every rule:** click **Reset all counters** at the top of the Alert Rules or Drop Rules tab. A dialog says how many rules and what total it clears before anything changes.
+- **Every rule:** open the **More actions** (`...`) menu at the top of the Alert Rules, Drop Rules or Severity Rules tab and choose **Reset all counters**. A dialog says how many rules and what total it clears before anything changes.
 
 A reset sets only the count to 0: an alert rule keeps its "Last triggered" time and its incidents in Alert History, and the next firing (or dropped log) counts from 1. Changing a drop rule's host, app, pattern or severity also resets its counter, since the old count no longer describes it.
 
@@ -372,7 +372,7 @@ LogShed makes rule creation effortless:
 
 ### Built-in Presets
 
-**Presets** on the Alert Rules and Drop Rules tabs opens a library of ready-made rules. Choose a category to show only its presets, then **Install Rule** to add one as a normal rule that you can edit, test or delete. Installing a preset again adds a second copy. Each preset is tested against sample lines in its tools' own formats, and a drop preset with a severity range never drops a warning or an error.
+**Presets** on the Alert Rules and Drop Rules tabs (or **Browse Presets** inside the **More actions** menu on phones) opens a library of ready-made rules. Choose a category to show only its presets, then **Install Rule** to add one as a normal rule that you can edit, test or delete. Installing a preset again adds a second copy. Each preset is tested against sample lines in its tools' own formats, and a drop preset with a severity range never drops a warning or an error.
 
 Most presets match on the message, not the app name, because app and container names differ between installs. Check a preset with **Test rule** on your own logs before you rely on it.
 
@@ -450,9 +450,9 @@ A rule must name at least a host, an app, a message pattern or a sent severity, 
 
 **Sent as.** In the Console list, a row whose severity was rewritten shows a small corner marker on its severity badge (hovering it names the original severity; you can hide these markers under **Settings > Application > Appearance**). The log drawer always shows `Sent as Alert (1)` beside the severity badge when a rule changed a line's severity. LogShed reads this from the stored raw line (the syslog priority, or the level word in a container line), so it is shown for syslog and Docker lines, while an enabled rule still matches the line as sent and gives it its stored severity. Lines from the HTTP ingest API, LogShed's own lines and lines merged from several (a traceback) do not show it.
 
-**What does not change.** A rule changes lines that arrive after it is saved; logs already stored keep their severity, and deleting or editing a rule does not change them back. Each rule counts the lines it changed (reset with **Reset counters**, as for drop rules). **Check last 24h** counts stored logs the rule would have matched, compared with the severity they were stored with.
+**What does not change.** A rule changes lines that arrive after it is saved; logs already stored keep their severity, and deleting or editing a rule does not change them back. Each rule counts the lines it changed (reset with **Reset all counters** in the **More actions** menu, as for drop rules). **Check last 24h** counts stored logs the rule would have matched, compared with the severity they were stored with.
 
-Severity rules are exported and imported like drop rules (**Export All**, **Import**, and one rule at a time), and are part of the configuration file under **Settings > Advanced > Configuration Export & Import**.
+Severity rules are exported and imported like drop rules (**Export all rules** and **Import rules (JSON)** in the **More actions** menu, and one rule at a time), and are part of the configuration file under **Settings > Advanced > Configuration Export & Import**.
 
 <a id="maintenance-windows"></a>
 ## Maintenance Windows

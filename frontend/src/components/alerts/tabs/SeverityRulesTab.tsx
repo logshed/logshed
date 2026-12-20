@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownUp, Download, Edit2, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { ArrowDownUp, Download, Edit2, Plus, Trash2 } from 'lucide-react';
 import { SeverityRule } from '../../../types.ts';
 import {
   deleteSeverityRule,
@@ -22,9 +22,8 @@ import { useFlash } from '../../../utils/hooks.ts';
 import { Button, IconButton } from '../../common/Button.tsx';
 import { StatusToggle } from '../../common/StatusToggle.tsx';
 import { Card } from '../../common/Card.tsx';
-import { HelpTip } from '../../common/HelpTip.tsx';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
-import { ResetCountersButton } from '../ResetCountersButton.tsx';
+import { RuleCardHeader } from '../RuleCardHeader.tsx';
 import { SeverityRuleModal } from '../SeverityRuleModal.tsx';
 import { severityName } from '../../../utils/severityLabels.ts';
 
@@ -121,77 +120,29 @@ export const SeverityRulesTab: React.FC<SeverityRulesTabProps> = ({ onRulesChang
 
   return (
     <Card padding="flush">
-      <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-            <ArrowDownUp className="w-4 h-4 text-accent-500" />
-            <span>Severity Rules</span>
-          </h3>
-          <HelpTip topic="Severity Rules">
-            Store lines that a sender marks too high or too low with the severity they mean. They run before the drop
-            rules, and the first matching rule decides. The log drawer still shows the severity a line was sent with.
-          </HelpTip>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto sm:shrink-0">
-          {totalChanged > 0 && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-success-950/60 border border-success-800 text-success-300 font-mono whitespace-nowrap">
-              {totalChanged.toLocaleString()} changed
-            </span>
-          )}
-          <IconButton
-            variant="secondary"
-            size="lg"
-            label="Refresh"
-            title="Refresh rules"
-            disabled={isLoading}
-            onClick={loadRules}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </IconButton>
-          <ResetCountersButton
-            ruleNoun="severity rule"
-            ruleCount={countedRules}
-            total={totalChanged}
-            unit={['changed line', 'changed lines']}
-            keeps="Lines changed from now on count from 1. Stored lines keep their severity."
-            onReset={handleResetAll}
-          />
-          <Button
-            variant="secondary"
-            title="Export all severity rules"
-            onClick={() =>
-              downloadRuleExport(exportAllSeverityRules, 'logshed-severity-rules.json', setFeedbackMsg, 'Failed to export severity rules.')
-            }
-            icon={<Download className="w-3.5 h-3.5" />}
-          >
-            <span>Export All</span>
-          </Button>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={(e) => importRuleFile(e, importSeverityRules, setFeedbackMsg, loadRules)}
-            accept=".json,application/json"
-            className="hidden"
-          />
-          <Button
-            variant="secondary"
-            title="Import severity rules from JSON file"
-            onClick={() => fileInputRef.current?.click()}
-            icon={<Upload className="w-3.5 h-3.5" />}
-          >
-            <span>Import</span>
-          </Button>
-          <Button
-            variant="primary"
-            title="Create a new severity rule"
-            onClick={openCreate}
-            icon={<Plus className="w-3.5 h-3.5" />}
-          >
-            <span>New Rule</span>
-          </Button>
-        </div>
-      </div>
+      <RuleCardHeader
+        title="Severity Rules"
+        icon={<ArrowDownUp />}
+        help="Store lines that a sender marks too high or too low with the severity they mean. They run before the drop rules, and the first matching rule decides. The log drawer still shows the severity a line was sent with."
+        counter={{ total: totalChanged, label: 'changed' }}
+        refresh={{ onRefresh: loadRules, isLoading }}
+        onExportAll={() =>
+          downloadRuleExport(exportAllSeverityRules, 'logshed-severity-rules.json', setFeedbackMsg, 'Failed to export severity rules.')
+        }
+        onFileImport={(e) => importRuleFile(e, importSeverityRules, setFeedbackMsg, loadRules)}
+        fileInputRef={fileInputRef}
+        resetCounters={{
+          ruleNoun: 'severity rule',
+          ruleCount: countedRules,
+          total: totalChanged,
+          unit: ['changed line', 'changed lines'],
+          subtitleUnit: ['changed', 'changed'],
+          keeps: 'Lines changed from now on count from 1. Stored lines keep their severity.',
+          onReset: handleResetAll,
+        }}
+        onCreateNew={openCreate}
+        createTitle="Create a new severity rule"
+      />
 
       {feedbackMsg && (
         <div
