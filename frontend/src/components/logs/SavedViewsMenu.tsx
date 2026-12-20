@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bookmark, Pin, Plus, Trash2, ChevronDown, Pencil } from 'lucide-react';
+import { Bookmark, Pin, Plus, Trash2, ChevronDown, Edit2 } from 'lucide-react';
 import { LogFilterParams, SavedView } from '../../types.ts';
 import { Modal } from '../common/Modal.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
@@ -229,7 +229,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                               title="Rename view"
                               onClick={(e) => openRename(e, view)}
                             >
-                              <Pencil className="w-2.5 h-2.5" />
+                              <Edit2 className="w-2.5 h-2.5" />
                             </IconButton>
                           )}
                           <IconButton
@@ -323,7 +323,7 @@ export const SavedViewsMenu: React.FC<SavedViewsMenuProps> = ({
                     title="Rename view"
                     onClick={(e) => openRename(e, view)}
                   >
-                    <Pencil className="w-2.5 h-2.5" />
+                    <Edit2 className="w-2.5 h-2.5" />
                   </IconButton>
                 )}
                 <IconButton

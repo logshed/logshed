@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import { AlertCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 
 interface DeleteSelectedDialogProps {
@@ -36,7 +36,7 @@ export const DeleteSelectedDialog: React.FC<DeleteSelectedDialogProps> = ({ coun
       onConfirm={handleDelete}
       cancelDisabled={isDeleting}
       confirmDisabled={isDeleting}
-      confirmIcon={isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+      confirmIcon={isDeleting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
       confirmLabel={isDeleting ? 'Deleting...' : 'Confirm Delete'}
     >
       <p className="leading-relaxed">

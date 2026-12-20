@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   Calendar,
   Brain,
-  Zap,
+  Sparkles,
   Bell,
   Wrench,
   ChevronLeft,
@@ -150,7 +150,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                     ) : isAiAlert ? (
                       <span className="inline-flex items-center gap-1.5 shrink-0">
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60 shrink-0">
-                          <Zap className="w-2.5 h-2.5 shrink-0" />
+                          <Sparkles className="w-2.5 h-2.5 shrink-0" />
                           AI Alert
                         </span>
                         {isAiFailed && (
@@ -285,7 +285,7 @@ export const AlertHistoryTab: React.FC<AlertHistoryTabProps> = ({
                   ) : isAiAlert ? (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60">
-                        <Zap className="w-2.5 h-2.5 shrink-0" />
+                        <Sparkles className="w-2.5 h-2.5 shrink-0" />
                         AI Alert
                       </span>
                       {isAiFailed && (

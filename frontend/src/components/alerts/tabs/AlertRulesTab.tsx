@@ -6,7 +6,7 @@ import {
   Download,
   Plus,
   Sparkles,
-  FlaskConical,
+  Play,
   Edit2,
   Trash2,
   Shield,
@@ -311,7 +311,7 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
                       title="Test Rule"
                       onClick={() => onOpenTestModal(rule)}
                     >
-                      <FlaskConical className="w-4 h-4" />
+                      <Play className="w-3.5 h-3.5" />
                     </IconButton>
                   )}
 

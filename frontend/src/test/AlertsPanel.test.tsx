@@ -135,6 +135,7 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Operations / Alert Rules' }).querySelector('svg.lucide-workflow')).toBeTruthy();
     // The page opens on its controls: no subtitle under the heading
     expect(screen.queryByText(/Configure real-time threshold/i)).toBeNull();
 
@@ -477,7 +478,7 @@ describe('AlertsPanel Component', () => {
     });
   });
 
-  it('opens test modal with FlaskConical icon and allows running test', async () => {
+  it('opens test modal with Play icon and allows running test', async () => {
     const testSpy = vi.spyOn(alertsApi, 'testAlertRule').mockResolvedValue(makeAlertTestResponse({
       matched: true,
       extracted_ip: '192.168.1.100',
@@ -490,6 +491,7 @@ describe('AlertsPanel Component', () => {
     });
 
     const testBtn = getByTooltip(document.body, 'Test Rule');
+    expect(testBtn.querySelector('svg.lucide-play')).toBeTruthy();
     fireEvent.click(testBtn);
 
     expect(screen.getByRole('heading', { name: /Dry-Run Test:/i })).toBeInTheDocument();

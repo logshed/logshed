@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '../common/Button.tsx';
 
 export interface Feedback {
@@ -19,7 +19,7 @@ export const FeedbackBanner: React.FC<{ feedback: Feedback | null; onDismiss: ()
       }`}
     >
       {feedback.isError ? (
-        <AlertTriangle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
+        <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
       ) : (
         <CheckCircle2 className="w-4 h-4 text-success-400 shrink-0 mt-0.5" />
       )}

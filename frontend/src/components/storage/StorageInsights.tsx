@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, BarChart3, CalendarClock, Filter, FilterX, HardDrive, Layers, Server } from 'lucide-react';
+import { AlertTriangle, Box, CalendarClock, ChartColumn, Filter, FilterX, HardDrive, Server } from 'lucide-react';
 import { fetchStorageInsights } from '../../api/system.ts';
 import { InsightSeries, StorageInsights as Insights } from '../../types.ts';
 import { formatBytes, formatLocalTimestamp } from '../../utils/formatters.ts';
@@ -137,7 +137,7 @@ const LogsPerDayCard: React.FC<{ data: Insights; timeZone?: string }> = ({ data,
   return (
     <Card data-testid="insights-logs-per-day">
       <CardHeader
-        icon={<BarChart3 />}
+        icon={<ChartColumn />}
         title="Logs per Day"
         description={`${count(total)} logs over ${rows.length} day${rows.length === 1 ? '' : 's'}`}
         help="Every stored log per day, stacked by severity. Click a day to open it in the Console."
@@ -263,7 +263,7 @@ const TopSeriesCard: React.FC<{ kind: 'host' | 'app'; series: InsightSeries }> =
   return (
     <Card data-testid={`insights-top-${kind}s`}>
       <CardHeader
-        icon={kind === 'host' ? <Server /> : <Layers />}
+        icon={kind === 'host' ? <Server /> : <Box />}
         title={title}
         help={`The five ${kind}s with the most logs over every stored day, per day.`}
       />
@@ -577,7 +577,7 @@ const PerDayInsights: React.FC<{ data: Insights | null; failed: string | null; t
   if (data.days.length === 0) {
     return (
       <Card>
-        <CardHeader icon={<BarChart3 />} title="Insights" />
+        <CardHeader icon={<ChartColumn />} title="Insights" />
         <p className="text-xs text-fg-muted">No logs stored yet. The charts fill in as logs arrive.</p>
       </Card>
     );

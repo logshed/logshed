@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, ZoomOut } from 'lucide-react';
+import { RefreshCw, ZoomOut } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchLogHistogram, LogHistogram, LogHistogramBucket } from '../../api/logs.ts';
 import { ApiError } from '../../api/client.ts';
@@ -173,7 +173,7 @@ function pinnedBoxPosition(x: number): React.CSSProperties {
 /** Shown while counts are on their way: a search over many days can take several seconds. */
 const CountingNote: React.FC = () => (
   <span className="flex items-center gap-1.5 text-[11px] font-mono text-fg-muted">
-    <Loader2 aria-hidden="true" className="w-3 h-3 motion-safe:animate-spin" />
+    <RefreshCw aria-hidden="true" className="w-3 h-3 motion-safe:animate-spin" />
     Counting logs...
   </span>
 );

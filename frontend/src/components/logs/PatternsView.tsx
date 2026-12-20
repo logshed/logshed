@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, FilterX, Layers, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, FilterX, Layers, RefreshCw } from 'lucide-react';
 import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
@@ -350,7 +350,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           </div>
         ) : loading && patterns.length === 0 ? (
           <div className="flex items-center justify-center gap-2 p-10 text-xs text-fg-muted">
-            <Loader2 className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
+            <RefreshCw className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
             <span>Loading patterns...</span>
           </div>
         ) : patterns.length === 0 ? (
@@ -537,7 +537,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 >
                   {loadingMore ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                       <span>Loading...</span>
                     </>
                   ) : (

@@ -3,7 +3,6 @@ import {
   Sparkles,
   Brain,
   Bell,
-  Zap,
   AlertCircle,
   ChevronDown,
   ChevronRight,
@@ -300,7 +299,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
             ) : isOnDemand ? (
               <Brain className="w-4 h-4 text-accent-400 shrink-0" />
             ) : isAiAlert ? (
-              <Zap className="w-4 h-4 text-warning-400 shrink-0" />
+              <Sparkles className="w-4 h-4 text-warning-400 shrink-0" />
             ) : (
               <Bell className="w-4 h-4 text-fg-muted shrink-0" />
             )}
@@ -323,7 +322,7 @@ export const IncidentHistoryDetail: React.FC<IncidentHistoryDetailProps> = ({
               </span>
             ) : isAiAlert ? (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-sans font-medium text-warning-400 bg-warning-950/60 border border-warning-800/60 shrink-0">
-                <Zap className="w-2.5 h-2.5 text-warning-400 shrink-0" />
+                <Sparkles className="w-2.5 h-2.5 text-warning-400 shrink-0" />
                 AI Alert
               </span>
             ) : (

@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
-  ShieldAlert,
+  Workflow,
   Bell,
   FilterX,
   ArrowDownUp,
   History,
-  Clock,
+  Wrench,
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   X,
@@ -457,7 +458,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
       id: 'maintenance' as const,
       label: 'Maintenance',
       shortLabel: 'Maint.',
-      icon: <Clock />,
+      icon: <Wrench />,
       extra: isMaintenanceActiveNow ? (
         <Badge tone="warning" className="font-semibold animate-pulse">
           Active
@@ -482,13 +483,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     <div className="w-full max-w-5xl xl:max-w-7xl mx-auto p-3 sm:p-6 space-y-6 sm:space-y-8 min-w-0">
       {/* Global Toast Feedback */}
       <TabsLayout
-        icon={<ShieldAlert />}
+        icon={<Workflow />}
         breadcrumbParent="Operations"
         activeLabel={activeTabItem.label}
         title={
           <div>
             <h2 className="text-base font-bold text-fg-strong flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-accent-500" />
+              <Workflow className="w-5 h-5 text-accent-500" />
               <span>Operations</span>
             </h2>
           </div>
@@ -503,7 +504,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
               }`}
             >
               <div className="flex items-center gap-2">
-                {feedbackMsg.isError ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                {feedbackMsg.isError ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
                 <span>{feedbackMsg.text}</span>
               </div>
               <IconButton label="Dismiss" size="sm" onClick={() => setFeedbackMsg(null)} className="ml-4">

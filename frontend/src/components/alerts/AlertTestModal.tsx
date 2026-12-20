@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, AlertTriangle, RefreshCw, FlaskConical } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, RefreshCw, Play } from 'lucide-react';
 import { AlertRule } from '../../types.ts';
 import { testAlertRule } from '../../api/alerts.ts';
 import { Modal } from '../common/Modal.tsx';
@@ -230,7 +230,7 @@ export const AlertTestModal: React.FC<AlertTestModalProps> = ({
             {isTesting ? (
               <RefreshCw className="w-3 h-3 animate-spin" />
             ) : (
-              <FlaskConical className="w-3.5 h-3.5" />
+              <Play className="w-3.5 h-3.5" />
             )}
             <span>Run Test</span>
           </Button>

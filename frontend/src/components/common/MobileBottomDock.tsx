@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Database, Radio, Settings } from 'lucide-react';
+import { Workflow, Database, Radio, Settings } from 'lucide-react';
 import { AppTab } from '../../types.ts';
 
 interface MobileDockContextValue {
@@ -179,7 +179,7 @@ export function buildConnectedDockPath({
 
 const PRIMARY_TABS: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stream', label: 'Console', icon: Radio },
-  { id: 'rules', label: 'Operations', icon: Bell },
+  { id: 'rules', label: 'Operations', icon: Workflow },
   { id: 'storage', label: 'Storage', icon: Database },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];

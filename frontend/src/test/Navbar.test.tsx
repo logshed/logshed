@@ -190,6 +190,7 @@ describe('Navbar Component', () => {
     expect(consoleBtn).toBeInTheDocument();
     expect(operationsBtn).toBeInTheDocument();
     expect(operationsBtn).toHaveAccessibleName('Operations');
+    expect(operationsBtn.querySelector('svg.lucide-workflow')).toBeTruthy();
     expect(storageBtn).toBeInTheDocument();
     expect(settingsBtn).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Host Aliases/i })).toBeNull();

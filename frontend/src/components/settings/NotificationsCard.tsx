@@ -6,7 +6,7 @@ import {
   Edit2,
   RefreshCw,
   Send,
-  AlertTriangle,
+  AlertCircle,
   CheckCircle2,
   XCircle,
   ExternalLink,
@@ -382,7 +382,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
         <form onSubmit={handleModalSubmit} className="space-y-4">
           {formError && (
             <div className="p-3 bg-danger-950/60 border border-danger-800 rounded-lg text-xs text-danger-300 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-danger-400 shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>
           )}
@@ -479,7 +479,11 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
               onClick={handleModalTest}
               disabled={isTesting || !formUrl.trim()}
               className="w-full sm:w-auto"
-              icon={<Send className={`w-3.5 h-3.5 text-accent-400 ${isTesting ? 'animate-spin' : ''}`} />}
+              icon={
+                isTesting
+                  ? <RefreshCw className="w-3.5 h-3.5 text-accent-400 animate-spin" />
+                  : <Send className="w-3.5 h-3.5 text-accent-400" />
+              }
             >
               {isTesting ? 'Testing...' : 'Send Test Notification'}
             </Button>

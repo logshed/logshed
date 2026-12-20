@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Plus, X } from 'lucide-react';
+import { AlertCircle, RefreshCw, Plus, X } from 'lucide-react';
 import { saveAlias } from '../../api/aliases.ts';
 import { Modal } from '../common/Modal.tsx';
 import { Button, IconButton } from '../common/Button.tsx';
@@ -237,7 +237,7 @@ export const HostAliasFormModal: React.FC<HostAliasFormModalProps> = ({ initial,
             type="submit"
             variant="primary"
             disabled={isSaving || !named || !alias.trim()}
-            icon={isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : undefined}
+            icon={isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : undefined}
           >
             {isSaving ? 'Saving...' : editing ? 'Update Mapping' : 'Add Mapping'}
           </Button>

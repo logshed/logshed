@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Database,
   AlertCircle,
-  BarChart3,
+  ChartColumn,
   RefreshCw,
 } from 'lucide-react';
 import { StorageMetricsResponse } from '../../types.ts';
@@ -157,7 +157,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
 
   const storageTabs = [
     { id: 'overview' as const, label: 'Overview', icon: <Database /> },
-    { id: 'insights' as const, label: 'Insights', icon: <BarChart3 /> },
+    { id: 'insights' as const, label: 'Insights', icon: <ChartColumn /> },
   ];
   const activeTabItem = storageTabs.find((item) => item.id === subTab) ?? storageTabs[0];
 

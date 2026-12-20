@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Lock, AlertCircle, CheckCircle, KeyRound, Info } from 'lucide-react';
+import { Lock, AlertCircle, CheckCircle2, KeyRound, Info } from 'lucide-react';
 import { Button } from '../common/Button.tsx';
 import { TextField } from '../common/Field.tsx';
 import { LogShedLogo } from '../common/LogShedLogo.tsx';
@@ -119,7 +119,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ notice }) => {
 
         {noticeMsg && (
           <div className="mb-4 p-3 bg-success-950/60 border border-success-800 rounded-lg flex items-start gap-x-2 text-xs text-success-300">
-            <CheckCircle className="w-4 h-4 text-success-400 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-success-400 shrink-0 mt-0.5" />
             <span>{noticeMsg}</span>
           </div>
         )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Filter, FilterX } from 'lucide-react';
+import { ChartColumn, Filter, FilterX } from 'lucide-react';
 import { fetchTopSources } from '../../api/system.ts';
 import { SourceCount, TopSources } from '../../types.ts';
 import { formatLocalTimestamp } from '../../utils/formatters.ts';
@@ -146,7 +146,7 @@ export const TopSourcesCard: React.FC = () => {
   return (
     <Card data-testid="top-sources-card">
       <CardHeader
-        icon={<BarChart3 />}
+        icon={<ChartColumn />}
         title="Top Sources (Last 24h)"
         description={
           data?.as_of

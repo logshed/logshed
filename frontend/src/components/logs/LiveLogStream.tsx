@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { CheckSquare, Square, ArrowUp, Loader2, AlertCircle, Layers, X } from 'lucide-react';
+import { CheckSquare, Square, ArrowUp, RefreshCw, AlertCircle, Layers, X } from 'lucide-react';
 import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary, SeverityRule } from '../../types.ts';
 import { fetchPatternDetail, templateToDropRule } from '../../api/patterns.ts';
 import { ApiError } from '../../api/client.ts';
@@ -1227,7 +1227,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         <React.Suspense
           fallback={
             <div className="flex-1 flex items-center justify-center gap-2 text-xs text-fg-muted bg-canvas">
-              <Loader2 className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
+              <RefreshCw className="w-4 h-4 animate-spin text-accent-400" aria-hidden="true" />
               <span>Loading patterns...</span>
             </div>
           }
@@ -1392,7 +1392,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           {/* Infinite Scroll Footer: Loading Spinner or End of Range */}
           {logs.length > 0 && isLoadingMore && (
             <div className="py-2.5 flex items-center justify-center gap-2 text-fg-muted font-mono text-xs bg-canvas/90 border-t border-surface">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-400" />
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-400" />
               <span>Loading older logs...</span>
             </div>
           )}
@@ -1417,7 +1417,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             aria-live="polite"
             className="absolute top-10 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-surface/95 border border-line text-fg-soft text-xs font-mono px-3 py-1.5 rounded-full flex items-center gap-2 shadow-lg"
           >
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-400" />
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent-400" />
             <span>Updating results...</span>
           </div>
         )}

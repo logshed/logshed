@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Zap,
+  Wrench,
   Clock,
   Plus,
   Edit2,
@@ -111,7 +111,7 @@ export const MaintenanceWindowTab: React.FC<MaintenanceWindowTabProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-semibold text-fg-soft uppercase tracking-wider flex items-center gap-2">
-                <Zap className="w-4 h-4 text-accent-500" />
+                <Wrench className="w-4 h-4 text-accent-500" />
                 <span>On-Demand Maintenance</span>
               </h3>
               <HelpTip topic="On-Demand Maintenance">Silence notifications at once for maintenance or testing, without changing alert rules. Logs are still stored.</HelpTip>
