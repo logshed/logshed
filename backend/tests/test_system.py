@@ -946,8 +946,8 @@ class TestSettingsEncryptionAndKeyManagement:
         res_valid = await client.post("/api/settings", json={"retention_days": 90})
         assert res_valid.status_code == 200
 
-        res_invalid = await client.post("/api/settings", json={"retention_days": 91})
-        assert res_invalid.status_code == 422
+        res_locked = await client.post("/api/settings", json={"retention_days": 91})  # MAX_RETENTION_DAYS locks it
+        assert res_locked.status_code == 409
 
     @pytest.mark.asyncio
     async def test_default_retention_days_is_14(self, client: AsyncClient, auth_cookie: dict):
@@ -976,7 +976,7 @@ class TestSettingsEncryptionAndKeyManagement:
         assert res_ok.status_code == 200
 
         res_fail = await client.post("/api/settings", json={"retention_days": 8})
-        assert res_fail.status_code == 422
+        assert res_fail.status_code == 409  # locked by MAX_RETENTION_DAYS
 
     @pytest.mark.asyncio
     async def test_max_retention_days_invalid_and_boundary_values(

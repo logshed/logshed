@@ -797,6 +797,29 @@ class TestEnvironmentLocks:
         assert not {"app_url", "ai_timeout", "trusted_proxies"} & set(stored)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("days", [3, 60])
+    async def test_a_retention_above_or_below_a_locked_one_is_a_conflict_not_a_range_error(
+        self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch, days: int
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setenv("MAX_RETENTION_DAYS", "7")
+        res = await client.post("/api/settings", json={"retention_days": days})
+        assert res.status_code == 409 and "retention_days (MAX_RETENTION_DAYS)" in res.json()["detail"]
+        assert (await client.post("/api/settings", json={"retention_days": 0})).status_code == 422
+
+    def test_a_bad_ai_timeout_variable_falls_back_instead_of_stopping_start_up(self, monkeypatch: pytest.MonkeyPatch):
+        from app.core import config
+
+        for bad in ("30s", "abc", "0", "-5"):
+            monkeypatch.setenv("AI_TIMEOUT", bad)
+            monkeypatch.delenv("LOGSHED_AI_TIMEOUT", raising=False)
+            assert config._env_ai_timeout() == 45.0
+        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "20")
+        assert config._env_ai_timeout() == 20.0
+        monkeypatch.setenv("AI_TIMEOUT", "12.5")
+        assert config._env_ai_timeout() == 12.5
+
+    @pytest.mark.asyncio
     async def test_the_variables_own_value_is_accepted_and_not_stored(
         self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):

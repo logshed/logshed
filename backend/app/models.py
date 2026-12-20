@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from app.core.ai_providers import AI_PROVIDERS, DEFAULT_AI_PROVIDER
-from app.core.config import DEFAULT_AI_MODEL, get_max_retention_days
+from app.core.config import DEFAULT_AI_MODEL, get_max_retention_days, is_max_retention_days_overridden
 
 
 
@@ -555,8 +555,12 @@ class SettingsUpdateRequest(BaseModel):
     @classmethod
     def validate_retention_days(cls, v: Optional[int]) -> Optional[int]:
         if v is not None:
+            if v < 1:
+                raise ValueError("Retention days must be at least 1")
+            # While MAX_RETENTION_DAYS sets retention, a different value is a 409 from the lock check
+            # (save_settings), not a range error here.
             max_days = get_max_retention_days()
-            if v < 1 or v > max_days:
+            if v > max_days and not is_max_retention_days_overridden():
                 raise ValueError(f"Retention days must be between 1 and {max_days}")
         return v
 

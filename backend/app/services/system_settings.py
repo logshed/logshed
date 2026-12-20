@@ -32,7 +32,7 @@ from app.core.config import (
     SETTINGS_BY_KEY,
     env_setting,
     get_cached_setting,
-    get_max_retention_days,
+    get_stored_retention_ceiling,
     refresh_settings_cache,
 )
 from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
@@ -175,7 +175,7 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
         req = _drop_env_locked(req)
 
     if req.retention_days is not None:
-        max_days = get_max_retention_days()
+        max_days = get_stored_retention_ceiling()
         if req.retention_days < 1 or req.retention_days > max_days:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

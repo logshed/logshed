@@ -24,7 +24,7 @@ A setting that both the web UI and an environment variable can set (every variab
 2. **Web UI (Tier 2)**: Otherwise the value saved in the web dashboard applies, at once and without a restart. A value saved there stays in the database while a variable overrides it, and applies again once you remove the variable and restart the container.
 3. **Built-in Default (Tier 3)**: If neither sets a value, LogShed uses its built-in default.
 
-At start-up LogShed logs a warning for each variable that overrides a different value saved in the web UI (without printing secrets), and for each variable whose value it cannot use. A variable with an unusable value is ignored and does not lock the field.
+At start-up LogShed logs a warning for each variable that overrides a different value saved in the web UI (without printing secrets), and for each variable whose value it cannot use. A variable with an unusable value (an unknown yes/no word or log level, a number out of range) is ignored and does not lock the field. Text values (`APP_URL`, `TRUSTED_PROXIES` and the `OIDC_` names) are used as given, so check them: a mistyped one still locks the field.
 
 **Yes/no values.** Every on/off variable below accepts `true`, `1`, `yes`, `on` or `enabled` for on and `false`, `0`, `no`, `off` or `disabled` for off, in any letter case. Any other value is ignored, so the next tier (or the default) applies.
 

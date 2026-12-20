@@ -907,6 +907,25 @@ class TestEnvironmentShadowedSettings:
         assert body["oidc"]["client_secret"] == ""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("env_days,imported,stored", [("7", 20, "20"), ("90", 60, "30")])
+    async def test_retention_a_variable_sets_is_saved_within_the_limit_without_it(
+        self, client, auth_headers, tmp_path, monkeypatch, env_days, imported, stored
+    ):
+        """The saved value applies once MAX_RETENTION_DAYS is removed, so it is capped at 30, not at the variable."""
+        monkeypatch.setenv("MAX_RETENTION_DAYS", env_days)
+        invalidate_settings_cache()
+        doc = _file({"settings": {"retention_days": imported}})
+        res = await client.post(
+            "/api/config/import", json={"file": doc, "password": PASSWORD, "sections": ["settings"]}, headers=auth_headers
+        )
+        result = res.json()["sections"][0]
+        assert not result["failed"], res.text
+        assert _rows(tmp_path / "a" / "logs.db", "SELECT value FROM system_settings WHERE key = 'retention_days'")[0][0] == stored
+        capped = [n for n in result["notes"] if n.startswith("Retention saved as")]
+        assert capped == ([] if stored == str(imported) else ["Retention saved as 30 days: once MAX_RETENTION_DAYS is removed, this server allows 1 to 30."])
+        assert (await client.get("/api/settings", headers=auth_headers)).json()["max_retention_days"] == int(env_days)
+
+    @pytest.mark.asyncio
     async def test_the_per_ip_syslog_limit_travels_in_the_file(self, client, auth_headers, tmp_path, monkeypatch):
         assert (await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 7}, headers=auth_headers)).status_code == 200
         doc = await _export(client, auth_headers)

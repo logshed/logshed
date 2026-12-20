@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import get_current_user, run_db_query
 from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id
-from app.core.config import get_max_retention_days
+from app.core.config import get_stored_retention_ceiling, is_max_retention_days_overridden
 from app.models import AiProviderConfig, MaintenanceSchedule, MaintenanceSchedulesUpdateRequest, SettingsUpdateRequest
 from app.services.config_transfer import (
     MIN_PASSWORD_LENGTH,
@@ -490,10 +490,15 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
         if key in wanted:
             fields[key] = wanted[key]
     if isinstance(wanted.get("retention_days"), int):
-        max_days = get_max_retention_days()
+        max_days = get_stored_retention_ceiling()
         days = max(1, min(wanted["retention_days"], max_days))
         if days != wanted["retention_days"]:
-            result.notes.append(f"Retention set to {days} days: this server allows 1 to {max_days} (MAX_RETENTION_DAYS).")
+            if is_max_retention_days_overridden():
+                result.notes.append(
+                    f"Retention saved as {days} days: once MAX_RETENTION_DAYS is removed, this server allows 1 to {max_days}."
+                )
+            else:
+                result.notes.append(f"Retention set to {days} days: this server allows 1 to {max_days} (MAX_RETENTION_DAYS).")
         fields["retention_days"] = days
     if "daily_digest_target" in wanted:
         target = _blank(wanted["daily_digest_target"])

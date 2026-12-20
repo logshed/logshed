@@ -88,7 +88,7 @@ def get_syslog_tls_files() -> Optional[tuple[str, str, Optional[str]]]:
 def get_syslog_max_tcp_connections() -> int:
     """
     Returns the maximum concurrent Syslog TCP connections allowed.
-    Resolves using three-tier hierarchy: system_settings -> SYSLOG_MAX_TCP_CONNECTIONS -> 250.
+    The effective setting (resolve_setting): SYSLOG_MAX_TCP_CONNECTIONS, else Settings > Advanced, else 250.
     """
     return int(get_cached_setting("syslog_max_tcp_connections", 250))
 
@@ -126,7 +126,7 @@ def get_syslog_udp_receive_buffer_bytes() -> int:
 def get_syslog_tcp_inactivity_timeout() -> float:
     """
     Returns the Syslog TCP inactivity timeout in seconds.
-    Resolves using three-tier hierarchy: system_settings -> SYSLOG_TCP_INACTIVITY_TIMEOUT -> 0.0.
+    The effective setting (resolve_setting): SYSLOG_TCP_INACTIVITY_TIMEOUT, else Settings > Advanced, else 0.0.
     """
     return float(get_cached_setting("syslog_tcp_inactivity_timeout", 0.0))
 
@@ -220,7 +220,20 @@ def get_max_retention_days() -> int:
     of at least 1 (it then also sets the retention), otherwise 30.
     """
     _name, value = env_setting("retention_days")
-    return value if value is not None else 30
+    return value if value is not None else RETENTION_CEILING
+
+
+# The longest retention the Storage slider allows while MAX_RETENTION_DAYS is unset
+RETENTION_CEILING = 30
+
+
+def get_stored_retention_ceiling() -> int:
+    """
+    The longest retention that may be saved: while MAX_RETENTION_DAYS is set, a saved retention (only a
+    configuration import can save one then) applies once the variable is removed, so the limit is the
+    one without it.
+    """
+    return RETENTION_CEILING if is_max_retention_days_overridden() else get_max_retention_days()
 
 
 def is_max_retention_days_overridden() -> bool:
@@ -253,7 +266,22 @@ VALID_LOG_LEVELS: dict[str, Optional[int]] = {
 
 # The default provider's model; each provider's own default is in the registry (core/ai_providers.py)
 DEFAULT_AI_MODEL = AI_PROVIDERS[DEFAULT_AI_PROVIDER].default_model
-DEFAULT_AI_TIMEOUT: float = float((os.environ.get("AI_TIMEOUT") or "").strip() or os.environ.get("LOGSHED_AI_TIMEOUT") or "45.0")
+
+
+def _env_ai_timeout() -> float:
+    """AI_TIMEOUT (or LOGSHED_AI_TIMEOUT) when it is a number above 0, else 45.0: a bad value must not stop start-up
+    (warn_env_overrides reports it)."""
+    for raw in (os.environ.get("AI_TIMEOUT"), os.environ.get("LOGSHED_AI_TIMEOUT")):
+        try:
+            value = float(raw or "")
+        except ValueError:
+            continue
+        if value > 0.0:
+            return value
+    return 45.0
+
+
+DEFAULT_AI_TIMEOUT: float = _env_ai_timeout()
 # What replaced the variables LogShed still accepts but no longer reads (warn_retired_env_vars)
 _THINKING_RETIRED = "LogShed 1.5.0 asks every OpenAI-style model for a low reasoning effort and leaves the rest to the provider"
 DEFAULT_INTERNAL_LOG_LEVEL = logging.WARNING
