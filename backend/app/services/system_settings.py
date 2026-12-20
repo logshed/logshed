@@ -443,7 +443,7 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
     if req.internal_log_level is not None:
         try:
             from app.main import configure_internal_log_handler
-            # The effective level: an import stores a level LOGSHED_INTERNAL_LOG_LEVEL may override
+            # The effective level: an import stores a level INTERNAL_LOG_LEVEL may override
             configure_internal_log_handler(get_cached_setting("internal_log_level", "WARNING"))
         except Exception as e:
             logger.warning(f"Internal log level saved but not applied until restart: {e}")

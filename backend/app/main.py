@@ -549,7 +549,7 @@ async def _start_services(db_path) -> None:
         from app.collectors.syslog import AliasCache
         shared_cache = AliasCache(db_path)
 
-    # The effective level (LOGSHED_INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING)
+    # The effective level (INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING)
     active_level = get_cached_setting("internal_log_level", "WARNING")
     _internal_log_handler = configure_internal_log_handler(active_level, alias_cache=shared_cache)
     if _internal_log_handler is not None and not _internal_log_handler.is_disabled:

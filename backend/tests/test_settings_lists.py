@@ -21,6 +21,11 @@ NOT_DOCUMENTED = {
     "TMPDIR": "where SQLite falls back to for temporary files; LogShed only reads where they go",
     "TRUST_DOCKER_NETWORKS": "silent legacy alias of TRUST_DOCKER_PROXIES",
     "TRUST_DOCKER_GATEWAY": "silent legacy alias of TRUST_DOCKER_PROXIES",
+    # Named in the new name's row ("Called LOGSHED_... before 2.0.0") rather than in a row of their own
+    "LOGSHED_INTERNAL_LOG_LEVEL": "pre-2.0.0 name of INTERNAL_LOG_LEVEL",
+    "LOGSHED_AI_TIMEOUT": "pre-2.0.0 name of AI_TIMEOUT",
+    "LOGSHED_ENABLE_MCP": "pre-2.0.0 name of ENABLE_MCP",
+    "LOGSHED_SECRET_KEY": "pre-2.0.0 name of SECRET_KEY",
 }
 
 # Documented but read by a library rather than LogShed's own code.
@@ -170,8 +175,8 @@ def test_the_scan_finds_variables_from_each_kind_of_read():
         "PUID",  # entrypoint.sh
     } <= names
     assert not {"CURRENT_OWNER", "DOCKER_GID", "REFUSE_ROOT"} & names  # entrypoint.sh's own variables
-    assert {"PUID", "PGID", "LOGSHED_AI_TIMEOUT", "DOCKER_HOST"} <= configuration_md_variables()
-    assert {"PUID", "PGID", "LOGSHED_AI_TIMEOUT", "TRUST_DOCKER_GATEWAY", "DB_PATH"} <= spec_variables()
+    assert {"PUID", "PGID", "AI_TIMEOUT", "DOCKER_HOST"} <= configuration_md_variables()
+    assert {"PUID", "PGID", "AI_TIMEOUT", "LOGSHED_AI_TIMEOUT", "TRUST_DOCKER_GATEWAY", "DB_PATH"} <= spec_variables()
     assert {"DOCKER_HOST", "SYSLOG_PORT"} <= env_example_variables()
     assert {"PUID", "TZ"} <= template_variables()
 

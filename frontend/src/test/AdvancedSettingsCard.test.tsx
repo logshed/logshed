@@ -201,7 +201,7 @@ describe('AdvancedSettingsCard Component', () => {
           ...mockBaseSettings,
           ai_timeout: 90,
           allow_private_notification_targets: false,
-          env_overrides: { ai_timeout: 'LOGSHED_AI_TIMEOUT', allow_private_notification_targets: 'ALLOW_PRIVATE_NOTIFICATION_TARGETS' },
+          env_overrides: { ai_timeout: 'AI_TIMEOUT', allow_private_notification_targets: 'ALLOW_PRIVATE_NOTIFICATION_TARGETS' },
         }}
         onSettingsSaved={vi.fn()}
         onDirtyChange={onDirty}
@@ -210,7 +210,7 @@ describe('AdvancedSettingsCard Component', () => {
     const timeout = screen.getByLabelText('Request Timeout (seconds)');
     expect(timeout).toHaveValue(90);
     expect(timeout).toBeDisabled();
-    expect(timeout).toHaveAccessibleDescription('Locked by LOGSHED_AI_TIMEOUT');
+    expect(timeout).toHaveAccessibleDescription('Locked by AI_TIMEOUT');
     const lan = screen.getByLabelText('Allow Local / LAN Webhook Targets');
     expect(lan).not.toBeChecked();
     expect(lan).toBeDisabled();

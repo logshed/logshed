@@ -1,7 +1,7 @@
 """
 Tests for Advanced System Settings:
 - Resolution: a valid environment variable, else the stored value, else the default
-- Silent legacy aliases (TRUST_DOCKER_NETWORKS, app_url), invalid values and startup warnings
+- Silent legacy aliases (TRUST_DOCKER_NETWORKS, app_url, the pre-2.0.0 LOGSHED_ names), invalid values and startup warnings
 - In-memory settings cache and invalidation
 - API endpoints (GET /api/settings, POST /api/settings)
 - Strict validation rules (timeouts, budgets, URLs, CIDRs)
@@ -170,12 +170,22 @@ class TestEnvironmentWins:
             ("trust_docker_proxies", "TRUST_DOCKER_NETWORKS", "true", True),
             ("trust_docker_proxies", "TRUST_DOCKER_GATEWAY", "1", True),
             ("app_url", "app_url", "https://alias.example.com", "https://alias.example.com"),
+            # the names before 2.0.0 dropped the LOGSHED_ prefix
+            ("internal_log_level", "LOGSHED_INTERNAL_LOG_LEVEL", "error", "ERROR"),
+            ("ai_timeout", "LOGSHED_AI_TIMEOUT", "12", 12.0),
+            ("enable_mcp", "LOGSHED_ENABLE_MCP", "true", True),
         ],
     )
     def test_silent_legacy_aliases_win_and_lock_under_their_own_name(self, key, alias, text, value, monkeypatch):
         monkeypatch.setenv(alias, text)
         assert resolve_setting({key: "0" if isinstance(value, bool) else "https://db.example.com"}, key) == value
         assert env_overrides() == {key: alias}
+
+    def test_the_unprefixed_name_comes_before_the_logshed_one(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("INTERNAL_LOG_LEVEL", "debug")
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "error")
+        assert resolve_setting({}, "internal_log_level") == "DEBUG"
+        assert env_overrides() == {"internal_log_level": "INTERNAL_LOG_LEVEL"}
 
     def test_the_documented_name_comes_before_an_alias(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv("TRUST_DOCKER_PROXIES", "false")

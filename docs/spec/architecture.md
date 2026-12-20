@@ -45,7 +45,7 @@ The following environment variables are supplied at container start and are stri
 - `SYSLOG_PORT` - Syslog listening port for UDP and TCP (defaults to `1514`).
 - `SYSLOG_TLS_CERT_FILE`, `SYSLOG_TLS_KEY_FILE`, `SYSLOG_TLS_PORT`, `SYSLOG_TLS_CLIENT_CA_FILE` - Syslog over TLS: certificate and key files (the listener starts only when both are set), its port (default `6514`) and an optional client CA file that makes client certificates required ([pipeline.md](pipeline.md), section 1).
 - `DATA_DIR` - Mount path for persistent SQLite database, master key, and presets (defaults to `/data`).
-- `LOGSHED_SECRET_KEY` - Optional master key (a 32-byte URL-safe base64 key, or a passphrase, which goes through scrypt) from which the session and stored-secrets keys are derived; if unset, auto-generated at `/data/.secret_key`.
+- `SECRET_KEY` (before 2.0.0 `LOGSHED_SECRET_KEY`, still read) - Optional master key (a 32-byte URL-safe base64 key, or a passphrase, which goes through scrypt) from which the session and stored-secrets keys are derived; if unset, auto-generated at `/data/.secret_key`.
 - `DOCKER_HOST` - Docker endpoint socket or proxy address (defaults to `unix:///var/run/docker.sock`).
 - `DOCKER_ADDITIONAL_HOSTS` - JSON array of remote Docker host endpoints to pre-seed on container boot.
 - `ENVIRONMENT` / `DEBUG` - `ENVIRONMENT=development` adds the localhost development CORS origins and debug logging (`production` by default). `DEBUG=true` alone no longer trusts localhost origins.
@@ -75,11 +75,11 @@ Settings updates apply dynamically to in-memory workers (`SyslogServer`, `Docker
 Every write to `system_settings` outside the migrations goes through `services/system_settings.py`: `put_setting`, `put_settings`, `delete_settings` and `clear_setting_if` inside the caller's transaction, and `save_settings`, the one save of `POST /api/settings` and of a configuration import. `save_settings` checks the request, writes it, reloads the cache once the write is committed and applies the saved values to the running workers (syslog limits, the internal log level, the update check). The values the cache holds are written only by `save_settings`, so no write leaves the cache stale.
 
 The runtime operational and advanced settings are:
-- `internal_log_level`: Lowest severity of LogShed's own logs captured into LogShed (Env: `LOGSHED_INTERNAL_LOG_LEVEL`, default: `WARNING`; Settings > Application).
+- `internal_log_level`: Lowest severity of LogShed's own logs captured into LogShed (Env: `INTERNAL_LOG_LEVEL`, legacy aliases: `LOGSHED_INTERNAL_LOG_LEVEL`, default: `WARNING`; Settings > Application).
 - `retention_days`: Log retention in days (Env: `MAX_RETENTION_DAYS`, default `14`; Storage page). The variable, a whole number of at least 1, is also the slider's ceiling (`max_retention_days`, else 30); without it the stored value is clamped to 30 in the response and by the prune worker (`get_effective_retention_days`).
 - `backup_before_migration`: Back up the database before a schema upgrade (Env: `AUTO_BACKUP_ON_MIGRATION`, default: `True`; Storage page). See the database backups section in [database.md](database.md).
-- `enable_mcp`: Master toggle for the embedded Model Context Protocol (MCP) server (Env: `LOGSHED_ENABLE_MCP`, default: `False`). Managed via the API & MCP Access tab.
-- `ai_timeout`: Outbound AI request timeout in seconds (Env: `LOGSHED_AI_TIMEOUT`, default: `45.0`).
+- `enable_mcp`: Master toggle for the embedded Model Context Protocol (MCP) server (Env: `ENABLE_MCP`, legacy aliases: `LOGSHED_ENABLE_MCP`, default: `False`). Managed via the API & MCP Access tab.
+- `ai_timeout`: Outbound AI request timeout in seconds (Env: `AI_TIMEOUT`, legacy aliases: `LOGSHED_AI_TIMEOUT`, default: `45.0`).
 - `app_url`: Public base instance URL (Settings > Application > Public Instance URL; Env: `APP_URL`, legacy alias: `app_url`, default: `""`), used for Single Sign-On redirect URIs, alert notification incident links (`[View in LogShed](<app_url>/operations/history?id=<history id>)`) and MCP URLs.
 - `allow_private_notification_targets`: Permit notification webhooks to target LAN/RFC1918 IPs and `.local`/`.internal`/`.lan` hosts (Env: `ALLOW_PRIVATE_NOTIFICATION_TARGETS`, default: `True`).
 - `trusted_proxies`: Comma-separated proxy IPs or CIDR blocks for client IP resolution (Env: `TRUSTED_PROXIES`, default: `""`); loopback is a proxy only when listed. Recommended over `trust_docker_proxies`.

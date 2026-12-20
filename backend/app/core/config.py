@@ -38,8 +38,11 @@ def get_secret_key_path() -> Path:
     return get_data_dir() / ".secret_key"
 
 def get_secret_key_override() -> Optional[str]:
-    """Returns the secret key override from environment if provided."""
-    return os.environ.get("LOGSHED_SECRET_KEY")
+    """Returns the secret key override from environment if provided (SECRET_KEY, or its old name LOGSHED_SECRET_KEY)."""
+    for value in (os.environ.get("SECRET_KEY"), os.environ.get("LOGSHED_SECRET_KEY")):
+        if value is not None and value.strip():
+            return value
+    return None
 
 def get_syslog_port() -> int:
     """
@@ -250,7 +253,7 @@ VALID_LOG_LEVELS: dict[str, Optional[int]] = {
 
 # The default provider's model; each provider's own default is in the registry (core/ai_providers.py)
 DEFAULT_AI_MODEL = AI_PROVIDERS[DEFAULT_AI_PROVIDER].default_model
-DEFAULT_AI_TIMEOUT: float = float(os.environ.get("LOGSHED_AI_TIMEOUT", "45.0"))
+DEFAULT_AI_TIMEOUT: float = float((os.environ.get("AI_TIMEOUT") or "").strip() or os.environ.get("LOGSHED_AI_TIMEOUT") or "45.0")
 # What replaced the variables LogShed still accepts but no longer reads (warn_retired_env_vars)
 _THINKING_RETIRED = "LogShed 1.5.0 asks every OpenAI-style model for a low reasoning effort and leaves the rest to the provider"
 DEFAULT_INTERNAL_LOG_LEVEL = logging.WARNING
@@ -283,7 +286,7 @@ def parse_internal_log_level(val: Optional[Union[str, int]]) -> Optional[int]:
 def get_internal_log_level() -> Optional[int]:
     """
     Returns the configured logging level for LogShed's internal log handler: the effective
-    internal_log_level setting (LOGSHED_INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING).
+    internal_log_level setting (INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING).
     Returns None if internal logging is disabled (e.g. 'DISABLED', 'OFF', 'NONE').
     """
     return parse_internal_log_level(get_cached_setting("internal_log_level", "WARNING"))
@@ -440,8 +443,12 @@ class SettingSpec:
 # otherwise the default. The stored value stays in SQLite underneath and applies again once the
 # variable is removed. An invalid environment value is reported at startup and ignored.
 SETTING_SPECS: tuple[SettingSpec, ...] = (
-    SettingSpec("internal_log_level", "LOGSHED_INTERNAL_LOG_LEVEL", "WARNING", _cast_log_level),
-    SettingSpec("ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, _cast_ai_timeout),
+    # INTERNAL_LOG_LEVEL, AI_TIMEOUT, ENABLE_MCP (and SECRET_KEY) were LOGSHED_-prefixed before 2.0.0
+    SettingSpec(
+        "internal_log_level", "INTERNAL_LOG_LEVEL", "WARNING", _cast_log_level,
+        aliases=("LOGSHED_INTERNAL_LOG_LEVEL",),
+    ),
+    SettingSpec("ai_timeout", "AI_TIMEOUT", 45.0, _cast_ai_timeout, aliases=("LOGSHED_AI_TIMEOUT",)),
     # app_url (lowercase) was read alongside APP_URL in early versions
     SettingSpec("app_url", "APP_URL", "", _cast_app_url, aliases=("app_url",)),
     SettingSpec("allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, _cast_bool),
@@ -455,7 +462,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("syslog_max_tcp_connections", "SYSLOG_MAX_TCP_CONNECTIONS", 250, _cast_positive_int),
     SettingSpec("syslog_max_tcp_connections_per_ip", "SYSLOG_MAX_TCP_CONNECTIONS_PER_IP", 20, _cast_positive_int),
     SettingSpec("syslog_tcp_inactivity_timeout", "SYSLOG_TCP_INACTIVITY_TIMEOUT", 0.0, _cast_syslog_inactivity_timeout),
-    SettingSpec("enable_mcp", "LOGSHED_ENABLE_MCP", False, _cast_bool),
+    SettingSpec("enable_mcp", "ENABLE_MCP", False, _cast_bool, aliases=("LOGSHED_ENABLE_MCP",)),
     SettingSpec("backup_before_migration", "AUTO_BACKUP_ON_MIGRATION", True, _cast_bool),
     # The environment's value is also the slider's ceiling (get_max_retention_days)
     SettingSpec("retention_days", "MAX_RETENTION_DAYS", 14, _cast_positive_int),

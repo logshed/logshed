@@ -16,16 +16,16 @@ describe('McpAccessCard', () => {
     expect(screen.queryByTestId('env-lock')).toBeNull();
   });
 
-  it('locks the switch LOGSHED_ENABLE_MCP sets, showing its value', () => {
+  it('locks the switch ENABLE_MCP sets, showing its value', () => {
     renderWithQuery(
       <McpAccessCard
-        settings={makeSystemSettings({ enable_mcp: true, env_overrides: { enable_mcp: 'LOGSHED_ENABLE_MCP' } })}
+        settings={makeSystemSettings({ enable_mcp: true, env_overrides: { enable_mcp: 'ENABLE_MCP' } })}
         onGenerateToken={vi.fn()}
       />,
     );
     const box = screen.getByLabelText('Enable Model Context Protocol');
     expect(box).toBeChecked();
     expect(box).toBeDisabled();
-    expect(screen.getByTestId('env-lock')).toHaveTextContent('Locked by LOGSHED_ENABLE_MCP');
+    expect(screen.getByTestId('env-lock')).toHaveTextContent('Locked by ENABLE_MCP');
   });
 });

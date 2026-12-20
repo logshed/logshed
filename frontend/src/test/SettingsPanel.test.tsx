@@ -143,7 +143,7 @@ describe('SettingsPanel Component', () => {
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       app_url: 'https://env.example.com',
       internal_log_level: 'ERROR',
-      env_overrides: { app_url: 'APP_URL', internal_log_level: 'LOGSHED_INTERNAL_LOG_LEVEL' },
+      env_overrides: { app_url: 'APP_URL', internal_log_level: 'INTERNAL_LOG_LEVEL' },
     }));
 
     renderWithQuery(<SettingsPanel />);
@@ -158,7 +158,7 @@ describe('SettingsPanel Component', () => {
     const select = screen.getByLabelText('Internal Log Severity Threshold');
     expect(shownValue(select)).toMatch(/^ERROR /);
     expect(select).toBeDisabled();
-    expect(select).toHaveAccessibleDescription('Locked by LOGSHED_INTERNAL_LOG_LEVEL');
+    expect(select).toHaveAccessibleDescription('Locked by INTERNAL_LOG_LEVEL');
   });
 
   it('displays Reset to Default immediately on load when settings contain a custom system prompt', async () => {

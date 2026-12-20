@@ -44,6 +44,7 @@ def key_env(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SECRET_KEY_PATH", str(key_file))
     monkeypatch.setenv("AUTO_BACKUP_ON_MIGRATION", "false")
     monkeypatch.delenv("LOGSHED_SECRET_KEY", raising=False)
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     yield key_file
     reset_crypto_cache()
 
@@ -271,6 +272,30 @@ class TestPassphraseKeys:
         assert verify_session_token(cookie) is not None
 
         monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE + " ")  # surrounding spaces are ignored, as before
+        reset_crypto_cache()
+        get_or_create_master_key(key_env)
+        assert decrypt_value(stored) == "sk-test-value"
+
+    def test_secret_key_is_read_and_comes_before_its_old_name(self, key_env, monkeypatch):
+        """2.0.0 dropped the LOGSHED_ prefix: the old name still works, the new one wins, a blank one is skipped."""
+        monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE)
+        get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+
+        monkeypatch.delenv("LOGSHED_SECRET_KEY")
+        monkeypatch.setenv("SECRET_KEY", PASSPHRASE)
+        reset_crypto_cache()
+        get_or_create_master_key(key_env)
+        assert decrypt_value(stored) == "sk-test-value"
+        assert not key_env.exists()
+
+        monkeypatch.setenv("LOGSHED_SECRET_KEY", "another passphrase")
+        reset_crypto_cache()
+        get_or_create_master_key(key_env)
+        assert decrypt_value(stored) == "sk-test-value"
+
+        monkeypatch.setenv("SECRET_KEY", "  ")
+        monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE)
         reset_crypto_cache()
         get_or_create_master_key(key_env)
         assert decrypt_value(stored) == "sk-test-value"
