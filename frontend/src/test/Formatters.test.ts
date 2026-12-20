@@ -3,6 +3,7 @@ import {
   stripAnsi,
   cleanLogMessageForDisplay,
   dropRuleMessage,
+  logfmtMessage,
   toLocalDatetimeInputString,
   fromLocalDatetimeInputString,
   startOfTodayIso,
@@ -151,6 +152,22 @@ describe('cleanLogMessageForDisplay', () => {
     expect(cleanLogMessageForDisplay('time=x level=info msg="" ')).toBe('time=x level=info msg=""');
     // A quoted value hides key=value text inside it
     expect(cleanLogMessageForDisplay('time=x msg="a" error="bad level=3 msg=no"')).toBe('a error="bad level=3 msg=no"');
+  });
+
+  it('reads a logfmt line with a long whitespace run in linear time', () => {
+    // A regex for the msg value's end once retried a long inner run from each of its characters
+    const spaces = ' '.repeat(64000);
+    const lines = [`time=2026-12-20T10:00:00Z msg=x${spaces}`, `time=2026-12-20T10:00:00Z msg="x${spaces}y"`];
+    const start = performance.now();
+    expect(cleanLogMessageForDisplay(lines[0])).toBe('x');
+    expect(cleanLogMessageForDisplay(lines[1])).toBe(`x${spaces}y`);
+    expect(logfmtMessage(`time=x msg="${spaces}\v y\t${spaces}"`)).toBe('y');
+    expect(dropRuleMessage(`time=x msg="a${spaces}b" port=1`)).toBe(`a${spaces}b`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it('trims only the whitespace the backend trims from a msg value', () => {
+    expect(logfmtMessage('time=x msg="\u00a0a\u00a0" id=7')).toBe('\u00a0a\u00a0 id=7');
   });
 
   it('starts a drop rule from text the stored message contains, as plain-text rules match by containment', () => {

@@ -51,6 +51,18 @@
       "display": "a\u0085b\u00a0c port=1"
     },
     {
+      "name": "logfmt msg with an unclosed quote and a trailing backslash, then trailing whitespace",
+      "line": "time=x level=info msg=\"a b\\    \t  ",
+      "stored": "\"a b\\",
+      "display": "\"a b\\"
+    },
+    {
+      "name": "logfmt field with an unclosed quote, then trailing whitespace",
+      "line": "time=x level=info msg=done id=\"7    ",
+      "stored": "done id=\"7",
+      "display": "done id=\"7"
+    },
+    {
       "name": "Maintainerr app pipe",
       "line": "[maintainerr] | 03/10/2026 16:00:33  [INFO] [RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done.",
       "stored": "[RuleExecutorService] Execution of rules for 'Never Watched by Anyone' done.",

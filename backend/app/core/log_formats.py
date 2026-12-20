@@ -57,8 +57,9 @@ def logfmt_message(text: str) -> Optional[str]:
     """
     msg: Optional[str] = None
     rest: list[str] = []
-    # Every character is either whitespace or starts a token, so findall reads the tokens in order
-    for key, value, word in _RE_LOGFMT_TOKEN.findall(text):
+    # Every character is either whitespace or starts a token, so findall reads the tokens in order.
+    # Trailing whitespace goes first: findall would retry the run from each of its characters.
+    for key, value, word in _RE_LOGFMT_TOKEN.findall(text.rstrip(_LOGFMT_SPACE)):
         if not key:
             rest.append(word)
         elif key == "msg" and msg is None:

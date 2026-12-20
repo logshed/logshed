@@ -4,6 +4,7 @@ frontend/src/test/Formatters.test.ts reads the same file, so a format added for 
 also be shown properly by the web interface.
 """
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -78,3 +79,16 @@ def test_shared_cases_cover_every_format_the_collector_parses():
 )
 def test_severity_keyword_check_reads_serilog_and_mariadb_levels(line, severity):
     assert detect_severity(line) == severity
+
+
+def test_a_logfmt_line_with_long_trailing_whitespace_parses_in_linear_time():
+    # The logfmt splitter once retried a trailing whitespace run from each of its positions, for
+    # minutes on one 64 KiB datagram, on the event loop
+    line = "time=2026-12-20T10:00:00Z msg=x" + " " * 64000
+    start = time.perf_counter()
+    parsed = parse_syslog_message(b"<14>" + line.encode(), "192.0.2.1")
+    assert (time.perf_counter() - start) * 1000 < 500
+    assert parsed["message"] == "x"
+    start = time.perf_counter()
+    assert _parse_docker_message_content(line + "\t" * 1000, 6)[0] == "x"
+    assert (time.perf_counter() - start) * 1000 < 500

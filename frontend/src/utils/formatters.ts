@@ -154,10 +154,20 @@ const LOGFMT_START_REGEX = /^(?:time|ts)=/;
 // or a word that is not key=value. Tried at each position (sticky), so quoted values hide their insides.
 // Whitespace is spelled out (not \s) so the backend's Python and this split lines alike.
 const LOGFMT_TOKEN_REGEX = /[ \t\n\r\f\v]*(?:([A-Za-z_][A-Za-z0-9_.-]*)=("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^ \t\n\r\f\v]*)|("[^"\\]*(?:\\.[^"\\]*)*"|[^ \t\n\r\f\v]+))/ys;
-const LOGFMT_EDGE_SPACE_REGEX = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+const LOGFMT_SPACE = ' \t\n\r\f\v';
 const LOGFMT_ESCAPE_REGEX = /\\(["\\])/g;
 // Fields shown elsewhere (the row's time and severity), left out of the message
 const LOGFMT_SHOWN_ELSEWHERE = new Set(['time', 'ts', 'level', 'lvl', 'severity', 'msg']);
+
+// The whitespace the backend strips from a msg value (not trim()'s wider set). A loop, as a regex
+// for the end of the text retries a long inner run from each of its characters.
+function trimLogfmtSpace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && LOGFMT_SPACE.includes(text[start])) start++;
+  while (end > start && LOGFMT_SPACE.includes(text[end - 1])) end--;
+  return text.slice(start, end);
+}
 
 function readLogfmt(text: string): { msg: string | null; rest: string[] } {
   let msg: string | null = null;
@@ -195,7 +205,7 @@ function readLogfmt(text: string): { msg: string | null; rest: string[] } {
 export function logfmtMessage(text: string): string | null {
   const { msg, rest } = readLogfmt(text);
   if (msg === null) return null;
-  return [msg.replace(LOGFMT_EDGE_SPACE_REGEX, ''), rest.join(' ')].filter((part) => part).join(' ') || null;
+  return [trimLogfmtSpace(msg), rest.join(' ')].filter((part) => part).join(' ') || null;
 }
 
 /**
@@ -208,7 +218,8 @@ export function dropRuleMessage(message: string | null | undefined): string {
   const stored = stripAnsi(message);
   const cleaned = cleanLogMessageForDisplay(message);
   if (stored.includes(cleaned)) return cleaned;
-  const msg = readLogfmt(stored.trim()).msg?.replace(LOGFMT_EDGE_SPACE_REGEX, '');
+  const value = readLogfmt(stored.trim()).msg;
+  const msg = value === null ? null : trimLogfmtSpace(value);
   if (msg && stored.includes(msg)) return msg;
   return stored;
 }
