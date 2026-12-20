@@ -18,6 +18,7 @@ import { StorageInsights } from './StorageInsights.tsx';
 import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { UnsavedChangesModal } from '../common/UnsavedChangesModal.tsx';
 import { setShownPath } from '../../utils/shownPath.ts';
+import { lockedBy } from '../common/EnvLock.tsx';
 
 export type StorageSubTab = 'overview' | 'insights';
 
@@ -51,9 +52,9 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
   const [storageMetrics, setStorageMetrics] = useState<StorageMetricsResponse | null>(null);
   const [retentionDays, setRetentionDays] = useState<number>(14);
   const [maxRetentionDays, setMaxRetentionDays] = useState<number | undefined>(30);
-  const [retentionOverridden, setRetentionOverridden] = useState<boolean>(false);
+  const [retentionLockedBy, setRetentionLockedBy] = useState<string | undefined>(undefined);
   const [backupBeforeMigration, setBackupBeforeMigration] = useState<boolean>(true);
-  const [backupOverridden, setBackupOverridden] = useState<boolean>(false);
+  const [backupLockedBy, setBackupLockedBy] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [subTab, setSubTab] = useState<StorageSubTab>(() => pathToStorageSubTab(window.location.pathname));
@@ -113,9 +114,9 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
 
       setRetentionDays(settRes.retention_days);
       setMaxRetentionDays(settRes.max_retention_days);
-      setRetentionOverridden(Boolean(settRes.retention_overridden));
+      setRetentionLockedBy(lockedBy(settRes, 'retention_days'));
       setBackupBeforeMigration(settRes.backup_before_migration ?? true);
-      setBackupOverridden(Boolean(settRes.backup_before_migration_overridden));
+      setBackupLockedBy(lockedBy(settRes, 'backup_before_migration'));
       setStorageMetrics(storRes);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load storage and retention data.');
@@ -200,7 +201,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
               key={sliderKey}
               retentionDays={retentionDays}
               maxRetentionDays={maxRetentionDays}
-              retentionOverridden={retentionOverridden}
+              retentionLockedBy={retentionLockedBy}
               onSaveRetention={handleSaveRetention}
               onPruneCompleted={loadAllData}
               onDirtyChange={handleRetentionDirty}
@@ -212,7 +213,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ onUnsavedChange, sav
 
           <DatabaseBackupsCard
             backupBeforeMigration={backupBeforeMigration}
-            backupBeforeMigrationOverridden={backupOverridden}
+            backupBeforeMigrationLockedBy={backupLockedBy}
             onSaveBackupBeforeMigration={handleSaveBackupBeforeMigration}
             onBackupsChanged={reloadStorageMetrics}
           />

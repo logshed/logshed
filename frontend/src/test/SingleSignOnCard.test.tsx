@@ -14,8 +14,8 @@ vi.mock('../api/settings.ts', () => ({
 
 const ISSUER = 'https://auth.example.com';
 
-const settingsWith = (oidc: Parameters<typeof makeOidcSettings>[0]) =>
-  makeSystemSettings({ oidc: makeOidcSettings(oidc) });
+const settingsWith = (oidc: Parameters<typeof makeOidcSettings>[0], envOverrides: Record<string, string> = {}) =>
+  makeSystemSettings({ oidc: makeOidcSettings(oidc), env_overrides: envOverrides });
 
 const saved = () => vi.mocked(settingsApi.updateSettings).mock.calls.at(-1)?.[0];
 
@@ -188,36 +188,54 @@ describe('SingleSignOnCard', () => {
     await waitFor(() => expect(saved()).toEqual({ oidc_disable_password_login: true }));
   });
 
-  it('shows the environment values in empty fields and the switches as the environment sets them', () => {
+  it('shows the values the environment sets, locked, and leaves the other fields editable', async () => {
     renderWithQuery(
       <SingleSignOnCard
-        settings={settingsWith({
-          env: { ...makeOidcSettings().env, issuer_url: 'https://env.example.com', auto_redirect: true },
-        })}
+        settings={settingsWith(
+          { oidc_enabled: true, issuer_url: 'https://env.example.com', client_id: 'stored-client', auto_redirect: true },
+          { oidc_issuer_url: 'OIDC_ISSUER_URL', oidc_auto_redirect: 'OIDC_AUTO_REDIRECT', oidc_client_secret: 'OIDC_CLIENT_SECRET' },
+        )}
         onSettingsSaved={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText('Issuer URL')).toHaveValue('');
-    expect(screen.getByLabelText('Issuer URL')).toHaveAttribute('placeholder', 'https://env.example.com');
-    expect(screen.getByText(/OIDC_\* variables are set on the container/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Auto-redirect to provider')).toBeChecked();
+    const issuer = screen.getByLabelText('Issuer URL');
+    expect(issuer).toHaveValue('https://env.example.com');
+    expect(issuer).toBeDisabled();
+    expect(issuer).toHaveAccessibleDescription('Locked by OIDC_ISSUER_URL');
+    const secret = screen.getByLabelText('Client Secret (Masked)');
+    expect(secret).toHaveValue('');
+    expect(secret).toBeDisabled();
+    expect(secret).toHaveAttribute('placeholder', 'Set by OIDC_CLIENT_SECRET');
+    const redirect = screen.getByLabelText('Auto-redirect to provider');
+    expect(redirect).toBeChecked();
+    expect(redirect).toBeDisabled();
+    expect(screen.getByText('OIDC_AUTO_REDIRECT')).toHaveClass('font-mono');
+    expect(screen.queryByText(/OIDC_\* variables are set on the container/)).toBeNull();
+
+    // Locked fields cannot make the card dirty; an editable one is sent alone
+    const clientId = screen.getByLabelText('Client ID');
+    expect(clientId).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    fireEvent.change(clientId, { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saved()).toEqual({ oidc_client_id: 'edited' }));
   });
 
-  it('locks a switch the environment turns off', () => {
+  it('locks a switch the environment sets either way, showing its value', () => {
     renderWithQuery(
       <SingleSignOnCard
-        settings={settingsWith({
-          disable_password_login: true,
-          password_switch_overridden: true,
-          env: { ...makeOidcSettings().env, disable_password_login: false },
-        })}
+        settings={settingsWith(
+          { disable_password_login: false },
+          { oidc_disable_password_login: 'OIDC_DISABLE_PASSWORD_LOGIN' },
+        )}
         onSettingsSaved={vi.fn()}
       />,
     );
     const box = screen.getByLabelText('Disable password sign-in');
     expect(box).toBeDisabled();
     expect(box).not.toBeChecked();
-    expect(screen.getByText(/OIDC_DISABLE_PASSWORD_LOGIN=false on the container keeps password sign-in on/)).toBeInTheDocument();
+    expect(screen.getByTestId('env-lock')).toHaveTextContent('Locked by OIDC_DISABLE_PASSWORD_LOGIN');
+    expect(screen.getByLabelText('Auto-redirect to provider')).toBeEnabled();
   });
 
   it('shows Pending password status when waiting for a successful SSO sign-in', () => {

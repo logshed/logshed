@@ -15,6 +15,7 @@ import { Key } from '../common/icons.ts';
 import { Tabs, TabsLayout } from '../common/Tabs.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { SettingsSubTab, SystemSettings } from '../../types.ts';
 import { SettingsResponseData } from '../../api/settings.ts';
@@ -707,6 +708,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   placeholder="https://logs.example.com"
                   value={appUrl}
                   onChange={(e) => instanceForm.set('app_url', e.target.value)}
+                  disabled={Boolean(lockedBy(settings, 'app_url'))}
+                  hint={lockedBy(settings, 'app_url') && <EnvLock envVar={lockedBy(settings, 'app_url')} />}
                   mono
                 />
 
@@ -736,17 +739,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   <Field
                     label="Internal Log Severity Threshold"
                     id="internal-log-level"
+                    hint={lockedBy(settings, 'internal_log_level') && <EnvLock envVar={lockedBy(settings, 'internal_log_level')} />}
                     help="Logs at or above this level are captured into LogShed. Logs from alerting, notifications and AI analysis are stored but never trigger alert rules, so a rule cannot fire itself. Ingestion pipeline and live stream logs are not captured."
                   >
-                    {({ id, labelId }) => (
+                    {({ id, labelId, 'aria-describedby': describedBy }) => (
                       <SelectDropdown
                         variant="panel"
                         fieldClassName={SELECT_FIELD_CLASS}
                         id={id}
                         labelledBy={labelId}
+                        describedBy={describedBy}
                         label="Internal Log Severity Threshold"
                         options={INTERNAL_LOG_LEVEL_OPTIONS}
                         value={internalLogLevel}
+                        disabled={Boolean(lockedBy(settings, 'internal_log_level'))}
                         onChange={(v) => loggingForm.set('internal_log_level', v)}
                       />
                     )}

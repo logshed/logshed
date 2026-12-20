@@ -75,6 +75,23 @@ describe('StoragePanel Component', () => {
     expect(following(card, screen.getByText('Targeted Log Deletion'))).toBe(true);
   });
 
+  it('locks retention and the backup switch the environment sets', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      retention_days: 60,
+      max_retention_days: 60,
+      backup_before_migration: false,
+      env_overrides: { retention_days: 'MAX_RETENTION_DAYS', backup_before_migration: 'AUTO_BACKUP_ON_MIGRATION' },
+    }));
+    render(<StoragePanel />);
+    await waitFor(() => expect(screen.getAllByTestId('env-lock')).toHaveLength(2));
+    expect(screen.getAllByTestId('env-lock').map((b) => b.textContent)).toEqual([
+      'Locked by MAX_RETENTION_DAYS',
+      'Locked by AUTO_BACKUP_ON_MIGRATION',
+    ]);
+    expect(screen.getByRole('slider')).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Back up the database before upgrades' })).toBeDisabled();
+  });
+
   it('renders storage metrics, retention slider, and storage trend chart', async () => {
     render(<StoragePanel />);
 

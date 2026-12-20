@@ -10,6 +10,7 @@ import { CopyButton } from '../common/CopyButton.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
 import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 
 interface SsoValues {
   oidc_enabled: boolean;
@@ -38,9 +39,8 @@ const SSO_DEFAULTS: SsoValues = {
 };
 
 // When oidc_enabled is null (unset), SSO is on whenever configured (backwards-compatible with
-// env-only setups). A switch shows what applies without the environment's false: the stored value,
-// else the environment's. Only a switch the user changes is sent, so an untouched one keeps
-// following the environment.
+// env-only setups). Every other field shows its effective value: an OIDC_* variable when set (the
+// field is then locked), else the saved value. Only fields the user changes are sent.
 const ssoValues = (o: OIDCSettings): SsoValues => ({
   oidc_enabled: o.oidc_enabled ?? (o.enabled || Boolean(o.problem)),
   oidc_issuer_url: o.issuer_url,
@@ -50,8 +50,8 @@ const ssoValues = (o: OIDCSettings): SsoValues => ({
   oidc_allowed_groups: o.allowed_groups,
   oidc_scopes: o.scopes,
   oidc_groups_claim: o.groups_claim,
-  oidc_disable_password_login: o.disable_password_login ?? o.env?.disable_password_login ?? false,
-  oidc_auto_redirect: o.auto_redirect ?? o.env?.auto_redirect ?? false,
+  oidc_disable_password_login: o.disable_password_login ?? false,
+  oidc_auto_redirect: o.auto_redirect ?? false,
 });
 
 const trim = (v: string) => v.trim();
@@ -71,7 +71,8 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
   saveTriggerRef,
 }) => {
   const oidc = settings?.oidc ?? null;
-  const env = oidc?.env;
+  // A field an OIDC_* variable sets shows the variable's value and cannot be edited
+  const lock = (key: keyof SsoValues) => lockedBy(settings, key);
   const savedValues = useMemo(() => (oidc ? ssoValues(oidc) : null), [oidc]);
   const form = useSavedForm<SsoValues>(savedValues, SSO_DEFAULTS, {
     oidc_issuer_url: trim,
@@ -139,13 +140,7 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
     }
   };
 
-  const envSet = Boolean(
-    env &&
-      (env.issuer_url || env.client_id || env.client_secret_set || env.scopes || env.provider_name ||
-        env.allowed_groups || env.groups_claim),
-  );
-  const passwordLockedOn = env?.disable_password_login === false;
-  const redirectLockedOff = env?.auto_redirect === false;
+  const secretLock = lock('oidc_client_secret');
   const hasSavedSecret = Boolean(oidc?.client_secret);
 
   return (
@@ -190,16 +185,6 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
           )}
         </div>
 
-        {envSet && (
-          <p className="text-xs text-fg-muted flex items-start gap-2">
-            <Info className="w-3.5 h-3.5 text-accent-400 shrink-0 mt-0.5" />
-            <span>
-              OIDC_* variables are set on the container. A field left empty uses its variable (shown in the
-              empty field); a value entered here wins over it.
-            </span>
-          </p>
-        )}
-
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <TextField
             label="Issuer URL"
@@ -207,7 +192,9 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             mono
             value={v.oidc_issuer_url}
             onChange={(e) => form.set('oidc_issuer_url', e.target.value)}
-            placeholder={env?.issuer_url || 'https://auth.example.com'}
+            placeholder='https://auth.example.com'
+            disabled={Boolean(lock('oidc_issuer_url'))}
+            hint={lock('oidc_issuer_url') && <EnvLock envVar={lock('oidc_issuer_url')} />}
             help="The URL of your OIDC provider."
           />
           <TextField
@@ -215,7 +202,9 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             id="oidc-provider-name"
             value={v.oidc_provider_name}
             onChange={(e) => form.set('oidc_provider_name', e.target.value)}
-            placeholder={env?.provider_name || 'Single Sign-On'}
+            placeholder='Single Sign-On'
+            disabled={Boolean(lock('oidc_provider_name'))}
+            hint={lock('oidc_provider_name') && <EnvLock envVar={lock('oidc_provider_name')} />}
             help="Shown on the sign-in button."
           />
           <TextField
@@ -224,7 +213,8 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             mono
             value={v.oidc_client_id}
             onChange={(e) => form.set('oidc_client_id', e.target.value)}
-            placeholder={env?.client_id || ''}
+            disabled={Boolean(lock('oidc_client_id'))}
+            hint={lock('oidc_client_id') && <EnvLock envVar={lock('oidc_client_id')} />}
             help="The Client ID registered with your provider."
           />
           <TextField
@@ -235,11 +225,15 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             autoComplete="new-password"
             value={v.oidc_client_secret}
             onChange={(e) => form.set('oidc_client_secret', e.target.value)}
-            placeholder={env?.client_secret_set ? 'Set on the container' : 'None (public client with PKCE)'}
+            placeholder={secretLock ? `Set by ${secretLock}` : 'None (public client with PKCE)'}
+            disabled={Boolean(secretLock)}
+            hint={secretLock && <EnvLock envVar={secretLock} />}
             help={
-              hasSavedSecret
-                ? 'Leave masked to keep the saved secret, or clear to remove it.'
-                : 'Leave blank for a public client (PKCE).'
+              secretLock
+                ? 'Set on the container, and never shown here.'
+                : hasSavedSecret
+                  ? 'Leave masked to keep the saved secret, or clear to remove it.'
+                  : 'Leave blank for a public client (PKCE).'
             }
           />
           <TextField
@@ -247,7 +241,9 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             id="oidc-allowed-groups"
             value={v.oidc_allowed_groups}
             onChange={(e) => form.set('oidc_allowed_groups', e.target.value)}
-            placeholder={env?.allowed_groups || 'Anyone the provider lets in'}
+            placeholder='Anyone the provider lets in'
+            disabled={Boolean(lock('oidc_allowed_groups'))}
+            hint={lock('oidc_allowed_groups') && <EnvLock envVar={lock('oidc_allowed_groups')} />}
             help="Comma-separated. Leave blank to allow any user the provider signs in."
           />
           <TextField
@@ -256,7 +252,9 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             mono
             value={v.oidc_scopes}
             onChange={(e) => form.set('oidc_scopes', e.target.value)}
-            placeholder={env?.scopes || 'openid profile email'}
+            placeholder='openid profile email'
+            disabled={Boolean(lock('oidc_scopes'))}
+            hint={lock('oidc_scopes') && <EnvLock envVar={lock('oidc_scopes')} />}
             help="Full list of scopes to request (default: openid profile email). Include groups when using Allowed Groups."
           />
           <TextField
@@ -265,34 +263,40 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             mono
             value={v.oidc_groups_claim}
             onChange={(e) => form.set('oidc_groups_claim', e.target.value)}
-            placeholder={env?.groups_claim || 'groups'}
+            placeholder='groups'
+            disabled={Boolean(lock('oidc_groups_claim'))}
+            hint={lock('oidc_groups_claim') && <EnvLock envVar={lock('oidc_groups_claim')} />}
             help="Token claim containing the user's groups (default: groups). Only used with Allowed Groups; supports dotted paths like realm_access.roles."
           />
         </div>
 
         <div className="space-y-2 pt-3 border-t border-line-subtle">
-          <div>
+          <div className="space-y-1.5">
             <Checkbox
               label="Disable password sign-in"
-              checked={v.oidc_disable_password_login && !passwordLockedOn}
-              disabled={passwordLockedOn}
+              checked={v.oidc_disable_password_login}
+              disabled={Boolean(lock('oidc_disable_password_login'))}
               onChange={(e) => form.set('oidc_disable_password_login', e.target.checked)}
               help="Hides the password form once an SSO sign-in succeeds with these settings."
             />
-            {passwordLockedOn && (
-              <p className="text-[11px] text-fg-muted mt-1 ml-6">OIDC_DISABLE_PASSWORD_LOGIN=false on the container keeps password sign-in on.</p>
+            {lock('oidc_disable_password_login') && (
+              <div>
+                <EnvLock envVar={lock('oidc_disable_password_login')} />
+              </div>
             )}
           </div>
-          <div>
+          <div className="space-y-1.5">
             <Checkbox
               label="Auto-redirect to provider"
-              checked={v.oidc_auto_redirect && !redirectLockedOff}
-              disabled={redirectLockedOff}
+              checked={v.oidc_auto_redirect}
+              disabled={Boolean(lock('oidc_auto_redirect'))}
               onChange={(e) => form.set('oidc_auto_redirect', e.target.checked)}
               help="Sends signed-out visitors straight to your provider."
             />
-            {redirectLockedOff && (
-              <p className="text-[11px] text-fg-muted mt-1 ml-6">OIDC_AUTO_REDIRECT=false on the container keeps this off.</p>
+            {lock('oidc_auto_redirect') && (
+              <div>
+                <EnvLock envVar={lock('oidc_auto_redirect')} />
+              </div>
             )}
           </div>
         </div>
@@ -301,7 +305,7 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             <Button
               onClick={handleTest}
-              disabled={testing || !(v.oidc_issuer_url.trim() || env?.issuer_url)}
+              disabled={testing || !v.oidc_issuer_url.trim()}
               icon={<Play className="w-3.5 h-3.5 text-accent-400" />}
             >
               {testing ? 'Testing...' : 'Test'}

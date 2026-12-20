@@ -77,9 +77,7 @@ let settings: SystemSettings = {
   // A new install's: 14 days, and a slider up to 30 (no MAX_RETENTION_DAYS)
   retention_days: 14,
   max_retention_days: 30,
-  retention_overridden: false,
   backup_before_migration: true,
-  backup_before_migration_overridden: false,
   internal_log_level: 'INFO',
   check_for_updates: false,
   show_severity_rewrite_markers: true,
@@ -105,13 +103,11 @@ let settings: SystemSettings = {
   oidc: {
     oidc_enabled: null, issuer_url: '', client_id: '', client_secret: '', scopes: '', provider_name: '', allowed_groups: '', groups_claim: '',
     disable_password_login: null, auto_redirect: null,
-    env: {
-      issuer_url: '', client_id: '', client_secret_set: false, scopes: '', provider_name: '', allowed_groups: '', groups_claim: '',
-      disable_password_login: null, auto_redirect: null, ca_cert_file: '',
-    },
+    ca_cert_file: '',
     redirect_uri: 'https://logshed.example.com/api/auth/oidc/callback', enabled: false, problem: null, password_login: 'on',
-    auto_redirect_active: false, password_switch_overridden: false, auto_redirect_overridden: false,
+    auto_redirect_active: false,
   },
+  env_overrides: {},
 };
 
 /** Add one new log line every 0.3 to 1.2 seconds and hand it to the open live streams. */

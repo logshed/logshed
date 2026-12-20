@@ -4,6 +4,7 @@ import { Key } from '../common/icons.ts';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, TextField } from '../common/Field.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { SystemSettings } from '../../types.ts';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { ConfigSnippet } from './ConfigSnippet.tsx';
@@ -39,6 +40,7 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
 }) => {
   const loaded = Boolean(settings);
   const mcpRunning = settings?.enable_mcp ?? false;
+  const mcpLock = lockedBy(settings, 'enable_mcp');
   const saved = useMemo<McpValues | null>(() => (loaded ? { enable_mcp: mcpRunning } : null), [loaded, mcpRunning]);
   const form = useSavedForm<McpValues>(saved, { enable_mcp: false });
   const enableMcp = form.values.enable_mcp;
@@ -128,14 +130,19 @@ export const McpAccessCard: React.FC<McpAccessCardProps> = ({
           help="Lets AI assistants such as Claude Desktop, Cursor and Windsurf search your logs, alerts and metrics through MCP."
         />
 
-        <div>
+        <div className="space-y-1.5">
           <Checkbox
             id="enable-mcp"
             label="Enable Model Context Protocol"
             checked={enableMcp}
-            disabled={saveState.isSaving}
+            disabled={saveState.isSaving || Boolean(mcpLock)}
             onChange={(e) => form.set('enable_mcp', e.target.checked)}
           />
+          {mcpLock && (
+            <div>
+              <EnvLock envVar={mcpLock} />
+            </div>
+          )}
         </div>
 
         {enableMcp && (

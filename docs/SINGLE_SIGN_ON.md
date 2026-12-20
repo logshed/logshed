@@ -17,7 +17,7 @@ LogShed stays a single-admin app: anyone the provider signs in (and who is in on
 
 1. **LogShed needs to know its own address.** Set `APP_URL` (or **Settings > Application > Public Instance URL**) to the address you open LogShed at, for example `https://logshed.example.com`. Without it OIDC stays off, and the log says why. It must be a root address (a domain, subdomain or `host:port`), not a sub-path such as `https://home.example.com/logshed`: LogShed cannot be served under one.
 
-   A value saved in **Settings > Application > Public Instance URL** wins over `APP_URL` in Docker Compose. If you once saved a LAN address there (for alert links, say), clear it or change it when you move LogShed behind a reverse proxy, or the sign-in uses the old address.
+   `APP_URL` in Docker Compose wins over **Settings > Application > Public Instance URL**, which then shows it locked. Without the variable, the saved value applies: if you once saved a LAN address there (for alert links, say), change it when you move LogShed behind a reverse proxy, or the sign-in uses the old address.
 2. **Register LogShed at the provider** as an OpenID Connect client with this redirect URI, exactly:
 
    ```
@@ -36,10 +36,10 @@ The **Single Sign-On** card holds the same settings as the variables below, and 
 
 - **Enable Single Sign-On** turns OIDC sign-in on or off without losing your saved settings. Turning it off keeps all saved provider fields intact, hides the provider button on the login page, and forces password sign-in back on (even when **Disable password sign-in** is checked). Re-enabling SSO with unchanged provider settings keeps the verified state.
 - **Test** fetches the provider's discovery document and signing keys with the values in the card, saved or not, through the same address and certificate checks as a sign-in, and still works while Single Sign-On is toggled off. It does not sign in, so it cannot check the client ID or secret: use **Sign in with** in a private window for that.
-- **A field left empty uses its environment variable, or LogShed's default when none is set** (shown as placeholder text in the field). A value saved in the card wins over the variable.
-- **The client secret** is stored encrypted and shown masked. Leave the mask to keep it; empty the field to remove it (the variable then applies, if set).
+- **A variable that is set wins over the card** and locks its field, which shows the variable's value and a **Locked by** badge. A value saved in the card stays underneath and applies again once you remove the variable and restart. A field no variable sets uses the value saved in the card, or LogShed's default (shown as placeholder text) when it is empty.
+- **The client secret** is stored encrypted and shown masked. Leave the mask to keep it; empty the field to remove it. While `OIDC_CLIENT_SECRET` is set, the field is locked and shows only **Set by OIDC_CLIENT_SECRET**: the variable's secret is never shown.
 - **Disable password sign-in** in the card waits for proof that the settings work: password sign-in stays on until someone signs in with the provider using the settings as saved, and goes back on whenever you change the issuer, client ID or secret, scopes, allowed groups, groups claim or Public Instance URL, until a sign-in works with the new ones. The card's status block says which state it is in.
-- **`false` on the container always wins.** `OIDC_DISABLE_PASSWORD_LOGIN=false` keeps password sign-in on and `OIDC_AUTO_REDIRECT=false` keeps the redirect off, whatever the card says (the card shows its switch locked).
+- **The two switches follow the same rule.** `OIDC_DISABLE_PASSWORD_LOGIN` and `OIDC_AUTO_REDIRECT`, set to `true` or `false`, win over the card, which shows the switch locked. `OIDC_DISABLE_PASSWORD_LOGIN=true` applies at once; only the card's own switch waits for a sign-in that works.
 - A [configuration export](CONFIGURATION.md#moving-the-configuration-to-another-server) carries the card's settings, and the client secret when you export with secrets. A password switch imported this way waits for a sign-in on the new server.
 - `OIDC_CA_CERT_FILE` has no field: the certificate is a file in the container.
 
@@ -54,8 +54,8 @@ The **Single Sign-On** card holds the same settings as the variables below, and 
 | `OIDC_PROVIDER_NAME` | `Single Sign-On` | The provider's name on the login button: **Sign in with Authelia**. |
 | `OIDC_ALLOWED_GROUPS` | *(empty)* | Comma-separated groups allowed to sign in. Empty allows every user the provider signs in. A restriction set at the provider instead (such as Pocket ID's allowed user groups) refuses on the provider's own page: see [Troubleshooting](#troubleshooting). |
 | `OIDC_GROUPS_CLAIM` | `groups` | Only used when **Allowed Groups** (`OIDC_ALLOWED_GROUPS`) is set. Leaving it blank uses `groups` (which works out of the box for Pocket ID, Authelia and Authentik). Read from the ID token first and from the provider's UserInfo endpoint when the ID token lacks it. A dotted path reads a nested claim, such as Keycloak's `realm_access.roles`. |
-| `OIDC_DISABLE_PASSWORD_LOGIN` | `false` | `true` removes the password form from the login page and refuses password sign-in, while OIDC is set up completely. `false` always wins over the card's switch. See [Turning off the password form](#turning-off-the-password-form). |
-| `OIDC_AUTO_REDIRECT` | `false` | `true` sends a signed-out visitor straight to the provider instead of showing the login page. Open `/?local=1` to see the login page anyway. `false` always wins over the card's switch. |
+| `OIDC_DISABLE_PASSWORD_LOGIN` | `false` | `true` removes the password form from the login page and refuses password sign-in, while OIDC is set up completely. Set either way, it wins over the card's switch. See [Turning off the password form](#turning-off-the-password-form). |
+| `OIDC_AUTO_REDIRECT` | `false` | `true` sends a signed-out visitor straight to the provider instead of showing the login page. Open `/?local=1` to see the login page anyway. Set either way, it wins over the card's switch. |
 | `OIDC_CA_CERT_FILE` | *(empty)* | Your own CA's certificate (PEM), for a provider whose certificate it signed. See [A custom certificate authority](#a-custom-certificate-authority). |
 
 A Docker Compose example (Authelia):
@@ -172,6 +172,6 @@ The login page shows a short message, and LogShed's log has the details (filter 
 
 **The provider refuses on its own page, and LogShed's log has nothing.** A restriction at the provider, such as Pocket ID's allowed user groups on the client, refuses before the user comes back to LogShed, so LogShed shows no message and logs nothing. `OIDC_ALLOWED_GROUPS` refuses on LogShed's login page and logs the groups the provider sent. Either works, and both together are fine.
 
-**The sign-in goes to an old address.** A value in **Settings > Application > Public Instance URL** wins over `APP_URL` in Docker Compose. The startup line `OIDC login is on: ...` shows the redirect URI in use.
+**The sign-in goes to an old address.** Check `APP_URL` in Docker Compose (it wins over **Settings > Application > Public Instance URL**), or the value saved there when the variable is not set. The startup line `OIDC login is on: ...` shows the redirect URI in use.
 
 **The provider works in the browser but not from LogShed.** LogShed calls `OIDC_ISSUER_URL` itself, from inside the container. If that name resolves to your public IP and your router does not loop traffic back in (no hairpin NAT), the call fails although your browser gets through. Point the name at the reverse proxy inside your network instead: a split-DNS entry on your local DNS server, `extra_hosts: ["auth.example.com:192.168.1.10"]` in LogShed's Compose service, or a network alias for the proxy on a Docker network the two share. Keep `OIDC_ISSUER_URL` the provider's public address: it must match the issuer the provider names.

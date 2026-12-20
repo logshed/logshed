@@ -872,3 +872,36 @@ class TestHistoryOnlyRuleConfigTransfer:
         imp = await client.post("/api/config/import", json={"file": doc, "sections": ["settings"]}, headers=auth_headers)
         assert imp.status_code == 200
         assert (await client.get("/api/settings", headers=auth_headers)).json()["show_severity_rewrite_markers"] is False
+
+
+class TestEnvironmentShadowedSettings:
+    @pytest.mark.asyncio
+    async def test_import_stores_settings_a_variable_sets_and_says_so(self, client, auth_headers, tmp_path, monkeypatch):
+        monkeypatch.setenv("APP_URL", "https://env.example.com")
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "ERROR")
+        monkeypatch.setenv("OIDC_CLIENT_SECRET", "env-" + "client-value")
+        invalidate_settings_cache()
+        doc = _file(
+            {"settings": {"app_url": "https://old.example.com", "internal_log_level": "DEBUG", "cookie_secure": True}},
+            {"oidc_client_secret": "file-" + "client-value"},
+        )
+        res = await client.post("/api/config/import/preview", json={"file": doc, "password": PASSWORD}, headers=auth_headers)
+        notes = next(s for s in res.json()["sections"] if s["name"] == "settings")["notes"]
+        for key, name in (("app_url", "APP_URL"), ("internal_log_level", "LOGSHED_INTERNAL_LOG_LEVEL"),
+                          ("oidc_client_secret", "OIDC_CLIENT_SECRET")):
+            assert f"{key} is set by {name} on this server: the imported value is saved and takes effect only if {name} is removed." in notes
+        # Only settings the environment does not set are named as how the old server was reached
+        assert any(n.startswith("cookie_secure describe") for n in notes)
+        assert not any(n.startswith("app_url") and "describe" in n for n in notes)
+
+        res = await client.post(
+            "/api/config/import", json={"file": doc, "password": PASSWORD, "sections": ["settings"]}, headers=auth_headers
+        )
+        result = res.json()["sections"][0]
+        assert not result["failed"], res.text
+        assert any(n.startswith("app_url is set by APP_URL") for n in result["notes"])
+        stored = {r[0]: r[1] for r in _rows(tmp_path / "a" / "logs.db", "SELECT key, value FROM system_settings")}
+        assert stored["app_url"] == "https://old.example.com" and stored["internal_log_level"] == "DEBUG"
+        body = (await client.get("/api/settings", headers=auth_headers)).json()
+        assert body["app_url"] == "https://env.example.com" and body["internal_log_level"] == "ERROR"
+        assert body["oidc"]["client_secret"] == ""

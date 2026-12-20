@@ -982,70 +982,42 @@ class TestSettingsEncryptionAndKeyManagement:
     async def test_max_retention_days_invalid_and_boundary_values(
         self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch
     ):
-        """Invalid strings fall back to default 30; values <= 0 are clamped to 1."""
+        """A value that is not a whole number of at least 1 is ignored: the default 30 and no lock."""
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
-        # Non-integer falls back to 30
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "invalid-str")
-        res = await client.get("/api/settings")
-        assert res.json()["max_retention_days"] == 30
+        for bad in ("invalid-str", "", "0", "-10"):
+            monkeypatch.setenv("MAX_RETENTION_DAYS", bad)
+            body = (await client.get("/api/settings")).json()
+            assert body["max_retention_days"] == 30, bad
+            assert "retention_days" not in body["env_overrides"], bad
 
-        # Empty string falls back to 30
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "")
-        res = await client.get("/api/settings")
-        assert res.json()["max_retention_days"] == 30
-
-        # Zero is clamped to 1
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "0")
-        res = await client.get("/api/settings")
-        assert res.json()["max_retention_days"] == 1
-        assert res.json()["retention_days"] == 1
-
-        # Negative is clamped to 1
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "-10")
-        res = await client.get("/api/settings")
-        assert res.json()["max_retention_days"] == 1
-        assert res.json()["retention_days"] == 1
+        monkeypatch.setenv("MAX_RETENTION_DAYS", "1")
+        body = (await client.get("/api/settings")).json()
+        assert body["max_retention_days"] == 1 and body["retention_days"] == 1
+        assert body["env_overrides"]["retention_days"] == "MAX_RETENTION_DAYS"
 
     @pytest.mark.asyncio
-    async def test_retention_overridden_flag_and_reboot_fallback(
+    async def test_the_variable_locks_retention_and_removing_it_brings_the_saved_value_back(
         self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch
     ):
-        """
-        Verify retention_overridden flag is True when MAX_RETENTION_DAYS is set,
-        and, once saved at startup, the override value stays after the variable is removed (1.2.x outcome).
-        """
         client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
 
-        # Step 1: User previously had 7 days saved in database
         monkeypatch.delenv("MAX_RETENTION_DAYS", raising=False)
-        res_set_7 = await client.post("/api/settings", json={"retention_days": 7})
-        assert res_set_7.status_code == 200
+        assert (await client.post("/api/settings", json={"retention_days": 7})).status_code == 200
 
-        # Step 2: Override set to 60 days (slider locked in UI, so no manual POST)
         monkeypatch.setenv("MAX_RETENTION_DAYS", "60")
-        res_override = await client.get("/api/settings")
-        assert res_override.status_code == 200
-        data_override = res_override.json()
-        assert data_override["retention_overridden"] is True
-        assert data_override["max_retention_days"] == 60
-        assert data_override["retention_days"] == 60
+        data = (await client.get("/api/settings")).json()
+        assert data["env_overrides"]["retention_days"] == "MAX_RETENTION_DAYS"
+        assert data["max_retention_days"] == 60 and data["retention_days"] == 60
+        assert "retention_overridden" not in data
+        # A change is refused; the variable's own value is accepted and not stored
+        assert (await client.post("/api/settings", json={"retention_days": 30})).status_code == 409
+        assert (await client.post("/api/settings", json={"retention_days": 60})).status_code == 200
 
-        # Startup saves the override value; a read never does
-        from app.api.deps import run_db_query
-        from app.services.system_settings import persist_retention_override
-        assert await run_db_query(persist_retention_override) is True
-
-        # Step 3: Remove MAX_RETENTION_DAYS (simulating container restart without env var)
         monkeypatch.delenv("MAX_RETENTION_DAYS", raising=False)
-        res_reboot = await client.get("/api/settings")
-        assert res_reboot.status_code == 200
-        data_reboot = res_reboot.json()
-        assert data_reboot["retention_overridden"] is False
-        assert data_reboot["max_retention_days"] == 30
-        # The saved value became the override (60), which the default maximum of 30 then caps
-        # (without the startup save the old 7 days would come back)
-        assert data_reboot["retention_days"] == 30
+        data = (await client.get("/api/settings")).json()
+        assert data["env_overrides"] == {} and data["max_retention_days"] == 30
+        assert data["retention_days"] == 7
 
     @pytest.mark.asyncio
     async def test_ai_enabled_setting_toggle_and_persistence(
@@ -1994,8 +1966,8 @@ class TestSuperviseWorkerBackoff:
         assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
 
 
-class TestRetentionOverridePersistence:
-    """MAX_RETENTION_DAYS is saved at startup, never by a read (1.2.x outcome without the GET write)."""
+class TestRetentionOverrideNeverWrites:
+    """MAX_RETENTION_DAYS sets retention while it is set, and is never saved over the stored value."""
 
     @staticmethod
     def _stored(db_file: Path):
@@ -2017,19 +1989,26 @@ class TestRetentionOverridePersistence:
             conn.commit()
 
     @pytest.mark.asyncio
-    async def test_startup_stores_the_override_value(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    async def test_startup_leaves_the_stored_value(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         from app.main import lifespan
 
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
         db_file = tmp_path / "logs.db"
         self._store(db_file, 7)
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "30")
 
+        monkeypatch.setenv("MAX_RETENTION_DAYS", "21")
         async with lifespan(create_app.uncached()):
             pass
+        assert self._stored(db_file) == ("7", "2026-01-01T00:00:00+00:00")
 
-        assert self._stored(db_file)[0] == "30"
+        monkeypatch.delenv("MAX_RETENTION_DAYS")
+        async with lifespan(create_app.uncached()):
+            pass
+        res = await client.get("/api/settings")
+        assert res.json()["env_overrides"] == {}
+        assert res.json()["retention_days"] == 7
 
     @pytest.mark.asyncio
     async def test_get_reports_override_without_writing(
@@ -2045,65 +2024,19 @@ class TestRetentionOverridePersistence:
         assert res.json()["retention_days"] == 30
         assert self._stored(db_file) == ("7", "2026-01-01T00:00:00+00:00")
 
-    @pytest.mark.asyncio
-    async def test_value_stays_after_variable_is_removed_and_restarted(
-        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        from app.main import lifespan
-
-        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
-        db_file = tmp_path / "logs.db"
-        self._store(db_file, 7)
-
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "30")
-        async with lifespan(create_app.uncached()):
-            pass
-
-        monkeypatch.delenv("MAX_RETENTION_DAYS")
-        async with lifespan(create_app.uncached()):
-            pass
-
-        res = await client.get("/api/settings")
-        assert res.json()["retention_overridden"] is False
-        assert res.json()["retention_days"] == 30
-
-    @pytest.mark.asyncio
-    async def test_persist_function_writes_only_when_needed(
+    def test_the_prune_worker_follows_the_variable_then_the_clamped_stored_value(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        from app.api.deps import run_db_query
-        from app.services.system_settings import persist_retention_override
+        from app.services.retention import get_effective_retention_days
 
         db_file = tmp_path / "logs.db"
-        self._store(db_file, 7)
-
-        # Variable not set: nothing is written
-        monkeypatch.delenv("MAX_RETENTION_DAYS", raising=False)
-        assert await run_db_query(persist_retention_override) is False
-        assert self._stored(db_file) == ("7", "2026-01-01T00:00:00+00:00")
-
-        # Variable set and different: stored
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "30")
-        assert await run_db_query(persist_retention_override) is True
-        value, updated_at = self._stored(db_file)
-        assert value == "30"
-        assert updated_at != "2026-01-01T00:00:00+00:00"
-
-        # Already equal: not written again
-        self._store(db_file, 30)
-        assert await run_db_query(persist_retention_override) is False
-        assert self._stored(db_file) == ("30", "2026-01-01T00:00:00+00:00")
-
-    @pytest.mark.asyncio
-    async def test_persist_function_inserts_when_nothing_is_stored(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        from app.api.deps import run_db_query
-        from app.services.system_settings import persist_retention_override
-
-        monkeypatch.setenv("MAX_RETENTION_DAYS", "21")
-        assert await run_db_query(persist_retention_override) is True
-        assert self._stored(tmp_path / "logs.db")[0] == "21"
+        self._store(db_file, 90)
+        with open_db(db_file) as conn:
+            monkeypatch.setenv("MAX_RETENTION_DAYS", "120")
+            assert get_effective_retention_days(conn) == 120
+            monkeypatch.delenv("MAX_RETENTION_DAYS")
+            # A value stored under a larger ceiling is capped at the default 30 days
+            assert get_effective_retention_days(conn) == 30
 
 
 class TestHealthUdpReceiveErrors:

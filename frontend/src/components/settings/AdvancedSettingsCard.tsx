@@ -8,6 +8,7 @@ import {
 import { Card, CardHeader } from '../common/Card.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { SystemSettings } from '../../types.ts';
 import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
@@ -55,6 +56,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
     syslog_tcp_inactivity_timeout: syslogTcpInactivityTimeout,
   } = form.values;
   const isDirty = form.isDirty;
+  // A setting an environment variable sets shows the variable's value and cannot be edited
+  const lock = (key: keyof AdvancedValues) => lockedBy(settings, key);
 
   const saveState = useCardSave('Failed to save advanced system settings.');
 
@@ -122,6 +125,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               step={5}
               value={aiTimeout}
               onChange={(e) => form.set('ai_timeout', parseFloat(e.target.value) || 5)}
+              disabled={Boolean(lock('ai_timeout'))}
+              hint={lock('ai_timeout') && <EnvLock envVar={lock('ai_timeout')} />}
               required
               help="Applies to every AI provider."
             />
@@ -134,13 +139,19 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
             <Bell className="w-3.5 h-3.5 text-accent-400" />
             <span>Notifications & Webhooks</span>
           </h4>
-          <div>
+          <div className="space-y-1.5">
             <Checkbox
               label="Allow Local / LAN Webhook Targets"
               checked={allowPrivate}
+              disabled={Boolean(lock('allow_private_notification_targets'))}
               onChange={(e) => form.set('allow_private_notification_targets', e.target.checked)}
               help="Allows notification targets on private IPv4 and IPv6 ranges and local names, such as a Gotify or Home Assistant on your network."
             />
+            {lock('allow_private_notification_targets') && (
+              <div>
+                <EnvLock envVar={lock('allow_private_notification_targets')} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -158,6 +169,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               min={1}
               value={syslogMaxTcpConnections}
               onChange={(e) => form.set('syslog_max_tcp_connections', parseInt(e.target.value, 10) || 1)}
+              disabled={Boolean(lock('syslog_max_tcp_connections'))}
+              hint={lock('syslog_max_tcp_connections') && <EnvLock envVar={lock('syslog_max_tcp_connections')} />}
               required
             />
 
@@ -169,6 +182,8 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               step={5}
               value={syslogTcpInactivityTimeout}
               onChange={(e) => form.set('syslog_tcp_inactivity_timeout', parseFloat(e.target.value) || 0.0)}
+              disabled={Boolean(lock('syslog_tcp_inactivity_timeout'))}
+              hint={lock('syslog_tcp_inactivity_timeout') && <EnvLock envVar={lock('syslog_tcp_inactivity_timeout')} />}
               required
               help="0 keeps connections open with no time limit. Both settings apply at once, without a restart."
             />

@@ -58,8 +58,7 @@ describe('URL Routing and History API Synchronization', () => {
       internal_log_level: 'WARNING',
       retention_days: 14,
       max_retention_days: 30,
-      retention_overridden: false,
-      has_ai_api_key: true,
+          has_ai_api_key: true,
     }));
 
     vi.spyOn(aiApi, 'getAiModels').mockResolvedValue(makeAiModelsResponse({

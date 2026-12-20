@@ -77,4 +77,24 @@ describe('NetworkProxyCard', () => {
     });
     expect(failed).toBe(false);
   });
+
+  it('locks the settings the environment sets and shows their values', () => {
+    renderWithQuery(
+      <NetworkProxyCard
+        settings={{ ...baseSettings, cookie_secure: true, env_overrides: { cookie_secure: 'COOKIE_SECURE', trusted_proxies: 'TRUSTED_PROXIES' } }}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    const cookies = screen.getByLabelText('Force Secure Session Cookies');
+    expect(cookies).toBeChecked();
+    expect(cookies).toBeDisabled();
+    const proxies = screen.getByLabelText('Trusted Reverse Proxies');
+    expect(proxies).toBeDisabled();
+    expect(proxies).toHaveAccessibleDescription('Locked by TRUSTED_PROXIES');
+    expect(screen.getByLabelText('Trust Docker Bridge Networks')).toBeEnabled();
+    expect(screen.getAllByTestId('env-lock').map((b) => b.textContent)).toEqual([
+      'Locked by TRUSTED_PROXIES',
+      'Locked by COOKIE_SECURE',
+    ]);
+  });
 });

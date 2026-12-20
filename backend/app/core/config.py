@@ -11,6 +11,7 @@ import os
 import sqlite3
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional, TypeVar, Union
 
@@ -220,52 +221,24 @@ def get_cors_origins() -> list[str]:
 
 def get_max_retention_days() -> int:
     """
-    Returns the maximum allowed log retention period in days.
-    Defaults to 30 days. Configurable via the MAX_RETENTION_DAYS environment variable.
-    Enforced to have a minimum value of at least 1 day.
+    The longest log retention allowed, in days: MAX_RETENTION_DAYS when it is set to a whole number
+    of at least 1 (it then also sets the retention), otherwise 30.
     """
-    raw = os.environ.get("MAX_RETENTION_DAYS")
-    if raw is not None:
-        try:
-            val = int(raw.strip())
-            return max(1, val)
-        except ValueError:
-            pass
-    return 30
+    _name, value = env_setting("retention_days")
+    return value if value is not None else 30
 
 
-def get_auto_backup_on_migration() -> bool:
-    """AUTO_BACKUP_ON_MIGRATION: back up the database before a schema upgrade. On unless set to false."""
-    return parse_bool(os.environ.get("AUTO_BACKUP_ON_MIGRATION"), True)
-
-
-def is_auto_backup_on_migration_overridden() -> bool:
-    """True when AUTO_BACKUP_ON_MIGRATION is set, so it wins over the setting stored from the web UI."""
-    return bool((os.environ.get("AUTO_BACKUP_ON_MIGRATION") or "").strip())
+def is_max_retention_days_overridden() -> bool:
+    """True when MAX_RETENTION_DAYS is set to a valid value, so it sets the retention and locks the slider."""
+    return env_setting("retention_days")[0] is not None
 
 
 def resolve_backup_before_migration(stored: Optional[str]) -> bool:
     """
-    Whether to back up before a schema upgrade: AUTO_BACKUP_ON_MIGRATION when it is set, otherwise
-    the stored `backup_before_migration` setting (absent means on).
+    Whether to back up before a schema upgrade: AUTO_BACKUP_ON_MIGRATION when it is set to a valid
+    value, otherwise the stored `backup_before_migration` setting (absent means on).
     """
-    if is_auto_backup_on_migration_overridden():
-        return get_auto_backup_on_migration()
-    return parse_bool(stored, True)
-
-
-def is_max_retention_days_overridden() -> bool:
-    """
-    Returns True if MAX_RETENTION_DAYS is explicitly defined as a valid integer in the environment.
-    """
-    raw = os.environ.get("MAX_RETENTION_DAYS")
-    if raw is not None and raw.strip():
-        try:
-            int(raw.strip())
-            return True
-        except ValueError:
-            return False
-    return False
+    return resolve_setting({"backup_before_migration": stored or ""}, "backup_before_migration")
 
 
 VALID_LOG_LEVELS: dict[str, Optional[int]] = {
@@ -317,12 +290,11 @@ def parse_internal_log_level(val: Optional[Union[str, int]]) -> Optional[int]:
 
 def get_internal_log_level() -> Optional[int]:
     """
-    Returns the configured logging level for LogShed's internal log handler.
-    Reads the LOGSHED_INTERNAL_LOG_LEVEL environment variable (default: WARNING).
+    Returns the configured logging level for LogShed's internal log handler: the effective
+    internal_log_level setting (LOGSHED_INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING).
     Returns None if internal logging is disabled (e.g. 'DISABLED', 'OFF', 'NONE').
     """
-    raw = os.environ.get("LOGSHED_INTERNAL_LOG_LEVEL")
-    return parse_internal_log_level(raw)
+    return parse_internal_log_level(get_cached_setting("internal_log_level", "WARNING"))
 
 
 def get_internal_log_level_name(level: Optional[int] = ...) -> str:
@@ -415,50 +387,6 @@ def _cast_bool(v: Any) -> bool:
     return parsed
 
 
-def resolve_setting(
-    db_settings: dict[str, str],
-    key: str,
-    env_var: Optional[str] = None,
-    default: Any = None,
-    caster: Callable[[str], Any] = str,
-    env_aliases: Optional[list[str]] = None,
-) -> Any:
-    """
-    Resolves configuration using the three-tier hierarchy:
-    Tier 1: SQLite system_settings table (Web UI configuration)
-    Tier 2: Primary environment variable or legacy aliases
-    Tier 3: Built-in default constant
-    """
-    # Tier 1: Check database configuration
-    if key in db_settings and db_settings[key] is not None and db_settings[key] != "":
-        try:
-            return caster(db_settings[key])
-        except (ValueError, TypeError):
-            pass
-
-    # Tier 2: Check primary environment variable
-    if env_var:
-        env_val = os.environ.get(env_var)
-        if env_val is not None and env_val.strip() != "":
-            try:
-                return caster(env_val.strip())
-            except (ValueError, TypeError):
-                pass
-
-    # Tier 2b: Silent legacy aliases (undocumented, backward compatibility)
-    if env_aliases:
-        for alias in env_aliases:
-            alias_val = os.environ.get(alias)
-            if alias_val is not None and alias_val.strip() != "":
-                try:
-                    return caster(alias_val.strip())
-                except (ValueError, TypeError):
-                    pass
-
-    # Tier 3: Hardcoded default
-    return default
-
-
 def _cast_ai_timeout(v: str) -> float:
     val = float(v)
     if val > 0.0:
@@ -477,11 +405,11 @@ def warn_retired_env_vars() -> None:
             logger.warning(f"{name} is set but no longer used and is ignored: {why}. Remove it from the container's settings.")
 
 
-def _cast_syslog_max_connections(v: str) -> int:
+def _cast_positive_int(v: str) -> int:
     val = int(v)
     if val >= 1:
         return val
-    raise ValueError("syslog_max_tcp_connections must be >= 1")
+    raise ValueError("must be a whole number of at least 1")
 
 
 def _cast_syslog_inactivity_timeout(v: str) -> float:
@@ -491,120 +419,179 @@ def _cast_syslog_inactivity_timeout(v: str) -> float:
     raise ValueError("syslog_tcp_inactivity_timeout must be >= 0.0")
 
 
-# The OIDC provider settings Settings > Security stores (the client secret is stored encrypted
-# apart from these), with the environment variable each falls back to.
-OIDC_SETTING_ENV = {
-    "oidc_issuer_url": "OIDC_ISSUER_URL",
-    "oidc_client_id": "OIDC_CLIENT_ID",
-    "oidc_scopes": "OIDC_SCOPES",
-    "oidc_provider_name": "OIDC_PROVIDER_NAME",
-    "oidc_allowed_groups": "OIDC_ALLOWED_GROUPS",
-    "oidc_groups_claim": "OIDC_GROUPS_CLAIM",
-}
-OIDC_SWITCH_ENV = {
-    "oidc_disable_password_login": "OIDC_DISABLE_PASSWORD_LOGIN",
-    "oidc_auto_redirect": "OIDC_AUTO_REDIRECT",
-}
-OIDC_SETTING_KEYS = ("oidc_enabled", *OIDC_SETTING_ENV, *OIDC_SWITCH_ENV)
+def _cast_app_url(v: str) -> str:
+    return v.strip().rstrip("/")
+
+
+def _cast_log_level(v: str) -> str:
+    """The canonical level name (DEBUG to CRITICAL, or DISABLED); an unrecognised word raises."""
+    word = str(v).strip().upper()
+    if word in VALID_LOG_LEVELS:
+        return get_internal_log_level_name(VALID_LOG_LEVELS[word])
+    return get_internal_log_level_name(int(word))
+
+
+@dataclass(frozen=True)
+class SettingSpec:
+    """A setting the web UI stores that an environment variable can also set (and then locks)."""
+
+    key: str  # the system_settings key, and the field name in the settings API
+    env_var: str
+    default: Any
+    caster: Callable[[str], Any] = str  # raises ValueError for a value it refuses
+    aliases: tuple[str, ...] = ()  # older names still read, undocumented
+    sensitive: bool = False  # a secret: never resolved into the settings cache, never logged
+
+
+# Every scalar setting both the web UI and the environment can set. One rule applies to all of
+# them: a valid environment value wins and locks the field in the UI, otherwise the stored value,
+# otherwise the default. The stored value stays in SQLite underneath and applies again once the
+# variable is removed. An invalid environment value is reported at startup and ignored.
+SETTING_SPECS: tuple[SettingSpec, ...] = (
+    SettingSpec("internal_log_level", "LOGSHED_INTERNAL_LOG_LEVEL", "WARNING", _cast_log_level),
+    SettingSpec("ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, _cast_ai_timeout),
+    # app_url (lowercase) was read alongside APP_URL in early versions
+    SettingSpec("app_url", "APP_URL", "", _cast_app_url, aliases=("app_url",)),
+    SettingSpec("allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, _cast_bool),
+    SettingSpec("trusted_proxies", "TRUSTED_PROXIES", ""),
+    # TRUST_DOCKER_NETWORKS and TRUST_DOCKER_GATEWAY were early names for TRUST_DOCKER_PROXIES
+    SettingSpec(
+        "trust_docker_proxies", "TRUST_DOCKER_PROXIES", False, _cast_bool,
+        aliases=("TRUST_DOCKER_NETWORKS", "TRUST_DOCKER_GATEWAY"),
+    ),
+    SettingSpec("cookie_secure", "COOKIE_SECURE", False, _cast_bool),
+    SettingSpec("syslog_max_tcp_connections", "SYSLOG_MAX_TCP_CONNECTIONS", 250, _cast_positive_int),
+    SettingSpec("syslog_tcp_inactivity_timeout", "SYSLOG_TCP_INACTIVITY_TIMEOUT", 0.0, _cast_syslog_inactivity_timeout),
+    SettingSpec("enable_mcp", "LOGSHED_ENABLE_MCP", False, _cast_bool),
+    SettingSpec("backup_before_migration", "AUTO_BACKUP_ON_MIGRATION", True, _cast_bool),
+    # The environment's value is also the slider's ceiling (get_max_retention_days)
+    SettingSpec("retention_days", "MAX_RETENTION_DAYS", 14, _cast_positive_int),
+    SettingSpec("oidc_issuer_url", "OIDC_ISSUER_URL", ""),
+    SettingSpec("oidc_client_id", "OIDC_CLIENT_ID", ""),
+    SettingSpec("oidc_client_secret", "OIDC_CLIENT_SECRET", "", sensitive=True),
+    SettingSpec("oidc_scopes", "OIDC_SCOPES", ""),
+    SettingSpec("oidc_provider_name", "OIDC_PROVIDER_NAME", ""),
+    SettingSpec("oidc_allowed_groups", "OIDC_ALLOWED_GROUPS", ""),
+    SettingSpec("oidc_groups_claim", "OIDC_GROUPS_CLAIM", ""),
+    # None while neither is set: core/oidc.py reads the switches
+    SettingSpec("oidc_disable_password_login", "OIDC_DISABLE_PASSWORD_LOGIN", None, _cast_bool),
+    SettingSpec("oidc_auto_redirect", "OIDC_AUTO_REDIRECT", None, _cast_bool),
+)
+SETTINGS_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTING_SPECS}
+
+
+def _env_candidates(spec: SettingSpec) -> list[tuple[str, str]]:
+    """The (name, value) of each variable set for spec, the documented name first."""
+    found = []
+    for name in (spec.env_var, *spec.aliases):
+        raw = os.environ.get(name)
+        if raw is not None and raw.strip():
+            found.append((name, raw.strip()))
+    return found
+
+
+def env_setting(key: str) -> tuple[Optional[str], Any]:
+    """The variable that sets this setting and its value, or (None, None) when none is set to a valid value."""
+    spec = SETTINGS_BY_KEY[key]
+    for name, raw in _env_candidates(spec):
+        try:
+            return name, spec.caster(raw)
+        except (ValueError, TypeError):
+            continue
+    return None, None
+
+
+def env_override_value(key: str) -> Any:
+    """The environment's value for a setting, or None when no variable sets it."""
+    return env_setting(key)[1]
+
+
+def resolve_setting(db_settings: dict[str, str], key: str) -> Any:
+    """A setting's effective value: a valid environment value, else the stored value, else the default."""
+    spec = SETTINGS_BY_KEY[key]
+    name, value = env_setting(key)
+    if name is not None:
+        return value
+    stored = db_settings.get(key)
+    if stored is not None and stored != "":
+        try:
+            return spec.caster(stored)
+        except (ValueError, TypeError):
+            pass
+    return spec.default
+
+
+def env_overrides() -> dict[str, str]:
+    """{setting key: the variable that sets it} for each setting the environment locks."""
+    return {spec.key: name for spec in SETTING_SPECS if (name := env_setting(spec.key)[0]) is not None}
+
+
+def warn_env_overrides(db_settings: dict[str, str]) -> None:
+    """
+    At startup: one warning for each variable whose value is invalid (it is ignored), and one for each
+    variable that overrides a different value saved in the web UI, so that an upgrade from a version
+    where saved values won shows which variables now take precedence. Secrets are never printed.
+    """
+    for spec in SETTING_SPECS:
+        candidates = _env_candidates(spec)
+        name, value = env_setting(spec.key)
+        for bad_name, raw in candidates:
+            if bad_name == name:
+                break
+            shown = "" if spec.sensitive else f" ({raw!r})"
+            logger.warning(
+                f"{bad_name} is set to a value LogShed cannot use{shown}, so it is ignored and the setting can be "
+                "changed in the web UI. Correct or remove it in the container's settings."
+            )
+        if name is None:
+            continue
+        stored = db_settings.get(spec.key)
+        if stored is None or stored == "":
+            continue
+        try:
+            stored_value = spec.caster(stored)
+        except (ValueError, TypeError):
+            continue
+        if stored_value == value:
+            continue
+        if spec.sensitive:
+            detail = "a different value saved in the web UI"
+        else:
+            detail = f"the value saved in the web UI ({stored_value!r} replaced by {value!r})"
+        logger.warning(
+            f"{name} overrides {detail}, and the field is locked. Remove {name} from the container's "
+            "settings to use the saved value again."
+        )
+
+
+OIDC_TEXT_KEYS = (
+    "oidc_issuer_url",
+    "oidc_client_id",
+    "oidc_scopes",
+    "oidc_provider_name",
+    "oidc_allowed_groups",
+    "oidc_groups_claim",
+)
+OIDC_SWITCH_KEYS = ("oidc_disable_password_login", "oidc_auto_redirect")
+# oidc_enabled is a web UI switch only: no variable sets it
+OIDC_SETTING_KEYS = ("oidc_enabled", *OIDC_TEXT_KEYS, *OIDC_SWITCH_KEYS)
 OIDC_SECRET_STAMP_KEY = "oidc_client_secret_stamp"
-
-
-def _resolve_oidc_settings(db_settings: dict[str, str]) -> dict[str, Any]:
-    """
-    The OIDC text settings by the usual order (stored, then the environment). oidc_enabled and the
-    two switches are kept as stored (None when unset): core/oidc.py combines them with the
-    environment by rules of its own, so that the environment can always turn password sign-in back
-    on and existing env-only setups keep working without setting oidc_enabled.
-    """
-    resolved: dict[str, Any] = {
-        key: resolve_setting(db_settings, key=key, env_var=env_var, default="")
-        for key, env_var in OIDC_SETTING_ENV.items()
-    }
-    resolved["oidc_enabled"] = parse_bool(db_settings.get("oidc_enabled"), None)
-    for key in OIDC_SWITCH_ENV:
-        resolved[key] = parse_bool(db_settings.get(key), None)
-    resolved[OIDC_SECRET_STAMP_KEY] = db_settings.get(OIDC_SECRET_STAMP_KEY, "")
-    resolved["oidc_verified_fingerprint"] = db_settings.get("oidc_verified_fingerprint", "")
-    return resolved
 
 
 def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
     """
-    Resolve the runtime advanced system settings using the three-tier hierarchy.
+    The effective runtime settings: every registered setting except the secret and retention (which
+    the prune worker reads itself), plus the stored-only OIDC values core/oidc.py needs.
     """
-    return {
-        **_resolve_oidc_settings(db_settings),
-        "ai_timeout": resolve_setting(
-            db_settings,
-            key="ai_timeout",
-            env_var="LOGSHED_AI_TIMEOUT",
-            default=45.0,
-            caster=_cast_ai_timeout,
-        ),
-        # Legacy Alias: app_url (lowercase) was supported alongside APP_URL.
-        # Retained silently for backward compatibility with existing configurations.
-        "app_url": resolve_setting(
-            db_settings,
-            key="app_url",
-            env_var="APP_URL",
-            env_aliases=["app_url"],
-            default="",
-            caster=lambda v: v.strip().rstrip("/"),
-        ),
-        "allow_private_notification_targets": resolve_setting(
-            db_settings,
-            key="allow_private_notification_targets",
-            env_var="ALLOW_PRIVATE_NOTIFICATION_TARGETS",
-            default=True,
-            caster=_cast_bool,
-        ),
-        "trusted_proxies": resolve_setting(
-            db_settings,
-            key="trusted_proxies",
-            env_var="TRUSTED_PROXIES",
-            default="",
-            caster=str,
-        ),
-        # Legacy Aliases: TRUST_DOCKER_NETWORKS and TRUST_DOCKER_GATEWAY were used in
-        # early versions as alternates to TRUST_DOCKER_PROXIES. Retained silently for
-        # backward compatibility with existing docker-compose configurations.
-        "trust_docker_proxies": resolve_setting(
-            db_settings,
-            key="trust_docker_proxies",
-            env_var="TRUST_DOCKER_PROXIES",
-            env_aliases=["TRUST_DOCKER_NETWORKS", "TRUST_DOCKER_GATEWAY"],
-            default=False,
-            caster=_cast_bool,
-        ),
-        "cookie_secure": resolve_setting(
-            db_settings,
-            key="cookie_secure",
-            env_var="COOKIE_SECURE",
-            default=False,
-            caster=_cast_bool,
-        ),
-        "syslog_max_tcp_connections": resolve_setting(
-            db_settings,
-            key="syslog_max_tcp_connections",
-            env_var="SYSLOG_MAX_TCP_CONNECTIONS",
-            default=250,
-            caster=_cast_syslog_max_connections,
-        ),
-        "syslog_tcp_inactivity_timeout": resolve_setting(
-            db_settings,
-            key="syslog_tcp_inactivity_timeout",
-            env_var="SYSLOG_TCP_INACTIVITY_TIMEOUT",
-            default=0.0,
-            caster=_cast_syslog_inactivity_timeout,
-        ),
-        "enable_mcp": resolve_setting(
-            db_settings,
-            key="enable_mcp",
-            env_var="LOGSHED_ENABLE_MCP",
-            default=False,
-            caster=_cast_bool,
-        ),
+    resolved: dict[str, Any] = {
+        spec.key: resolve_setting(db_settings, spec.key)
+        for spec in SETTING_SPECS
+        if not spec.sensitive and spec.key not in ("retention_days", "backup_before_migration")
     }
+    resolved["oidc_enabled"] = parse_bool(db_settings.get("oidc_enabled"), None)
+    resolved[OIDC_SECRET_STAMP_KEY] = db_settings.get(OIDC_SECRET_STAMP_KEY, "")
+    resolved["oidc_verified_fingerprint"] = db_settings.get("oidc_verified_fingerprint", "")
+    return resolved
 
 
 # The stored settings resolve_all_system_settings reads. None of them is a secret, so the
@@ -612,6 +599,7 @@ def resolve_all_system_settings(db_settings: dict[str, str]) -> dict[str, Any]:
 # secret it keeps only a hash of the encrypted text (oidc_client_secret_stamp), which changes
 # when the secret is saved again: enough to tell that the provider settings changed.
 RUNTIME_SETTING_KEYS = (
+    "internal_log_level",
     "ai_timeout",
     "app_url",
     "allow_private_notification_targets",

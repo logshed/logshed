@@ -32,7 +32,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id, stored_provider_setting
-from app.core.config import get_all_system_settings, parse_bool
+from app.core.config import env_overrides, get_all_system_settings, parse_bool
 from app.core.security import decrypt_value
 from app.models import normalize_certificate_name
 
@@ -803,12 +803,12 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
             continue
         if current.get(key) != value:
             plan.items.append(PlanItem(label=key, action="replace"))
-    reached = [i.label for i in plan.items if i.label in _HOW_REACHED]
+    locked = env_overrides()
+    reached = [i.label for i in plan.items if i.label in _HOW_REACHED and i.label not in locked]
     if reached:
         plan.notes.append(
-            f"{', '.join(reached)} describe how the old server was reached, and a saved setting is used instead of "
-            "the environment variable. Leave Settings unticked if this server is reached another way: with Force "
-            "Secure Session Cookies on, signing in over plain HTTP fails."
+            f"{', '.join(reached)} describe how the old server was reached. Leave Settings unticked if this server "
+            "is reached another way: with Force Secure Session Cookies on, signing in over plain HTTP fails."
         )
     for provider, key in ai_keys.items():
         if normalize_provider_id(provider) in AI_PROVIDERS and key != current_keys.get(normalize_provider_id(provider)):
@@ -816,6 +816,15 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     oidc_secret = (cfg.secrets or {}).get("oidc_client_secret")
     if isinstance(oidc_secret, str) and oidc_secret and oidc_secret != stored_now.get("oidc_client_secret", ""):
         plan.items.append(PlanItem(label="OIDC client secret", action="replace"))
+    # The import stores these, but the environment's values keep applying on this server
+    in_file = [key for key in wanted if key in locked]
+    if isinstance(oidc_secret, str) and oidc_secret and "oidc_client_secret" in locked:
+        in_file.append("oidc_client_secret")
+    for key in in_file:
+        plan.notes.append(
+            f"{key} is set by {locked[key]} on this server: the imported value is saved and takes effect only if "
+            f"{locked[key]} is removed."
+        )
     return plan
 
 

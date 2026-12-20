@@ -1,7 +1,7 @@
 """
 Tests for Advanced System Settings:
-- Three-tier resolution hierarchy (DB -> Env -> Default)
-- Silent legacy aliases (TRUST_DOCKER_NETWORKS, app_url)
+- Resolution: a valid environment variable, else the stored value, else the default
+- Silent legacy aliases (TRUST_DOCKER_NETWORKS, app_url), invalid values and startup warnings
 - In-memory settings cache and invalidation
 - API endpoints (GET /api/settings, POST /api/settings)
 - Strict validation rules (timeouts, budgets, URLs, CIDRs)
@@ -18,11 +18,15 @@ from httpx import ASGITransport, AsyncClient
 from app.core import pipeline as pipeline_mod
 from app.core.pipeline import KeyedMultilineAssembler
 from app.core.config import (
+    SETTING_SPECS,
+    SETTINGS_BY_KEY,
+    env_overrides,
     invalidate_settings_cache,
     refresh_settings_cache,
     get_cached_setting,
     resolve_setting,
     resolve_all_system_settings,
+    warn_env_overrides,
 )
 from app.core.migrations import MIGRATIONS, get_connection, run_migrations
 from app.core.rate_limiter import login_rate_limiter
@@ -78,6 +82,8 @@ def reset_advanced_settings_env(tmp_path: Path, monkeypatch):
         "SYSLOG_MAX_TCP_CONNECTIONS",
         "SYSLOG_TCP_INACTIVITY_TIMEOUT",
     ]
+    for spec in SETTING_SPECS:
+        env_keys += [spec.env_var, *spec.aliases]
     for k in env_keys:
         monkeypatch.delenv(k, raising=False)
 
@@ -111,86 +117,128 @@ def auth_cookie() -> dict[str, str]:
 
 
 # ===================================================================
-# 1. Three-Tier Resolution Hierarchy & Legacy Aliases
+# 1. Resolution, Legacy Aliases and Startup Warnings
 # ===================================================================
 
-class TestThreeTierResolution:
+class TestEnvironmentWins:
+    """One rule for every registered setting: a valid environment value, else the stored value, else the default."""
 
-    def test_tier_3_hardcoded_defaults(self):
-        """When neither database nor environment variables are set, defaults return."""
-        db_settings: dict[str, str] = {}
-        assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 45.0
-        assert resolve_setting(db_settings, "app_url", "APP_URL", "", str) == ""
-        assert resolve_setting(db_settings, "allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, lambda v: v.lower() in ("true", "1", "yes")) is True
-        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == ""
-        assert resolve_setting(db_settings, "cookie_secure", "COOKIE_SECURE", False, lambda v: v.lower() in ("true", "1", "yes")) is False
+    # key: (environment text, its value, stored text, its value)
+    CASES = {
+        "internal_log_level": ("debug", "DEBUG", "ERROR", "ERROR"),
+        "ai_timeout": ("60", 60.0, "90.5", 90.5),
+        "app_url": ("https://env.example.com/", "https://env.example.com", "https://db.example.com", "https://db.example.com"),
+        "allow_private_notification_targets": ("false", False, "0", False),
+        "trusted_proxies": ("10.0.0.1", "10.0.0.1", "10.0.0.2", "10.0.0.2"),
+        "trust_docker_proxies": ("yes", True, "1", True),
+        "cookie_secure": ("true", True, "0", False),
+        "syslog_max_tcp_connections": ("500", 500, "300", 300),
+        "syslog_tcp_inactivity_timeout": ("30", 30.0, "15.5", 15.5),
+        "enable_mcp": ("on", True, "0", False),
+        "backup_before_migration": ("false", False, "1", True),
+        "retention_days": ("60", 60, "7", 7),
+        "oidc_issuer_url": ("https://idp.env", "https://idp.env", "https://idp.db", "https://idp.db"),
+        "oidc_client_id": ("env-client", "env-client", "db-client", "db-client"),
+        "oidc_client_secret": ("env-secret", "env-secret", "db-secret", "db-secret"),
+        "oidc_scopes": ("openid", "openid", "openid email", "openid email"),
+        "oidc_provider_name": ("Env IdP", "Env IdP", "Db IdP", "Db IdP"),
+        "oidc_allowed_groups": ("admins", "admins", "ops", "ops"),
+        "oidc_groups_claim": ("roles", "roles", "groups", "groups"),
+        "oidc_disable_password_login": ("false", False, "1", True),
+        "oidc_auto_redirect": ("true", True, "0", False),
+    }
 
-    def test_tier_2_env_overrides_defaults(self, monkeypatch: pytest.MonkeyPatch):
-        """When environment variables are defined and DB is empty, env values take precedence."""
-        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60.0")
-        monkeypatch.setenv("APP_URL", "https://logshed.example.com")
-        monkeypatch.setenv("ALLOW_PRIVATE_NOTIFICATION_TARGETS", "false")
-        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
-        monkeypatch.setenv("COOKIE_SECURE", "true")
+    def test_every_registered_setting_has_a_case(self):
+        assert set(self.CASES) == set(SETTINGS_BY_KEY)
 
-        db_settings: dict[str, str] = {}
-        assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 60.0
-        assert resolve_setting(db_settings, "app_url", "APP_URL", "", str) == "https://logshed.example.com"
-        assert resolve_setting(db_settings, "allow_private_notification_targets", "ALLOW_PRIVATE_NOTIFICATION_TARGETS", True, lambda v: v.lower() in ("true", "1", "yes")) is False
-        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == "10.0.0.1"
-        assert resolve_setting(db_settings, "cookie_secure", "COOKIE_SECURE", False, lambda v: v.lower() in ("true", "1", "yes")) is True
+    @pytest.mark.parametrize("key", sorted(CASES))
+    def test_precedence(self, key: str, monkeypatch: pytest.MonkeyPatch):
+        env_text, env_value, stored_text, stored_value = self.CASES[key]
+        spec = SETTINGS_BY_KEY[key]
+        assert resolve_setting({}, key) == spec.default
+        assert resolve_setting({key: stored_text}, key) == stored_value
+        assert env_overrides() == {}
+        monkeypatch.setenv(spec.env_var, env_text)
+        assert resolve_setting({}, key) == env_value
+        assert resolve_setting({key: stored_text}, key) == env_value
+        assert env_overrides() == {key: spec.env_var}
 
-    def test_tier_1_db_overrides_env_and_defaults(self, monkeypatch: pytest.MonkeyPatch):
-        """Database settings take absolute precedence over environment variables."""
-        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60.0")
-        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
+    @pytest.mark.parametrize(
+        "key,alias,text,value",
+        [
+            ("trust_docker_proxies", "TRUST_DOCKER_NETWORKS", "true", True),
+            ("trust_docker_proxies", "TRUST_DOCKER_GATEWAY", "1", True),
+            ("app_url", "app_url", "https://alias.example.com", "https://alias.example.com"),
+        ],
+    )
+    def test_silent_legacy_aliases_win_and_lock_under_their_own_name(self, key, alias, text, value, monkeypatch):
+        monkeypatch.setenv(alias, text)
+        assert resolve_setting({key: "0" if isinstance(value, bool) else "https://db.example.com"}, key) == value
+        assert env_overrides() == {key: alias}
 
-        db_settings = {
-            "ai_timeout": "90.0",
-            "trusted_proxies": "10.0.0.2",
-        }
-        assert resolve_setting(db_settings, "ai_timeout", "LOGSHED_AI_TIMEOUT", 45.0, float) == 90.0
-        assert resolve_setting(db_settings, "trusted_proxies", "TRUSTED_PROXIES", "", str) == "10.0.0.2"
-
-    def test_silent_legacy_aliases(self, monkeypatch: pytest.MonkeyPatch):
-        """Legacy aliases resolve when the primary variable is absent."""
-        # 1. Reverse proxy alias: TRUST_DOCKER_NETWORKS
+    def test_the_documented_name_comes_before_an_alias(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("TRUST_DOCKER_PROXIES", "false")
         monkeypatch.setenv("TRUST_DOCKER_NETWORKS", "true")
-        db_settings: dict[str, str] = {}
-        res = resolve_setting(
-            db_settings,
-            "trust_docker_proxies",
-            "TRUST_DOCKER_PROXIES",
-            False,
-            lambda v: v.lower() in ("true", "1", "yes"),
-            env_aliases=["TRUST_DOCKER_NETWORKS", "TRUST_DOCKER_GATEWAY"],
-        )
-        assert res is True
+        assert resolve_setting({}, "trust_docker_proxies") is False
+        assert env_overrides() == {"trust_docker_proxies": "TRUST_DOCKER_PROXIES"}
 
-        # 2. Reverse proxy alias: TRUST_DOCKER_GATEWAY
-        monkeypatch.delenv("TRUST_DOCKER_NETWORKS", raising=False)
-        monkeypatch.setenv("TRUST_DOCKER_GATEWAY", "1")
-        res2 = resolve_setting(
-            db_settings,
-            "trust_docker_proxies",
-            "TRUST_DOCKER_PROXIES",
-            False,
-            lambda v: v.lower() in ("true", "1", "yes"),
-            env_aliases=["TRUST_DOCKER_NETWORKS", "TRUST_DOCKER_GATEWAY"],
-        )
-        assert res2 is True
+    @pytest.mark.parametrize(
+        "key,bad",
+        [
+            ("cookie_secure", "maybe"),
+            ("ai_timeout", "0"),
+            ("syslog_max_tcp_connections", "0"),
+            ("retention_days", "-5"),
+            ("internal_log_level", "LOUD"),
+            ("syslog_tcp_inactivity_timeout", "-1"),
+        ],
+    )
+    def test_an_invalid_value_is_ignored_and_does_not_lock(self, key, bad, monkeypatch, caplog):
+        env_text, env_value, stored_text, stored_value = self.CASES[key]
+        spec = SETTINGS_BY_KEY[key]
+        monkeypatch.setenv(spec.env_var, bad)
+        assert resolve_setting({key: stored_text}, key) == stored_value
+        assert resolve_setting({}, key) == spec.default
+        assert key not in env_overrides()
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({key: stored_text})
+        assert f"{spec.env_var} is set to a value LogShed cannot use ({bad!r})" in caplog.text
 
-        # 3. Lowercase app_url alias
-        monkeypatch.setenv("app_url", "https://alias.example.com")
-        res_url = resolve_setting(
-            db_settings,
-            "app_url",
-            "APP_URL",
-            "",
-            str,
-            env_aliases=["app_url"],
-        )
-        assert res_url == "https://alias.example.com"
+    def test_startup_names_each_variable_that_overrides_a_different_saved_value(self, monkeypatch, caplog):
+        monkeypatch.setenv("APP_URL", "https://env.example.com")
+        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "WARNING")
+        monkeypatch.setenv("OIDC_CLIENT_SECRET", "env-secret-value")
+        stored = {
+            "app_url": "https://db.example.com",
+            "trusted_proxies": "10.0.0.1",  # the same: nothing to say
+            "internal_log_level": "warn",  # the same once read
+            "oidc_client_secret": "stored-secret-value",
+        }
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides(stored)
+        lines = [r.getMessage() for r in caplog.records]
+        assert len(lines) == 2, lines
+        assert any("APP_URL overrides the value saved in the web UI" in line and "https://db.example.com" in line for line in lines)
+        assert any(line.startswith("OIDC_CLIENT_SECRET overrides a different value saved in the web UI") for line in lines)
+        assert "secret-value" not in caplog.text
+
+    def test_nothing_is_said_without_variables_or_saved_values(self, monkeypatch, caplog):
+        monkeypatch.setenv("APP_URL", "https://env.example.com")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({"trusted_proxies": "10.0.0.1"})
+        assert caplog.records == []
+
+    def test_an_invalid_secret_is_never_printed(self, monkeypatch, caplog):
+        monkeypatch.setenv("OIDC_CLIENT_SECRET", "   ")
+        monkeypatch.setenv("COOKIE_SECURE", "sometimes")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        assert "COOKIE_SECURE is set to a value LogShed cannot use ('sometimes')" in caplog.text
+        assert "OIDC_CLIENT_SECRET" not in caplog.text  # blank counts as unset
+
+
+class TestResolvedSettings:
 
     def test_resolve_all_system_settings_dictionary(self, monkeypatch: pytest.MonkeyPatch):
         """resolve_all_system_settings returns every resolved key."""
@@ -696,6 +744,113 @@ class TestSettingsApi:
 # ===================================================================
 # 4. Dynamic Subsystem Integrations
 # ===================================================================
+
+class TestEnvironmentLocks:
+    """GET names the settings the environment sets; a save may not change them."""
+
+    @pytest.mark.asyncio
+    async def test_get_shows_the_environment_values_and_names_their_variables(
+        self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        assert (await client.post("/api/settings", json={"internal_log_level": "DEBUG", "enable_mcp": False})).status_code == 200
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "error")
+        monkeypatch.setenv("LOGSHED_ENABLE_MCP", "true")
+        monkeypatch.setenv("TRUST_DOCKER_GATEWAY", "1")
+        invalidate_settings_cache()
+        data = (await client.get("/api/settings")).json()
+        assert data["internal_log_level"] == "ERROR" and data["enable_mcp"] is True and data["trust_docker_proxies"] is True
+        assert data["env_overrides"] == {
+            "internal_log_level": "LOGSHED_INTERNAL_LOG_LEVEL",
+            "enable_mcp": "LOGSHED_ENABLE_MCP",
+            "trust_docker_proxies": "TRUST_DOCKER_GATEWAY",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_change_to_a_locked_setting_is_refused_and_nothing_is_saved(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setenv("APP_URL", "https://env.example.com")
+        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60")
+        res = await client.post(
+            "/api/settings",
+            json={"app_url": "https://other.example.com", "ai_timeout": 10, "trusted_proxies": "10.0.0.9"},
+        )
+        assert res.status_code == 409
+        detail = res.json()["detail"]
+        assert "app_url (APP_URL)" in detail and "ai_timeout (LOGSHED_AI_TIMEOUT)" in detail
+        with open_db(tmp_path / "logs.db") as conn:
+            stored = dict(conn.execute("SELECT key, value FROM system_settings").fetchall())
+        assert not {"app_url", "ai_timeout", "trusted_proxies"} & set(stored)
+
+    @pytest.mark.asyncio
+    async def test_the_variables_own_value_is_accepted_and_not_stored(
+        self, client: AsyncClient, auth_cookie: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setenv("APP_URL", "https://env.example.com")
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "warn")
+        monkeypatch.setenv("COOKIE_SECURE", "yes")
+        # What a client that reads the settings and sends them all back sends
+        res = await client.post(
+            "/api/settings",
+            json={
+                "app_url": "https://env.example.com/",
+                "internal_log_level": "WARNING",
+                "cookie_secure": True,
+                "trusted_proxies": "10.0.0.9",
+            },
+        )
+        assert res.status_code == 200, res.text
+        with open_db(tmp_path / "logs.db") as conn:
+            stored = dict(conn.execute("SELECT key, value FROM system_settings").fetchall())
+        assert stored["trusted_proxies"] == "10.0.0.9"
+        assert not {"app_url", "internal_log_level", "cookie_secure"} & set(stored)
+
+    @staticmethod
+    def _request(scheme: str):
+        from starlette.requests import Request
+
+        return Request({
+            "type": "http", "scheme": scheme, "method": "GET", "path": "/", "query_string": b"", "headers": [],
+            "client": ("198.51.100.5", 50000), "server": ("test", 443 if scheme == "https" else 80),
+        })
+
+    @pytest.mark.parametrize(
+        "env,stored,scheme,secure",
+        [
+            (None, None, "http", False),
+            (None, None, "https", True),
+            (None, "1", "http", True),
+            (None, "0", "https", True),
+            ("true", "0", "http", True),
+            ("false", "1", "https", False),
+            ("false", None, "https", False),
+            ("maybe", "1", "http", True),  # invalid: ignored, the stored value forces it
+        ],
+    )
+    def test_cookie_secure(self, env, stored, scheme, secure, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        from app.api.auth import _is_secure_cookie
+        from app.core import oidc
+
+        if stored is not None:
+            with open_db(tmp_path / "logs.db") as conn:
+                conn.execute(
+                    "INSERT INTO system_settings (key, value, is_encrypted, updated_at) VALUES ('cookie_secure', ?, 0, '')",
+                    (stored,),
+                )
+                conn.commit()
+        if env is not None:
+            monkeypatch.setenv("COOKIE_SECURE", env)
+        invalidate_settings_cache()
+        assert _is_secure_cookie(self._request(scheme)) is secure
+        # The start-up check that warns about unmarked cookies follows the same rule (it has no request)
+        if scheme == "http" or env in ("true", "false") or stored == "1":
+            assert oidc._cookies_marked_secure() is secure
+        # What GET /api/settings shows: the variable's value, else the stored one
+        assert get_cached_setting("cookie_secure") is {"true": True, "false": False}.get(env, stored == "1")
+
 
 class TestSubsystemIntegrations:
 

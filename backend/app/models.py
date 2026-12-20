@@ -285,34 +285,25 @@ class AiProviderConfig(BaseModel):
         return v
 
 
-class OIDCEnvironment(BaseModel):
-    """The OIDC_* environment variables, shown in Settings > Security as what an empty field falls back to."""
-    issuer_url: str = ""
-    client_id: str = ""
-    client_secret_set: bool = False
-    scopes: str = ""
-    provider_name: str = ""
-    allowed_groups: str = ""
-    groups_claim: str = ""
-    disable_password_login: Optional[bool] = None
-    auto_redirect: Optional[bool] = None
-    ca_cert_file: str = ""
-
-
 class OIDCSettings(BaseModel):
-    """Single sign-on as stored in Settings > Security (empty or null: not stored), with its effect."""
+    """
+    Single sign-on in Settings > Security: the effective values (an OIDC_* variable when set, else
+    the stored value; empty or null: neither), with their effect. Fields set by the environment are
+    named in SettingsResponse.env_overrides.
+    """
     # Stored toggle: null = unset (backwards-compatible: on when configured), true = enabled, false = disabled
     oidc_enabled: Optional[bool] = None
     issuer_url: str = ""
     client_id: str = ""
-    client_secret: str = ""  # masked
+    client_secret: str = ""  # the stored secret masked; "" while OIDC_CLIENT_SECRET sets it
     scopes: str = ""
     provider_name: str = ""
     allowed_groups: str = ""
     groups_claim: str = ""
     disable_password_login: Optional[bool] = None
     auto_redirect: Optional[bool] = None
-    env: OIDCEnvironment = Field(default_factory=OIDCEnvironment)
+    # OIDC_CA_CERT_FILE, which only the environment sets
+    ca_cert_file: str = ""
     # The address to register at the identity provider ("" without an App URL)
     redirect_uri: str = ""
     enabled: bool = False
@@ -322,9 +313,6 @@ class OIDCSettings(BaseModel):
     # with the provider settings as they are now
     password_login: Literal["on", "off", "pending"] = "on"
     auto_redirect_active: bool = False
-    # A switch stored as on that the environment's false turns off
-    password_switch_overridden: bool = False
-    auto_redirect_overridden: bool = False
 
 
 class OIDCTestRequest(BaseModel):
@@ -350,9 +338,7 @@ class SettingsResponse(BaseModel):
     ai_providers_config: dict[str, AiProviderConfig] = Field(default_factory=dict)
     retention_days: int = 14
     max_retention_days: int = Field(default_factory=get_max_retention_days)
-    retention_overridden: bool = False
     backup_before_migration: bool = True
-    backup_before_migration_overridden: bool = False
     has_ai_api_key: bool = False
     internal_log_level: str = "WARNING"
     check_for_updates: bool = True
@@ -372,6 +358,10 @@ class SettingsResponse(BaseModel):
 
     # Single sign-on (Settings > Security)
     oidc: OIDCSettings = Field(default_factory=OIDCSettings)
+
+    # {setting key: environment variable} for each setting an environment variable sets: the value
+    # above is the variable's, and the web UI locks the field (a save that changes it gets 409)
+    env_overrides: dict[str, str] = Field(default_factory=dict)
 
     # Daily Digest Settings
     daily_digest_enabled: bool = False
@@ -393,7 +383,7 @@ class SettingsResponse(BaseModel):
 
     @model_validator(mode="after")
     def clamp_retention_days(self) -> "SettingsResponse":
-        if self.retention_overridden:
+        if "retention_days" in self.env_overrides:
             self.retention_days = self.max_retention_days
         elif self.retention_days > self.max_retention_days:
             self.retention_days = self.max_retention_days
@@ -412,7 +402,11 @@ def _known_provider_id(value: str) -> str:
 
 
 class SettingsUpdateRequest(BaseModel):
-    """Payload for updating runtime settings."""
+    """
+    Payload for updating runtime settings. A setting an environment variable sets (listed in
+    SettingsResponse.env_overrides) cannot be changed here: a different value gets 409 Conflict,
+    and the variable's own value is accepted and not stored.
+    """
     ai_enabled: Optional[bool] = None
     ai_provider: Optional[str] = None
     ai_model: Optional[str] = None
@@ -440,7 +434,7 @@ class SettingsUpdateRequest(BaseModel):
     )
     backup_before_migration: Optional[bool] = Field(
         None,
-        description="Back up the database before an upgrade changes its schema (AUTO_BACKUP_ON_MIGRATION wins when set).",
+        description="Back up the database before an upgrade changes its schema.",
     )
     maintenance_until: Optional[str] = Field(
         None,
@@ -484,7 +478,7 @@ class SettingsUpdateRequest(BaseModel):
         None,
         description="Enable Model Context Protocol (MCP) server integration.",
     )
-    # Single sign-on (Settings > Security). An empty text field falls back to its OIDC_* variable.
+    # Single sign-on (Settings > Security)
     oidc_enabled: Optional[bool] = None
     oidc_issuer_url: Optional[str] = Field(None, max_length=2000)
     oidc_client_id: Optional[str] = Field(None, max_length=500)

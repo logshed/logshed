@@ -429,21 +429,19 @@ describe('RetentionSlider Component', () => {
     expect(screen.getAllByText('7 Days').length).toBe(2);
   });
 
-  it('disables slider, presets, and save button with override badge when retentionOverridden is true', () => {
+  it('disables slider, presets, and save button with the lock badge when MAX_RETENTION_DAYS sets retention', () => {
     const onSave = vi.fn();
     render(
       <RetentionSlider
         retentionDays={60}
         maxRetentionDays={60}
-        retentionOverridden={true}
+        retentionLockedBy="MAX_RETENTION_DAYS"
         onSaveRetention={onSave}
       />
     );
 
     // Shows override badge
-    expect(
-      screen.getByText('Locked by MAX_RETENTION_DAYS environment variable override (60 days)')
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('env-lock')).toHaveTextContent('Locked by MAX_RETENTION_DAYS');
 
     // Since maxRetentionDays > 30, shows concise non-technical note
     expect(
@@ -474,7 +472,7 @@ describe('RetentionSlider Component', () => {
       <RetentionSlider
         retentionDays={14}
         maxRetentionDays={14}
-        retentionOverridden={true}
+        retentionLockedBy="MAX_RETENTION_DAYS"
         onSaveRetention={vi.fn()}
       />
     );

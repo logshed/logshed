@@ -34,7 +34,6 @@ from typing import Callable, Optional, Union
 from app.core import backup as db_backup
 from app.core import day_files
 from app.core.config import (
-    is_auto_backup_on_migration_overridden,
     parse_bool,
     resolve_backup_before_migration,
 )
@@ -1391,13 +1390,11 @@ def _run_in_transaction(conn: sqlite3.Connection, step: Callable[[sqlite3.Connec
 
 def _backup_wanted(conn: sqlite3.Connection) -> bool:
     """AUTO_BACKUP_ON_MIGRATION when set, otherwise the setting stored from the web UI (on when absent)."""
-    stored = None
-    if not is_auto_backup_on_migration_overridden():
-        try:
-            row = conn.execute("SELECT value FROM system_settings WHERE key = 'backup_before_migration';").fetchone()
-            stored = row[0] if row else None
-        except sqlite3.Error:
-            stored = None
+    try:
+        row = conn.execute("SELECT value FROM system_settings WHERE key = 'backup_before_migration';").fetchone()
+        stored = row[0] if row else None
+    except sqlite3.Error:
+        stored = None
     return resolve_backup_before_migration(stored)
 
 

@@ -9,7 +9,7 @@ import pytest
 
 from app.collectors.docker_collector import DockerTailer, _parse_docker_host
 from app.collectors.docker_pool import DockerCollectorPool
-from app.core.config import _cast_bool, env_bool, get_docker_additional_hosts, parse_bool, resolve_setting
+from app.core.config import env_bool, get_docker_additional_hosts, parse_bool, resolve_setting
 from app.core.migrations import run_migrations
 from app.core.pipeline import KeyedMultilineAssembler
 from app.services.ai_service import is_ai_enabled, resolve_ai_provider_settings
@@ -42,12 +42,13 @@ class TestParseBool:
             assert env_bool("SOME_SWITCH", True) is True
 
     def test_resolve_setting_skips_an_unrecognised_word(self):
-        """A stored value that is not a yes/no word falls through to the environment, then the default."""
-        with patch.dict("os.environ", {"SOME_SWITCH": "on"}):
-            assert resolve_setting({"k": "maybe"}, "k", env_var="SOME_SWITCH", default=False, caster=_cast_bool) is True
+        """An unrecognised word, in the environment or stored, falls through to the next source, then the default."""
+        with patch.dict("os.environ", {"LOGSHED_ENABLE_MCP": "maybe"}):
+            assert resolve_setting({"enable_mcp": "on"}, "enable_mcp") is True
         with patch.dict("os.environ", {}, clear=True):
-            assert resolve_setting({"k": "maybe"}, "k", env_var="SOME_SWITCH", default=True, caster=_cast_bool) is True
-            assert resolve_setting({"k": "off"}, "k", env_var="SOME_SWITCH", default=True, caster=_cast_bool) is False
+            assert resolve_setting({"enable_mcp": "maybe"}, "enable_mcp") is False
+            assert resolve_setting({"allow_private_notification_targets": "maybe"}, "allow_private_notification_targets") is True
+            assert resolve_setting({"allow_private_notification_targets": "off"}, "allow_private_notification_targets") is False
 
 
 class TestEnableDockerOff:

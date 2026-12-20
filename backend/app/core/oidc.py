@@ -28,7 +28,7 @@ from urllib.parse import quote_plus, urlencode, urljoin, urlsplit
 import httpx
 import jwt
 
-from app.core.config import OIDC_SECRET_STAMP_KEY, env_bool, get_cached_setting, get_cached_system_settings
+from app.core.config import OIDC_SECRET_STAMP_KEY, env_override_value, get_cached_setting, get_cached_system_settings
 from app.core.net_guard import AI_PROVIDERS, url_resolves_to_blocked_address
 from app.core.security import decrypt_value, oidc_settings_fingerprint
 from app.core.tls_policy import hybrid_only_hint
@@ -136,7 +136,7 @@ def _log_reason_once(reason: Optional[str]) -> None:
 
 
 def _settings() -> dict[str, Any]:
-    """The OIDC settings as resolved by the settings cache: stored in Settings > Security, else the environment."""
+    """The OIDC settings as resolved by the settings cache: the environment, else Settings > Security."""
     return get_cached_system_settings()
 
 
@@ -221,30 +221,17 @@ def oidc_config_problem() -> Optional[str]:
 
 def _secret_source(settings: dict[str, Any]) -> tuple[str, str]:
     """
-    Where the client secret comes from ("stored", "env" or "") and what stands for it in the
-    fingerprint: the hash of the stored encrypted text, or the environment's value (only ever hashed
-    with the server's key).
+    Where the client secret comes from ("env", "stored" or "") and what stands for it in the
+    fingerprint: the environment's value (only ever hashed with the server's key), which wins as for
+    every setting, or the hash of the stored encrypted text.
     """
+    env_secret = _clean(env_override_value("oidc_client_secret"))
+    if env_secret:
+        return "env", f"env:{env_secret}"
     stamp = settings.get(OIDC_SECRET_STAMP_KEY) or ""
     if stamp:
         return "stored", f"stored:{stamp}"
-    env_secret = _clean(os.environ.get("OIDC_CLIENT_SECRET"))
-    if env_secret:
-        return "env", f"env:{env_secret}"
     return "", ""
-
-
-def switch_value(stored: Optional[bool], env: Optional[bool]) -> bool:
-    """
-    One of the two switches, from its stored value and its environment variable (None when unset).
-    False in the environment always wins, so that an admin can always get password sign-in back from
-    the container; otherwise a stored value wins over the environment, as for other settings.
-    """
-    if env is False:
-        return False
-    if stored is not None:
-        return stored
-    return bool(env)
 
 
 @dataclass(frozen=True)
@@ -252,31 +239,26 @@ class SwitchState:
     disable_password_login: bool
     # The stored switch is on, but no sign-in has worked yet with the provider settings as they are now
     password_login_pending: bool
-    # The environment turned a stored switch off (OIDC_..._LOGIN=false or OIDC_AUTO_REDIRECT=false)
-    password_switch_overridden: bool
     auto_redirect: bool
-    auto_redirect_overridden: bool
 
 
 def switch_state(settings: dict[str, Any], fingerprint: str) -> SwitchState:
-    stored_password = settings.get("oidc_disable_password_login")
-    stored_redirect = settings.get("oidc_auto_redirect")
-    env_password = env_bool("OIDC_DISABLE_PASSWORD_LOGIN", None)
-    env_redirect = env_bool("OIDC_AUTO_REDIRECT", None)
-    disable = switch_value(stored_password, env_password)
+    """
+    The two switches as resolved by the settings cache (OIDC_DISABLE_PASSWORD_LOGIN and
+    OIDC_AUTO_REDIRECT when set, both ways, else the values stored in Settings > Security).
+    """
+    disable = settings.get("oidc_disable_password_login") is True
     pending = False
     # A switch stored in the card turns password sign-in off only once an OIDC sign-in has worked with
     # the provider settings as they are now, so a typo in them cannot lock the admin out. True in the
     # environment applies at once, as before the card existed.
-    if disable and stored_password is True and env_password is not True:
+    if disable and env_override_value("oidc_disable_password_login") is None:
         if not fingerprint or settings.get("oidc_verified_fingerprint") != fingerprint:
             disable, pending = False, True
     return SwitchState(
         disable_password_login=disable,
         password_login_pending=pending,
-        password_switch_overridden=stored_password is True and env_password is False,
-        auto_redirect=switch_value(stored_redirect, env_redirect),
-        auto_redirect_overridden=stored_redirect is True and env_redirect is False,
+        auto_redirect=settings.get("oidc_auto_redirect") is True,
     )
 
 
@@ -309,7 +291,7 @@ def get_oidc_config() -> Optional[OIDCConfig]:
     return OIDCConfig(
         issuer_url=issuer,
         client_id=client_id,
-        client_secret=_clean(os.environ.get("OIDC_CLIENT_SECRET")) if source == "env" else None,
+        client_secret=_clean(env_override_value("oidc_client_secret")) if source == "env" else None,
         scopes=scopes,
         provider_name=_clean(settings.get("oidc_provider_name")) or DEFAULT_PROVIDER_NAME,
         allowed_groups=allowed,
@@ -371,7 +353,11 @@ def log_oidc_status() -> None:
 
 
 def _cookies_marked_secure() -> bool:
-    if get_cached_setting("cookie_secure", False) is True or env_bool("COOKIE_SECURE", False):
+    """Whether session cookies get the Secure flag, by the same rule as api/auth.py's _is_secure_cookie."""
+    forced = env_override_value("cookie_secure")
+    if forced is not None:
+        return forced
+    if get_cached_setting("cookie_secure", False) is True:
         return True
     return bool(str(get_cached_setting("trusted_proxies", "") or "").strip()) or bool(
         get_cached_setting("trust_docker_proxies", False)

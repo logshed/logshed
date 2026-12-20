@@ -65,7 +65,7 @@ from app.core.config import (
     get_syslog_max_tcp_connections,
     get_syslog_max_tcp_connections_per_ip,
     get_syslog_tcp_inactivity_timeout,
-    get_internal_log_level,
+    get_cached_setting,
 )
 from app.core.loop_lag import get_loop_lag_monitor
 from app.core import backup as db_backup
@@ -88,7 +88,6 @@ from app.services.fts_indexer import FTSIndexWorker
 from app.services.pattern_worker import PatternWorker
 from app.services.retention import PruneWorker
 from app.services.storage_metrics import StorageMetricsWorker
-from app.services.system_settings import persist_retention_override
 from app.services.top_sources import TopSourcesWorker
 from app.version import APP_VERSION
 
@@ -379,14 +378,13 @@ async def _start_services(db_path) -> None:
     except Exception as e:
         logger.warning(f"Could not check the log files beside the database: {e}")
 
-    # Save MAX_RETENTION_DAYS as the stored retention (a settings read never writes)
-    try:
-        await run_db_query(persist_retention_override, custom_db_path=Path(db_path))
-    except Exception as e:
-        logger.warning(f"Could not save the MAX_RETENTION_DAYS retention override: {e}")
-
-    from app.core.config import refresh_settings_cache, warn_retired_env_vars
+    from app.core.config import get_all_system_settings, refresh_settings_cache, warn_env_overrides, warn_retired_env_vars
     warn_retired_env_vars()
+    # Name the variables that are invalid, or that override a different value saved in the web UI
+    try:
+        warn_env_overrides(await run_db_query(get_all_system_settings, custom_db_path=Path(db_path)))
+    except Exception as e:
+        logger.warning(f"Could not compare the environment with the saved settings: {e}")
 
     # TLS_HYBRID_ONLY works through OpenSSL's configuration: say whether it took effect
     from app.core.tls_policy import log_hybrid_only_status
@@ -397,7 +395,6 @@ async def _start_services(db_path) -> None:
 
     # Pre-seed Docker endpoints from DOCKER_ADDITIONAL_HOSTS if present
     try:
-        import sqlite3
         from app.core.config import get_docker_additional_hosts
         from app.core.security import encrypt_value
         add_hosts = get_docker_additional_hosts()
@@ -545,22 +542,6 @@ async def _start_services(db_path) -> None:
     _background_tasks.append(_silence_task)
 
     # 10. Attach internal log handler so application warnings and errors appear in LogShed
-    persisted_level = None
-    try:
-        import sqlite3
-
-        def _read_persisted_level(conn):
-            cursor = conn.cursor()
-            cursor.execute("SELECT value FROM system_settings WHERE key = 'internal_log_level'")
-            row = cursor.fetchone()
-            if row:
-                return row["value"] if isinstance(row, sqlite3.Row) else row[0]
-            return None
-
-        persisted_level = await run_db_query(_read_persisted_level, custom_db_path=Path(db_path))
-    except Exception as e:
-        logger.warning(f"Could not read the stored internal log level, using the default: {e}")
-
     shared_cache = _syslog_server.alias_cache if _syslog_server else None
     if shared_cache is None and _docker_tailer and hasattr(_docker_tailer, "alias_cache"):
         shared_cache = _docker_tailer.alias_cache
@@ -568,7 +549,8 @@ async def _start_services(db_path) -> None:
         from app.collectors.syslog import AliasCache
         shared_cache = AliasCache(db_path)
 
-    active_level = persisted_level if persisted_level is not None else get_internal_log_level()
+    # The effective level (LOGSHED_INTERNAL_LOG_LEVEL, else Settings > Application, else WARNING)
+    active_level = get_cached_setting("internal_log_level", "WARNING")
     _internal_log_handler = configure_internal_log_handler(active_level, alias_cache=shared_cache)
     if _internal_log_handler is not None and not _internal_log_handler.is_disabled:
         logger.info(f"InternalLogHandler attached at level {logging.getLevelName(_internal_log_handler.level)}.")

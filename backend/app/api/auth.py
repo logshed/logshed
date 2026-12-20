@@ -190,20 +190,17 @@ def get_client_ip(request: Request) -> str:
 def _is_secure_cookie(request: Request) -> bool:
     """
     Determine whether to set the 'secure' flag on session cookies.
-    Inspects effective cached setting ('cookie_secure') first.
-    If cookie_secure is forced True, returns True.
-    If COOKIE_SECURE environment variable is explicitly set ('true'/'false'), respects it.
-    Otherwise auto-detects HTTPS request scheme or X-Forwarded-Proto header.
+    COOKIE_SECURE, when set to true or false, decides (it locks the setting). Otherwise the stored
+    setting turned on forces the flag, and with it off the request's scheme decides (HTTPS, or
+    X-Forwarded-Proto from a trusted proxy).
     """
-    from app.core.config import env_bool, get_cached_setting
+    from app.core.config import env_override_value, get_cached_setting
 
-    cookie_secure = get_cached_setting("cookie_secure", False)
-    if cookie_secure is True:
+    forced = env_override_value("cookie_secure")
+    if forced is not None:
+        return forced
+    if get_cached_setting("cookie_secure", False) is True:
         return True
-
-    cookie_secure_env = env_bool("COOKIE_SECURE", None)
-    if cookie_secure_env is not None:
-        return cookie_secure_env
     if request.url.scheme == "https":
         return True
 

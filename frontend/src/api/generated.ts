@@ -1304,21 +1304,11 @@ export interface NotificationTestResponse {
   message: string;
 }
 
-/** The OIDC_* environment variables, shown in Settings > Security as what an empty field falls back to. */
-export interface OIDCEnvironment {
-  issuer_url: string;
-  client_id: string;
-  client_secret_set: boolean;
-  scopes: string;
-  provider_name: string;
-  allowed_groups: string;
-  groups_claim: string;
-  disable_password_login: boolean | null;
-  auto_redirect: boolean | null;
-  ca_cert_file: string;
-}
-
-/** Single sign-on as stored in Settings > Security (empty or null: not stored), with its effect. */
+/**
+ * Single sign-on in Settings > Security: the effective values (an OIDC_* variable when set, else
+ * the stored value; empty or null: neither), with their effect. Fields set by the environment are
+ * named in SettingsResponse.env_overrides.
+ */
 export interface OIDCSettings {
   oidc_enabled: boolean | null;
   issuer_url: string;
@@ -1330,14 +1320,12 @@ export interface OIDCSettings {
   groups_claim: string;
   disable_password_login: boolean | null;
   auto_redirect: boolean | null;
-  env: OIDCEnvironment;
+  ca_cert_file: string;
   redirect_uri: string;
   enabled: boolean;
   problem: string | null;
   password_login: 'on' | 'off' | 'pending';
   auto_redirect_active: boolean;
-  password_switch_overridden: boolean;
-  auto_redirect_overridden: boolean;
 }
 
 /** Whether the login page offers single sign-on through an OpenID Connect provider. */
@@ -1576,9 +1564,7 @@ export interface SettingsResponse {
   ai_providers_config: Record<string, AiProviderConfig>;
   retention_days: number;
   max_retention_days: number;
-  retention_overridden: boolean;
   backup_before_migration: boolean;
-  backup_before_migration_overridden: boolean;
   has_ai_api_key: boolean;
   internal_log_level: string;
   check_for_updates: boolean;
@@ -1594,6 +1580,7 @@ export interface SettingsResponse {
   syslog_tcp_inactivity_timeout: number;
   enable_mcp: boolean;
   oidc: OIDCSettings;
+  env_overrides: Record<string, string>;
   daily_digest_enabled: boolean;
   daily_digest_channel_id: number | null;
   daily_digest_schedule_time: string;
@@ -1605,7 +1592,11 @@ export interface SettingsResponse {
   syslog_tls_port: number | null;
 }
 
-/** Payload for updating runtime settings. */
+/**
+ * Payload for updating runtime settings. A setting an environment variable sets (listed in
+ * SettingsResponse.env_overrides) cannot be changed here: a different value gets 409 Conflict,
+ * and the variable's own value is accepted and not stored.
+ */
 export interface SettingsUpdateRequest {
   ai_enabled?: boolean | null;
   ai_provider?: string | null;
@@ -1622,7 +1613,7 @@ export interface SettingsUpdateRequest {
   check_for_updates?: boolean | null;
   /** Whether to show corner markers on Console severity badges rewritten by a severity rule. */
   show_severity_rewrite_markers?: boolean | null;
-  /** Back up the database before an upgrade changes its schema (AUTO_BACKUP_ON_MIGRATION wins when set). */
+  /** Back up the database before an upgrade changes its schema. */
   backup_before_migration?: boolean | null;
   /** Global alert maintenance window end time (ISO 8601 datetime string or null/empty to clear). */
   maintenance_until?: string | null;

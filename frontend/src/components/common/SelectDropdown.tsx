@@ -29,6 +29,8 @@ export interface SelectDropdownProps {
   clearLabel?: string;
   /** Panel variant: id of the visible label; the trigger is named by it followed by the value. Without it, by `label`. */
   labelledBy?: string;
+  /** Id of a note that describes the trigger, such as a Field's hint. */
+  describedBy?: string;
   /** The trigger's id, so a visible label can point at it. */
   id?: string;
   title?: string;
@@ -115,6 +117,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   onClear,
   clearLabel,
   labelledBy,
+  describedBy,
   id,
   title,
   disabled = false,
@@ -490,6 +493,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         aria-expanded={isOpen}
         aria-controls={isOpen ? listId : undefined}
         aria-labelledby={`${labelledBy ?? labelId} ${valueId}`}
+        aria-describedby={describedBy}
         className={triggerClass}
       >
         {isPanel ? (

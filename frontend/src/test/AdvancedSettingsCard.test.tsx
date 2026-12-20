@@ -18,7 +18,6 @@ const mockBaseSettings: SystemSettings = makeSystemSettings({
   ai_system_prompt: 'System prompt',
   retention_days: 14,
   max_retention_days: 30,
-  retention_overridden: false,
   internal_log_level: 'WARNING',
   check_for_updates: true,
   show_severity_rewrite_markers: true,
@@ -191,5 +190,38 @@ describe('AdvancedSettingsCard Component', () => {
       failed = await saveTriggerRef.current!();
     });
     expect(failed).toBe(false);
+  });
+
+  it('locks the fields the environment sets, showing their values, and keeps the rest editable', async () => {
+    const onDirty = vi.fn();
+    vi.mocked(settingsApi.updateSettings).mockResolvedValueOnce(makeSettingsUpdateResponse({ status: 'ok' }));
+    renderWithQuery(
+      <AdvancedSettingsCard
+        settings={{
+          ...mockBaseSettings,
+          ai_timeout: 90,
+          allow_private_notification_targets: false,
+          env_overrides: { ai_timeout: 'LOGSHED_AI_TIMEOUT', allow_private_notification_targets: 'ALLOW_PRIVATE_NOTIFICATION_TARGETS' },
+        }}
+        onSettingsSaved={vi.fn()}
+        onDirtyChange={onDirty}
+      />
+    );
+    const timeout = screen.getByLabelText('Request Timeout (seconds)');
+    expect(timeout).toHaveValue(90);
+    expect(timeout).toBeDisabled();
+    expect(timeout).toHaveAccessibleDescription('Locked by LOGSHED_AI_TIMEOUT');
+    const lan = screen.getByLabelText('Allow Local / LAN Webhook Targets');
+    expect(lan).not.toBeChecked();
+    expect(lan).toBeDisabled();
+    expect(screen.getAllByTestId('env-lock')).toHaveLength(2);
+    expect(onDirty).not.toHaveBeenCalledWith(true);
+
+    const maxTcp = screen.getByLabelText('Max Concurrent TCP Connections');
+    expect(maxTcp).toBeEnabled();
+    expect(maxTcp).not.toHaveAccessibleDescription();
+    fireEvent.change(maxTcp, { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(settingsApi.updateSettings).toHaveBeenCalledWith({ syslog_max_tcp_connections: 300 }));
   });
 });

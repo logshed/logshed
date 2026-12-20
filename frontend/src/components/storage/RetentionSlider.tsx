@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, AlertCircle, Lock } from 'lucide-react';
+import { Clock, AlertCircle } from 'lucide-react';
 import { fetchPrunePreview, triggerManualPrune } from '../../api/system.ts';
 import { formatBytes } from '../../utils/formatters.ts';
 import { PrunePreview, PruneResponse } from '../../types.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
+import { EnvLock } from '../common/EnvLock.tsx';
 import { ToggleChip } from '../common/ToggleChip.tsx';
 import { PrunePreviewModal } from './PrunePreviewModal.tsx';
 import { useFlash } from '../../utils/hooks.ts';
@@ -14,7 +15,8 @@ import { DayFileSize, retentionEstimate } from '../../utils/retentionEstimate.ts
 interface RetentionSliderProps {
   retentionDays: number;
   maxRetentionDays?: number;
-  retentionOverridden?: boolean;
+  /** The variable that sets retention (MAX_RETENTION_DAYS), if any: the slider is then locked at its value. */
+  retentionLockedBy?: string;
   onSaveRetention: (days: number) => Promise<void>;
   onPruneCompleted?: () => void;
   /** Told whether the slider differs from the saved retention, for the app's leave prompt. */
@@ -39,7 +41,7 @@ export function sliderMarkLeft(value: number, min: number, max: number): string 
 export const RetentionSlider: React.FC<RetentionSliderProps> = ({
   retentionDays,
   maxRetentionDays = 30,
-  retentionOverridden = false,
+  retentionLockedBy,
   onSaveRetention,
   onPruneCompleted,
   onDirtyChange,
@@ -157,6 +159,7 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
     }
   };
 
+  const retentionOverridden = Boolean(retentionLockedBy);
   const isDirty = days !== retentionDays && !retentionOverridden;
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -232,9 +235,8 @@ export const RetentionSlider: React.FC<RetentionSliderProps> = ({
       {/* Override Notice & Badge */}
       {retentionOverridden && (
         <div className="space-y-1.5 pt-0.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning-500/10 border border-warning-500/20 text-[11px] font-mono text-warning-300">
-            <Lock className="w-3.5 h-3.5 text-warning-400 shrink-0" />
-            <span>Locked by MAX_RETENTION_DAYS environment variable override ({max} days)</span>
+          <div>
+            <EnvLock envVar={retentionLockedBy} />
           </div>
           {max > 30 && (
             <p className="text-[11px] text-fg-muted leading-relaxed">

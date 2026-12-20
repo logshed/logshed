@@ -70,11 +70,13 @@ def _python_reads(tree: ast.AST, path: Path) -> tuple[set[str], list[str]]:
                     names.add(name)
                 else:
                     unnamed.append(where(node))
+            # SettingSpec("key", "NAME", ..., aliases=("OLD_NAME", ...)) in the settings registry
+            if isinstance(func, ast.Name) and func.id == "SettingSpec" and len(node.args) > 1 and _literal(node.args[1]):
+                names.add(_literal(node.args[1]))
             for kw in node.keywords:
-                # resolve_setting(env_var="NAME", env_aliases=["OLD_NAME", ...])
                 if kw.arg == "env_var" and _literal(kw.value):
                     names.add(_literal(kw.value))
-                elif kw.arg == "env_aliases" and isinstance(kw.value, ast.List):
+                elif kw.arg == "aliases" and isinstance(kw.value, (ast.List, ast.Tuple)):
                     names.update(n for n in map(_literal, kw.value.elts) if n)
         elif isinstance(node, ast.Subscript) and _is_os_environ(node.value):
             name = _literal(node.slice)
@@ -112,9 +114,10 @@ def read_variables() -> set[str]:
         found, places = _python_reads(ast.parse(path.read_text(encoding="utf-8")), path)
         names |= found
         unnamed += places
-    # env_bool and resolve_setting read the name their caller gives them (the scan reads it at the
-    # call); every other read names its variable, so this test can see it.
-    helpers = {"backend/app/core/config.py:env_bool", "backend/app/core/config.py:resolve_setting"}
+    # env_bool reads the name its caller gives it, and _env_candidates the names in the settings
+    # registry (the scan reads them at the call and in each SettingSpec); every other read names its
+    # variable, so this test can see it.
+    helpers = {"backend/app/core/config.py:env_bool", "backend/app/core/config.py:_env_candidates"}
     unexplained = [p for p in unnamed if p.rsplit(":", 1)[0] not in helpers]
     assert not unexplained, f"environment read with a name this test cannot see: {unexplained}"
     return names | _entrypoint_reads((REPO_ROOT / "entrypoint.sh").read_text(encoding="utf-8"))
@@ -160,10 +163,10 @@ def test_the_scan_finds_variables_from_each_kind_of_read():
     names = read_variables()
     assert {
         "DATA_DIR",  # os.environ.get
-        "COOKIE_SECURE",  # env_bool
+        "ENABLE_DOCKER",  # env_bool
         "DOCKER_READ_TIMEOUT",  # "NAME" in os.environ
-        "TRUSTED_PROXIES",  # resolve_setting(env_var=...)
-        "LOGSHED_AI_THINKING_BUDGET",  # resolve_setting(env_aliases=[...])
+        "TRUSTED_PROXIES",  # SettingSpec("key", "NAME", ...)
+        "TRUST_DOCKER_GATEWAY",  # SettingSpec(..., aliases=(...))
         "PUID",  # entrypoint.sh
     } <= names
     assert not {"CURRENT_OWNER", "DOCKER_GID", "REFUSE_ROOT"} & names  # entrypoint.sh's own variables

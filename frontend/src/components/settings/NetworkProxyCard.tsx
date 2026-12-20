@@ -3,6 +3,7 @@ import { Network } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
 import { Checkbox, TextField } from '../common/Field.tsx';
+import { EnvLock, lockedBy } from '../common/EnvLock.tsx';
 import { SystemSettings } from '../../types.ts';
 import { useCardSave } from './useCardSave.ts';
 import { useSavedForm } from './useSavedForm.ts';
@@ -49,6 +50,7 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
     cookie_secure: cookieSecure,
   } = form.values;
   const isDirty = form.isDirty;
+  const lock = (key: keyof NetworkProxyValues) => lockedBy(settings, key);
 
   const saveState = useCardSave('Failed to save network and reverse proxy settings.');
 
@@ -99,26 +101,40 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
           placeholder="10.0.0.0/8, 192.168.1.1"
           value={trustedProxies}
           onChange={(e) => form.set('trusted_proxies', e.target.value)}
+          disabled={Boolean(lock('trusted_proxies'))}
+          hint={lock('trusted_proxies') && <EnvLock envVar={lock('trusted_proxies')} />}
           mono
         />
 
         <div className="space-y-2">
-          <div>
+          <div className="space-y-1.5">
             <Checkbox
               label="Trust Docker Bridge Networks"
+              disabled={Boolean(lock('trust_docker_proxies'))}
               checked={trustDockerProxies}
               onChange={(e) => form.set('trust_docker_proxies', e.target.checked)}
               help="Trusts every address in the Docker subnet 172.16.0.0/12 to set X-Forwarded-For. Prefer listing your reverse proxy above. Applies at once."
             />
+            {lock('trust_docker_proxies') && (
+              <div>
+                <EnvLock envVar={lock('trust_docker_proxies')} />
+              </div>
+            )}
           </div>
 
-          <div>
+          <div className="space-y-1.5">
             <Checkbox
               label="Force Secure Session Cookies"
+              disabled={Boolean(lock('cookie_secure'))}
               checked={cookieSecure}
               onChange={(e) => form.set('cookie_secure', e.target.checked)}
               help="Marks the session cookie Secure, so browsers send it over HTTPS only. Turn on behind an HTTPS reverse proxy. Applies at once."
             />
+            {lock('cookie_secure') && (
+              <div>
+                <EnvLock envVar={lock('cookie_secure')} />
+              </div>
+            )}
           </div>
         </div>
 

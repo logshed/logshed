@@ -1087,16 +1087,44 @@ class TestSettingsCard:
         assert oidc.get_oidc_config().has_client_secret is False
 
     @pytest.mark.asyncio
-    async def test_the_card_wins_and_an_empty_field_falls_back_to_the_environment(self, admin, monkeypatch):
-        monkeypatch.setenv("OIDC_ISSUER_URL", "https://other.example.com")
-        monkeypatch.setenv("OIDC_CLIENT_ID", "from-env")
-        await save(admin, oidc_issuer_url=ISSUER)
+    async def test_the_environment_wins_locks_and_keeps_the_stored_value(self, admin, monkeypatch, oidc_env):
+        await save(admin, oidc_issuer_url="https://stored.example.com", oidc_client_id="stored-client")
+        monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
+        invalidate_settings_cache()
         config = oidc.get_oidc_config()
-        assert config.issuer_url == ISSUER and config.client_id == "from-env"
-        shown = await card(admin)
-        assert shown["issuer_url"] == ISSUER and shown["client_id"] == ""
-        assert shown["env"]["issuer_url"] == "https://other.example.com" and shown["env"]["client_id"] == "from-env"
-        assert shown["redirect_uri"] == f"{APP_URL}/api/auth/oidc/callback"
+        assert config.issuer_url == ISSUER and config.client_id == "stored-client"
+        body = (await admin.get("/api/settings")).json()
+        assert body["oidc"]["issuer_url"] == ISSUER and body["oidc"]["client_id"] == "stored-client"
+        assert body["env_overrides"] == {"app_url": "APP_URL", "oidc_issuer_url": "OIDC_ISSUER_URL"}
+        assert "env" not in body["oidc"] and "password_switch_overridden" not in body["oidc"]
+        assert body["oidc"]["redirect_uri"] == f"{APP_URL}/api/auth/oidc/callback"
+        # A change is refused, the variable's own value is accepted and not stored
+        refused = await save(admin, oidc_issuer_url="https://another.example.com")
+        assert refused.status_code == 409 and "oidc_issuer_url (OIDC_ISSUER_URL)" in refused.json()["detail"]
+        assert (await save(admin, oidc_issuer_url=ISSUER, oidc_client_id="edited")).status_code == 200
+        with open_db(oidc_env) as conn:
+            stored = dict(conn.execute("SELECT key, value FROM system_settings WHERE key LIKE 'oidc_%'").fetchall())
+        assert stored["oidc_issuer_url"] == "https://stored.example.com" and stored["oidc_client_id"] == "edited"
+        # Removing the variable brings the stored value back
+        monkeypatch.delenv("OIDC_ISSUER_URL")
+        invalidate_settings_cache()
+        assert oidc.get_oidc_config() is None or oidc.get_oidc_config().issuer_url == "https://stored.example.com"
+        assert (await card(admin))["issuer_url"] == "https://stored.example.com"
+
+    @pytest.mark.asyncio
+    async def test_the_environment_secret_wins_and_is_never_shown(self, admin, provider, monkeypatch):
+        await save(admin, **{**CARD, "oidc_client_secret": "stored-" + "secret-value"})
+        monkeypatch.setenv("OIDC_CLIENT_SECRET", CLIENT_SECRET)
+        invalidate_settings_cache()
+        body = (await admin.get("/api/settings")).json()
+        assert body["oidc"]["client_secret"] == "" and body["env_overrides"]["oidc_client_secret"] == "OIDC_CLIENT_SECRET"
+        assert CLIENT_SECRET not in str(body) and "stored-secret-value" not in str(body)
+        # The masked value keeps the stored secret and is not a change
+        assert (await save(admin, oidc_client_secret="********")).status_code == 200
+        assert (await save(admin, oidc_client_secret="another")).status_code == 409
+        await assert_signed_in(admin, await sign_in(admin, provider))
+        sent = base64.b64decode(provider.token_requests()[0].headers["authorization"].split()[1]).decode()
+        assert sent == f"{CLIENT_ID}:{CLIENT_SECRET}"
 
     @pytest.mark.asyncio
     async def test_the_stored_password_switch_waits_for_a_sign_in_that_works(self, admin, provider, client):
@@ -1137,19 +1165,26 @@ class TestSettingsCard:
         assert await password_allowed(admin) is False
         monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "false")
         monkeypatch.setenv("OIDC_AUTO_REDIRECT", "false")
+        invalidate_settings_cache()
         status = (await admin.get("/api/auth/status")).json()
         assert status["password_login_enabled"] is True and status["oidc"]["auto_redirect"] is False
-        shown = await card(admin)
-        assert shown["password_switch_overridden"] is True and shown["auto_redirect_overridden"] is True
-        assert shown["password_login"] == "on"
+        body = (await admin.get("/api/settings")).json()
+        assert body["oidc"]["disable_password_login"] is False and body["oidc"]["auto_redirect"] is False
+        assert {"oidc_disable_password_login", "oidc_auto_redirect"} <= set(body["env_overrides"])
+        assert body["oidc"]["password_login"] == "on"
 
     @pytest.mark.asyncio
-    async def test_a_stored_false_beats_the_environment_true(self, admin, monkeypatch):
+    async def test_the_environment_true_beats_a_stored_false(self, admin, monkeypatch):
+        await save(admin, **CARD, oidc_disable_password_login=False, oidc_auto_redirect=False)
         monkeypatch.setenv("OIDC_DISABLE_PASSWORD_LOGIN", "true")
-        await save(admin, **CARD)
+        monkeypatch.setenv("OIDC_AUTO_REDIRECT", "true")
+        invalidate_settings_cache()
         assert await password_allowed(admin) is False
-        await save(admin, oidc_disable_password_login=False)
-        assert await password_allowed(admin) is True
+        assert (await admin.get("/api/auth/status")).json()["oidc"]["auto_redirect"] is True
+        shown = await card(admin)
+        assert shown["disable_password_login"] is True and shown["password_login"] == "off"
+        assert (await save(admin, oidc_disable_password_login=False)).status_code == 409
+        assert (await save(admin, oidc_disable_password_login=True)).status_code == 200
 
     @pytest.mark.asyncio
     async def test_the_environment_true_applies_at_once_as_before(self, admin, monkeypatch):

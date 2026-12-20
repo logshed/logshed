@@ -99,7 +99,7 @@ describe('browser demo routes', () => {
     const settings = handle('GET', new URL('https://demo.test/api/settings'), null) as Record<string, unknown>;
     expect(settings.retention_days).toBe(14);
     expect(settings.max_retention_days).toBe(30);
-    expect(settings.retention_overridden ?? false).toBe(false);
+    expect(settings.env_overrides).toEqual({});
   });
 
   it('puts the cleanup preview cutoff at the retention asked about', () => {

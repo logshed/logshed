@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Archive, Check, Download, Lock, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { AlertCircle, Archive, Check, Download, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import {
   backupDownloadUrl,
   createBackup,
@@ -18,13 +18,15 @@ import { Card, CardHeader } from '../common/Card.tsx';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 import { Checkbox, Field, SELECT_FIELD_CLASS, TextField } from '../common/Field.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
+import { EnvLock } from '../common/EnvLock.tsx';
 
 /** How often the card asks for a running backup's progress. */
 export const BACKUP_POLL_MS = 1000;
 
 interface DatabaseBackupsCardProps {
   backupBeforeMigration: boolean;
-  backupBeforeMigrationOverridden: boolean;
+  /** The variable that sets the backup-before-upgrades switch (AUTO_BACKUP_ON_MIGRATION), if any. */
+  backupBeforeMigrationLockedBy?: string;
   onSaveBackupBeforeMigration: (value: boolean) => Promise<void>;
   /** After a backup is made or deleted (the Storage figures change). */
   onBackupsChanged?: () => void;
@@ -87,7 +89,7 @@ function countLabel(count: number, bytes: number): string {
 
 export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
   backupBeforeMigration,
-  backupBeforeMigrationOverridden,
+  backupBeforeMigrationLockedBy,
   onSaveBackupBeforeMigration,
   onBackupsChanged,
 }) => {
@@ -297,14 +299,13 @@ export const DatabaseBackupsCard: React.FC<DatabaseBackupsCardProps> = ({
         <Checkbox
           label="Back up the database before upgrades"
           checked={backupBeforeMigration}
-          disabled={backupBeforeMigrationOverridden || isSavingToggle}
+          disabled={Boolean(backupBeforeMigrationLockedBy) || isSavingToggle}
           onChange={(e) => handleToggle(e.target.checked)}
           help="Recommended. Before a new version changes the database, LogShed saves a copy here, and stops the upgrade if there is no room for it. Logging carries on while you create a backup by hand."
         />
-        {backupBeforeMigrationOverridden && (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning-500/10 border border-warning-500/20 text-[11px] text-warning-300">
-            <Lock className="w-3.5 h-3.5 text-warning-400 shrink-0" />
-            <span>Locked by the <span className="font-mono">AUTO_BACKUP_ON_MIGRATION</span> environment variable</span>
+        {backupBeforeMigrationLockedBy && (
+          <div>
+            <EnvLock envVar={backupBeforeMigrationLockedBy} />
           </div>
         )}
       </div>

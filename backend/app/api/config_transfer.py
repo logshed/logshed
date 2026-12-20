@@ -546,7 +546,7 @@ async def _apply_settings(cfg: ConfigFile, plan: SectionPlan, result: SectionRes
                 include_logs=wanted["backup_schedule_include_logs"] if "backup_schedule_include_logs" in wanted else cur.include_logs,
             )
         if req is not None:
-            saved = await save_settings(req)
+            saved = await save_settings(req, enforce_env_locks=False)
             for provider in saved.cleared_providers:
                 result.notes.append(
                     f"The {provider} API key was cleared because the file changes its base URL. Enter the key again if the new endpoint needs one."

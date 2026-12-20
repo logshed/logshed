@@ -139,6 +139,28 @@ describe('SettingsPanel Component', () => {
     expect(screen.queryByRole('button', { name: /Reset to Default/i })).toBeNull();
   });
 
+  it('locks the instance URL and log level the environment sets', async () => {
+    vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
+      app_url: 'https://env.example.com',
+      internal_log_level: 'ERROR',
+      env_overrides: { app_url: 'APP_URL', internal_log_level: 'LOGSHED_INTERNAL_LOG_LEVEL' },
+    }));
+
+    renderWithQuery(<SettingsPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Internal Application Logging')).toBeInTheDocument();
+    });
+    const url = screen.getByLabelText('Public Instance URL');
+    expect(url).toHaveValue('https://env.example.com');
+    expect(url).toBeDisabled();
+    expect(url).toHaveAccessibleDescription('Locked by APP_URL');
+    const select = screen.getByLabelText('Internal Log Severity Threshold');
+    expect(shownValue(select)).toMatch(/^ERROR /);
+    expect(select).toBeDisabled();
+    expect(select).toHaveAccessibleDescription('Locked by LOGSHED_INTERNAL_LOG_LEVEL');
+  });
+
   it('displays Reset to Default immediately on load when settings contain a custom system prompt', async () => {
     vi.spyOn(settingsApi, 'fetchSettings').mockResolvedValue(makeSystemSettings({
       ai_enabled: true,

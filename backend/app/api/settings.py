@@ -20,18 +20,15 @@ from app.core.ai_providers import (
 from app.core.config import (
     get_all_system_settings,
     get_max_retention_days,
-    is_auto_backup_on_migration_overridden,
     resolve_backup_before_migration,
     get_syslog_port,
-    is_max_retention_days_overridden,
-    get_internal_log_level,
-    get_internal_log_level_name,
     resolve_all_system_settings,
     parse_bool,
-    env_bool,
+    env_overrides,
+    env_override_value,
     get_cached_system_settings,
     OIDC_SECRET_STAMP_KEY,
-    OIDC_SETTING_ENV,
+    OIDC_TEXT_KEYS,
 )
 from app.core import oidc
 from app.core.security import keeps_stored_secret, mask_secret
@@ -40,7 +37,6 @@ from app.core.utils import get_server_timezone_name, parse_iso_to_utc_datetime
 from app.models import (
     AiProviderConfig,
     MessageResponse,
-    OIDCEnvironment,
     OIDCSettings,
     OIDCTestRequest,
     OIDCTestResponse,
@@ -100,23 +96,15 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
     except ValueError:
         retention_days = 14
 
+    locked = env_overrides()
     max_days = get_max_retention_days()
-    retention_overridden = is_max_retention_days_overridden()
-    # A read never writes: the effective value is clamped in the response only. The prune
-    # worker applies the same clamp itself (get_effective_retention_days).
-    if retention_overridden:
+    # A read never writes: the effective value is clamped in the response only, so a stored value
+    # applies again once MAX_RETENTION_DAYS is removed. The prune worker applies the same rule
+    # itself (get_effective_retention_days).
+    if "retention_days" in locked:
         retention_days = max_days
     else:
         retention_days = max(1, min(retention_days, max_days))
-
-    env_level = get_internal_log_level()
-    env_level_name = get_internal_log_level_name(env_level)
-    stored_level = stored.get("internal_log_level")
-    if stored_level:
-        from app.core.config import to_canonical_log_level_name
-        internal_log_level = to_canonical_log_level_name(stored_level)
-    else:
-        internal_log_level = env_level_name
 
     check_for_updates = parse_bool(stored.get("check_for_updates"), True)
     show_severity_rewrite_markers = parse_bool(stored.get("show_severity_rewrite_markers"), True)
@@ -162,13 +150,11 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         ai_providers_config=providers_config,
         retention_days=retention_days,
         max_retention_days=max_days,
-        retention_overridden=retention_overridden,
         has_ai_api_key=has_active_key,
-        internal_log_level=internal_log_level,
+        internal_log_level=resolved["internal_log_level"],
         check_for_updates=check_for_updates,
         show_severity_rewrite_markers=show_severity_rewrite_markers,
         backup_before_migration=backup_before_migration,
-        backup_before_migration_overridden=is_auto_backup_on_migration_overridden(),
         maintenance_until=maintenance_until,
         ai_timeout=resolved["ai_timeout"],
         app_url=resolved["app_url"],
@@ -179,7 +165,8 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
         syslog_max_tcp_connections=resolved["syslog_max_tcp_connections"],
         syslog_tcp_inactivity_timeout=resolved["syslog_tcp_inactivity_timeout"],
         enable_mcp=resolved["enable_mcp"],
-        oidc=_oidc_settings(stored),
+        oidc=_oidc_settings(stored, resolved, locked),
+        env_overrides=locked,
         daily_digest_enabled=daily_digest_enabled,
         daily_digest_channel_id=daily_digest_channel_id,
         daily_digest_schedule_time=daily_digest_schedule_time,
@@ -192,44 +179,30 @@ async def get_settings(user: dict = Depends(get_current_user)) -> SettingsRespon
     )
 
 
-def _oidc_settings(stored: dict[str, str]) -> OIDCSettings:
-    """Settings > Security's single sign-on card: the stored values, the environment's and their effect."""
-    env = OIDCEnvironment(
-        issuer_url=os.environ.get("OIDC_ISSUER_URL", "").strip(),
-        client_id=os.environ.get("OIDC_CLIENT_ID", "").strip(),
-        scopes=os.environ.get("OIDC_SCOPES", "").strip(),
-        provider_name=os.environ.get("OIDC_PROVIDER_NAME", "").strip(),
-        allowed_groups=os.environ.get("OIDC_ALLOWED_GROUPS", "").strip(),
-        groups_claim=os.environ.get("OIDC_GROUPS_CLAIM", "").strip(),
-        client_secret_set=bool(os.environ.get("OIDC_CLIENT_SECRET", "").strip()),
-        disable_password_login=env_bool("OIDC_DISABLE_PASSWORD_LOGIN", None),
-        auto_redirect=env_bool("OIDC_AUTO_REDIRECT", None),
-        ca_cert_file=os.environ.get("OIDC_CA_CERT_FILE", "").strip(),
-    )
+def _oidc_settings(stored: dict[str, str], resolved: dict, locked: dict[str, str]) -> OIDCSettings:
+    """Settings > Security's single sign-on card: the effective values and their effect."""
     config = oidc.get_oidc_config()
-    switches = oidc.switch_state(get_cached_system_settings(), config.fingerprint if config else "")
     if config is None:
         password_login = "on"
     elif config.disable_password_login:
         password_login = "off"
     else:
         password_login = "pending" if config.password_login_pending else "on"
-    app_url = (resolve_all_system_settings(stored)["app_url"] or "").strip().rstrip("/")
-    secret = stored.get("oidc_client_secret", "")
+    app_url = (resolved["app_url"] or "").strip().rstrip("/")
+    # Never the environment's secret, and never the stored one while the environment's wins
+    secret = "" if "oidc_client_secret" in locked else stored.get("oidc_client_secret", "")
     return OIDCSettings(
         oidc_enabled=parse_bool(stored.get("oidc_enabled"), None),
-        **{key.removeprefix("oidc_"): stored.get(key, "") for key in OIDC_SETTING_ENV},
+        **{key.removeprefix("oidc_"): resolved[key] or "" for key in OIDC_TEXT_KEYS},
         client_secret=mask_secret(secret) if secret else "",
-        disable_password_login=parse_bool(stored.get("oidc_disable_password_login"), None),
-        auto_redirect=parse_bool(stored.get("oidc_auto_redirect"), None),
-        env=env,
+        disable_password_login=resolved["oidc_disable_password_login"],
+        auto_redirect=resolved["oidc_auto_redirect"],
+        ca_cert_file=os.environ.get("OIDC_CA_CERT_FILE", "").strip(),
         redirect_uri=oidc.redirect_uri_for(app_url),
         enabled=config is not None,
         problem=oidc.oidc_config_problem(),
         password_login=password_login,
         auto_redirect_active=bool(config and config.auto_redirect),
-        password_switch_overridden=switches.password_switch_overridden,
-        auto_redirect_overridden=switches.auto_redirect_overridden,
     )
 
 
@@ -237,14 +210,14 @@ def _oidc_settings(stored: dict[str, str]) -> OIDCSettings:
 async def test_oidc_provider(req: OIDCTestRequest, user: dict = Depends(get_current_user)) -> OIDCTestResponse:
     """
     Fetch the identity provider's discovery document and key set with the card's unsaved values
-    (empty ones fall back to the saved settings, then the environment). Nobody signs in.
+    (empty ones fall back to the effective settings). Nobody signs in.
     """
     cached = get_cached_system_settings()
     issuer = req.issuer_url.strip() or (cached.get("oidc_issuer_url") or "").strip()
     client_id = req.client_id.strip() or (cached.get("oidc_client_id") or "").strip()
     if not issuer:
         return OIDCTestResponse(ok=False, message="Enter the issuer URL first.")
-    env_secret = bool(os.environ.get("OIDC_CLIENT_SECRET", "").strip())
+    env_secret = bool(env_override_value("oidc_client_secret"))
     if keeps_stored_secret(req.client_secret):
         has_secret = bool(cached.get(OIDC_SECRET_STAMP_KEY)) or env_secret
     else:

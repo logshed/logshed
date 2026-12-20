@@ -29,9 +29,10 @@ from app.core.ai_providers import (
 from app.core.config import (
     DEFAULT_AI_MODEL,
     OIDC_SETTING_KEYS,
+    SETTINGS_BY_KEY,
+    env_setting,
     get_cached_setting,
     get_max_retention_days,
-    is_max_retention_days_overridden,
     refresh_settings_cache,
 )
 from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
@@ -84,27 +85,6 @@ def clear_setting_if(conn: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
-def persist_retention_override(conn: sqlite3.Connection) -> bool:
-    """
-    Save MAX_RETENTION_DAYS as the stored retention when the variable is set.
-
-    Called once at startup (a settings read never writes). While the variable is set the
-    saved retention becomes its value, and removing the variable later leaves retention at
-    that value until the user changes it in the UI, as in 1.2.x. Returns True when a value
-    was written, False when the variable is unset or the stored value already matches.
-    """
-    if not is_max_retention_days_overridden():
-        return False
-    max_days = str(get_max_retention_days())
-    row = conn.execute("SELECT value FROM system_settings WHERE key = 'retention_days'").fetchone()
-    if row is not None and row[0] == max_days:
-        return False
-    put_setting(conn, "retention_days", max_days)
-    conn.commit()
-    logger.info(f"Retention set to {max_days} days from MAX_RETENTION_DAYS.")
-    return True
-
-
 async def record_oidc_sign_in(fingerprint: str) -> None:
     """Remember that an OIDC sign-in worked with the provider settings whose fingerprint this is."""
 
@@ -140,14 +120,59 @@ def _model_to_store(provider: str, model: str) -> str:
     return "" if model.strip() == default_model else model
 
 
-async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
+def _same_as_env(key: str, sent: object, env_value: object) -> bool:
+    """Whether a value sent for a setting is the environment's value, in the setting's own terms."""
+    if isinstance(sent, bool) or env_value is None:
+        return sent == env_value
+    try:
+        return SETTINGS_BY_KEY[key].caster(str(sent).strip()) == env_value
+    except (ValueError, TypeError):
+        return False
+
+
+def _drop_env_locked(req: SettingsUpdateRequest) -> SettingsUpdateRequest:
+    """
+    The request without the settings an environment variable sets that it sends with the variable's
+    own value (a client that reads the settings and sends them all back keeps working). Raises
+    HTTPException (409) naming the variables when it would change one.
+    """
+    same: list[str] = []
+    conflicts: list[str] = []
+    for key in SETTINGS_BY_KEY:
+        sent = getattr(req, key, None)
+        if sent is None or (key == "oidc_client_secret" and keeps_stored_secret(sent)):
+            continue
+        name, env_value = env_setting(key)
+        if name is None:
+            continue
+        if _same_as_env(key, sent, env_value):
+            same.append(key)
+        else:
+            conflicts.append(f"{key} ({name})")
+    if conflicts:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Set by an environment variable on this server, so it cannot be changed here: "
+                f"{', '.join(conflicts)}. Remove the variable from the container's settings to change it in LogShed."
+            ),
+        )
+    return req.model_copy(update={key: None for key in same}) if same else req
+
+
+async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = True) -> SettingsSaveResult:
     """
     Save the fields a settings request carries (fields left out keep their stored values), then
     reload the settings cache and apply the saved values to the running workers.
     Sensitive keys are encrypted at rest with AES-256-GCM. A key sent back as MASKED_SECRET keeps the
-    stored key; an empty key clears it. Raises HTTPException (422) for a value it refuses.
+    stored key; an empty key clears it. Raises HTTPException (422) for a value it refuses, and (409)
+    for a change to a setting an environment variable sets. A configuration import passes
+    enforce_env_locks=False: it stores such values, which apply once the variable is removed.
     """
     from app.services.daily_digest import is_daily_digest_enabled
+
+    if enforce_env_locks:
+        req = _drop_env_locked(req)
 
     if req.retention_days is not None:
         max_days = get_max_retention_days()
@@ -415,7 +440,8 @@ async def save_settings(req: SettingsUpdateRequest) -> SettingsSaveResult:
     if req.internal_log_level is not None:
         try:
             from app.main import configure_internal_log_handler
-            configure_internal_log_handler(req.internal_log_level)
+            # The effective level: an import stores a level LOGSHED_INTERNAL_LOG_LEVEL may override
+            configure_internal_log_handler(get_cached_setting("internal_log_level", "WARNING"))
         except Exception as e:
             logger.warning(f"Internal log level saved but not applied until restart: {e}")
 

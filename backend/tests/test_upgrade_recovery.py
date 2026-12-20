@@ -387,13 +387,17 @@ async def test_settings_show_and_store_the_backup_setting(env, monkeypatch):
     async with _running() as client:
         _signed_in(client)
         body = (await client.get("/api/settings")).json()
-        assert body["backup_before_migration"] is True and body["backup_before_migration_overridden"] is False
+        assert body["backup_before_migration"] is True and body["env_overrides"] == {}
         assert (await client.post("/api/settings", json={"backup_before_migration": False}, headers=CSRF)).status_code == 200
         assert (await client.get("/api/settings")).json()["backup_before_migration"] is False
 
         monkeypatch.setenv("AUTO_BACKUP_ON_MIGRATION", "true")
         body = (await client.get("/api/settings")).json()
-        assert body["backup_before_migration"] is True and body["backup_before_migration_overridden"] is True
+        assert body["backup_before_migration"] is True
+        assert body["env_overrides"] == {"backup_before_migration": "AUTO_BACKUP_ON_MIGRATION"}
+        # The stored choice stays underneath
+        monkeypatch.delenv("AUTO_BACKUP_ON_MIGRATION")
+        assert (await client.get("/api/settings")).json()["backup_before_migration"] is False
 
 
 def test_the_log_says_why_no_backup_was_made(env, monkeypatch, caplog):
