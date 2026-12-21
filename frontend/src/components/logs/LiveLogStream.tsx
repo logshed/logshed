@@ -455,9 +455,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const hiddenPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersToRef = useRef<string | undefined>(filters.to);
   filtersToRef.current = filters.to;
-  const { catchUpLiveLogs, startCatchUpPeriod } = buffer;
+  const { catchUpLiveLogs, startCatchUpPeriod, fillStreamGap } = buffer;
   const catchUpLiveLogsRef = useRef(catchUpLiveLogs);
   catchUpLiveLogsRef.current = catchUpLiveLogs;
+  const fillStreamGapRef = useRef(fillStreamGap);
+  fillStreamGapRef.current = fillStreamGap;
 
   // Connect to SSE stream
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -626,6 +628,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       noteEvent();
       streamRetryAttemptRef.current = 0;
       setStreamDisconnected(false);
+      void fillStreamGapRef.current();
     };
 
     es.onerror = (e) => {

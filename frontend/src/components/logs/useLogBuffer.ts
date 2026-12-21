@@ -26,6 +26,8 @@ const BATCH_FLUSH_INTERVAL_MS = 100;
 const SCROLL_IDLE_MS = 150;
 // Longest the Paused and jump-to-top buttons' smooth scroll to the top may take
 const RESUME_SCROLL_MAX_MS = 1500;
+/** How long live logs wait for the read of the logs stored just before the stream opened. */
+export const STREAM_GAP_MAX_MS = 3000;
 const SEARCH_DEBOUNCE_MS = 300;
 
 interface LogBufferOptions {
@@ -318,8 +320,18 @@ export function useLogBuffer({
     prependLiveRows(prepared);
   }, [onLogsReceived, prepareRows, prependLiveRows, logsRef]);
 
+  // Set once a catch-up ends: logs stored after its last page and before the stream reopens are in
+  // neither, so fillStreamGap reads them when the stream has opened
+  const streamGapRef = useRef<boolean>(false);
+  // Logs the reopened stream delivered while fillStreamGap reads the older ones, else null
+  const gapWaitingRef = useRef<LogEntry[] | null>(null);
+
   /** Queues a live log; queued logs join the list together, at most BATCH_FLUSH_INTERVAL_MS later. */
   const queueLiveLog = useCallback((entry: LogEntry) => {
+    if (gapWaitingRef.current) {
+      gapWaitingRef.current.push(entry);
+      return;
+    }
     incomingBufferRef.current.push(entry);
 
     if (incomingBufferRef.current.length >= PAGE_SIZE) {
@@ -347,6 +359,9 @@ export function useLogBuffer({
       flushTimerRef.current = null;
     }
     incomingBufferRef.current = [];
+    // A gap read cut short is done again when the next stream opens
+    if (gapWaitingRef.current) streamGapRef.current = true;
+    gapWaitingRef.current = null;
   }, []);
 
   /** Drops queued and held live logs, for a list that is replaced. */
@@ -505,11 +520,68 @@ export function useLogBuffer({
   const catchUpLiveLogs = useCallback((): Promise<boolean> => {
     if (catchUpRunningRef.current) return catchUpRunningRef.current;
     const run = runCatchUp().finally(() => {
+      streamGapRef.current = true;
       if (catchUpRunningRef.current === run) catchUpRunningRef.current = null;
     });
     catchUpRunningRef.current = run;
     return run;
   }, [runCatchUp]);
+
+  /**
+   * Call when the stream has opened. After a catch-up, adds the logs stored between its last page and
+   * the opening: the server subscribes a stream before answering it, so a log is in the newest page
+   * read now or comes over the stream. (A log stamped so far back that the newest page leaves it out
+   * is missed.) Logs the stream delivers meanwhile wait, to stay in order, but at most
+   * STREAM_GAP_MAX_MS: a slow search must not hold up the live view, so its gap stays unread.
+   */
+  const fillStreamGap = useCallback(async () => {
+    if (!streamGapRef.current) return;
+    streamGapRef.current = false;
+    // The catch-up could not join the list, which reloads once auto-scroll resumes
+    if (reloadOnResumeRef.current) return;
+    const waiting: LogEntry[] = [];
+    gapWaitingRef.current = waiting;
+    const reqId = fetchRequestIdRef.current;
+    // Ids rise in the order logs are stored, so older rows (some cleared from the screen) are left out
+    const newestId = [...logsRef.current, ...heldLiveRowsRef.current, ...incomingBufferRef.current]
+      .reduce((max, l) => Math.max(max, l.id), 0);
+    let missed: LogEntry[] = [];
+    let joined = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STREAM_GAP_MAX_MS);
+    try {
+      const res = await fetchLogs({ ...filters, limit: PAGE_SIZE, offset: 0 }, { signal: controller.signal });
+      missed = res.logs.filter((l) => l.id > newestId);
+      joined = res.logs.length < PAGE_SIZE || missed.length < res.logs.length;
+    } catch (err) {
+      if (reqId === fetchRequestIdRef.current) console.error('Failed to read the logs missed before the live stream opened', err);
+    } finally {
+      clearTimeout(timer);
+    }
+    // The stream closed or the list was replaced meanwhile
+    if (gapWaitingRef.current !== waiting) return;
+    gapWaitingRef.current = null;
+    // A list still loading when this read began may hold some of these by now
+    const listed = new Set([...logsRef.current, ...heldLiveRowsRef.current, ...incomingBufferRef.current].map((l) => l.id));
+    const streamed = waiting.filter((l) => !listed.has(l.id));
+    const streamedIds = new Set(streamed.map((l) => l.id));
+    missed = missed.filter((l) => !listed.has(l.id) && !streamedIds.has(l.id));
+    if (!joined) {
+      // More than a page arrived: joining it would leave a gap, so the list reloads, now or once
+      // auto-scroll resumes
+      if (isAutoScrollRef.current) {
+        await loadInitialLogs();
+        return;
+      }
+      reloadOnResumeRef.current = true;
+      setMissedLogsCount((prev) => prev + missed.length);
+      missed = [];
+    }
+    for (let i = missed.length - 1; i >= 0; i -= 1) {
+      queueLiveLog(missed[i]);
+    }
+    streamed.forEach(queueLiveLog);
+  }, [filters, loadInitialLogs, logsRef, queueLiveLog]);
 
   // Logs missed during a stream pause that could not join the list: reload once auto-scroll resumes
   useEffect(() => {
@@ -691,6 +763,8 @@ export function useLogBuffer({
   const clear = useCallback(() => {
     fetchRequestIdRef.current += 1;
     fetchAbortRef.current?.abort();
+    // Not left aborted: a later catch-up would fail at once
+    fetchAbortRef.current = null;
     dropPendingLiveLogs();
     reloadOnResumeRef.current = false;
     pendingScrollAdjustmentRef.current = 0;
@@ -727,6 +801,7 @@ export function useLogBuffer({
     loadInitialLogs,
     catchUpLiveLogs,
     startCatchUpPeriod,
+    fillStreamGap,
     loadMoreLogs,
     applyFiltersNow,
     queueLiveLog,

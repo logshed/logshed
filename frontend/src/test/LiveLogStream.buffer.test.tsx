@@ -665,6 +665,137 @@ describe('Console buffer and live rows', () => {
       }
     });
 
+    // The reopened stream answers: from here on it delivers every new log
+    const openStream = async () => {
+      const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+      await act(async () => {
+        (es as unknown as { onopen: (() => void) | null }).onopen?.();
+      });
+      return es;
+    };
+    const missedRows = () =>
+      [...document.querySelectorAll('.log-row')].map((r) => /Missed while hidden (\d+)/.exec(r.textContent ?? '')?.[1]).filter(Boolean);
+
+    it.each([
+      { name: 'scrolled back', scrolledBack: true },
+      { name: 'with auto-scroll on', scrolledBack: false },
+    ])('adds the logs stored between the catch-up and the reopened stream once, in order ($name)', async ({ scrolledBack }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        const page = (ids: number[]) => makeLogListResult({
+          logs: [...ids.map(missedLog), ...sampleLogs], total: sampleLogs.length + ids.length, limit: 500, offset: 0,
+        });
+        const returnToTab = await scrollBackHideAndReturn(
+          () => { vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(page([501])); },
+          scrolledBack ? undefined : async () => { fireEvent.click(screen.getByRole('button', { name: /^(Paused|Resume auto-scroll)$/ })); },
+        );
+        await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(returnToTab.streamsWhileHidden));
+        await waitFor(() => expect(missedRows()).toEqual(['501']));
+
+        // 502 and 503 were stored before the stream opened; 504 comes over it before the page answers, which has it too
+        let answer!: () => void;
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(
+          () => new Promise((resolve) => { answer = () => resolve(page([504, 503, 502, 501])); }),
+        );
+        fetchSpy.mockClear();
+        const es = await openStream();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        act(() => es.emit('log', missedLog(504)));
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(missedRows()).toEqual(['501']);
+        await act(async () => { answer(); });
+        await waitFor(() => expect(missedRows()).toEqual(['504', '503', '502', '501']));
+        if (scrolledBack) expect(screen.getByText(/4 new logs at top/)).toBeInTheDocument();
+
+        // The gap is read once: a browser reconnect of the same stream asks for nothing
+        act(() => es.emit('log', missedLog(505)));
+        await openStream();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(missedRows()[0]).toBe('505'));
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not hold live logs longer than 3 seconds for a slow read of the gap', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        const ret = await scrollBackHideAndReturn(() => {
+          vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: 4, limit: 500, offset: 0 }));
+        });
+        await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(ret.streamsWhileHidden));
+        // Never answers, but ends when aborted, as fetch does
+        vi.spyOn(logsApi, 'fetchLogs').mockImplementation((_params: any, options?: { signal?: AbortSignal }) =>
+          new Promise((_, reject) => { options?.signal?.addEventListener('abort', () => reject(new Error('aborted'))); }));
+        const es = await openStream();
+        act(() => es.emit('log', missedLog(701)));
+        await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+        expect(missedRows()).toEqual([]);
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+        await waitFor(() => expect(missedRows()).toEqual(['701']));
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
+    it('lists each log once when a filter change reloads the list during the read of the gap', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        const ret = await scrollBackHideAndReturn(() => {
+          vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: 4, limit: 500, offset: 0 }));
+        });
+        await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(ret.streamsWhileHidden));
+        // The new list starts loading, then the stream opens and reads the gap; the list answers first
+        const answers: Array<() => void> = [];
+        const page = makeLogListResult({ logs: [missedLog(802), missedLog(801), ...sampleLogs], total: 6, limit: 500, offset: 0 });
+        vi.spyOn(logsApi, 'fetchLogs').mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve(page)); }));
+        fireEvent.click(screen.getByLabelText('Search now'));
+        await waitFor(() => expect(answers.length).toBe(1));
+        const es = await openStream();
+        expect(answers.length).toBe(2);
+        act(() => es.emit('log', missedLog(802)));
+        await act(async () => { answers[0](); });
+        await waitFor(() => expect(missedRows()).toEqual(['802', '801']));
+        await act(async () => { answers[1](); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(missedRows()).toEqual(['802', '801']);
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows the logs the reopened stream delivered when reading the gap fails', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        const ret = await scrollBackHideAndReturn(() => {
+          vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: [...sampleLogs], total: 4, limit: 500, offset: 0 }));
+        });
+        await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(ret.streamsWhileHidden));
+        let fail!: () => void;
+        vi.spyOn(logsApi, 'fetchLogs').mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')); }));
+        const es = await openStream();
+        act(() => es.emit('log', missedLog(601)));
+        await act(async () => { fail(); });
+        await waitFor(() => expect(missedRows()).toEqual(['601']));
+      } finally {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
     it('catches up once when a back-forward cache restore and the tab turning visible both ask for it', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
@@ -792,6 +923,11 @@ describe('Console buffer and live rows', () => {
         // Nothing joined the list, so it has no gap
         expect(document.querySelectorAll('.log-row').length).toBe(4);
         await waitFor(() => expect(MockEventSource.instances.length).toBeGreaterThan(ret.streamsWhileHidden));
+        // The opened stream does not count or fetch them again
+        await openStream();
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(screen.getByText(/5000 new logs at top/)).toBeInTheDocument();
+        expect(fetchSpy!).toHaveBeenCalledTimes(10);
 
         // Back at the top: the list reloads with the newest logs
         ret.toTop();
