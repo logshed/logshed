@@ -981,7 +981,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   };
 
   const handleDeleteSelected = async () => {
-    const targetIds = new Set(selectedLogIds);
+    // Not selectedLogIds: it keeps ticks of rows the list has dropped, which the dialog does not count
+    const targetIds = new Set(selectedIdList);
     await deleteLogs({ log_ids: Array.from(targetIds) });
     buffer.removeRows(targetIds);
     selection.deselectAll();
