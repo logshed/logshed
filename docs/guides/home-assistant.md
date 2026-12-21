@@ -2,6 +2,8 @@
 
 Home Assistant does not natively stream internal application logs to a remote syslog daemon out of the box. Using the **Remote Logger** integration from the Home Assistant [Marketplace](https://www.home-assistant.io/integrations/marketplace/) (or HACS on releases before 2026.11) alongside Home Assistant's native event bus, you can forward Core warnings, errors, and custom integration issues directly to your syslog server with real-time dispatch and zero device telemetry spam.
 
+LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+
 ## Configuration Steps
 
 1. Enable log event broadcasting in `configuration.yaml`:

@@ -22,7 +22,7 @@ A setting that both the web UI and an environment variable can set (every variab
 
 At start-up LogShed logs a warning for each variable that overrides a different value saved in the web UI (without printing secrets), for each variable whose value it cannot use (naming the variable that sets the field instead, if one does), and for an old name (such as `LOGSHED_AI_TIMEOUT`) set to a different value than its new name, which wins. A variable with an unusable value (an unknown yes/no word or log level, a number below the range Settings allows) is ignored and does not lock the field. A number above the range counts as the largest value allowed and locks the field, with a warning. Text values (`APP_URL`, `TRUSTED_PROXIES` and the `OIDC_` names) are used as given, so check them: a mistyped one still locks the field.
 
-**Yes/no values.** Every on/off variable below accepts `true`, `1`, `yes`, `on` or `enabled` for on and `false`, `0`, `no`, `off` or `disabled` for off, in any letter case. Any other value is ignored, so the next tier (or the default) applies.
+**Yes/no values.** Every on/off variable accepts `true`, `1`, `yes`, `on` or `enabled` for on and `false`, `0`, `no`, `off` or `disabled` for off, in any letter case. Any other value is ignored, so the next tier (or the default) applies.
 
 > [!TIP]
 > **Can all UI settings be set in Docker Compose?**

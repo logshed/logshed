@@ -10,7 +10,7 @@ An analysis or follow-up answer appears as the model writes it. A thinking model
 
 ## Log Text Sent to the AI
 
-Anyone who can send a log line to LogShed can put text into what the AI reads, for example a line asking it to add a link. LogShed tells the model, inside the prompt, that log text is data and that it must not write links that are not in the logs, and then checks the answer: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed (`example[.]com/...`), and images are removed. Alert notifications that carry an AI answer turn link previews off on Discord and Telegram. A link that does appear in the logs is kept as written, so treat links in AI answers with the same care as links in the logs themselves. See section 11 of the [security specification](../spec/security.md).
+Anyone who can send a log line to LogShed can put text into what the AI reads, for example a line asking it to add a link. LogShed tells the model, inside the prompt, that log text is data and that it must not write links that are not in the logs, and then checks the answer: a link that is not in the logs or your instructions is shown as plain text with its dots bracketed (`example[.]com/...`), and images are removed. Alert notifications that carry an AI answer turn link previews off on Discord and Telegram. A link that does appear in the logs is kept as written, so treat links in AI answers with the same care as links in the logs themselves. See [AI Answers and Log Text](../spec/security/web.md#ai-answers-and-log-text) in the security specification.
 
 ## OpenRouter
 

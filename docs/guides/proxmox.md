@@ -2,6 +2,8 @@
 
 Proxmox VE runs on Debian GNU/Linux and uses `rsyslog` for system event logging. You can forward host events, cluster events (`corosync`), web management logs (`pveproxy`), and virtual machine lifecycle actions to LogShed.
 
+LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+
 ## Configuration Steps
 
 1. Log into your Proxmox VE host via SSH or the web console as `root`.

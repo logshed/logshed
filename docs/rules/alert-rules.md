@@ -6,7 +6,7 @@ The LogShed Alert Engine evaluates incoming syslog and container log batches in 
 
 ## Rule Types
 
-LogShed provides four rule types. The first three watch the logs that arrive; the fourth, Quiet Source, watches for logs that stop arriving:
+LogShed provides five rule types. Quiet Source watches for logs that stop arriving; the others watch the logs that arrive:
 
 - **Threshold (Sliding Window)**:
   - Tracks matching events within a rolling time window (for example, at least 5 events within 60 seconds).

@@ -2,6 +2,8 @@
 
 pfSense includes remote syslog capabilities to transmit packet filter activity, authentication attempts, and system events over RFC 3164 syslog.
 
+LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+
 ## Configuration Steps
 
 1. In the pfSense web dashboard, navigate to:

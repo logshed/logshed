@@ -5,7 +5,7 @@ The login page shows a short message, and LogShed's log has the details (filter 
 | Message | What to check |
 |---|---|
 | The sign-in took too long, or was started in another tab or at another address | Sign in within 10 minutes of clicking the button, in one tab. Behind a reverse proxy, make sure `APP_URL` is the address in your browser. |
-| LogShed could not reach the identity provider | Can the container resolve and reach `OIDC_ISSUER_URL`? Your browser reaching it is not enough: see *The provider works in the browser but not from LogShed* below. A certificate error needs `OIDC_CA_CERT_FILE` (above). |
+| LogShed could not reach the identity provider | Can the container resolve and reach `OIDC_ISSUER_URL`? Your browser reaching it is not enough: see *The provider works in the browser but not from LogShed* below. A certificate error needs `OIDC_CA_CERT_FILE` (see [A custom certificate authority](providers.md#a-custom-certificate-authority)). |
 | The identity provider's settings could not be used | The discovery document's `issuer` must match `OIDC_ISSUER_URL` (apart from a trailing slash), and its endpoints must be `http` or `https` URLs that are not link-local (`https` when the issuer is). |
 | The identity provider's sign-in could not be verified | Check that the container's clock is right, that `OIDC_CLIENT_ID` matches the client, and that the provider signs ID tokens with RS256, PS256, ES256, EdDSA or a stronger variant (HS256 and unsigned tokens are refused). |
 | The identity provider did not say which groups you are in | Add `groups` to `OIDC_SCOPES`, or set `OIDC_GROUPS_CLAIM` to the claim your provider uses. |

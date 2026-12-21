@@ -2,7 +2,7 @@
 
 How to send logs to LogShed from network appliances, hypervisors, NAS devices, Linux servers, Docker containers and scripts, one page per sender.
 
-- [Syslog over UDP or TCP](guides/syslog.md)
+- [Syslog over UDP or TCP](guides/syslog.md), with the ports LogShed listens on and how to map port `514`
 - [Syslog over TLS](guides/syslog-tls.md)
 - [OPNsense](guides/opnsense.md)
 - [pfSense](guides/pfsense.md)

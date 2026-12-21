@@ -2,6 +2,8 @@
 
 OPNsense includes native remote syslog forwarding support for system processes, daemon events, and packet filter logs (`filterlog`).
 
+LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+
 ## Configuration Steps
 
 1. In the OPNsense web management interface, navigate to:

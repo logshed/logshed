@@ -34,4 +34,4 @@ LogShed provides an integrated Model Context Protocol (MCP) server that enables 
 
 | Method | Endpoint | Purpose | Payload / Parameters | Response Model | Status Codes |
 | --- | --- | --- | --- | --- | --- |
-| `GET` / `POST` / `DELETE` | `/mcp` (also `/api/v1/mcp`, and `/api/v1/mcp/sse` hidden from OpenAPI) | Streamable HTTP endpoint for modern Model Context Protocol clients | Session setup and JSON-RPC payloads (connect needs `logs:read`; each tool and resource checks its own scope, see [Model Context Protocol (MCP) Capabilities](mcp.md)) | `application/json` or SSE stream | `200`, `400`, `401`, `403`, `429` |
+| `GET` / `POST` / `DELETE` | `/mcp` (also `/api/v1/mcp`, and `/api/v1/mcp/sse` hidden from OpenAPI) | Streamable HTTP endpoint for modern Model Context Protocol clients | Session setup and JSON-RPC payloads (connect needs `logs:read`; each tool and resource checks its own scope, see the capabilities on this page) | `application/json` or SSE stream | `200`, `400`, `401`, `403`, `429` |
