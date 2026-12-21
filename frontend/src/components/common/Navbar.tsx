@@ -172,7 +172,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Top Fixed Header */}
       <header
         {...(isMobile && pullTouchHandlers ? pullTouchHandlers : {})}
-        className="bg-canvas border-b border-line px-4 py-2 flex items-center justify-between select-none shrink-0 z-30 touch-none"
+        className="bg-canvas border-b border-line px-3 sm:px-4 py-2 flex items-center justify-between select-none shrink-0 z-30 touch-none"
       >
         {/* Brand & Status Indicator */}
         <div className="flex items-center gap-x-4">
@@ -353,7 +353,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <section aria-label="Notices" className="flex flex-col shrink-0 z-20">
         {/* Repository Migration Warning Banner */}
         {versionInfo?.repo_deprecated && !migrationBannerDismissed && (
-          <div className="bg-warning-950/90 border-b border-warning-800 text-warning-200 px-4 py-2 text-xs flex items-center justify-between select-none shrink-0 z-20">
+          <div className="bg-warning-950/90 border-b border-warning-800 text-warning-200 px-3 sm:px-4 py-2 text-xs flex items-center justify-between select-none shrink-0 z-20">
             <div className="flex items-center gap-x-2">
               <AlertTriangle className="w-4 h-4 text-warning-400 shrink-0" />
               <span>
@@ -383,7 +383,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Maintenance Window Amber Banner */}
         {maintenance?.active && maintenance.until && (
-          <div className="bg-warning-950/80 border-b border-warning-800/80 text-warning-200 px-4 py-1.5 text-xs flex items-center justify-between select-none shrink-0 z-20">
+          <div className="bg-warning-950/80 border-b border-warning-800/80 text-warning-200 px-3 sm:px-4 py-1.5 text-xs flex items-center justify-between select-none shrink-0 z-20">
             <div className="flex items-center gap-x-2">
               <AlertTriangle className="w-3.5 h-3.5 text-warning-400 shrink-0" />
               <span>
