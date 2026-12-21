@@ -1096,11 +1096,13 @@ def _stream_source(source_ip: str, cert_name: Optional[str]) -> str:
     """
     The source part of a multiline stream key: the address, and the certificate name of a mutual
     TLS sender, so two senders behind one address (NAT, a relay) never join each other's entries.
-    The name's ':' and '%' are escaped, so the key's first ':' still ends the source part.
+    An IPv6 address goes in brackets and the name's ':' and '%' are escaped, so the key's first
+    ':' always ends the source part (2001:db8::1 never matches a key of 2001:db8::1:5).
     """
+    source = f"[{source_ip}]" if ":" in source_ip else source_ip
     if not cert_name:
-        return source_ip
-    return f"{source_ip} {cert_name.lower().replace('%', '%25').replace(':', '%3A')}"
+        return source
+    return f"{source} {cert_name.lower().replace('%', '%25').replace(':', '%3A')}"
 
 
 async def dispatch_syslog_message(

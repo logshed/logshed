@@ -1223,7 +1223,7 @@ class TestKeyedMultilineAssemblerLimits:
 
     @pytest.mark.asyncio
     async def test_active_stream_for_source_matches_a_scan_of_every_key(self):
-        """Looking keys up by source gives what scanning every buffered key gives, IPv6 included."""
+        """Looking keys up by source gives what scanning every buffered key gives, IPv6 (bracketed, as the syslog collector keys it) included."""
 
         def scan(asm, source_ip):
             named = [k for k in asm._buffers if k.startswith(f"{source_ip}:") and not k.endswith(":unknown") and asm._buffers[k]]
@@ -1236,10 +1236,11 @@ class TestKeyedMultilineAssemblerLimits:
         keys = [
             ("10.0.0.1:nginx", "2026-01-01T00:00:01"), ("10.0.0.1:unknown", "2026-01-01T00:00:02"),
             ("10.0.0.10:nginx", "2026-01-01T00:00:03"), ("10.0.0.1:sshd", "2026-01-01T00:00:01"),
-            ("fe80::1:app", "2026-01-01T00:00:04"), ("fe80::1:5:app", "2026-01-01T00:00:05"),
+            ("[fe80::1]:app", "2026-01-01T00:00:04"), ("[fe80::1:5]:app", "2026-01-01T00:00:05"),
             ("docker:1:abc", "2026-01-01T00:00:06"), ("10.0.0.2:unknown", "2026-01-01T00:00:07"),
+            ("[fe80::1] b.example:app", "2026-01-01T00:00:08"),
         ]
-        sources = ["10.0.0.1", "10.0.0.10", "10.0.0.2", "10.0.0.3", "fe80::1", "fe80::1:5", "docker"]
+        sources = ["10.0.0.1", "10.0.0.10", "10.0.0.2", "10.0.0.3", "[fe80::1]", "[fe80::1:5]", "[fe80::1] b.example", "docker"]
         for key, received in keys:
             await asm.feed(key, _make_entry(message="  continued", received_at=received))
             for source in sources:

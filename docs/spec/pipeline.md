@@ -61,7 +61,7 @@ The LogShed ingestion pipeline ingests high-volume syslog and Docker container l
 ## 3. Keyed Multiline Assembler
 
 - **Buffer Mapping:** Buffers continuation lines (such as lines starting with whitespace, `\t`, `Caused by:`, `Traceback`) mapped by stream key:
-  - Syslog streams: `stream_key = f"{source_ip}:{app_name}"`, and over mutual TLS `f"{source_ip} {certificate name}:{app_name}"` (the name in lower case, its `%` and `:` escaped as `%25` and `%3A`, `_stream_source` in `collectors/syslog.py`), so two senders behind one address (NAT, a relay) never join each other's entries; a continuation line looks for an open stream of the same address and certificate name
+  - Syslog streams: `stream_key = f"{source_ip}:{app_name}"`, and over mutual TLS `f"{source_ip} {certificate name}:{app_name}"` (the name in lower case, its `%` and `:` escaped as `%25` and `%3A`, `_stream_source` in `collectors/syslog.py`), so two senders behind one address (NAT, a relay) never join each other's entries. An IPv6 address goes in brackets (`[2001:db8::1]:app`), so the key's source part ends at its first `:` outside the brackets (`_stream_head` in `core/pipeline.py`) and `2001:db8::1` never matches a stream of `2001:db8::1:5`; a continuation line looks for an open stream of the same address and certificate name
   - Docker streams: `stream_key = f"docker:{container_id}"`
 - **Flush Triggers:** Flushes buffered lines into a single combined log entry upon either:
   - A **150ms per-stream timeout** window expiring without new continuation fragments.

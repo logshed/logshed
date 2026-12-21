@@ -639,6 +639,16 @@ MAX_TOTAL_STREAMS = 2000
 MAX_STREAM_LIFETIME = 5.0  # 5.0 seconds hard timeout
 
 
+def _stream_head(stream_key: str) -> str:
+    """
+    A stream key's source part: up to its first ':' outside a leading [IPv6 address].
+    '[2001:db8::1]:app' -> '[2001:db8::1]', '[2001:db8::1] b.example:app' -> '[2001:db8::1] b.example'.
+    """
+    start = stream_key.find("]") + 1 if stream_key.startswith("[") else 0
+    end = stream_key.find(":", start)
+    return stream_key if end < 0 else stream_key[:end]
+
+
 class KeyedMultilineAssembler:
     """
     Buffers continuation lines keyed by stream_key, flushing assembled
@@ -714,12 +724,12 @@ class KeyedMultilineAssembler:
         Check if there is an active (unflushed) multiline buffer originating from source_ip.
         Prefers active named application streams over ':unknown' streams.
         """
-        prefix = f"{source_ip}:"
-        # An IPv6 address holds ':' itself, so its keys cannot be found by their head
-        keys = self._buffers if ":" in source_ip else self._keys_by_head.get(source_ip, ())
+        # source_ip holds no ':' (the syslog collector brackets an IPv6 address), so the keys
+        # under its head are exactly this source's streams
+        keys = self._keys_by_head.get(source_ip, ())
         named_candidates = [
             k for k in keys
-            if k.startswith(prefix) and not k.endswith(":unknown") and self._buffers.get(k)
+            if not k.endswith(":unknown") and self._buffers.get(k)
         ]
         if named_candidates:
             if len(named_candidates) == 1:
@@ -786,7 +796,7 @@ class KeyedMultilineAssembler:
                     break
                 self._flush_stream_internal(oldest_key)
             self._buffers[stream_key] = []
-            self._keys_by_head.setdefault(stream_key.partition(":")[0], {})[stream_key] = None
+            self._keys_by_head.setdefault(_stream_head(stream_key), {})[stream_key] = None
             self._stream_start_times[stream_key] = now
             self._stream_bytes[stream_key] = 0
 
@@ -871,7 +881,7 @@ class KeyedMultilineAssembler:
         self._stream_chars.pop(stream_key, None)
         self._stream_markers.pop(stream_key, None)
         self._flush_deadlines.pop(stream_key, None)
-        head = stream_key.partition(":")[0]
+        head = _stream_head(stream_key)
         head_keys = self._keys_by_head.get(head)
         if head_keys is not None:
             head_keys.pop(stream_key, None)

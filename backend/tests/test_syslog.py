@@ -1464,6 +1464,34 @@ class TestSyslogMultilineTracebackAssembly:
         assert "second.py" in by_name["c.example"] and "first" not in by_name["c.example"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("cert", [None, "b.example"])
+    async def test_ipv6_sender_never_joins_an_entry_of_a_longer_address(self, db_path: Path, cert):
+        """2001:db8::1's continuation line joins its own entry, not 2001:db8::1:5's newer one (whose key starts '2001:db8::1:')."""
+        assembler = KeyedMultilineAssembler()
+        alias_cache = AliasCache(db_path)
+        q = get_queue()
+        while not q.empty():
+            q.get_nowait()
+        lines = [
+            ("2001:db8::1", b"<131>Jan 15 10:00:00 a web[2]: ERROR: other failed"),
+            ("2001:db8::1", b"Traceback (most recent call last):"),
+            ("2001:db8::1:5", b"<131>Jan 15 10:00:00 b api[1]: ERROR: request failed"),
+            ("2001:db8::1:5", b"Traceback (most recent call last):"),
+            ("2001:db8::1", b'  File "/srv/stray.py", line 9, in other'),
+            ("2001:db8::1:5", b'  File "/srv/first.py", line 1, in run'),
+        ]
+        for source, data in lines:
+            await dispatch_syslog_message(data, source, alias_cache, assembler, cert_name=cert)
+        await assembler.flush_all()
+        items = []
+        while not q.empty():
+            items.append(q.get_nowait())
+        by_head = {i["message"].split("\n")[0]: i["message"] for i in items}
+        assert len(items) == 2, items
+        assert "stray.py" in by_head["ERROR: other failed"]
+        assert "first.py" in by_head["ERROR: request failed"] and "stray" not in by_head["ERROR: request failed"]
+
+    @pytest.mark.asyncio
     async def test_udp_chained_python_exception_assembly(self, db_path: Path):
         """
         Verify that Python chained exceptions (with 'During handling of the above exception...')
