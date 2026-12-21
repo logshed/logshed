@@ -27,6 +27,19 @@ def _log_id(entry: dict[str, Any]) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+_MARKDOWN_LINK_CHARS = re.compile(r"([\\\[\]<])")
+
+
+def escape_markdown(text: str) -> str:
+    """
+    Log-derived text for a Markdown notification body, shown as written: a backslash before the
+    characters that start a link or HTML (`[t](url)`, `![i](url)`, `[t][ref]`, `<url>`, `<a href>`), so
+    a received line cannot add a link to the message or pass for the real "View in LogShed" one. Markdown and HTML services
+    (Discord, ntfy, Gotify, Pushover, email) drop the backslashes.
+    """
+    return _MARKDOWN_LINK_CHARS.sub(r"\\\1", text) if text else ""
+
+
 def format_sample_log_for_alert(raw_msg: str, max_lines: int = 5, max_chars: int = 500) -> str:
     """
     Format and truncate log message for clean mobile/webhook push notifications.
@@ -319,25 +332,34 @@ def format_alert_notification(
         title = str(redact(f"LogShed: [Log Storm] {rule.name} ({facts.measured_rate} logs/s)"))
     else:
         label = group_label(facts)
-        title = str(redact(f"LogShed: {rule.name} ({label})" if label else f"LogShed: {rule.name}"))
+        # The host and app come from the log: escaped, as in the body, since a service with no title
+        # field (Telegram, Mattermost) gets the title as a Markdown heading of the body
+        title = str(redact(f"LogShed: {rule.name}"))
+        if label:
+            title += f" ({escape_markdown(str(redact(label)))})"
 
     redacted_sample_log = str(redact(facts.sample_log)) if facts.sample_log else ""
-    clean_log = format_sample_log_for_alert(redacted_sample_log).replace("```", "").replace("`", "").strip()
+    clean_log = escape_markdown(
+        format_sample_log_for_alert(redacted_sample_log).replace("```", "").replace("`", "").strip()
+    )
+
+    def shown(value: Optional[str]) -> str:
+        return escape_markdown(value) if value else "Unknown"
 
     if rule.rule_type == "rate":
         body_lines = [
-            f"**Host:** {facts.culprit_host or facts.host or 'Unknown'}",
-            f"**App:** {facts.culprit_app or facts.app or 'Unknown'}",
+            f"**Host:** {shown(facts.culprit_host or facts.host)}",
+            f"**App:** {shown(facts.culprit_app or facts.app)}",
             f"**Rate:** {facts.measured_rate} logs/s (Threshold: {rule.threshold_count} logs/s in {rule.window_seconds}s)",
         ]
         if facts.culprit_msg:
-            body_lines.append(f"**Top Pattern:** {facts.culprit_msg}")
+            body_lines.append(f"**Top Pattern:** {shown(facts.culprit_msg)}")
         if clean_log:
             body_lines.append(f"**Sample Log:** {clean_log}")
     else:
         body_lines = [
-            f"**Host:** {facts.host or 'Unknown'}",
-            f"**App:** {facts.app or 'Unknown'}",
+            f"**Host:** {shown(facts.host)}",
+            f"**App:** {shown(facts.app)}",
             f"**Log:** {clean_log}",
         ]
 

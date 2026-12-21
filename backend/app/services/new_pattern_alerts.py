@@ -114,14 +114,22 @@ def new_pattern_notification(
     history_id: Optional[int], app_url: str,
 ) -> tuple[str, str]:
     """Title and body of a new-pattern notification, redacted."""
-    from app.services.alert_incident import format_incident_link, strip_markdown
+    from app.services.alert_incident import escape_markdown, format_incident_link, strip_markdown
+
+    # Each part is redacted on its own and the log text then escaped: a second redaction of the joined
+    # body would change an escaped "[REDACTED]" (the redactor is not idempotent)
+    def shown(text: str) -> str:
+        return escape_markdown(str(redact(text)))
 
     if len(infos) == 1:
-        title = f"LogShed: {rule.name}: new pattern from {infos[0].app_name or 'no app'}"
+        # Escaped as in the body: a service with no title field gets the title as a Markdown heading
+        app = shown(infos[0].app_name) if infos[0].app_name else "no app"
+        title = f"{redact(f'LogShed: {rule.name}')}: new pattern from {app}"
     else:
-        title = f"LogShed: {rule.name}: {len(infos)} new patterns"
+        title = str(redact(f"LogShed: {rule.name}: {len(infos)} new patterns"))
     lines = [
-        f"- {i.app_name or '(no app)'} ({severity_name(i.min_severity)}): {i.template.replace('`', '')}"
+        f"- {shown(i.app_name) if i.app_name else '(no app)'} "
+        f"({severity_name(i.min_severity)}): {shown(i.template.replace('`', ''))}"
         for i in infos[:NOTIFY_MAX_PATTERNS]
     ]
     if len(infos) > NOTIFY_MAX_PATTERNS:
@@ -129,14 +137,14 @@ def new_pattern_notification(
     body = ["**New patterns:**", *lines]
     if rule.ai_enrichment:
         if ai_summary:
-            clean = strip_markdown(ai_summary)
+            clean = strip_markdown(str(redact(ai_summary)))
             body.append(f"**AI Analysis:** {clean[:197] + '...' if len(clean) > 200 else clean}")
         elif ai_error:
-            body.append(f"**AI Analysis:** Unavailable ({ai_error})")
+            body.append(f"**AI Analysis:** Unavailable ({redact(ai_error)})")
     link_line = format_incident_link(app_url, history_id)
     if link_line:
         body.append(link_line)
-    return str(redact(title)), str(redact("\n".join(body)))
+    return title, "\n".join(body)
 
 
 def pattern_prompt_lines(infos: list[PatternInfo]) -> str:

@@ -30,10 +30,11 @@ _MARKDOWN_LINK = r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_url>[^)\s]+)(?:\s+\"[^\
 # host.tld followed by a path or a query. A bare name with no path (logshed.dev), or one that ends a
 # question (config.yaml?), stays. Schemes, host labels and label counts are bounded (32, 63 and 20
 # characters or labels) so a long dotted run with no link in it is scanned in linear time: unbounded,
-# a 20 kB run of `a.a.a...` took about 8 s, holding the event loop.
+# a 20 kB run of `a.a.a...` took about 8 s, holding the event loop. A scheme needs no word boundary
+# before it, so one glued to `_`, a digit or a letter (`_http://203.0.113.5/`) is found too.
 _PLAIN_URL = (
     r"(?P<url>"
-    r"\b[A-Za-z][A-Za-z0-9+.-]{0,31}://" + _URL_BODY
+    r"[A-Za-z][A-Za-z0-9+.-]{0,31}://" + _URL_BODY
     + r"|\b(?i:mailto):" + _URL_BODY
     + r"|\bwww\." + _URL_BODY
     + r"|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,20}[A-Za-z]{2,63}(?::\d+)?(?:/|\?(?=[^\s<>\"'`]))" + r"[^\s<>\"'`]*"

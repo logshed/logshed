@@ -82,6 +82,15 @@ class TestCheckAiLinks:
     def test_other_link_forms(self, text, expected):
         assert check(text) == expected
 
+    @pytest.mark.parametrize("prefix", ["_", "1", "x_", "é"])
+    @pytest.mark.parametrize("link", [
+        "http://203.0.113.5/?d=x", "https://3405803781/x", "https://[2001:db8::1]/x", "https://evil.example/x",
+    ])
+    def test_a_link_glued_to_a_word_is_bracketed_too(self, prefix, link):
+        out, changes = check_ai_links(f"see {prefix}{link} now", PROMPT)
+        assert changes == 1
+        assert "://" not in out
+
     @pytest.mark.parametrize("text", [
         "Restart nginx.service and check logshed.dev for the docs.",
         "Is the file config.yaml? Then edit /etc/nginx/nginx.conf.",

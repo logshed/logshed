@@ -1333,7 +1333,7 @@ class TestQueueConsumerAlertIntegration:
         assert "MySecretPass123!" not in body
         assert "secret_token_value_9999" not in body
         assert "mySecretJwtTokenValue" not in body
-        assert "[REDACTED]" in body
+        assert r"\[REDACTED\]" in body
 
         # 3. AI diagnosis summary redaction in body
         assert "AIzaSyD1234567890abcdef" not in body
@@ -1732,7 +1732,7 @@ class TestQueueConsumerAlertIntegration:
         assert len(notifications) == 1
         body = notifications[0]
         top_pattern = next(line for line in body.splitlines() if line.startswith("**Top Pattern:**"))
-        assert "[REDACTED]" in top_pattern
+        assert r"\[REDACTED\]" in top_pattern
         assert "hunter2" not in body
 
         assert captured_prompt is not None

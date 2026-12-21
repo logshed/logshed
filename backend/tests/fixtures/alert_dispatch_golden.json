@@ -11,7 +11,7 @@
   ],
   "notification": [
    {
-    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=[REDACTED] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n**AI Analysis:** Unavailable (504 Deadline exceeded)\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
+    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=\\[REDACTED\\] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n**AI Analysis:** Unavailable (504 Deadline exceeded)\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
     "title": "LogShed: [Log Storm] Upstream errors (0.1 logs/s)"
    }
   ],
@@ -31,7 +31,7 @@
   ],
   "notification": [
    {
-    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=[REDACTED] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
+    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=\\[REDACTED\\] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
     "title": "LogShed: [Log Storm] Upstream errors (0.1 logs/s)"
    }
   ],
@@ -49,7 +49,7 @@
   ],
   "notification": [
    {
-    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=[REDACTED] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
+    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=\\[REDACTED\\] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
     "title": "LogShed: [Log Storm] Upstream errors (0.1 logs/s)"
    }
   ],
@@ -67,7 +67,7 @@
   ],
   "notification": [
    {
-    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=[REDACTED] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n**AI Analysis:** Upstream is slow.\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
+    "body": "**Host:** web-1 (2/3, 67%)\n**App:** nginx (2/3, 67%)\n**Rate:** 0.1 logs/s (Threshold: 2 logs/s in 60s)\n**Top Pattern:** upstream timed out from 203.0.113.9 password=\\[REDACTED\\] (x1, 33%)\n**Sample Log:** upstream timed out from 198.51.100.4\n**AI Analysis:** Upstream is slow.\n[View in LogShed](https://logshed.lan/operations/history?id=1)",
     "title": "LogShed: [Log Storm] Upstream errors (0.1 logs/s)"
    }
   ],

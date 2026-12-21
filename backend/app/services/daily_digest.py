@@ -26,6 +26,7 @@ from app.core.config import get_cached_setting, get_db_path, parse_bool
 from app.core.redactor import redact
 from app.core.utils import get_server_tzinfo, parse_iso_to_epoch
 from app.services import log_store
+from app.services.alert_incident import escape_markdown
 from app.services.notifier import get_notifier
 from app.services.retention import get_db_footprint_bytes
 from app.services.system_settings import put_setting
@@ -263,12 +264,17 @@ def format_digest_body(
     rollup: dict[str, Any],
     quiet: list[Any],
     app_url: str = "",
+    escape_log_text: bool = False,
 ) -> str:
     """
     Format markdown body for notification push and alert history storage. quiet is the quiet-source
     list (system_metrics.quiet_sources_now, each with name, app and last_seen). Pattern templates are
-    log text, so they are redacted before they leave LogShed.
+    log text, so they are redacted before they leave LogShed. escape_log_text (the notification) shows
+    source and app names, which a received line can set, with no Markdown link in them.
     """
+    def shown(name: Any) -> str:
+        return escape_markdown(str(name)) if escape_log_text else str(name)
+
     # The summary line first: it is all a phone's notification shows before it is opened
     body_parts: list[str] = [digest_headline(rollup, quiet)]
     # The link next: a service that cuts a long message (Pushover, 1,024 characters of HTML) cuts the
@@ -290,16 +296,16 @@ def format_digest_body(
         ):
             if names:
                 lines = [f"### {heading} ({len(names):,})"]
-                lines.extend(f"- {name}" for name in names[:ROWS_SHOWN])
+                lines.extend(f"- {shown(name)}" for name in names[:ROWS_SHOWN])
                 _and_more(lines, len(names))
                 body_parts.append("\n".join(lines))
 
     if quiet:
         lines = [f"### Quiet sources ({len(quiet)})"]
         for q in quiet[:ROWS_SHOWN]:
-            app = f" ({q.app})" if getattr(q, "app", None) else ""
+            app = f" ({shown(q.app)})" if getattr(q, "app", None) else ""
             last = f"last log {_server_time(q.last_seen)}" if getattr(q, "last_seen", None) else "no logs seen yet"
-            lines.append(f"- **{q.name}**{app}: {last}")
+            lines.append(f"- **{shown(q.name)}**{app}: {last}")
         _and_more(lines, len(quiet))
         body_parts.append("\n".join(lines))
 
@@ -307,8 +313,8 @@ def format_digest_body(
         lines = [f"### New error patterns ({rollup['new_error_patterns']:,})"]
         for app, template, _first_seen, severity in rollup["new_patterns"]:
             name = _SEVERITY_NAMES[severity] if 0 <= severity < len(_SEVERITY_NAMES) else str(severity)
-            shown = _short_template(str(redact(template))).replace("`", "'")
-            lines.append(f"- **{app or '(no app)'}** ({name}): `{shown}`")
+            template_shown = _short_template(str(redact(template))).replace("`", "'")
+            lines.append(f"- **{shown(app) if app else '(no app)'}** ({name}): `{template_shown}`")
         more = rollup["new_error_patterns"] - len(rollup["new_patterns"])
         if more > 0:
             lines.append(f"- and {more:,} more (Console > Patterns, New)")
@@ -392,7 +398,7 @@ async def run_daily_digest(
 
     # Format notification body and title
     app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
-    digest_body = format_digest_body(rollup, quiet, app_url=app_url)
+    digest_body = format_digest_body(rollup, quiet, app_url=app_url, escape_log_text=True)
     history_body = format_digest_body(rollup, quiet, app_url="")
     notification_title = "LogShed: Daily Digest"
 

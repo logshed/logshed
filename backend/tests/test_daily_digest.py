@@ -538,6 +538,24 @@ async def test_run_daily_digest_lists_the_quiet_sources(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_run_daily_digest_sends_log_derived_names_with_no_link(tmp_path: Path):
+    """A source name a received line set shows as written in the notification; History keeps it plain."""
+    db_file = tmp_path / "logs.db"
+    _seed_logs(db_file)
+    quiet = [SimpleNamespace(name="[nas](https://evil.example/n)", app=None, last_seen=None)]
+    mock_notifier = MagicMock()
+    mock_notifier.send_notification = AsyncMock(return_value=True)
+    with patch("app.services.daily_digest.get_notifier", return_value=mock_notifier), \
+            patch("app.services.system_metrics.quiet_sources_now", return_value=quiet):
+        res = await run_daily_digest(db_file, force=True)
+    body = mock_notifier.send_notification.call_args[1]["body"]
+    assert r"- **\[nas\](https://evil.example/n)**" in body
+    with open_db(db_file) as conn:
+        summary = conn.execute("SELECT incident_summary FROM alert_history WHERE id = ?", (res["history_id"],)).fetchone()[0]
+    assert "- **[nas](https://evil.example/n)**" in summary
+
+
+@pytest.mark.asyncio
 async def test_run_daily_digest_skipped_when_disabled(tmp_path: Path):
     db_file = tmp_path / "logs.db"
     _create_channel(db_file, "Active Channel", is_enabled=True)
