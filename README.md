@@ -83,7 +83,7 @@ LogShed gives you a central place for your homelab logs in a **single container*
 - **Security**: Outbound addresses are checked when you save them, notifications do not follow redirects, and regular expressions are no longer refused for complexity (they time out instead).
 - **Home Assistant**: Integration 1.2.0 adds a Quiet Sources sensor (it needs LogShed 1.5.0).
 
-Moving up from 1.3.x? The 1.4.0 changes (logs in one file per day, the log volume chart, downloads, Sources at a glance, export and import of the configuration) are in the [changelog](CHANGELOG.md#140---2026-11-30).
+Moving up from 1.3.x? The 1.4.0 changes (logs in one file per day, the log volume chart, downloads, Sources at a glance, export and import of the configuration) are in the [changelog](docs/changelog/1.4.md#140---2026-11-30).
 
 See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade notes](CHANGELOG.md#upgrade-notes).
 
@@ -92,7 +92,7 @@ See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade note
 ## Quick Start
 
 > [!IMPORTANT]
-> **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](CHANGELOG.md#upgrade-notes-1) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
+> **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](docs/changelog/1.4.md#upgrade-notes) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
 
 > [!IMPORTANT]
 > **Updating to 2.0.0 with logs from before 1.4.0?** If your database started on 1.3.x and still holds logs received before 1.4.0, LogShed 2.0.0 stops after its upgrade and asks you to keep them (converted into the daily log files) or delete them, and receives no logs until you choose. LogShed's upgrade backups do not hold these logs (a backup made with logs does). See [Logs from before 1.4.0](docs/configuration/upgrading.md#logs-from-before-140).
