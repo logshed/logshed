@@ -668,6 +668,7 @@ SettingsUpdate = SettingsUpdateRequest
 
 # At most this many addresses per syslog host alias
 HOST_ALIAS_MAX_ADDRESSES = 32
+HOST_ALIAS_MAX_PAYLOAD_ADDRESSES = 4096
 # At most this many client certificate names per syslog host alias
 HOST_ALIAS_MAX_CERTIFICATES = 32
 # Longest client certificate name (a DNS name is at most 253 characters)
@@ -713,7 +714,8 @@ class HostAliasCreate(BaseModel):
     alias: str = Field(..., min_length=1, max_length=255, description="Human-readable host name")
     notes: Optional[str] = None
     ips: list[str] = Field(
-        default_factory=list,
+        # Far above the 32 checked when saving (hosts the v6 migration joined may hold more), to bound the work
+        default_factory=list, max_length=HOST_ALIAS_MAX_PAYLOAD_ADDRESSES,
         description=(
             f"IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). A host may have "
             f"up to {HOST_ALIAS_MAX_ADDRESSES}; one already over that may keep them, but gain none."
@@ -737,12 +739,7 @@ class HostAliasCreate(BaseModel):
     @field_validator("ips")
     @classmethod
     def validate_ips(cls, v: list[str]) -> list[str]:
-        clean: list[str] = []
-        for raw in v:
-            ip = normalize_alias_address(raw)
-            if ip not in clean:
-                clean.append(ip)
-        return clean
+        return list(dict.fromkeys(normalize_alias_address(raw) for raw in v))
 
     @field_validator("certificate_names")
     @classmethod

@@ -492,7 +492,7 @@ class TestHostAliasNotesAndAddressCap:
         assert notes == {"NAS": "rack 3", "box": None}
 
     @pytest.mark.asyncio
-    async def test_a_33rd_address_is_refused_by_name_and_by_import(self, client, auth_headers):
+    async def test_a_33rd_address_is_refused_by_name_but_import_restores_every_address(self, client, auth_headers):
         h = auth_headers
         ips = [f"10.1.0.{i}" for i in range(1, 33)]
         res = await client.post("/api/aliases", json={"alias": "big", "ips": ips}, headers=h)
@@ -500,13 +500,24 @@ class TestHostAliasNotesAndAddressCap:
         res = await client.post("/api/aliases", json={"alias": "big", "ips": ["10.1.0.99"]}, headers=h)
         assert res.status_code == 422, res.text
         assert "32" in res.json()["detail"]
+        # As the v6 migration keeps every address of a host, a file restores them all
         doc = await _export(client, h)
-        doc["sections"]["host_aliases"] = [{"ip": "10.1.0.100", "alias": "big", "notes": None}]
+        doc["sections"]["host_aliases"].append({"ip": "10.1.0.100", "alias": "big", "notes": None})
         res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
         [result] = [s for s in res.json()["sections"] if s["name"] == "host_aliases"]
-        assert [f["label"] for f in result["failed"]] == ["10.1.0.100 = big"]
+        assert result["failed"] == []
         [host] = (await client.get("/api/aliases", headers=h)).json()
-        assert len(host["addresses"]) == 32
+        assert len(host["addresses"]) == 33
+
+    def test_a_payload_of_thousands_of_addresses_is_refused_before_it_is_read(self):
+        from pydantic import ValidationError
+
+        from app.models import HostAliasCreate
+
+        ips = [f"10.0.{i // 256 % 256}.{i % 256}" for i in range(4096)]
+        assert len(HostAliasCreate(alias="big", ips=ips).ips) == 4096
+        with pytest.raises(ValidationError):
+            HostAliasCreate(alias="flood", ips=[*ips, "10.1.0.0"])
 
     @pytest.mark.asyncio
     async def test_a_host_over_the_cap_can_be_edited_without_adding_addresses(self, client, auth_headers, tmp_path):

@@ -285,7 +285,8 @@ async def _apply_aliases(plan: SectionPlan, result: SectionResult, user: dict, b
             req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), certificate_names=[d["certificate_name"]])
         else:
             req = HostAliasCreate(alias=d["alias"], notes=d.get("notes"), ips=[d["ip"]])
-        await save_host_alias(req, bg, move_addresses=True, replace_notes=True)
+        # Like the v6 migration, import keeps every address of a host, past the 32 a save may give it
+        await save_host_alias(req, bg, move_addresses=True, replace_notes=True, cap_addresses=False)
 
     await _apply_items(plan, result, one)
 

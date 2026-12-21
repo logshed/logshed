@@ -267,6 +267,7 @@ async def save_host_alias(
     *,
     move_addresses: bool = False,
     replace_notes: bool = False,
+    cap_addresses: bool = True,
 ) -> HostAliasResponse:
     """
     Save a syslog host alias (the route below, and configuration import) and rename the past logs
@@ -275,7 +276,9 @@ async def save_host_alias(
     keeping its name, and its notes when req.notes is blank unless replace_notes. An address or
     certificate name another host names is refused, or with move_addresses taken from it (a host
     left with neither is deleted). Logs are stored without their certificate, so logs already
-    received over mutual TLS keep their name when certificate names change.
+    received over mutual TLS keep their name when certificate names change. Without
+    cap_addresses (configuration import), a host may gain addresses past HOST_ALIAS_MAX_ADDRESSES,
+    as the v6 migration lets it, so a file restores every address it holds.
     """
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     change = _HostChange(name=req.alias)
@@ -300,7 +303,7 @@ async def save_host_alias(
         target = list(req.ips) if req.id is not None else before + [ip for ip in req.ips if ip not in before]
         # Checked here rather than on the payload, so a host joined over the cap by the v6 migration
         # can still be renamed or lose addresses; checked before the query below, which binds each one
-        if len(target) > HOST_ALIAS_MAX_ADDRESSES and not set(target) <= set(before):
+        if cap_addresses and len(target) > HOST_ALIAS_MAX_ADDRESSES and not set(target) <= set(before):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"A host alias can have at most {HOST_ALIAS_MAX_ADDRESSES} addresses, and this would give "
