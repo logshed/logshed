@@ -29,7 +29,7 @@ from app.collectors.syslog_tls import (
     certificate_name,
 )
 from app.core.config import get_syslog_udp_receive_buffer_bytes
-from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_SYSLOG, REPORTED_HIDDEN_KEY
+from app.core.day_files import CERTIFICATE_ALIAS_KEY, CERTIFICATE_NAME_KEY, KIND_SYSLOG, REPORTED_HIDDEN_KEY
 from app.core.log_formats import (
     RE_APP_PIPE,
     RE_BRACKETED_LEVEL,
@@ -1062,12 +1062,17 @@ def name_syslog_host(
     cert_name is the name in the connection's verified client certificate (mutual TLS only). A
     host alias naming that certificate wins over one naming the address. With neither, the
     certificate name takes the reported HOSTNAME's place, under the same rules. Either way it is
-    kept as CERTIFICATE_NAME_KEY, for the certificate name's Last seen. In-memory lookups only.
+    kept as CERTIFICATE_NAME_KEY, for the certificate name's Last seen, and a certificate alias
+    naming another host than the address does sets CERTIFICATE_ALIAS_KEY, so the address's Last
+    seen leaves the entry out. In-memory lookups only.
     """
     if cert_name:
         parsed[CERTIFICATE_NAME_KEY] = cert_name
     source_alias = alias_cache.resolve_certificate(cert_name) if cert_name else None
-    if source_alias is None:
+    if source_alias is not None:
+        if alias_cache.resolve(source_ip) != source_alias:
+            parsed[CERTIFICATE_ALIAS_KEY] = True
+    else:
         source_alias = alias_cache.resolve(source_ip)
         if (
             cert_name and source_alias == source_ip
@@ -1087,6 +1092,17 @@ def name_syslog_host(
     parsed["source_alias"] = source_alias
 
 
+def _stream_source(source_ip: str, cert_name: Optional[str]) -> str:
+    """
+    The source part of a multiline stream key: the address, and the certificate name of a mutual
+    TLS sender, so two senders behind one address (NAT, a relay) never join each other's entries.
+    The name's ':' and '%' are escaped, so the key's first ':' still ends the source part.
+    """
+    if not cert_name:
+        return source_ip
+    return f"{source_ip} {cert_name.lower().replace('%', '%25').replace(':', '%3A')}"
+
+
 async def dispatch_syslog_message(
     data: bytes,
     source_ip: str,
@@ -1102,14 +1118,14 @@ async def dispatch_syslog_message(
     try:
         parsed = parse_syslog_message(data, source_ip)
         name_syslog_host(parsed, source_ip, alias_cache, cert_name)
-        stream_key = f"{source_ip}:{parsed['app_name']}"
+        stream_key = f"{_stream_source(source_ip, cert_name)}:{parsed['app_name']}"
 
         if (
             parsed.get("app_name") in ("unknown", "-", "")
             or not parsed.get("app_name")
             or _RE_PYTHON_EXCEPTION.match(parsed.get("app_name", ""))
         ):
-            active_key = assembler.get_active_stream_key_for_source(source_ip)
+            active_key = assembler.get_active_stream_key_for_source(_stream_source(source_ip, cert_name))
             if active_key:
                 check_text = parsed.get("message", "")
                 raw_text = parsed.get("raw", "")

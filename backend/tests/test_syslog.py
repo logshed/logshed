@@ -1436,6 +1436,34 @@ class TestSyslogMultilineTracebackAssembly:
         await proto.stop()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("apps", [("api-worker", "billing"), ("api-worker", "api-worker")])
+    async def test_two_certificate_senders_behind_one_address_keep_separate_entries(self, db_path: Path, apps):
+        """Two mutual-TLS senders behind one NAT address interleave tracebacks: each stays in its own entry."""
+        assembler = KeyedMultilineAssembler()
+        alias_cache = AliasCache(db_path)
+        q = get_queue()
+        while not q.empty():
+            q.get_nowait()
+        lines = [
+            ("b.example", f"<131>Jan 15 10:00:00 b {apps[0]}[1]: ERROR: first sender failed".encode()),
+            ("c.example", f"<131>Jan 15 10:00:00 c {apps[1]}[2]: ERROR: second sender failed".encode()),
+            ("b.example", b"Traceback (most recent call last):"),
+            ("c.example", b"Traceback (most recent call last):"),
+            ("b.example", b'  File "/srv/first.py", line 1, in run'),
+            ("c.example", b'  File "/srv/second.py", line 2, in run'),
+        ]
+        for cert, data in lines:
+            await dispatch_syslog_message(data, "10.0.0.1", alias_cache, assembler, cert_name=cert)
+        await assembler.flush_all()
+        items = []
+        while not q.empty():
+            items.append(q.get_nowait())
+        by_name = {i["source_alias"]: i["message"] for i in items}
+        assert len(items) == 2, items
+        assert "first.py" in by_name["b.example"] and "second" not in by_name["b.example"]
+        assert "second.py" in by_name["c.example"] and "first" not in by_name["c.example"]
+
+    @pytest.mark.asyncio
     async def test_udp_chained_python_exception_assembly(self, db_path: Path):
         """
         Verify that Python chained exceptions (with 'During handling of the above exception...')

@@ -386,6 +386,26 @@ class TestCertificateNames:
         name_syslog_host(parsed, VPS_IP, cache, None)
         assert CERTIFICATE_NAME_KEY not in parsed
 
+    def test_a_host_named_by_its_certificate_does_not_keep_its_address_alias_fresh(self, db_file: Path):
+        # alpha owns the address; bravo sends through the same address (a NAT) with its own certificate
+        with open_db(db_file) as conn:
+            conn.execute(
+                "INSERT INTO host_aliases (ip, alias, created_at) VALUES (?, 'alpha', '2026-11-01T00:00:00+00:00')",
+                (VPS_IP,),
+            )
+        _certify(db_file, "bravo.example", "bravo")
+        cache = AliasCache(db_file, preload=True)
+        activity = SourceActivity(db_file)
+        for cert in ("bravo.example", "self-named.example"):
+            parsed = {"hostname": "reported", "source_ip": VPS_IP, "source_kind": KIND_SYSLOG}
+            name_syslog_host(parsed, VPS_IP, cache, cert)
+            activity.note([parsed], now_us=T0 if cert == "bravo.example" else T0 + 5)
+            if cert == "bravo.example":
+                assert parsed["source_alias"] == "bravo"
+                assert activity.by_address() == {certificate_key("bravo.example"): T0}
+        # A certificate no alias names leaves the address alias naming the log, so its address is seen
+        assert activity.by_address()[VPS_IP] == T0 + 5
+
     @pytest.mark.asyncio
     async def test_a_stored_batch_marks_its_certificate_name(self, db_file: Path):
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()

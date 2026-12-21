@@ -47,6 +47,10 @@ REPORTED_HIDDEN_KEY = "_reported_hidden"
 # so source activity can keep a Last seen by certificate name. Private (_), so not stored or streamed.
 CERTIFICATE_NAME_KEY = "_certificate_name"
 
+# An entry key: a host alias naming its certificate named it, and the address it came from names
+# another host or none (NAT, a relay), so that address is not seen by it. Private (_), like the above.
+CERTIFICATE_ALIAS_KEY = "_certificate_alias"
+
 # The names the API gives source_kind; 0 (or a legacy row, which has no column) is unknown
 KIND_NAMES = {KIND_SYSLOG: "syslog", KIND_DOCKER: "docker", KIND_INGEST: "ingest", KIND_INTERNAL: "internal"}
 

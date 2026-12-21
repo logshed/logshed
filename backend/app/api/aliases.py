@@ -8,7 +8,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Optional, Sequence
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
@@ -203,17 +203,31 @@ async def list_self_reported_hosts(user: dict = Depends(get_current_user)) -> Se
     return await run_db_query(_query)
 
 
-def _batch_update_log_aliases(conn, source_ip: str, target_alias: str, batch_size: int = 1000) -> None:
+def _certificate_host_names(conn, *, keep: Iterable[str] = ()) -> list[str]:
+    """
+    The names of hosts with a client certificate name, but those in keep. Their logs may come from
+    an address another host names (NAT, a relay), so relabelling that address leaves their rows.
+    """
+    kept = set(keep)
+    return [r[0] for r in conn.execute(
+        "SELECT alias FROM syslog_hosts WHERE id IN (SELECT host_id FROM syslog_host_certificates) ORDER BY alias"
+    ) if r[0] not in kept]
+
+
+def _batch_update_log_aliases(
+    conn, source_ip: str, target_alias: str, batch_size: int = 1000, *, skip_names: Sequence[str] = ()
+) -> None:
     """
     Retroactively update or revert source_alias for existing logs in chunked batches.
     Prevents long table locks on large datasets while interleaving concurrent writes.
-    Protects Docker logs from being clobbered by Syslog host IP alias updates.
+    Protects Docker logs from being clobbered by Syslog host IP alias updates. Syslog rows named
+    one of skip_names (hosts named by their certificate) keep their name.
     """
     if source_ip == "docker":
         log_store.relabel_host(conn, "docker", target_alias, batch_size=batch_size)
     else:
         log_store.relabel_host(
-            conn, source_ip, target_alias, docker_rows=False, batch_size=batch_size
+            conn, source_ip, target_alias, docker_rows=False, skip_names=skip_names, batch_size=batch_size
         )
 
 
@@ -227,6 +241,7 @@ class _HostChange:
     relabel: list[str] = field(default_factory=list)  # addresses whose past logs take the name
     removed: list[str] = field(default_factory=list)  # addresses whose past logs go back to the address
     freed: list[str] = field(default_factory=list)  # names no host uses any more
+    moved_from: list[str] = field(default_factory=list)  # hosts an address moved here from
     followed: list[Optional[AliasRenameResult]] = field(default_factory=list)
 
 
@@ -302,6 +317,7 @@ async def save_host_alias(
         if held and not move_addresses:
             ip, _, owner = held[0]
             raise _conflict(f"{ip} already belongs to the host alias '{owner}'. Remove it there first.")
+        change.moved_from = sorted({r[2] for r in held})
         # Certificate names, letter case ignored (the column compares without case)
         before_certs = _certificates_of(conn, host["id"]) if host else []
         before_folded = {n.lower() for n in before_certs}
@@ -403,10 +419,12 @@ async def save_host_alias(
 
     def _run_batch(conn):
         try:
+            # A host the address moved from had its logs named by that address too, so they follow it
+            skip = _certificate_host_names(conn, keep=[change.name, *change.moved_from])
             for ip in change.relabel:
-                _batch_update_log_aliases(conn, ip, change.name, batch_size=1000)
+                _batch_update_log_aliases(conn, ip, change.name, batch_size=1000, skip_names=skip)
             for ip in change.removed:
-                _batch_update_log_aliases(conn, ip, ip, batch_size=1000)
+                _batch_update_log_aliases(conn, ip, ip, batch_size=1000, skip_names=skip)
             if not change.docker:
                 follow_reported_names(
                     conn,
@@ -473,8 +491,9 @@ async def delete_alias(
 
     def _run_batch_delete(conn):
         try:
+            skip = _certificate_host_names(conn)
             for ip in gone["addresses"]:
-                _batch_update_log_aliases(conn, ip, ip, batch_size=1000)
+                _batch_update_log_aliases(conn, ip, ip, batch_size=1000, skip_names=skip)
             follow_reported_names(
                 conn, freed=gone["name"], unaliased_ips=[ip for ip in gone["addresses"] if ip != "docker"]
             )

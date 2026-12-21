@@ -25,7 +25,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Collection, Iterator, Optional
+from typing import Any, Callable, Collection, Iterator, Optional, Sequence
 
 from app.core import day_files
 from app.core.day_files import LEGACY_DAY, RAW_SQL, day_start_us, iso_sql, iso_to_us, us_to_iso
@@ -120,6 +120,7 @@ def relabel_host(
     *,
     only_alias: Optional[str] = None,
     docker_rows: Optional[bool] = None,
+    skip_names: Sequence[str] = (),
     batch_size: int = 1000,
 ) -> int:
     """
@@ -129,6 +130,7 @@ def relabel_host(
     target_alias. Returns the number of rows changed.
 
     docker_rows True changes only Docker rows and False only the others, told apart by source kind.
+    Rows named one of skip_names are left as they are.
     """
     total = 0
     if only_alias is not None:
@@ -143,6 +145,9 @@ def relabel_host(
         docker_sql = day_docker_sql(",".join("?" * len(names)))
         day_sql = f"{day_sql} AND {'' if docker_rows else 'NOT '}{docker_sql}"
         day_params = (*day_params, *names)
+    if skip_names:
+        day_sql = f"{day_sql} AND host_id NOT IN (SELECT id FROM hosts WHERE name IN ({','.join('?' * len(skip_names))}))"
+        day_params = (*day_params, *skip_names)
     changed_days: list[str] = []
     # The local Docker host's rows keep no address in the patterns' host rows, so its old names are
     # read from the rows about to change, for their first-seen rows to follow the rename

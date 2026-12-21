@@ -17,7 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from app.collectors.syslog import AliasCache, name_syslog_host
 from app.collectors.syslog_tls import certificate_name
 from app.core import pipeline as pipeline_mod
-from app.core.day_files import CERTIFICATE_NAME_KEY
+from app.core.day_files import CERTIFICATE_NAME_KEY, KIND_SYSLOG
 from app.core.migrations import run_migrations
 from app.core.security import (
     SESSION_COOKIE_NAME,
@@ -26,7 +26,7 @@ from app.core.security import (
     reset_crypto_cache,
 )
 from app.main import create_app
-from tests.db_helpers import open_db
+from tests.db_helpers import insert_logs_sql_many, open_db
 
 NAS_IP = "192.168.10.20"
 VPS_IP = "203.0.113.7"
@@ -240,6 +240,81 @@ class TestAliasesApi:
             headers=headers,
         )
         assert res.status_code == 409, res.text
+
+
+NAT_IP = "10.0.0.1"
+
+
+def _seed_behind_nat(db: Path) -> None:
+    """Logs from NAT_IP: some named by the certificate host 'bravo', some by the address, some self-reported."""
+    with open_db(db) as conn:
+        insert_logs_sql_many(conn, """
+            INSERT INTO logs (timestamp, received_at, source_ip, source_alias, source_kind, app_name, facility, severity, message, raw)
+            VALUES ('2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z', ?, ?, ?, 'app', 1, 6, 'm', 'm')
+            """,
+            [(NAT_IP, "bravo", KIND_SYSLOG)] * 3 + [(NAT_IP, NAT_IP, KIND_SYSLOG)] * 2
+            + [(NAT_IP, "printer", KIND_SYSLOG)] * 2,
+        )
+        conn.commit()
+
+
+def _names_from(db: Path, ip: str) -> dict[str, int]:
+    from app.services import log_store
+    from app.services.log_query import LogFilter
+
+    with open_db(db) as conn:
+        total = log_store.count_rows(conn)
+        _, rows = log_store.search(conn, LogFilter(), fetch=max(total, 1), count_limit=max(total, 1))
+    names: dict[str, int] = {}
+    for r in rows:
+        if r["source_ip"] == ip:
+            names[r["source_alias"]] = names.get(r["source_alias"], 0) + 1
+    return names
+
+
+class TestPastLogsBehindOneAddress:
+    """A host named by its certificate keeps its past logs when another host's address alias changes."""
+
+    @pytest.mark.asyncio
+    async def test_adding_the_address_to_another_host_leaves_the_certificate_hosts_logs(self, client, headers, env):
+        _certify(env, "bravo.example", "bravo")
+        _seed_behind_nat(env)
+        res = await client.post("/api/aliases", json={"alias": "alpha", "ips": [NAT_IP]}, headers=headers)
+        assert res.status_code == 200, res.text
+        # The address alias still wins over a self-reported name, as before
+        assert _names_from(env, NAT_IP) == {"bravo": 3, "alpha": 4}
+
+    @pytest.mark.asyncio
+    async def test_renaming_and_deleting_the_address_host_leave_the_certificate_hosts_logs(self, client, headers, env):
+        _certify(env, "bravo.example", "bravo")
+        _seed_behind_nat(env)
+        host = (await client.post("/api/aliases", json={"alias": "alpha", "ips": [NAT_IP]}, headers=headers)).json()
+        res = await client.post("/api/aliases", json={"id": host["id"], "alias": "alfa", "ips": [NAT_IP]}, headers=headers)
+        assert res.status_code == 200, res.text
+        assert _names_from(env, NAT_IP) == {"bravo": 3, "alfa": 4}
+        assert (await client.delete(f"/api/aliases/{host['id']}", headers=headers)).status_code == 200
+        assert _names_from(env, NAT_IP) == {"bravo": 3, NAT_IP: 4}
+
+    @pytest.mark.asyncio
+    async def test_an_address_moving_from_a_certificate_host_takes_its_logs(self, env):
+        from fastapi import BackgroundTasks
+
+        from app.api.aliases import save_host_alias
+        from app.models import HostAliasCreate
+
+        _certify(env, "bravo.example", "bravo")
+        with open_db(env) as conn:
+            conn.execute(
+                "INSERT INTO syslog_host_addresses (ip, host_id, created_at)"
+                " VALUES (?, (SELECT id FROM syslog_hosts WHERE alias = 'bravo'), '2026-10-12T00:00:00Z')",
+                (NAT_IP,),
+            )
+        _seed_behind_nat(env)
+        bg = BackgroundTasks()
+        # As a config import moves an address: the address was bravo's, so its logs go with it
+        await save_host_alias(HostAliasCreate(alias="alpha", ips=[NAT_IP]), bg, move_addresses=True, replace_notes=True)
+        await bg()
+        assert _names_from(env, NAT_IP) == {"alpha": 7}
 
 
 async def _allow(*_args, **_kwargs):

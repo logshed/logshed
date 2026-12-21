@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Union
 
 from app.core.config import apply_primary_docker_env, get_db_path
-from app.core.day_files import CERTIFICATE_NAME_KEY
+from app.core.day_files import CERTIFICATE_ALIAS_KEY, CERTIFICATE_NAME_KEY
 from app.core.migrations import get_connection
 
 logger = logging.getLogger(__name__)
@@ -42,8 +42,12 @@ def certificate_key(name: str) -> str:
 
 
 def _source_keys(entry: dict) -> list[str]:
-    """The address an entry came from, and its certificate key when a verified certificate named it."""
-    keys = [entry.get("source_ip") or ""]
+    """
+    The address an entry came from, and its certificate key when a verified certificate named it.
+    An entry a certificate alias named leaves out its address: another host may name that address
+    (NAT, a relay), and would look active while only the certificate's host sends.
+    """
+    keys = [] if entry.get(CERTIFICATE_ALIAS_KEY) else [entry.get("source_ip") or ""]
     if cert := entry.get(CERTIFICATE_NAME_KEY):
         keys.append(certificate_key(cert))
     return keys
