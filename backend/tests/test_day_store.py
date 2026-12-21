@@ -412,3 +412,61 @@ def test_one_app_filter_reads_the_app_index_in_time_order(tmp_path: Path):
     assert one[0] == two[0] == 1000
     assert [r["id"] for r in one[1]] == [r["id"] for r in two[1]]
     assert none[0] == 0 and not none[1]
+
+
+# sqlite_stat1 of a sealed 1.7M-row day in the 50M-row load test (2026-12-21): PRAGMA optimize
+# samples, so every index looks like about 2,000 rows per value
+_SEALED_DAY_STATS = [
+    ("hosts", "sqlite_autoindex_hosts_1", "40 1"),
+    ("apps", "sqlite_autoindex_apps_1", "18 1"),
+    ("logs", "idx_logs_ip_app_host", "1666667 2001 2001 2001 2001"),
+    ("logs", "idx_logs_host_time", "1666667 2001 1"),
+    ("logs", "idx_logs_app_time", "1666667 2001 1"),
+    ("logs", "idx_logs_time_sev", "1666667 1 1"),
+]
+
+
+def test_the_batch_readers_walk_a_sealed_day_by_id(tmp_path: Path):
+    """
+    The full-text indexer and the pattern backfill read a day file in id order from a cursor. With
+    the statistics sealing writes, the planner started from apps, read every row after the cursor
+    by idx_logs_app_time and sorted them, so each 2,000-row chunk read the rest of the file (2.6 s
+    against 0.003 s on the 50M-row load test). Both must seek logs by id and sort nothing.
+    """
+    day_store.forget_id_blocks()
+    path = tmp_path / "logs.db"
+    run_migrations(path)
+    start = datetime.datetime(2026, 11, 13, tzinfo=_UTC)
+    rows = []
+    for i in range(3000):
+        stamp = (start + datetime.timedelta(seconds=i)).isoformat()
+        rows.append({"timestamp": stamp, "received_at": stamp, "source_ip": f"10.0.0.{i % 40}",
+                     "source_alias": f"host{i % 40}", "app_name": f"app{i % 18}", "severity": 6,
+                     "message": f"line {i}", "raw": f"line {i}"})
+    with open_db(path) as conn:
+        day_store.write_rows(conn, rows)
+        day_conn = day_store.connection(day_files.day_path(path, "2026-11-13"))
+        while day_store.index_pending(day_conn, 1000):
+            pass
+        assert day_store.seal(conn, "2026-11-13")
+        first = day_store.read_unmined_batch(conn, "2026-11-13", 0, 2000)
+    day_store.close_thread_connections()
+    assert len(first) == 2000 and [r[0] for r in first] == sorted(r[0] for r in first)
+    assert (first[0][3], first[0][5]) == ("host0", "app0")
+
+    day_file = day_files.day_path(path, "2026-11-13")
+    setup = sqlite3.connect(day_file)
+    try:
+        with setup:
+            setup.execute("DELETE FROM sqlite_stat1 WHERE tbl IN ('logs', 'apps', 'hosts')")
+            setup.executemany("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)", _SEALED_DAY_STATS)
+    finally:
+        setup.close()
+    day_conn = sqlite3.connect(day_file)  # statistics load when a connection opens
+    try:
+        for sql in (day_store._INDEX_PENDING_SQL, day_store._UNMINED_BATCH_SQL):
+            plan = [r[3] for r in day_conn.execute("EXPLAIN QUERY PLAN " + sql, (1000, 2000))]
+            assert plan[0].startswith("SEARCH logs USING INTEGER PRIMARY KEY"), plan
+            assert not any("TEMP B-TREE" in step for step in plan), plan
+    finally:
+        day_conn.close()

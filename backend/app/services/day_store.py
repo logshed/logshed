@@ -723,6 +723,37 @@ def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]], or_
 # ---------------------------------------------------------------------------
 
 
+# Both batch readers below walk logs by id from a cursor and look up the names. CROSS JOIN keeps
+# logs as the outer loop: with the sampled sqlite_stat1 that sealing's PRAGMA optimize writes
+# (about 2,000 rows per app on a 1.7M-row day), the planner instead started from apps, read every
+# row of each app after the cursor by idx_logs_app_time and sorted them, so each 2,000-row chunk of
+# a sealed day read the rest of the file (2.6 s against 0.003 s on a 50M-row store)
+_INDEX_PENDING_SQL = """
+    INSERT INTO logs_fts(rowid, app_name, source_alias, message)
+    SELECT logs.id, apps.name, hosts.name, logs.message
+    FROM logs
+    CROSS JOIN apps ON apps.id = logs.app_id
+    CROSS JOIN hosts ON hosts.id = logs.host_id
+    WHERE logs.id > ?
+    ORDER BY logs.id ASC
+    LIMIT ?
+    RETURNING rowid
+"""
+
+_UNMINED_BATCH_SQL = f"""
+    SELECT logs.id, logs.ts, {iso_sql("logs.ts")}, hosts.name,
+           CASE WHEN logs.source_kind = {day_files.KIND_DOCKER} OR logs.source_ip = 'docker' THEN ''
+                ELSE logs.source_ip END,
+           apps.name, logs.severity, logs.message, logs.raw, logs.raw_kind, logs.source_kind
+    FROM logs
+    CROSS JOIN hosts ON hosts.id = logs.host_id
+    CROSS JOIN apps ON apps.id = logs.app_id
+    WHERE logs.id > ?
+    ORDER BY logs.id ASC
+    LIMIT ?
+"""
+
+
 def index_pending(day_conn: sqlite3.Connection, batch_size: int) -> int:
     """
     Index one batch of a day file's rows not yet in its logs_fts, in one transaction that
@@ -733,20 +764,7 @@ def index_pending(day_conn: sqlite3.Connection, batch_size: int) -> int:
     day_conn.execute("BEGIN IMMEDIATE")
     try:
         last_id = day_conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
-        returned = day_conn.execute(
-            """
-            INSERT INTO logs_fts(rowid, app_name, source_alias, message)
-            SELECT logs.id, apps.name, hosts.name, logs.message
-            FROM logs
-            JOIN apps ON apps.id = logs.app_id
-            JOIN hosts ON hosts.id = logs.host_id
-            WHERE logs.id > ?
-            ORDER BY logs.id ASC
-            LIMIT ?
-            RETURNING rowid
-            """,
-            (last_id, batch_size),
-        ).fetchall()
+        returned = day_conn.execute(_INDEX_PENDING_SQL, (last_id, batch_size)).fetchall()
         if returned:
             day_conn.execute(
                 "UPDATE fts_index_state SET last_indexed_id = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = 1",
@@ -1318,21 +1336,7 @@ def read_unmined_batch(
     day_conn = connection(day_files.day_path(db_path, day))
     if day_conn is None:
         return []
-    rows = day_conn.execute(
-        f"""
-        SELECT logs.id, logs.ts, {iso_sql("logs.ts")}, hosts.name,
-               CASE WHEN logs.source_kind = {day_files.KIND_DOCKER} OR logs.source_ip = 'docker' THEN ''
-                    ELSE logs.source_ip END,
-               apps.name, logs.severity, logs.message, logs.raw, logs.raw_kind, logs.source_kind
-        FROM logs
-        JOIN hosts ON hosts.id = logs.host_id
-        JOIN apps ON apps.id = logs.app_id
-        WHERE logs.id > ?
-        ORDER BY logs.id ASC
-        LIMIT ?
-        """,
-        (after_id, limit),
-    ).fetchall()
+    rows = day_conn.execute(_UNMINED_BATCH_SQL, (after_id, limit)).fetchall()
     return [
         (
             int(r[0]), int(r[1]), str(r[2]), str(r[3] or ""), str(r[4] or ""), str(r[5] or ""), int(r[6]),
