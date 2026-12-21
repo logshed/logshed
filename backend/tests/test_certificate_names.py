@@ -317,6 +317,37 @@ class TestPastLogsBehindOneAddress:
         assert _names_from(env, NAT_IP) == {"alpha": 7}
 
 
+class TestReportedNamesBehindOneAddress:
+    """The address host losing the address shows the reported names again, but not on the certificate host's rows."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("how", ["delete", "remove the address"])
+    async def test_the_certificate_hosts_logs_keep_its_name(self, client, headers, env, how):
+        from tests.db_helpers import store_logs
+
+        _certify(env, "bravo.example", "bravo")
+        host = (await client.post("/api/aliases", json={"alias": "alpha", "ips": [NAT_IP]}, headers=headers)).json()
+        rows = []
+        for cert in ["bravo.example"] * 3 + [None] * 2:
+            named = _named(env, NAT_IP, cert, hostname="nas01")
+            rows.append({
+                "timestamp": "2026-10-12T00:00:00Z", "source_ip": NAT_IP, "source_kind": KIND_SYSLOG, "app_name": "app",
+                "facility": 1, "severity": 6, "message": "m", "raw": "m",
+                **{k: v for k, v in named.items() if k not in ("hostname", CERTIFICATE_NAME_KEY)},
+            })
+        store_logs(env, *rows)
+        assert _names_from(env, NAT_IP) == {"bravo": 3, "alpha": 2}
+        if how == "delete":
+            assert (await client.delete(f"/api/aliases/{host['id']}", headers=headers)).status_code == 200
+        else:
+            res = await client.post(
+                "/api/aliases", json={"id": host["id"], "alias": "alpha", "ips": ["10.9.9.9"]}, headers=headers
+            )
+            assert res.status_code == 200, res.text
+        # The address's own rows show the name they reported, as new logs from it would
+        assert _names_from(env, NAT_IP) == {"bravo": 3, "nas01": 2}
+
+
 async def _allow(*_args, **_kwargs):
     return None
 

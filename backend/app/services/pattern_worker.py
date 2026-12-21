@@ -496,6 +496,7 @@ def remine_days(
     days: Collection[str],
     *,
     renamed_host: Optional[tuple[Optional[Collection[str]], str, str]] = None,
+    kept_names: Collection[str] = (),
     mined_past_id: Optional[int] = None,
     warm_up_app: Optional[str] = None,
 ) -> None:
@@ -506,7 +507,8 @@ def remine_days(
     past that id (rows written below it would otherwise never be mined).
 
     renamed_host (old names or None, address, new name): first move the per-host first-seen rows of
-    the old names (or, with None, of every other name the address had) to the new name.
+    the old names (or, with None, of every other name the address had, except kept_names: hosts
+    named by a client certificate behind the address, whose logs kept their name) to the new name.
     warm_up_app: an app whose warm-up starts again now (a Docker app rename makes its patterns
     again under the new name: none of them is news), so its patterns are not new for a day while
     every other app's novelty and the baseline stay.
@@ -553,9 +555,12 @@ def remine_days(
                         )
                     ]
                 else:
+                    kept = sorted(set(kept_names) - {new_name})
                     old_ids = [
                         int(r[0]) for r in conn.execute(
-                            "SELECT id FROM pattern_sources WHERE source_ip = ? AND name != ?", (address, new_name)
+                            "SELECT id FROM pattern_sources WHERE source_ip = ? AND name != ?"
+                            f" AND name NOT IN ({','.join('?' * len(kept))})",
+                            (address, new_name, *kept),
                         )
                     ]
                 _merge_sources(conn, old_ids, new_name)

@@ -101,6 +101,23 @@ def test_host_relabel_counts_again_and_keeps_first_seen(env: Path):
         ).fetchone()[0] == 0
 
 
+def test_host_relabel_leaves_a_skipped_certificate_hosts_patterns(env: Path):
+    """A host named by its certificate behind the address keeps its logs, so it keeps its per-host pattern rows too."""
+    store_logs(env, _row("Request 1 ok", _ago(hours=3), host="bravo"), _row("Request 2 ok", _ago(hours=1), host="10.0.0.1"))
+    mine_pending_logs(env)
+    first_seen = (
+        "SELECT lps.first_seen FROM log_pattern_sources lps JOIN pattern_sources s ON s.id = lps.source_id WHERE s.name = ?"
+    )
+    with open_db(env) as conn:
+        address_first = conn.execute(first_seen, ("10.0.0.1",)).fetchone()
+        log_store.relabel_host(conn, "10.0.0.1", "alpha", skip_names=["bravo"])
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == {("nginx", "Request <*> ok", "bravo"): 1, ("nginx", "Request <*> ok", "alpha"): 1}
+        # alpha takes the address's first-seen time, not bravo's older one
+        assert address_first is not None and conn.execute(first_seen, ("alpha",)).fetchone() == address_first
+
+
 def test_local_docker_host_rename_keeps_first_seen(env: Path):
     """The local Docker host's rows keep no address in the patterns' host rows, so its old name is read from its logs."""
     ts = _ago(hours=1)

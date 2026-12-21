@@ -49,6 +49,7 @@ def follow_reported_names(
     freed: Optional[str] = None,
     aliased_ips: Sequence[str] = (),
     unaliased_ips: Sequence[str] = (),
+    skip_names: Sequence[str] = (),
 ) -> None:
     """
     Keep the host names syslog senders reported in step after a host alias or Docker host
@@ -56,7 +57,8 @@ def follow_reported_names(
     lost theirs (they are shown again where no configured host uses them), a configured
     host now uses taken (other senders' rows showing it go back to their address), and freed is
     no longer used (unless another configured host still uses it, rows that reported it show it
-    again). Runs as a background task: it can read every day file.
+    again). skip_names: hosts named by a client certificate, whose rows from unaliased_ips keep
+    their name (log_store.show_reported_hosts). Runs as a background task: it can read every day file.
     """
     for ip in aliased_ips:
         log_store.hide_reported_hosts(conn, ip)
@@ -64,7 +66,7 @@ def follow_reported_names(
         # The aliased addresses' rows are hidden already, so keeping one of them out is enough
         log_store.withdraw_reported_name(conn, taken, keep_ip=aliased_ips[0] if aliased_ips else None)
     for ip in unaliased_ips:
-        log_store.show_reported_hosts(conn, ip)
+        log_store.show_reported_hosts(conn, ip, skip_names=skip_names)
     if freed and (not taken or freed.lower() != taken.lower()) and freed.lower() not in load_taken_host_names(conn):
         log_store.restore_reported_name(conn, freed)
 

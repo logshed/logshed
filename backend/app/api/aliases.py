@@ -435,6 +435,7 @@ async def save_host_alias(
                     freed=change.previous,
                     aliased_ips=[ip for ip in change.added if ip != "docker"],
                     unaliased_ips=[ip for ip in change.removed if ip != "docker"],
+                    skip_names=skip,
                 )
             for name in change.freed:
                 if name != change.previous:
@@ -498,7 +499,8 @@ async def delete_alias(
             for ip in gone["addresses"]:
                 _batch_update_log_aliases(conn, ip, ip, batch_size=1000, skip_names=skip)
             follow_reported_names(
-                conn, freed=gone["name"], unaliased_ips=[ip for ip in gone["addresses"] if ip != "docker"]
+                conn, freed=gone["name"], unaliased_ips=[ip for ip in gone["addresses"] if ip != "docker"],
+                skip_names=skip,
             )
         except Exception as exc:
             logger.error(f"Background retroactive alias reversion failed for {gone['name']}: {exc}")

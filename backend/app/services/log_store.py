@@ -169,7 +169,7 @@ def relabel_host(
             renamed_host = (sorted(docker_old_names), "", target_alias)
         else:
             renamed_host = (None if only_alias is None else [only_alias], source_ip, target_alias)
-        _remine(conn, changed_days, renamed_host=renamed_host)
+        _remine(conn, changed_days, renamed_host=renamed_host, kept_names=skip_names)
     return total
 
 
@@ -220,14 +220,22 @@ def hide_reported_hosts(conn: sqlite3.Connection, source_ip: str, batch_size: in
 
 
 @_changes_logs
-def show_reported_hosts(conn: sqlite3.Connection, source_ip: str, batch_size: int = 1000) -> int:
+def show_reported_hosts(
+    conn: sqlite3.Connection, source_ip: str, batch_size: int = 1000, *, skip_names: Sequence[str] = ()
+) -> int:
     """
     An address's alias was deleted (its rows are named by the address again, relabel_host): the
     names it reported are no longer hidden, and each row whose reported name no configured host
     uses is shown by it again, as new logs from the address are. Returns the rows renamed.
+    Rows named one of skip_names (hosts named by a client certificate, which relabel_host left
+    named) keep their name and their reported name hidden.
     """
     if not _writes_day_files(conn):
         return 0
+    skip_sql = (
+        f" AND host_id NOT IN (SELECT id FROM hosts WHERE name IN ({','.join('?' * len(skip_names))}))"
+        if skip_names else ""
+    )
     taken = load_taken_host_names(conn)
     total = 0
     shown: set[str] = set()
@@ -236,23 +244,26 @@ def show_reported_hosts(conn: sqlite3.Connection, source_ip: str, batch_size: in
         hidden = [
             (r[0], r[1]) for r in day_conn.execute(
                 "SELECT hosts.id, hosts.name FROM hosts WHERE -hosts.id IN"
-                " (SELECT DISTINCT reported_host_id FROM logs WHERE source_ip = ? AND reported_host_id < 0)",
-                (source_ip,),
+                f" (SELECT DISTINCT reported_host_id FROM logs WHERE source_ip = ? AND reported_host_id < 0{skip_sql})",
+                (source_ip, *skip_names),
             )
         ]
         if not hidden:
             continue
         day_store.update_in_batches(
-            day_conn, "reported_host_id = -reported_host_id", "source_ip = ? AND reported_host_id < 0",
-            (source_ip,), batch_size, _pause, reindex=False,
+            day_conn, "reported_host_id = -reported_host_id", f"source_ip = ? AND reported_host_id < 0{skip_sql}",
+            (source_ip, *skip_names), batch_size, _pause, reindex=False,
         )
         free = [(host_id, name) for host_id, name in hidden if name.lower() not in taken and not _is_address(name)]
         if not free:
             continue
-        where = f"source_ip = ? AND reported_host_id IN ({','.join('?' * len(free))}) AND host_id IS NOT reported_host_id"
+        where = (
+            f"source_ip = ? AND reported_host_id IN ({','.join('?' * len(free))}) AND host_id IS NOT reported_host_id"
+            f"{skip_sql}"
+        )
         try:
             changed = day_store.update_in_batches(
-                day_conn, "host_id = reported_host_id", where, (source_ip, *(i for i, _n in free)),
+                day_conn, "host_id = reported_host_id", where, (source_ip, *(i for i, _n in free), *skip_names),
                 batch_size, _pause, reindex=True,
             )
         except BaseException:
