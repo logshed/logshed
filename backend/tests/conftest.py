@@ -96,6 +96,17 @@ migrations_mod.run_migrations = _run_migrations
 
 
 @pytest.fixture(autouse=True)
+def _no_real_mountinfo(monkeypatch, tmp_path_factory):
+    """
+    The start-up file system check reads /proc/self/mountinfo; point it at a missing file so a
+    pytest temp folder on a network or FUSE file system adds no warning to tests that count them.
+    Tests of the check set MOUNTINFO themselves.
+    """
+    from app.core import data_filesystem
+    monkeypatch.setattr(data_filesystem, "MOUNTINFO", Path("/nonexistent/logshed-test-mountinfo"))
+
+
+@pytest.fixture(autouse=True)
 def auto_reset_settings_cache(monkeypatch):
     """Ensure in-memory settings cache is invalidated between test cases and on env changes."""
     reset_settings_cache()

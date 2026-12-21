@@ -183,3 +183,47 @@ class TestDatabaseNewerThanApp:
         queue_consumer.assert_not_called()
         syslog_server.assert_not_called()
         assert startup_env.read_bytes() == before
+
+
+class TestDataFolderFileSystem:
+    """The file system warning comes first at every start, before the database is opened."""
+
+    def _start_failing(self, startup_env, monkeypatch, mountinfo_line: str) -> None:
+        info = startup_env.parent / "mountinfo"
+        info.write_text("22 1 0:21 / / rw - overlay overlay rw\n" + mountinfo_line + "\n")
+        monkeypatch.setattr(main_mod.data_filesystem, "MOUNTINFO", info)
+        # A database too new for this version stops start-up right after the check
+        conn = sqlite3.connect(str(startup_env))
+        conn.execute("PRAGMA user_version = 99")
+        conn.close()
+
+    async def test_a_user_share_logs_the_warning_even_when_start_up_then_fails(self, startup_env, monkeypatch, caplog):
+        self._start_failing(startup_env, monkeypatch, f"1235 22 0:50 /appdata/logshed {startup_env.parent} rw - fuse.shfs shfs rw")
+        with caplog.at_level(logging.WARNING, logger="app"):
+            with pytest.raises(DatabaseNewerThanAppError):
+                await _start_and_stop()
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == [
+            f"The data folder {startup_env.parent} is on a fuse.shfs file system (an Unraid user share under /mnt/user). "
+            "SQLite can corrupt its database on network and FUSE file systems: "
+            f"map {startup_env.parent} to /mnt/cache/appdata/logshed or another local disk. See docs/CONFIGURATION.md."
+        ]
+
+    async def test_a_local_disk_logs_no_warning(self, startup_env, monkeypatch, caplog):
+        self._start_failing(startup_env, monkeypatch, f"1234 22 0:45 /appdata/logshed {startup_env.parent} rw - xfs /dev/sdb1 rw")
+        with caplog.at_level(logging.WARNING, logger="app"):
+            with pytest.raises(DatabaseNewerThanAppError):
+                await _start_and_stop()
+        assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
+
+    async def test_a_full_start_logs_it_again_once_the_stored_log_is_attached(self, startup_env, monkeypatch, caplog):
+        info = startup_env.parent / "mountinfo"
+        info.write_text(f"22 1 0:21 / / rw - overlay overlay rw\n1236 22 0:60 / {startup_env.parent} rw - nfs4 nas:/x rw\n")
+        monkeypatch.setattr(main_mod.data_filesystem, "MOUNTINFO", info)
+        with caplog.at_level(logging.INFO, logger="app"):
+            await _start_and_stop()
+        messages = [r.getMessage() for r in caplog.records]
+        warnings = [i for i, m in enumerate(messages) if m.startswith(f"The data folder {startup_env.parent} is on a network share (nfs4).")]
+        attached = next(i for i, m in enumerate(messages) if m.startswith("InternalLogHandler attached"))
+        assert len(warnings) == 2
+        assert warnings[0] < attached < warnings[1]

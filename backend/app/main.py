@@ -69,7 +69,7 @@ from app.core.config import (
 )
 from app.core.loop_lag import get_loop_lag_monitor
 from app.core import backup as db_backup
-from app.core import instance_lock, lifecycle
+from app.core import data_filesystem, instance_lock, lifecycle
 from app.core.migrations import (
     DatabaseNewerThanAppError,
     MigrationBackupError,
@@ -566,6 +566,11 @@ async def _start_services(db_path) -> None:
         logger.info(f"InternalLogHandler attached at level {logging.getLevelName(_internal_log_handler.level)}.")
     else:
         logger.info("InternalLogHandler disabled by configuration.")
+    # Again now the stored log is attached, so the warning reaches the Console too (and the
+    # alert rules that watch LogShed's own log; docker logs shows it twice), then every 24 hours
+    await asyncio.to_thread(data_filesystem.check_data_folder, Path(db_path).parent)
+    reminder = data_filesystem.DataFolderReminder(Path(db_path).parent)
+    _background_tasks.append(asyncio.create_task(_supervise_worker(reminder.run, "DataFolderReminder")))
 
 
 async def _stop_services(db_path) -> None:
@@ -944,6 +949,9 @@ async def lifespan(app: FastAPI):
         )
         raise
     try:
+        # A warning at every start, recovery included, while the database sits on a network share
+        # or FUSE file system, where SQLite can corrupt it
+        await asyncio.to_thread(data_filesystem.check_data_folder, db_path.parent)
         logger.info(f"Setting up LogShed database at {db_path}...")
         # Load the settings cache in a thread before anything reads it, so no request (even in
         # recovery mode) reads it on the event loop; _start_services loads it again after migrations
