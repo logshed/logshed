@@ -88,6 +88,8 @@ export function useLogBuffer({
   const patternCursorRef = useRef<{ ts: string; id: number } | null>(null);
   const [patternScanned, setPatternScanned] = useState<number | null>(null);
   const historicalOffsetRef = useRef<number>(0);
+  // Set when the buffer dropped its oldest rows, until the next history page is asked for
+  const trimmedRef = useRef<boolean>(false);
   const isLoadingMoreRef = useRef<boolean>(false);
 
   // A layout effect, so the ref holds the rows before they can be seen: Select All and Shift-click
@@ -162,6 +164,14 @@ export function useLogBuffer({
     isAutoScrollRef.current = autoScroll;
   }, [autoScroll]);
 
+  // The buffer dropped its oldest rows: the next history page starts right after the last row kept,
+  // by offset, or in a pattern view by that row (loadMoreLogs reads it from the list)
+  const rewindHistory = useCallback((removed: number) => {
+    historicalOffsetRef.current = Math.max(0, historicalOffsetRef.current - removed);
+    trimmedRef.current = true;
+    setHasMoreLogs(true);
+  }, []);
+
   // Buffer cap, one rule for live rows and history pages: keep the newest LIVE_BUFFER_SIZE rows
   // while auto-scroll is on, and up to SCROLLBACK_BUFFER_SIZE while scrolled back. Trimming drops the
   // oldest rows, so the next history page must start that many rows earlier. Live batches trim
@@ -169,11 +179,9 @@ export function useLogBuffer({
   useLayoutEffect(() => {
     const cap = autoScroll ? LIVE_BUFFER_SIZE : SCROLLBACK_BUFFER_SIZE;
     if (logs.length <= cap) return;
-    const removed = logs.length - cap;
-    historicalOffsetRef.current = Math.max(0, historicalOffsetRef.current - removed);
-    setHasMoreLogs(true);
+    rewindHistory(logs.length - cap);
     setLogs(logs.slice(0, cap));
-  }, [logs, autoScroll]);
+  }, [logs, autoScroll, rewindHistory]);
 
   // Rows still held (a full scrollback buffer, or a touch screen) join the top once auto-scroll resumes
   useEffect(() => {
@@ -211,10 +219,7 @@ export function useLogBuffer({
     // batch twice once the buffer is full: once grown, then again trimmed
     const cap = isAutoScrollRef.current ? LIVE_BUFFER_SIZE : SCROLLBACK_BUFFER_SIZE;
     const removed = logsRef.current.length + prepared.length - cap;
-    if (removed > 0) {
-      historicalOffsetRef.current = Math.max(0, historicalOffsetRef.current - removed);
-      setHasMoreLogs(true);
-    }
+    if (removed > 0) rewindHistory(removed);
     setLogs((prev) => {
       const base = dayChanged ? reformatTimestamps(prev, fmt.timeZone, fmt.todayKey) : prev;
       const next = [...prepared, ...base];
@@ -233,7 +238,7 @@ export function useLogBuffer({
         }
       });
     }
-  }, [getFormatContext, logsRef, selectionAnchor]);
+  }, [getFormatContext, logsRef, rewindHistory, selectionAnchor]);
 
   // Rows held while the user was scrolling join the list in one batch, with one scroll correction,
   // once scrolling has stopped. Rows held because the scrollback buffer is full, or on a touch screen,
@@ -376,6 +381,7 @@ export function useLogBuffer({
     try {
       setIsLoadingHistory(true);
       historicalOffsetRef.current = 0;
+      trimmedRef.current = false;
       reloadOnResumeRef.current = false;
       setLoadError(null);
       setHasMoreLogs(true);
@@ -521,6 +527,9 @@ export function useLogBuffer({
     try {
       const currentOffset = historicalOffsetRef.current;
       const patternMode = filters.pattern_id != null;
+      const lastRow = logsRef.current[logsRef.current.length - 1];
+      if (trimmedRef.current && lastRow) patternCursorRef.current = { ts: lastRow.timestamp, id: lastRow.id };
+      trimmedRef.current = false;
       const cursor = patternCursorRef.current;
       if (patternMode && cursor === null) {
         setHasMoreLogs(false);
@@ -533,8 +542,9 @@ export function useLogBuffer({
         { signal: fetchAbortRef.current?.signal },
       );
 
-      // Discard stale responses if filter changed while loading more
-      if (reqId !== fetchRequestIdRef.current) {
+      // Discard stale responses if filter changed while loading more, or if the list was trimmed: this
+      // page no longer follows its last row
+      if (reqId !== fetchRequestIdRef.current || trimmedRef.current) {
         return;
       }
 

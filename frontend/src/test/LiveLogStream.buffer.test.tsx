@@ -107,6 +107,86 @@ describe('Console buffer and live rows', () => {
       expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ offset: 2400 }), expect.anything());
     });
 
+    it('pages a pattern view on from the last row kept after the list is trimmed', async () => {
+      virtualizerControl.edgeRows = 20;
+      virtualizerControl.headOnly = true;
+      window.history.replaceState(null, '', '/?pattern=7');
+      try {
+        // 4,000 matches with ids 100000 down to 96001, read from a cursor; the last page has no next one
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(async (params: any) => {
+          const first = params.before_id !== undefined ? params.before_id - 1 : 100000;
+          const rows = Array.from({ length: Math.min(500, first - 96000) }, (_, i) => makeLog(first - i, 'Match'));
+          const last = rows[rows.length - 1];
+          return makeLogListResult({
+            logs: rows,
+            total: first - 96000,
+            limit: 500,
+            next_before_ts: last.id > 96001 ? last.timestamp : null,
+            next_before_id: last.id > 96001 ? last.id : null,
+          });
+        });
+        renderStream();
+        await waitFor(() => expect(bufferCount()).toBe(500));
+        const scroller = setupScroller();
+        for (let count = 1000; count <= 4000; count += 500) {
+          scroller.toBottom();
+          await waitFor(() => expect(bufferCount()).toBe(count));
+        }
+
+        // Back at the top the list keeps its newest 3,000 rows: ids 100000 to 97001
+        scroller.toTop();
+        await waitFor(() => expect(bufferCount()).toBe(3000));
+        fetchSpy.mockClear();
+        scroller.toBottom();
+        await waitFor(() => expect(bufferCount()).toBe(3500));
+        expect(fetchSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ before_id: 97001, before_ts: makeLog(97001, '').timestamp }),
+          expect.anything(),
+        );
+
+        // Live rows trim the list too: 600 of them leave 2,400 matches, down to id 97601
+        scroller.toTop();
+        await waitFor(() => expect(bufferCount()).toBe(3000));
+        emitLive(600);
+        await waitFor(() => expect(screen.getByText('Live 200599')).toBeInTheDocument());
+        await waitFor(() => expect(bufferCount()).toBe(3000));
+        fetchSpy.mockClear();
+        scroller.toBottom();
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ before_id: 97601 }), expect.anything()));
+      } finally {
+        window.history.replaceState(null, '', '/');
+      }
+    });
+
+    it('drops a history page that answers after the list was trimmed, and asks again from the last row kept', async () => {
+      virtualizerControl.edgeRows = 20;
+      virtualizerControl.headOnly = true;
+      const fetchSpy = mockHistory();
+      renderStream();
+      await waitFor(() => expect(bufferCount()).toBe(500));
+      const scroller = setupScroller();
+      await loadPages(fetchSpy, scroller, 7);
+
+      // The page at offset 3,500 is still loading when a return to the top trims the list to 3,000
+      let answer!: () => void;
+      fetchSpy.mockImplementationOnce((params: any) => new Promise((resolve) => {
+        answer = () => resolve(makeLogListResult({
+          logs: Array.from({ length: 500 }, (_, i) => makeLog(100000 - params.offset - i, 'History')),
+          total: 100000, limit: 500, offset: params.offset,
+        }));
+      }));
+      scroller.toBottom();
+      await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 3500 }), expect.anything()));
+      scroller.toTop();
+      await waitFor(() => expect(bufferCount()).toBe(3000));
+      scroller.toBottom();
+      await act(async () => { answer(); });
+      expect(bufferCount()).toBe(3000);
+      scroller.toBottom();
+      await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 3000 }), expect.anything()));
+      await waitFor(() => expect(bufferCount()).toBe(3500));
+    });
+
     it('resumes auto-scroll at the top within half a second of the page opening', async () => {
       virtualizerControl.edgeRows = 20;
       virtualizerControl.headOnly = true;
