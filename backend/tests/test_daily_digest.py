@@ -841,3 +841,28 @@ async def test_manual_digest_send_does_not_arm_digest(tmp_path: Path, auth_heade
 
     assert _read_setting(db_file, "daily_digest_armed_at") is None
     assert _read_setting(db_file, "daily_digest_last_run") is not None
+
+
+def test_the_storage_change_counts_the_day_files_as_the_snapshots_do(tmp_path: Path):
+    """
+    The storage snapshots add the day files to logs.db's size, so the digest's current size must
+    too: from logs.db alone, every digest on an install with day files reported the change as about
+    minus the whole log store (-21.7 GB on the 50M-row load test).
+    """
+    from app.services.storage_metrics import record_metrics
+
+    db_file = tmp_path / "logs.db"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with open_db(db_file) as conn:
+        for i in range(2000):
+            stamp = (now - datetime.timedelta(seconds=i)).isoformat()
+            insert_logs_sql(conn, "INSERT INTO logs (timestamp, received_at, severity, facility, source_ip, source_alias, app_name, message, raw) VALUES (?, ?, 6, 1, '10.0.0.1', 'nas', 'kernel', ?, ?)",
+                (stamp, stamp, f"line {i} " + "x" * 200, f"line {i}"))
+    snapshot = record_metrics(db_file)
+    assert snapshot["day_files_size_bytes"] > 400_000
+    with open_db(db_file) as conn:
+        rollup = compute_daily_digest_rollup(conn, window_hours=24, db_path=db_file)
+
+    assert rollup["current_db_bytes"] >= snapshot["day_files_size_bytes"]
+    # Nothing was written in between beyond the snapshot row itself
+    assert abs(rollup["delta_bytes"]) < snapshot["day_files_size_bytes"] / 10, rollup["delta_bytes"]

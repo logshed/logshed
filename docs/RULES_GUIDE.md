@@ -479,7 +479,7 @@ LogShed can send a daily 24-hour roll-up of what changed across your logs, witho
 - **Alerts fired**: alert rule firings in the last 24 hours grouped by rule name (most frequent first), leaving out quiet-source recovery records, daily digests, on-demand AI analyses and maintenance records.
 - **Maintenance windows**: windows that ran during the last 24 hours, with their scope (if targeted) and start and end times (or `still running`).
 - **Console link**: in push notifications (when **Public Instance URL** is set under **Settings > Application**), `Link to LogShed (Last 24h, Error+)` sits right after the opening one-line summary so truncation never drops it. Clicking it opens the Console filtered to the last 24 hours and Error or worse. Digest rows in **History** omit this link.
-- **24-hour totals**: a closing line gives the total logs received, the count of errors or worse (severity 3 or lower) and the change in database storage over the last 24 hours (for example, `Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB.`).
+- **24-hour totals**: a closing line gives the total logs received, the count of errors or worse (severity 3 or lower) and the change in storage (the database and its day files) over the last 24 hours (for example, `Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB.`).
 
 **All-clear days and source changes.** When there are no quiet sources, no new error patterns and no alerts fired (and at least one log arrived), one summary line replaces those three sections: `N sources logged, no new error patterns.` (counting each host and Docker app that logged in the last 24 hours). Any maintenance windows that ran still appear below it. If no logs arrived at all, the summary reads `No logs received in the last 24 hours.`.
 

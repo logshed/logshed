@@ -149,7 +149,8 @@ def compute_daily_digest_rollup(
 
     # Storage delta
     effective_db = Path(db_path) if db_path else get_db_path()
-    current_db_bytes = get_db_footprint_bytes(effective_db)
+    # The day files count, as in the storage snapshots compared with below (storage_metrics)
+    current_db_bytes = get_db_footprint_bytes(effective_db) + sum(f.size_bytes or 0 for f in log_store.files(conn))
 
     cursor.execute(
         """
