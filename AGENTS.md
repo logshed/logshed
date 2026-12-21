@@ -10,7 +10,7 @@ These are the project rules for any AI coding agent working in this repository (
 - `backend/app/mcp`: the MCP server.
 - `frontend/src/components`, `frontend/src/api` (typed API client), `frontend/src/utils`; tests in `frontend/src/test`.
 - `backend/tools/api_types.py` writes `frontend/src/api/generated.ts`, the API's request and response types, from the Pydantic models; `frontend/src/types.ts` gives them the names the frontend uses.
-- `docs/spec/`: the technical specification, indexed by `docs/SPEC.md`. Read only the modules your task touches.
+- `docs/spec/`: the technical specification, one folder of short pages per module, indexed by `docs/SPEC.md`. Read only the pages your task touches. The files beside the folders (`docs/spec/api.md` and so on) only say where their old sections went: put new text in the pages, and keep each page under 20 KB.
 
 ## Commands
 - Python: always the project venv (`.venv/bin/python`, `.venv/bin/pytest`), never the system Python.
@@ -62,7 +62,7 @@ These are the project rules for any AI coding agent working in this repository (
 
 ## Architecture
 - **Runtime:** Python 3.14 (the Docker image and CI) with `asyncio`, FastAPI and SQLite (WAL mode and FTS5); React, Vite and Tailwind CSS for the frontend, bundled into `backend/app/static`.
-- **Single process:** one container, one OS process, running supervised `asyncio` tasks (listed in `docs/spec/architecture.md`, Process Boundaries, and started in `backend/app/main.py`). Never run more than one uvicorn worker (`--workers 1`): the ingest queue, rate limiters and drop counters live in process memory and would silently disagree across processes.
+- **Single process:** one container, one OS process, running supervised `asyncio` tasks (listed in `docs/spec/architecture/processes.md`, Process Boundaries, and started in `backend/app/main.py`). Never run more than one uvicorn worker (`--workers 1`): the ingest queue, rate limiters and drop counters live in process memory and would silently disagree across processes.
 - **Database:** stdlib `sqlite3` through `asyncio.to_thread()`, with thread-local connections (for reads and writes) reused by `run_db_query` (`backend/app/api/deps.py`). Stored logs are read and written only through the log store (`backend/app/services/log_store.py`), because the way logs are stored changes under it. Its helpers `services/log_query.py` and `services/fts_indexer.py`, the day-file layout (`core/day_files.py`), the migrations and the backup also run SQL on `logs`; put new log queries in the store, not in them. `test_only_the_store_runs_sql_on_logs` fails when any other module names `logs` or `logs_fts` in SQL (it cannot see a table name built at run time). The schema version is `PRAGMA user_version`, set by the migrations in `backend/app/core/migrations.py`. Full-text indexing runs apart from ingestion in `FTSIndexWorker` (target catch-up under 1 s), with its progress in `fts_index_state`. No external database servers.
 - **Legacy logs table:** logs received before 1.4.0 stay in the `logs` table in `logs.db` until the start-up screen converts them into day files or deletes them (2.0.0). Only `services/legacy_logs.py` and the few `log_store` functions it calls (`has_legacy_table`, `convert_legacy_chunk`, `delete_converted_legacy`, `legacy_copies_on_disk`, `legacy_summary`, `drop_legacy`, `drop_empty_legacy`) read or write the table: every search, count, delete, prune and index step works on day files only, so a new filter or feature needs no second code path. Tests make legacy rows with `insert_legacy_rows` or `make_upgraded_with_legacy` (`tests/db_helpers.py`), since the store writes only day files.
 
@@ -92,7 +92,7 @@ New code goes through these, never around them:
 - Show and read times in the server's time zone (`TZ`), not the browser's; several past bugs came from mixing the two.
 
 ## New Settings
-- A new environment variable goes into a table in `docs/configuration/`, which lists every variable LogShed reads, and into the spec that describes what it changes (for a setting, the list in `docs/spec/architecture.md` section 1.1).
+- A new environment variable goes into a table in `docs/configuration/`, which lists every variable LogShed reads, and into the spec that describes what it changes (for a setting, the list in `docs/spec/architecture/configuration.md`).
 - Add it to `.env.example` when a Compose user would commonly set it, and to `unraid-template.xml` only when an Unraid user should decide it at install (today user and group IDs, time zone, the backup before upgrades and the log level): every template variable is a field on Unraid's install form, so the form stays short.
 - `backend/tests/test_settings_lists.py` fails when a variable the code or `entrypoint.sh` reads is missing from the tables in `docs/configuration/`, or when any of these lists names a variable nothing reads.
 
@@ -103,7 +103,7 @@ New code goes through these, never around them:
 
 ## Code, Text and Commits
 - **Match the surrounding code:** naming, comment density and idiom. Ruff lints the backend; no formatter is configured, so do not run `ruff format`.
-- **UI components:** before creating or modifying any file under `frontend/src/components/`, read `docs/spec/frontend.md` Section 4 ("Theme & Visual Styling"). Screens are built from the shared components in `components/common/` (`Button`, `TextField`, `SelectDropdown`, `MultiSelectDropdown`, `Card` and the rest) and the colour roles in `frontend/src/index.css`, never stock Tailwind colours or new inline styles for a control.
+- **UI components:** before creating or modifying any file under `frontend/src/components/`, read `docs/spec/frontend/components.md` (which component to use) and `docs/spec/frontend/theme.md` (themes, type, layout, dialogs). Screens are built from the shared components in `components/common/` (`Button`, `TextField`, `SelectDropdown`, `MultiSelectDropdown`, `Card` and the rest) and the colour roles in `frontend/src/index.css`, never stock Tailwind colours or new inline styles for a control.
 - **Hook dependencies:** a dependency left out of a React hook's list on purpose gets `// eslint-disable-next-line react-hooks/exhaustive-deps -- <why>` on the line before the list, so the reason stays next to it.
 - **No plan or backlog IDs** (such as `BL-12`, `B-23`, `S-14`, `WP3` or `Item #4`) in code, comments, docstrings, test names, `describe` blocks or commit messages. They mean nothing to future readers; say what the code does instead.
 - **No em dashes** (U+2014) in any file; use ` - `, commas or parentheses (`test_no_em_dashes.py` checks). Avoid curly quotes and other typographic symbols in code strings.

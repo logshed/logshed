@@ -1,10 +1,10 @@
 """
 The environment variables LogShed reads, against the lists that tell users about them.
 
-The pages in docs/configuration/ list every variable the backend or entrypoint.sh reads, and
-nothing else.
-.env.example, unraid-template.xml and the settings list in docs/spec/architecture.md hold a chosen
-few (AGENTS.md, "New Settings"), so for them the check is only that each name they hold is read.
+The pages in docs/configuration/ list every variable the backend or entrypoint.sh reads, and nothing
+else. .env.example, unraid-template.xml and the settings list in
+docs/spec/architecture/configuration.md hold a chosen few (AGENTS.md, "New Settings"), so for them the
+check is only that each name they hold is read.
 """
 
 import ast
@@ -141,18 +141,17 @@ def configuration_docs_variables() -> set[str]:
 
 
 def spec_variables() -> set[str]:
-    """The variables named in docs/spec/architecture.md's configuration section (1.1)."""
-    text = (REPO_ROOT / "docs" / "spec" / "architecture.md").read_text(encoding="utf-8")
-    section = text.split("### 1.1 ", 1)[1].split("\n### ", 1)[0]
+    """The variables named in docs/spec/architecture/configuration.md."""
+    text = (REPO_ROOT / "docs" / "spec" / "architecture" / "configuration.md").read_text(encoding="utf-8")
     names: set[str] = set()
-    for line in section.splitlines():
+    for line in text.splitlines():
         head = re.match(r"- ((?:`[A-Z][A-Z0-9_]*`(?: and | / )?)+) - ", line)
         if head:
             names.update(re.findall(rf"`({NAME})`", head.group(1)))
         for env in re.findall(r"\(Env: ([^)]*)", line):
             # "Env: `NAME`, legacy aliases: `OLD`, `OLDER`, default: ..." (lower-case aliases are skipped)
             names.update(re.findall(rf"`({NAME})`", env.split("default:", 1)[0]))
-    names.update(re.findall(rf"`({NAME})`", section.split("*Storage Compatibility Note:*", 1)[1].split("\n", 1)[0]))
+    names.update(re.findall(rf"`({NAME})`", text.split("*Storage Compatibility Note:*", 1)[1].split("\n", 1)[0]))
     return names
 
 
@@ -201,7 +200,7 @@ def test_variables_left_out_of_configuration_docs_are_still_read():
 
 def test_spec_settings_list_names_only_variables_read():
     stale = spec_variables() - read_variables()
-    assert not stale, f"in docs/spec/architecture.md section 1.1 but read nowhere: {sorted(stale)}"
+    assert not stale, f"in docs/spec/architecture/configuration.md but read nowhere: {sorted(stale)}"
 
 
 def test_env_example_names_only_variables_read():

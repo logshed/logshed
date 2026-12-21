@@ -8,7 +8,7 @@ external LLM for analysis.
 IMPORTANT: This is NOT applied during ingestion or SQLite insertion.
 Raw logs remain unredacted in the database. Redaction is applied
 on-demand only when preparing log text for AI preview/diagnosis
-(per docs/SPEC.md §3 and §4.1).
+(see "Sensitive Token Redaction Before Dispatch" in docs/spec/ai-engine/providers.md).
 
 Redactor input is attacker-controlled (anyone on the LAN can send syslog), so
 every pattern must run in linear time on hostile input:

@@ -29,7 +29,7 @@
 @theme static {
   /* Colour roles. Utilities use them by name (bg-surface, text-fg-muted, border-line, bg-danger-950/60),
      never Tailwind's stock palette, which is switched off here. Values are the dark theme; the light theme below
-     overrides the same variables (see docs/spec/frontend.md, "Colour roles"). */
+     overrides the same variables (see docs/spec/frontend/theme.md, "Colour roles"). */
   --color-*: initial;
 
   /* Backgrounds, darkest first */

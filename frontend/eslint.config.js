@@ -26,7 +26,7 @@ export default tseslint.config(
     },
   },
   {
-    // Screens build their controls from components/common/ (docs/spec/frontend.md, section 4), which alone
+    // Screens build their controls from components/common/ (docs/spec/frontend/components.md), which alone
     // may use these elements. The browser's own <select> and suggestion popup look different on every
     // system and ignore the dark theme, and the dropdowns add search, custom values and keyboard handling.
     files: ['src/components/**/*.tsx', 'src/App.tsx'],
