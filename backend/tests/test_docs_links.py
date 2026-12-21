@@ -146,6 +146,17 @@ def test_old_addresses_still_lead_somewhere(file):
     assert not missing, f"{file} lost headings that older links point at: {sorted(missing)}"
 
 
+def test_placeholders_are_not_read_as_html():
+    """A bare <name> is an HTML tag to GitHub, which hides it, and stops a documentation site from building."""
+    hidden = []
+    for path in PAGES:
+        for line in _prose(path.read_text(encoding="utf-8")):
+            text = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+            tags = re.findall(r"(?<!\\)</?[A-Za-z][^>]*>", text)
+            hidden += [f"{path.relative_to(REPO_ROOT)}: {t}" for t in tags if not re.fullmatch(r"<br>|</?a\b.*>", t)]
+    assert not hidden, "write these as code or with a backslash (\\<name>):\n" + "\n".join(hidden)
+
+
 def test_no_page_is_too_long():
     """One page answers one question; a longer one is split (AGENTS.md)."""
     long = {str(p.relative_to(REPO_ROOT)): p.stat().st_size for p in PAGES if p.stat().st_size > MAX_PAGE_BYTES}

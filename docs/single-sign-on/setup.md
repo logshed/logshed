@@ -69,7 +69,7 @@ On Unraid, add each variable to the container with **Add another Path, Port, Var
 
 ## Signing in and out
 
-- **Sign in:** the login page shows **Sign in with <provider name>** above the password form. After the provider signs you in, LogShed starts the same 7-day session as a password sign-in, and writes `OIDC sign-in: <username> (sub <id>)` to its log.
+- **Sign in:** the login page shows **Sign in with \<provider name>** above the password form. After the provider signs you in, LogShed starts the same 7-day session as a password sign-in, and writes `OIDC sign-in: <username> (sub <id>)` to its log.
 - **Sign out** ends LogShed's sessions in every browser, as it always has. It does not sign you out of the provider, so the next **Sign in with** may go straight through without a prompt.
 - **Revoking access at the provider** blocks new sign-ins at once, but a LogShed session already running lasts until its 7 days end or someone signs out of LogShed. To end every session at once, sign out of LogShed or run `reset-admin` ([Recovery mode](../configuration/upgrading.md#recovery-mode)).
 - **Turning on OIDC or turning off password sign-in** does not end sessions already running, password ones included. Sign out of LogShed once to end them in every browser.

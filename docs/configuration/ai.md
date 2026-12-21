@@ -6,7 +6,7 @@
 | `LOGSHED_AI_THINKING_LEVEL` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up: LogShed asks every OpenAI-style model for a low reasoning effort and leaves the rest to the provider. Up to 1.4.x it set how much reasoning models think (`off`, `low`, `medium` or `high`). Remove it from your settings. | 1.3.0 |
 | `LOGSHED_AI_THINKING_BUDGET` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up (up to 1.2.x the thinking token budget, then read as a level). Remove it from your settings. | 1.1.0 |
 
-An analysis or follow-up answer appears as the model writes it. A thinking model (Gemini, for one) writes nothing while it thinks, usually for a few seconds but up to a minute when the provider is busy, and then writes the whole answer in a few seconds. When a model has sent nothing for 5 seconds, the dialog says "Waiting for <model>: thinking models can take a minute before they write" beside the elapsed time. The AI timeout (`AI_TIMEOUT`, 45 seconds by default) covers the thinking and the whole answer: if analyses time out while your provider is busy, raise it.
+An analysis or follow-up answer appears as the model writes it. A thinking model (Gemini, for one) writes nothing while it thinks, usually for a few seconds but up to a minute when the provider is busy, and then writes the whole answer in a few seconds. When a model has sent nothing for 5 seconds, the dialog says "Waiting for \<model>: thinking models can take a minute before they write" beside the elapsed time. The AI timeout (`AI_TIMEOUT`, 45 seconds by default) covers the thinking and the whole answer: if analyses time out while your provider is busy, raise it.
 
 ## Log Text Sent to the AI
 

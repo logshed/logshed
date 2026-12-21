@@ -2,7 +2,7 @@
 
 LogShed is a lightweight, single-container, host-independent log aggregation, search, and AI-assisted troubleshooting application designed for home servers and self-hosted environments.
 
-The specification is split into short pages under [`docs/spec/`](spec/), one folder per module, so that a developer or an AI coding assistant reads only the part a task touches.
+The specification is split into short pages under `docs/spec/`, one folder per module, so that a developer or an AI coding assistant reads only the part a task touches.
 
 ---
 
