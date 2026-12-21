@@ -1,7 +1,8 @@
 """
 The environment variables LogShed reads, against the lists that tell users about them.
 
-docs/CONFIGURATION.md lists every variable the backend or entrypoint.sh reads, and nothing else.
+The pages in docs/configuration/ list every variable the backend or entrypoint.sh reads, and
+nothing else.
 .env.example, unraid-template.xml and the settings list in docs/spec/architecture.md hold a chosen
 few (AGENTS.md, "New Settings"), so for them the check is only that each name they hold is read.
 """
@@ -15,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = REPO_ROOT / "backend" / "app"
 NAME = r"[A-Z][A-Z0-9_]*"
 
-# Read but deliberately left out of docs/CONFIGURATION.md, with the reason.
+# Read but deliberately left out of docs/configuration/, with the reason.
 NOT_DOCUMENTED = {
     "HOSTNAME": "set by Docker to the container's short ID, so LogShed skips its own logs",
     "TMPDIR": "where SQLite falls back to for temporary files; LogShed only reads where they go",
@@ -127,12 +128,15 @@ def read_variables() -> set[str]:
     return names | _entrypoint_reads((REPO_ROOT / "entrypoint.sh").read_text(encoding="utf-8"))
 
 
-def configuration_md_variables() -> set[str]:
-    """The names in the first column of docs/CONFIGURATION.md's variable tables."""
+def configuration_docs_variables() -> set[str]:
+    """The names in the first column of the variable tables in docs/configuration/."""
+    pages = sorted((REPO_ROOT / "docs" / "configuration").glob("*.md"))
+    assert pages, "docs/configuration/ has no pages"
     names: set[str] = set()
-    for line in (REPO_ROOT / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8").splitlines():
-        if line.startswith("| `"):
-            names.update(re.findall(rf"`({NAME})`", line.split("|")[1]))
+    for page in pages:
+        for line in page.read_text(encoding="utf-8").splitlines():
+            if line.startswith("| `"):
+                names.update(re.findall(rf"`({NAME})`", line.split("|")[1]))
     return names
 
 
@@ -174,23 +178,23 @@ def test_the_scan_finds_variables_from_each_kind_of_read():
         "PUID",  # entrypoint.sh
     } <= names
     assert not {"CURRENT_OWNER", "DOCKER_GID", "REFUSE_ROOT"} & names  # entrypoint.sh's own variables
-    assert {"PUID", "PGID", "AI_TIMEOUT", "DOCKER_HOST"} <= configuration_md_variables()
+    assert {"PUID", "PGID", "AI_TIMEOUT", "DOCKER_HOST"} <= configuration_docs_variables()
     assert {"PUID", "PGID", "AI_TIMEOUT", "LOGSHED_AI_TIMEOUT", "TRUST_DOCKER_GATEWAY", "DB_PATH"} <= spec_variables()
     assert {"DOCKER_HOST", "SYSLOG_PORT"} <= env_example_variables()
     assert {"PUID", "TZ"} <= template_variables()
 
 
-def test_configuration_md_lists_every_variable_read():
-    missing = read_variables() - configuration_md_variables() - set(NOT_DOCUMENTED)
-    assert not missing, f"read by LogShed but not in docs/CONFIGURATION.md's tables: {sorted(missing)}"
+def test_configuration_docs_lists_every_variable_read():
+    missing = read_variables() - configuration_docs_variables() - set(NOT_DOCUMENTED)
+    assert not missing, f"read by LogShed but not in the tables in docs/configuration/: {sorted(missing)}"
 
 
-def test_configuration_md_lists_only_variables_read():
-    stale = configuration_md_variables() - read_variables() - READ_BY_LIBRARIES
-    assert not stale, f"in docs/CONFIGURATION.md's tables but read nowhere: {sorted(stale)}"
+def test_configuration_docs_lists_only_variables_read():
+    stale = configuration_docs_variables() - read_variables() - READ_BY_LIBRARIES
+    assert not stale, f"in the tables in docs/configuration/ but read nowhere: {sorted(stale)}"
 
 
-def test_variables_left_out_of_configuration_md_are_still_read():
+def test_variables_left_out_of_configuration_docs_are_still_read():
     gone = set(NOT_DOCUMENTED) - read_variables()
     assert not gone, f"NOT_DOCUMENTED names variables that are no longer read: {sorted(gone)}"
 

@@ -1,6 +1,6 @@
 # Specification: System Architecture & Process Model
 
-> Modular specification extracted from [docs/SPEC.md](../../docs/SPEC.md).
+> Modular specification extracted from [docs/SPEC.md](../SPEC.md).
 
 ## 1. System Architecture & Process Model
 Single Docker container running Python 3.14 (`asyncio`) + FastAPI backend serving a pre-built React SPA, with background ingestion workers managed under isolated supervisors.

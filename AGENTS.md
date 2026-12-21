@@ -23,7 +23,7 @@ These are the project rules for any AI coding agent working in this repository (
 
 ## Definition of Done
 - Both test suites pass, `ruff check backend` and `npm run lint` are clean and the frontend builds (commands above).
-- `docs/spec/` and the user docs (`docs/*.md`, `README.md`) describe any change to what LogShed does, its API or its configuration.
+- `docs/spec/` and the user docs (the pages in `docs/`, `README.md`) describe any change to what LogShed does, its API or its configuration.
 - Anything users will notice has an entry in `CHANGELOG.md` under the unreleased version, in its section (`Added`, `Changed`, `Fixed`, `Security`). A change that needs action when upgrading also gets an `Upgrade Notes` entry.
 - New or changed backend code has tests in `backend/tests/`; a bug fix has a test that fails without the fix.
 
@@ -92,9 +92,9 @@ New code goes through these, never around them:
 - Show and read times in the server's time zone (`TZ`), not the browser's; several past bugs came from mixing the two.
 
 ## New Settings
-- A new environment variable goes into `docs/CONFIGURATION.md`, which lists every variable LogShed reads, and into the spec that describes what it changes (for a setting, the list in `docs/spec/architecture.md` section 1.1).
+- A new environment variable goes into a table in `docs/configuration/`, which lists every variable LogShed reads, and into the spec that describes what it changes (for a setting, the list in `docs/spec/architecture.md` section 1.1).
 - Add it to `.env.example` when a Compose user would commonly set it, and to `unraid-template.xml` only when an Unraid user should decide it at install (today user and group IDs, time zone, the backup before upgrades and the log level): every template variable is a field on Unraid's install form, so the form stays short.
-- `backend/tests/test_settings_lists.py` fails when a variable the code or `entrypoint.sh` reads is missing from `docs/CONFIGURATION.md`, or when any of these lists names a variable nothing reads.
+- `backend/tests/test_settings_lists.py` fails when a variable the code or `entrypoint.sh` reads is missing from the tables in `docs/configuration/`, or when any of these lists names a variable nothing reads.
 
 ## Dependencies
 - **No new dependencies without the maintainer's approval.** Approved: what `backend/requirements*.txt` and `frontend/package.json` already list. `httpx2` is the HTTP library inside the `openai` and `anthropic` SDKs; LogShed imports it only to catch their transport errors, and makes its own requests with `httpx`.

@@ -1,6 +1,6 @@
 # Specification: Ingestion & In-Memory Pipeline
 
-> This document is part of the modular LogShed technical specification suite. For the full system specification, see [docs/SPEC.md](../../docs/SPEC.md).
+> This document is part of the modular LogShed technical specification suite. For the full system specification, see [docs/SPEC.md](../SPEC.md).
 
 ```
 [Syslog Listener (UDP/TCP 1514)] ──┐

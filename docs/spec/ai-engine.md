@@ -1,6 +1,6 @@
 # Specification: AI Analysis Engine
 
-> This document is part of the modular LogShed technical specification suite. For the full system specification, see [docs/SPEC.md](../../docs/SPEC.md).
+> This document is part of the modular LogShed technical specification suite. For the full system specification, see [docs/SPEC.md](../SPEC.md).
 
 LogShed provides two distinct AI analysis modes: user-initiated on-demand log analysis and automated alert incident enrichment. Outbound calls connect to external LLM providers through two clients (the OpenAI-compatible one and Anthropic's own) with automated redaction, an on-demand model lookup, and full audit tracking.
 

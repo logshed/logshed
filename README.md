@@ -95,7 +95,7 @@ See the [changelog](CHANGELOG.md) for the full list of changes and [upgrade note
 > **Updating from 1.3.x?** The first start of 1.4.0 backs up the database (without the stored logs), then upgrades its schema and stores new logs in one file per day, and every browser signs in again once. If you back up `/data` with your own script, copy every file in it. See the [upgrade notes](CHANGELOG.md#upgrade-notes-1) before updating, in particular going back to 1.3.x, `PUID`/`PGID` of `0`, and proxies on loopback.
 
 > [!IMPORTANT]
-> **Updating to 2.0.0 with logs from before 1.4.0?** If your database started on 1.3.x and still holds logs received before 1.4.0, LogShed 2.0.0 stops after its upgrade and asks you to keep them (converted into the daily log files) or delete them, and receives no logs until you choose. LogShed's upgrade backups do not hold these logs (a backup made with logs does). See [Logs from before 1.4.0](docs/CONFIGURATION.md#logs-from-before-140).
+> **Updating to 2.0.0 with logs from before 1.4.0?** If your database started on 1.3.x and still holds logs received before 1.4.0, LogShed 2.0.0 stops after its upgrade and asks you to keep them (converted into the daily log files) or delete them, and receives no logs until you choose. LogShed's upgrade backups do not hold these logs (a backup made with logs does). See [Logs from before 1.4.0](docs/configuration/upgrading.md#logs-from-before-140).
 
 ### Docker Compose (Recommended)
 
@@ -133,7 +133,7 @@ docker compose up -d
 
 To pin a specific release instead of following `latest`, use a version tag such as `ghcr.io/logshed/logshed:1.5.1`.
 
-If you prefer not to mount `/var/run/docker.sock` directly, you can point `DOCKER_HOST` at a socket proxy such as `tecnativa/docker-socket-proxy` (with `CONTAINERS=1`). See [Docker Log Tailing](docs/CONFIGURATION.md#docker-log-tailing) for details. Additional Docker hosts can be added in the web UI under **Settings > Sources**.
+If you prefer not to mount `/var/run/docker.sock` directly, you can point `DOCKER_HOST` at a socket proxy such as `tecnativa/docker-socket-proxy` (with `CONTAINERS=1`). See [Docker Log Tailing](docs/configuration/docker.md) for details. Additional Docker hosts can be added in the web UI under **Settings > Sources**.
 
 ### Docker Run
 
@@ -220,7 +220,7 @@ Step-by-step setup guides and references live in [`docs/`](docs/):
 
 | Guide | Description |
 |---|---|
-| [Forwarding Logs Guide](docs/SENDING_LOGS.md) | Syslog setup for OPNsense, Proxmox VE, Synology DSM, UniFi, pfSense, Home Assistant, Linux, and Docker, plus the [HTTP ingest API](docs/SENDING_LOGS.md#http-ingest-api) and [what the navbar health figures mean](docs/SENDING_LOGS.md#reading-the-navbar-health-figures) |
+| [Forwarding Logs Guide](docs/SENDING_LOGS.md) | Syslog setup for OPNsense, Proxmox VE, Synology DSM, UniFi, pfSense, Home Assistant, Linux, and Docker, plus the [HTTP ingest API](docs/guides/http-ingest.md) and [what the navbar health figures mean](docs/guides/syslog.md#reading-the-navbar-health-figures) |
 | [Configuration Reference](docs/CONFIGURATION.md) | Environment variables, Docker socket proxy setup, and storage paths |
 | [Single Sign-On](docs/SINGLE_SIGN_ON.md) | Sign in through Authelia, Authentik, Pocket ID, Keycloak or another OpenID Connect provider |
 | [Rules Guide](docs/RULES_GUIDE.md) | Threshold, pattern, rate-spike and quiet-source alert rules, plus ingestion drop rules |
