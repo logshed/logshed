@@ -90,6 +90,9 @@ export function useLogBuffer({
   const patternCursorRef = useRef<{ ts: string; id: number } | null>(null);
   const [patternScanned, setPatternScanned] = useState<number | null>(null);
   const historicalOffsetRef = useRef<number>(0);
+  // The newest log id seen when the screen was cleared, so a gap read leaves cleared rows out; 0 once
+  // the list has loaded again
+  const clearedIdRef = useRef<number>(0);
   // Set when the buffer dropped its oldest rows, until the next history page is asked for
   const trimmedRef = useRef<boolean>(false);
   const isLoadingMoreRef = useRef<boolean>(false);
@@ -320,8 +323,8 @@ export function useLogBuffer({
     prependLiveRows(prepared);
   }, [onLogsReceived, prepareRows, prependLiveRows, logsRef]);
 
-  // Set once a catch-up ends: logs stored after its last page and before the stream reopens are in
-  // neither, so fillStreamGap reads them when the stream has opened
+  // Set when the stream breaks (a LogShed restart) and once a catch-up ends: logs stored from then
+  // until the stream opens again are in neither, so fillStreamGap reads them when it has opened
   const streamGapRef = useRef<boolean>(false);
   // Logs the reopened stream delivered while fillStreamGap reads the older ones, else null
   const gapWaitingRef = useRef<LogEntry[] | null>(null);
@@ -383,6 +386,34 @@ export function useLogBuffer({
   // Abort an in-flight history request on unmount
   useEffect(() => () => fetchAbortRef.current?.abort(), []);
 
+  // The newest page replaces the list
+  const showFirstPage = useCallback((res: LogListResult) => {
+    clearedIdRef.current = 0;
+    // Keep newest logs at the top (res.logs is ordered DESC)
+    setLogs(prepareRows(res.logs));
+    onFirstPage(res, filters);
+    onLogsReceived(res.logs);
+    historicalOffsetRef.current = res.logs.length;
+    setTotalCount(res.total);
+    setTotalCapped(Boolean(res.total_capped));
+    setQueryFallbackReason(res.query_fallback_reason ?? null);
+    patternCursorRef.current = nextPatternCursor(res);
+    setPatternScanned(res.pattern_scanned ?? null);
+    if (filters.pattern_id != null) {
+      setHasMoreLogs(patternCursorRef.current !== null);
+    } else if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && res.logs.length >= res.total)) {
+      setHasMoreLogs(false);
+    }
+    setMissedLogsCount(0);
+    selectionAnchor.clear();
+    // Auto-scroll to top after initial load
+    setTimeout(() => {
+      if (parentRef.current && isAutoScrollRef.current) {
+        parentRef.current.scrollTop = 0;
+      }
+    }, 50);
+  }, [filters, onFirstPage, onLogsReceived, prepareRows, selectionAnchor]);
+
   // Load initial logs on mount or on filter apply
   const loadInitialLogs = useCallback(async () => {
     if (searchDebounceTimerRef.current !== null) {
@@ -414,29 +445,7 @@ export function useLogBuffer({
         return;
       }
 
-      // Keep newest logs at the top (res.logs is ordered DESC)
-      setLogs(prepareRows(res.logs));
-      onFirstPage(res, filters);
-      onLogsReceived(res.logs);
-      historicalOffsetRef.current = res.logs.length;
-      setTotalCount(res.total);
-      setTotalCapped(Boolean(res.total_capped));
-      setQueryFallbackReason(res.query_fallback_reason ?? null);
-      patternCursorRef.current = nextPatternCursor(res);
-      setPatternScanned(res.pattern_scanned ?? null);
-      if (filters.pattern_id != null) {
-        setHasMoreLogs(patternCursorRef.current !== null);
-      } else if (res.logs.length < PAGE_SIZE || (res.total !== undefined && !res.total_capped && res.logs.length >= res.total)) {
-        setHasMoreLogs(false);
-      }
-      setMissedLogsCount(0);
-      selectionAnchor.clear();
-      // Auto-scroll to top after initial load
-      setTimeout(() => {
-        if (parentRef.current && isAutoScrollRef.current) {
-          parentRef.current.scrollTop = 0;
-        }
-      }, 50);
+      showFirstPage(res);
     } catch (err) {
       if (reqId === fetchRequestIdRef.current) {
         console.error('Failed to load initial logs', err);
@@ -448,7 +457,7 @@ export function useLogBuffer({
         setIsLoadingHistory(false);
       }
     }
-  }, [filters, onLogsReceived, onFirstPage, prepareRows, dropPendingLiveLogs, selectionAnchor]);
+  }, [filters, showFirstPage, dropPendingLiveLogs]);
 
   /**
    * Adds the logs that arrived while the live stream was paused (a hidden tab). With auto-scroll on
@@ -527,9 +536,14 @@ export function useLogBuffer({
     return run;
   }, [runCatchUp]);
 
+  /** Call when the stream has broken: the next opening reads the logs stored meanwhile. */
+  const noteStreamBroken = useCallback(() => {
+    streamGapRef.current = true;
+  }, []);
+
   /**
-   * Call when the stream has opened. After a catch-up, adds the logs stored between its last page and
-   * the opening: the server subscribes a stream before answering it, so a log is in the newest page
+   * Call when the stream has opened. After a catch-up or a broken stream, adds the logs stored between
+   * the last page or live log and the opening: the server subscribes a stream before answering it, so a log is in the newest page
    * read now or comes over the stream. (A log stamped so far back that the newest page leaves it out
    * is missed.) Logs the stream delivers meanwhile wait, to stay in order, but at most
    * STREAM_GAP_MAX_MS: a slow search must not hold up the live view, so its gap stays unread.
@@ -539,18 +553,21 @@ export function useLogBuffer({
     streamGapRef.current = false;
     // The catch-up could not join the list, which reloads once auto-scroll resumes
     if (reloadOnResumeRef.current) return;
-    const waiting: LogEntry[] = [];
+    // A stream that broke during an earlier read, and is open again, keeps the logs that wait on it
+    const waiting: LogEntry[] = [...(gapWaitingRef.current ?? [])];
     gapWaitingRef.current = waiting;
     const reqId = fetchRequestIdRef.current;
     // Ids rise in the order logs are stored, so older rows (some cleared from the screen) are left out
     const newestId = [...logsRef.current, ...heldLiveRowsRef.current, ...incomingBufferRef.current]
-      .reduce((max, l) => Math.max(max, l.id), 0);
+      .reduce((max, l) => Math.max(max, l.id), clearedIdRef.current);
+    let newest: LogListResult | null = null;
     let missed: LogEntry[] = [];
     let joined = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), STREAM_GAP_MAX_MS);
     try {
       const res = await fetchLogs({ ...filters, limit: PAGE_SIZE, offset: 0 }, { signal: controller.signal });
+      newest = res;
       missed = res.logs.filter((l) => l.id > newestId);
       joined = res.logs.length < PAGE_SIZE || missed.length < res.logs.length;
     } catch (err) {
@@ -567,10 +584,15 @@ export function useLogBuffer({
     const streamedIds = new Set(streamed.map((l) => l.id));
     missed = missed.filter((l) => !listed.has(l.id) && !streamedIds.has(l.id));
     if (!joined) {
-      // More than a page arrived: joining it would leave a gap, so the list reloads, now or once
-      // auto-scroll resumes
-      if (isAutoScrollRef.current) {
-        await loadInitialLogs();
+      // A page or more arrived: joining it could leave a gap, so the page replaces the list now, or the
+      // list reloads once auto-scroll resumes
+      if (isAutoScrollRef.current && newest) {
+        const pageIds = new Set(newest.logs.map((l) => l.id));
+        dropQueuedLiveLogs();
+        // A history page still loading no longer follows the list
+        if (isLoadingMoreRef.current) trimmedRef.current = true;
+        showFirstPage(newest);
+        waiting.filter((l) => !pageIds.has(l.id)).forEach(queueLiveLog);
         return;
       }
       reloadOnResumeRef.current = true;
@@ -581,7 +603,7 @@ export function useLogBuffer({
       queueLiveLog(missed[i]);
     }
     streamed.forEach(queueLiveLog);
-  }, [filters, loadInitialLogs, logsRef, queueLiveLog]);
+  }, [filters, showFirstPage, dropQueuedLiveLogs, logsRef, queueLiveLog]);
 
   // Logs missed during a stream pause that could not join the list: reload once auto-scroll resumes
   useEffect(() => {
@@ -765,6 +787,8 @@ export function useLogBuffer({
     fetchAbortRef.current?.abort();
     // Not left aborted: a later catch-up would fail at once
     fetchAbortRef.current = null;
+    clearedIdRef.current = [...logsRef.current, ...heldLiveRowsRef.current, ...incomingBufferRef.current, ...(gapWaitingRef.current ?? [])]
+      .reduce((max, l) => Math.max(max, l.id), clearedIdRef.current);
     dropPendingLiveLogs();
     reloadOnResumeRef.current = false;
     pendingScrollAdjustmentRef.current = 0;
@@ -776,7 +800,7 @@ export function useLogBuffer({
     setQueryFallbackReason(null);
     patternCursorRef.current = null;
     setPatternScanned(null);
-  }, [dropPendingLiveLogs]);
+  }, [dropPendingLiveLogs, logsRef]);
 
   return {
     logs,
@@ -802,6 +826,7 @@ export function useLogBuffer({
     catchUpLiveLogs,
     startCatchUpPeriod,
     fillStreamGap,
+    noteStreamBroken,
     loadMoreLogs,
     applyFiltersNow,
     queueLiveLog,

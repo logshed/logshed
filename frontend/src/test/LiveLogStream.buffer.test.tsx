@@ -7,6 +7,7 @@ import { SSE_HIDDEN_PAUSE_MS } from '../components/logs/LiveLogStream.tsx';
 import { LogEntry } from '../types.ts';
 import { MockEventSource, virtualizerControl, sampleLogs, setupStreamMocks } from './liveLogStreamSetup.tsx';
 import { makeLogListResult } from './apiFixtures.ts';
+import { getByTooltip } from './tooltipQueries.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
 
@@ -716,6 +717,115 @@ describe('Console buffer and live rows', () => {
         await waitFor(() => expect(missedRows()[0]).toBe('505'));
       } finally {
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      { name: 'the browser reconnects', readyState: 0 },
+      { name: 'the Console opens a new stream', readyState: 2 },
+    ])('adds the logs missed while the stream was broken, such as a LogShed restart ($name)', async ({ readyState }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
+          logs: [missedLog(902), missedLog(901), ...sampleLogs], total: 6, limit: 500, offset: 0,
+        }));
+        // The first opening has nothing to read again
+        fetchSpy.mockClear();
+        const es = await openStream();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        const streams = MockEventSource.instances.length;
+        await act(async () => {
+          es.readyState = readyState;
+          es.onerror?.(new Event('error'));
+          await vi.advanceTimersByTimeAsync(2500);
+        });
+        expect(MockEventSource.instances.length).toBe(readyState === 2 ? streams + 1 : streams);
+        expect(missedRows()).toEqual([]);
+        await openStream();
+        await waitFor(() => expect(missedRows()).toEqual(['902', '901']));
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('replaces the list with the newest page when 500 or more logs were missed, and keeps the live logs', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      virtualizerControl.edgeRows = 5;
+      virtualizerControl.headOnly = true;
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        let answer!: () => void;
+        const fetchSpy = vi.spyOn(logsApi, 'fetchLogs').mockImplementation(() => new Promise((resolve) => {
+          answer = () => resolve(makeLogListResult({
+            logs: Array.from({ length: 500 }, (_, i) => missedLog(5000 - i)), total: 9000, limit: 500, offset: 0,
+          }));
+        }));
+        fetchSpy.mockClear();
+        const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+        await act(async () => { es.readyState = 0; es.onerror?.(new Event('error')); });
+        await openStream();
+        // 5000 is in the page too; 5001 came after it
+        act(() => { es.emit('log', missedLog(5000)); es.emit('log', missedLog(5001)); });
+        await act(async () => { answer(); });
+        await waitFor(() => expect(missedRows().slice(0, 3)).toEqual(['5001', '5000', '4999']));
+        expect(screen.queryByText('Nginx upstream connection timeout')).toBeNull();
+        expect(Number(screen.getByText(/Screen Buffer:/).textContent!.replace(/[^0-9]/g, ''))).toBe(501);
+        // One request: the page read for the gap is the page shown
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves rows cleared from the screen cleared when the stream breaks and opens again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        fireEvent.click(getByTooltip(document.body, /Clear screen buffer/i));
+        await waitFor(() => expect(document.querySelectorAll('.log-row').length).toBe(0));
+        vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({
+          logs: [missedLog(1001), ...sampleLogs], total: 5, limit: 500, offset: 0,
+        }));
+        const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+        await act(async () => { es.readyState = 0; es.onerror?.(new Event('error')); });
+        await openStream();
+        await waitFor(() => expect(missedRows()).toEqual(['1001']));
+        expect(document.querySelectorAll('.log-row').length).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the logs a stream delivered before it broke during the read of the gap', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderStream();
+        await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+        // No read of the gap answers
+        vi.spyOn(logsApi, 'fetchLogs').mockImplementation((_params: any, options?: { signal?: AbortSignal }) =>
+          new Promise((_, reject) => { options?.signal?.addEventListener('abort', () => reject(new Error('aborted'))); }));
+        const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+        const breakStream = () => act(async () => { es.readyState = 0; es.onerror?.(new Event('error')); });
+        await breakStream();
+        await openStream();
+        act(() => es.emit('log', missedLog(951)));
+        await breakStream();
+        await openStream();
+        act(() => es.emit('log', missedLog(952)));
+        await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+        await waitFor(() => expect(missedRows()).toEqual(['952', '951']));
+      } finally {
         vi.useRealTimers();
       }
     });

@@ -455,7 +455,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const hiddenPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersToRef = useRef<string | undefined>(filters.to);
   filtersToRef.current = filters.to;
-  const { catchUpLiveLogs, startCatchUpPeriod, fillStreamGap } = buffer;
+  const { catchUpLiveLogs, startCatchUpPeriod, fillStreamGap, noteStreamBroken } = buffer;
   const catchUpLiveLogsRef = useRef(catchUpLiveLogs);
   catchUpLiveLogsRef.current = catchUpLiveLogs;
   const fillStreamGapRef = useRef(fillStreamGap);
@@ -633,6 +633,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
 
     es.onerror = (e) => {
       console.warn('SSE stream error', e);
+      noteStreamBroken();
       // EventSource.CLOSED (2): the browser will not reconnect on its own (non-200 response, 401, proxy restart)
       if (es.readyState !== 2) return;
       setStreamDisconnected(true);
@@ -664,7 +665,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       eventSourceRef.current = null;
       dropQueuedLiveLogs();
     };
-  }, [filters.severity_max, filters.to, filters.pattern_id, sourcesKey, appsKey, notSourcesKey, notAppsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped]);
+  }, [filters.severity_max, filters.to, filters.pattern_id, sourcesKey, appsKey, notSourcesKey, notAppsKey, queueLiveLog, dropQueuedLiveLogs, streamReconnectNonce, streamPausedForHidden, noteSkipped, resetSkipped, noteStreamBroken]);
 
   // Keep activePattern metadata in sync when pattern_id comes from the URL or changes
   useEffect(() => {
