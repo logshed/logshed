@@ -565,10 +565,10 @@ def _plan_docker_hosts(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan
             plan.items.append(PlanItem(label="Local Docker host", action="replace", data=data, existing_id=1,
                                        note="Keeps this server's client key." if missing_key else None))
             # The import stores these, but the environment's values keep applying on this server
-            for field, (var, _value) in primary_docker_env().items():
-                if field in data:
+            for env_field, (var, _value) in primary_docker_env().items():
+                if env_field in data:
                     plan.notes.append(
-                        f"Primary Docker's {field} is set by {var} on this server: the imported value is saved "
+                        f"Primary Docker's {env_field} is set by {var} on this server: the imported value is saved "
                         f"and takes effect only if {var} is removed."
                     )
             continue

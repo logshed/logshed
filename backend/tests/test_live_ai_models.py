@@ -87,7 +87,7 @@ async def _analysis(provider: str, model: str, caplog) -> tuple:
 
 
 @pytest.mark.asyncio
-# One analysis per paid provider on its default model, and an OpenRouter free model (2026-12-01, no end
+# One analysis per paid provider on its default model, and an OpenRouter free model (2026-12-21, no end
 # date). The low reasoning effort is sent to every OpenAI-style model; a model that refuses it is
 # asked again without it, which the log records.
 @pytest.mark.parametrize(
@@ -96,7 +96,7 @@ async def _analysis(provider: str, model: str, caplog) -> tuple:
         ("gemini", "gemini-3.7-flash"),
         ("openai", "gpt-6.1-sol"),
         ("anthropic", "claude-sonnet-5-5"),
-        ("openrouter", "particle-ai/particle-1:free"),
+        ("openrouter", "nvidia/nemotron-3.5-super-vl:free"),
     ],
 )
 async def test_live_analysis(provider, model, caplog):
@@ -110,7 +110,7 @@ async def test_live_analysis(provider, model, caplog):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "provider, model",
-    [("gemini", "gemini-3.7-flash"), ("openrouter", "particle-ai/particle-1:free")],
+    [("gemini", "gemini-3.7-flash"), ("openrouter", "nvidia/nemotron-3.5-super-vl:free")],
 )
 async def test_live_follow_up_streams(provider, model):
     """A follow-up question streams its answer."""
