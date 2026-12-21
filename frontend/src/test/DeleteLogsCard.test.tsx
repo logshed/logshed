@@ -285,6 +285,88 @@ describe('DeleteLogsCard Component', () => {
     expect(debugBtn).toHaveAttribute('aria-pressed', 'false');
   });
 
+  describe('A count made for other criteria', () => {
+    const deleteButton = () => screen.getByRole('button', { name: /Delete Matching Logs/i });
+
+    it('is cleared at once when the criteria change, so Delete waits for the new count', async () => {
+      const previewSpy = vi.spyOn(logsApi, 'previewDeleteLogs')
+        .mockResolvedValueOnce({ matched_count: 40 })
+        .mockResolvedValueOnce({ matched_count: 600 });
+      render(<DeleteLogsCard />);
+      await act(async () => {});
+
+      fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+      await passPreviewDebounce();
+      await waitFor(() => expect(deleteButton()).toHaveTextContent('(40)'));
+      expect(deleteButton()).toBeEnabled();
+
+      // Within the debounce after a change: no count, Delete off
+      fireEvent.click(screen.getByRole('button', { name: 'Debug' }));
+      expect(deleteButton()).toBeDisabled();
+      expect(deleteButton()).not.toHaveTextContent('(40)');
+      expect(screen.queryByTestId('matched-count-display')).not.toBeInTheDocument();
+
+      await passPreviewDebounce();
+      await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('600'));
+      expect(previewSpy).toHaveBeenCalledTimes(2);
+      // 600 rows: the typed DELETE barrier applies
+      expect(screen.getByText(/High Risk Operation Confirmation/i)).toBeInTheDocument();
+      expect(deleteButton()).toBeDisabled();
+    });
+
+    it('is ignored when it answers after a newer request started', async () => {
+      const answers: Array<(value: { matched_count: number }) => void> = [];
+      vi.spyOn(logsApi, 'previewDeleteLogs').mockImplementation(
+        () => new Promise((resolve) => { answers.push(resolve); }),
+      );
+      const deleteSpy = vi.spyOn(logsApi, 'deleteLogs');
+      render(<DeleteLogsCard />);
+      await act(async () => {});
+
+      fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+      await passPreviewDebounce();
+      fireEvent.click(screen.getByRole('button', { name: 'Debug' }));
+      await passPreviewDebounce();
+      await waitFor(() => expect(answers).toHaveLength(2));
+
+      // The newer count first, then the older one late
+      await act(async () => answers[1]({ matched_count: 600 }));
+      await act(async () => answers[0]({ matched_count: 40 }));
+
+      expect(screen.getByTestId('matched-count-display')).toHaveTextContent('600');
+      expect(screen.getByText(/High Risk Operation Confirmation/i)).toBeInTheDocument();
+      expect(deleteButton()).toBeDisabled();
+      fireEvent.click(deleteButton());
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  it('counts the criteria shown after a delete, also when they changed while it ran', async () => {
+    let finishDelete: (value: { status: string; deleted_count: number; message: string }) => void = () => {};
+    vi.spyOn(logsApi, 'deleteLogs').mockImplementation(() => new Promise((resolve) => { finishDelete = resolve; }));
+    const previewSpy = vi.spyOn(logsApi, 'previewDeleteLogs').mockImplementation(async (req) => ({
+      matched_count: (req.severities ?? []).length * 10,
+    }));
+    render(<DeleteLogsCard />);
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+    await passPreviewDebounce();
+    const deleteButton = () => screen.getByRole('button', { name: /Delete Matching Logs/i });
+    await waitFor(() => expect(deleteButton()).toHaveTextContent('(10)'));
+    fireEvent.click(deleteButton());
+
+    // Debug added while the delete runs: its count arrives first
+    fireEvent.click(screen.getByRole('button', { name: 'Debug' }));
+    await passPreviewDebounce();
+    await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('20'));
+
+    await act(async () => finishDelete({ status: 'ok', deleted_count: 10, message: 'ok' }));
+    await passPreviewDebounce();
+    await waitFor(() => expect(screen.getByTestId('matched-count-display')).toHaveTextContent('20'));
+    expect(previewSpy).toHaveBeenLastCalledWith(expect.objectContaining({ severities: [6, 7] }));
+  });
+
   describe('Preview logs', () => {
     // Picks the search box's text, the quickest criterion to set
     const searchFor = async (text: string) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Trash2,
   AlertCircle,
@@ -42,8 +42,13 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
   const [customTo, setCustomTo] = useState<string>('');
   const [query, setQuery] = useState<string>('');
 
-  const [matchedCount, setMatchedCount] = useState<number | null>(null);
-  const [isPreviewLoading, setIsPreviewLoading] = useState<boolean>(false);
+  // The last count, with the criteria it was made for (null count: it failed)
+  const [preview, setPreview] = useState<{ key: string; count: number | null } | null>(null);
+  // Only the newest count request may set the count
+  const previewRequestRef = useRef(0);
+  // Raised after a delete to count again, through the effect, so the count is for the criteria shown
+  // when it runs, not for those of the click (they may change while the delete runs)
+  const [recountTick, setRecountTick] = useState(0);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [confirmText, setConfirmText] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -125,8 +130,6 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     );
   };
 
-  const isHighRisk = isAllLogsTargeted || (matchedCount !== null && matchedCount >= 500);
-
   // What the count, the delete and the row preview send, so all three select the same logs
   const criteria = useMemo<LogDeleteParams>(() => ({
     sources: selectedSources.length > 0 ? selectedSources : undefined,
@@ -137,32 +140,39 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     query: query.trim() || undefined,
     delete_all: isAllLogsTargeted ? true : undefined,
   }), [selectedSources, selectedApps, selectedSeverities, derivedFrom, derivedTo, query, isAllLogsTargeted]);
+  const criteriaKey = useMemo(() => JSON.stringify(criteria), [criteria]);
+
+  // A count counts only for the criteria it was made for: from a criteria change until the new
+  // count arrives there is none, so Delete and the typed DELETE barrier never go by an older one
+  const currentPreview = hasActiveCriteria && preview?.key === criteriaKey ? preview : null;
+  const matchedCount = currentPreview?.count ?? null;
+  const isPreviewLoading = hasActiveCriteria && currentPreview === null;
+
+  const isHighRisk = isAllLogsTargeted || (matchedCount !== null && matchedCount >= 500);
 
   // Debounced preview query
   const fetchPreview = useCallback(async () => {
+    const request = ++previewRequestRef.current;
     if (!hasActiveCriteria) {
-      setMatchedCount(null);
-      setIsPreviewLoading(false);
+      setPreview(null);
       return;
     }
 
-    setIsPreviewLoading(true);
     setErrorMsg(null);
     try {
       const res = await previewDeleteLogs(criteria);
-      setMatchedCount(res.matched_count);
+      if (request === previewRequestRef.current) setPreview({ key: criteriaKey, count: res.matched_count });
     } catch (err: any) {
+      if (request !== previewRequestRef.current) return;
       setErrorMsg(err.message || 'Failed to calculate matching log count.');
-      setMatchedCount(null);
-    } finally {
-      setIsPreviewLoading(false);
+      setPreview({ key: criteriaKey, count: null });
     }
-  }, [criteria, hasActiveCriteria]);
+  }, [criteria, criteriaKey, hasActiveCriteria]);
 
   useEffect(() => {
     if (!hasActiveCriteria) {
-      setMatchedCount(null);
-      setIsPreviewLoading(false);
+      previewRequestRef.current += 1;
+      setPreview(null);
       setErrorMsg(null);
       return;
     }
@@ -170,7 +180,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
       fetchPreview();
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [fetchPreview, hasActiveCriteria]);
+  }, [fetchPreview, hasActiveCriteria, recountTick]);
 
   const handleResetFilters = () => {
     setSelectedSources([]);
@@ -181,7 +191,7 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
     setCustomTo('');
     setQuery('');
     setConfirmText('');
-    setMatchedCount(null);
+    setPreview(null);
     setErrorMsg(null);
     setSuccessMsg(null);
   };
@@ -208,8 +218,9 @@ export const DeleteLogsCard: React.FC<DeleteLogsCardProps> = ({ onLogsDeleted })
         onLogsDeleted();
       }
 
-      // Re-trigger preview count
-      fetchPreview();
+      // Count again: the old count is for logs now gone
+      setPreview(null);
+      setRecountTick((tick) => tick + 1);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to delete logs.');
     } finally {
