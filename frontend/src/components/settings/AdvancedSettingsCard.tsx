@@ -81,9 +81,11 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
     return saveState.save(form.changes(), {
       validate: () => {
         if (aiTimeout <= 0) return 'Request Timeout must be greater than 0 seconds.';
+        if (aiTimeout > 3600) return 'Request Timeout can be at most 3600 seconds.';
         if (syslogMaxTcpConnections < 1) return 'Max Concurrent TCP Connections must be at least 1.';
         if (syslogMaxTcpPerIp < 1) return 'Max TCP Connections per IP must be at least 1.';
         if (syslogTcpInactivityTimeout < 0) return 'Client Inactivity Timeout cannot be negative.';
+        if (syslogTcpInactivityTimeout > 86400) return 'Client Inactivity Timeout can be at most 86400 seconds.';
         return null;
       },
       onSaved: onSettingsSaved,
@@ -127,6 +129,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               id="ai-timeout"
               type="number"
               min={5}
+              max={3600}
               step={5}
               value={aiTimeout}
               onChange={(e) => form.set('ai_timeout', parseFloat(e.target.value) || 5)}
@@ -198,6 +201,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               id="syslog-tcp-inactivity-timeout"
               type="number"
               min={0}
+              max={86400}
               step={5}
               value={syslogTcpInactivityTimeout}
               onChange={(e) => form.set('syslog_tcp_inactivity_timeout', parseFloat(e.target.value) || 0.0)}

@@ -3,12 +3,19 @@ Pydantic v2 schemas and models for LogShed API.
 """
 
 import ipaddress
+import math
 import re
 from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from app.core.ai_providers import AI_PROVIDERS, DEFAULT_AI_PROVIDER
-from app.core.config import DEFAULT_AI_MODEL, get_max_retention_days, is_max_retention_days_overridden
+from app.core.config import (
+    AI_TIMEOUT_MAX,
+    DEFAULT_AI_MODEL,
+    SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX,
+    get_max_retention_days,
+    is_max_retention_days_overridden,
+)
 
 
 
@@ -445,7 +452,7 @@ class SettingsUpdateRequest(BaseModel):
     # Advanced System Settings
     ai_timeout: Optional[float] = Field(
         None,
-        description="AI completion request timeout in seconds (must be > 0.0).",
+        description="AI completion request timeout in seconds (above 0, at most 3600).",
     )
     app_url: Optional[str] = Field(
         None,
@@ -478,7 +485,7 @@ class SettingsUpdateRequest(BaseModel):
     )
     syslog_tcp_inactivity_timeout: Optional[float] = Field(
         None,
-        description="Syslog TCP client inactivity timeout in seconds (float >= 0.0, 0 disables).",
+        description="Syslog TCP client inactivity timeout in seconds (0 to 86400, 0 disables).",
     )
     enable_mcp: Optional[bool] = Field(
         None,
@@ -579,8 +586,8 @@ class SettingsUpdateRequest(BaseModel):
     @field_validator("ai_timeout")
     @classmethod
     def validate_ai_timeout(cls, v: Optional[float]) -> Optional[float]:
-        if v is not None and v <= 0.0:
-            raise ValueError("ai_timeout must be a float greater than 0.0")
+        if v is not None and not (math.isfinite(v) and 0.0 < v <= AI_TIMEOUT_MAX):
+            raise ValueError(f"ai_timeout must be greater than 0 and at most {AI_TIMEOUT_MAX:g} seconds")
         return v
 
     @field_validator(
@@ -653,8 +660,10 @@ class SettingsUpdateRequest(BaseModel):
     @field_validator("syslog_tcp_inactivity_timeout")
     @classmethod
     def validate_syslog_tcp_inactivity_timeout(cls, v: Optional[float]) -> Optional[float]:
-        if v is not None and v < 0.0:
-            raise ValueError("syslog_tcp_inactivity_timeout must be a float greater than or equal to 0.0")
+        if v is not None and not (math.isfinite(v) and 0.0 <= v <= SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX):
+            raise ValueError(
+                f"syslog_tcp_inactivity_timeout must be 0 to {SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX:g} seconds (0 disables it)"
+            )
         return v
 
 

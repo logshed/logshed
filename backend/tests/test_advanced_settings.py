@@ -203,6 +203,13 @@ class TestEnvironmentWins:
             ("retention_days", "-5"),
             ("internal_log_level", "LOUD"),
             ("syslog_tcp_inactivity_timeout", "-1"),
+            # values no limit can stand for
+            ("ai_timeout", "inf"),
+            ("ai_timeout", "nan"),
+            ("syslog_tcp_inactivity_timeout", "inf"),
+            ("syslog_tcp_inactivity_timeout", "nan"),
+            ("internal_log_level", "99999"),
+            ("internal_log_level", "15"),
         ],
     )
     def test_an_invalid_value_is_ignored_and_does_not_lock(self, key, bad, monkeypatch, caplog):
@@ -215,6 +222,61 @@ class TestEnvironmentWins:
         with caplog.at_level(logging.WARNING, logger="app.core.config"):
             warn_env_overrides({key: stored_text})
         assert f"{spec.env_var} is set to a value LogShed cannot use ({bad!r})" in caplog.text
+
+    @pytest.mark.parametrize(
+        "key,text,value",
+        [
+            ("retention_days", "36500", 36500),
+            ("retention_days", "30", 30),
+            ("ai_timeout", "3600", 3600.0),
+            ("syslog_tcp_inactivity_timeout", "86400", 86400.0),
+            ("syslog_tcp_inactivity_timeout", "0", 0.0),
+            ("internal_log_level", "10", "DEBUG"),
+            ("internal_log_level", "20", "INFO"),
+            ("internal_log_level", "50", "CRITICAL"),
+            ("internal_log_level", "disabled", "DISABLED"),
+        ],
+    )
+    def test_the_limits_and_the_standard_level_numbers_still_lock(self, key, text, value, monkeypatch):
+        monkeypatch.setenv(SETTINGS_BY_KEY[key].env_var, text)
+        assert resolve_setting({}, key) == value
+        assert env_overrides() == {key: SETTINGS_BY_KEY[key].env_var}
+
+    @pytest.mark.parametrize(
+        "key,text,value",
+        [
+            ("retention_days", "99999", 36500),
+            ("retention_days", "1000000", 36500),
+            ("ai_timeout", "7200", 3600.0),
+            ("ai_timeout", "1e10", 3600.0),
+            ("syslog_tcp_inactivity_timeout", "86401", 86400.0),
+        ],
+    )
+    def test_a_variable_above_the_limit_locks_at_the_limit_with_a_warning(self, key, text, value, monkeypatch, caplog):
+        """Older versions took these values (99999 days was a way to keep logs for good), so they are not ignored."""
+        name = SETTINGS_BY_KEY[key].env_var
+        monkeypatch.setenv(name, text)
+        assert resolve_setting({}, key) == value
+        assert env_overrides() == {key: name}
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        lines = [r.getMessage() for r in caplog.records]
+        assert lines == [
+            f"{name} is set to {text!r}, above the largest value LogShed allows, so {value:g} is used. "
+            f"Set {name} to {value:g} or less in the container's settings."
+        ]
+
+    def test_a_variable_at_the_limit_says_nothing(self, monkeypatch, caplog):
+        monkeypatch.setenv("MAX_RETENTION_DAYS", "36500")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        assert caplog.records == []
+
+    def test_a_value_saved_by_an_older_version_reads_within_the_limits(self):
+        assert resolve_setting({"ai_timeout": "7200"}, "ai_timeout") == 3600.0
+        assert resolve_setting({"syslog_tcp_inactivity_timeout": "100000"}, "syslog_tcp_inactivity_timeout") == 86400.0
+        assert resolve_setting({"ai_timeout": "inf"}, "ai_timeout") == 45.0
+        assert resolve_setting({"internal_log_level": "99999"}, "internal_log_level") == "WARNING"
 
     def test_startup_names_each_variable_that_overrides_a_different_saved_value(self, monkeypatch, caplog):
         monkeypatch.setenv("APP_URL", "https://env.example.com")
@@ -807,10 +869,58 @@ class TestEnvironmentLocks:
         assert res.status_code == 409 and "retention_days (MAX_RETENTION_DAYS)" in res.json()["detail"]
         assert (await client.post("/api/settings", json={"retention_days": 0})).status_code == 422
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"ai_timeout": 3601},
+            {"ai_timeout": "inf"},
+            {"ai_timeout": "nan"},
+            {"syslog_tcp_inactivity_timeout": 86401},
+            {"syslog_tcp_inactivity_timeout": "inf"},
+            {"syslog_tcp_inactivity_timeout": "nan"},
+        ],
+    )
+    async def test_a_timeout_outside_the_limits_is_refused(self, client: AsyncClient, auth_cookie: dict, body: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        assert (await client.post("/api/settings", json=body)).status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_the_timeout_limits_themselves_are_accepted(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        res = await client.post("/api/settings", json={"ai_timeout": 3600, "syslog_tcp_inactivity_timeout": 86400})
+        assert res.status_code == 200, res.text
+
+    @pytest.mark.asyncio
+    async def test_a_stored_infinite_timeout_shows_the_default(self, client: AsyncClient, auth_cookie: dict, tmp_path: Path):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        assert (await client.get("/api/settings")).status_code == 200
+        with open_db(tmp_path / "logs.db") as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at, is_encrypted) "
+                "VALUES ('ai_timeout', 'inf', '2026-01-01T00:00:00Z', 0)"
+            )
+            conn.commit()
+        invalidate_settings_cache()
+        res = await client.get("/api/settings")
+        assert res.status_code == 200, res.text
+        assert res.json()["ai_timeout"] == 45.0
+
+    @pytest.mark.asyncio
+    async def test_an_infinite_timeout_variable_is_ignored_by_the_settings_page(
+        self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setenv("AI_TIMEOUT", "inf")
+        invalidate_settings_cache()
+        res = await client.get("/api/settings")
+        assert res.status_code == 200, res.text
+        assert res.json()["ai_timeout"] == 45.0 and "ai_timeout" not in res.json()["env_overrides"]
+
     def test_a_bad_ai_timeout_variable_falls_back_instead_of_stopping_start_up(self, monkeypatch: pytest.MonkeyPatch):
         from app.core import config
 
-        for bad in ("30s", "abc", "0", "-5"):
+        for bad in ("30s", "abc", "0", "-5", "inf", "nan"):
             monkeypatch.setenv("AI_TIMEOUT", bad)
             monkeypatch.delenv("LOGSHED_AI_TIMEOUT", raising=False)
             assert config._env_ai_timeout() == 45.0
@@ -818,6 +928,8 @@ class TestEnvironmentLocks:
         assert config._env_ai_timeout() == 20.0
         monkeypatch.setenv("AI_TIMEOUT", "12.5")
         assert config._env_ai_timeout() == 12.5
+        monkeypatch.setenv("AI_TIMEOUT", "7200")
+        assert config._env_ai_timeout() == 3600.0
 
     @pytest.mark.asyncio
     async def test_the_variables_own_value_is_accepted_and_not_stored(

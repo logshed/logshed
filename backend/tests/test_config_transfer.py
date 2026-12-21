@@ -1041,6 +1041,23 @@ class TestEnvironmentShadowedSettings:
         assert (await client.get("/api/settings", headers=auth_headers)).json()["max_retention_days"] == int(env_days)
 
     @pytest.mark.asyncio
+    async def test_a_timeout_above_the_limit_is_imported_as_the_limit_with_a_note(self, client, auth_headers, tmp_path):
+        """Older versions saved timeouts with no upper limit; such a file still imports its whole settings section."""
+        doc = _file({"settings": {"ai_timeout": 7200, "syslog_tcp_inactivity_timeout": 100000, "app_url": "https://logs.example.com"}})
+        res = await client.post(
+            "/api/config/import", json={"file": doc, "password": PASSWORD, "sections": ["settings"]}, headers=auth_headers
+        )
+        result = res.json()["sections"][0]
+        assert not result["failed"], res.text
+        stored = dict(_rows(tmp_path / "a" / "logs.db", "SELECT key, value FROM system_settings"))
+        assert (float(stored["ai_timeout"]), float(stored["syslog_tcp_inactivity_timeout"])) == (3600.0, 86400.0)
+        assert stored["app_url"] == "https://logs.example.com"
+        assert [n for n in result["notes"] if "the largest this server allows" in n] == [
+            "AI request timeout set to 3600 seconds, the largest this server allows (the file has 7200).",
+            "Syslog TCP inactivity timeout set to 86400 seconds, the largest this server allows (the file has 100000).",
+        ]
+
+    @pytest.mark.asyncio
     async def test_the_per_ip_syslog_limit_travels_in_the_file(self, client, auth_headers, tmp_path, monkeypatch):
         assert (await client.post("/api/settings", json={"syslog_max_tcp_connections_per_ip": 7}, headers=auth_headers)).status_code == 200
         doc = await _export(client, auth_headers)

@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -38,8 +39,12 @@ def get_secret_key_path() -> Path:
     return get_data_dir() / ".secret_key"
 
 def get_secret_key_override() -> Optional[str]:
-    """Returns the secret key override from environment if provided."""
-    return os.environ.get("LOGSHED_SECRET_KEY")
+    """
+    LOGSHED_SECRET_KEY without surrounding whitespace, or None when it is unset or blank: read as a
+    passphrase, a blank value would give a master key anyone can derive.
+    """
+    value = os.environ.get("LOGSHED_SECRET_KEY", "").strip()
+    return value or None
 
 def get_syslog_port() -> int:
     """
@@ -265,16 +270,30 @@ VALID_LOG_LEVELS: dict[str, Optional[int]] = {
 DEFAULT_AI_MODEL = AI_PROVIDERS[DEFAULT_AI_PROVIDER].default_model
 
 
+# The largest values Settings allows. A larger number from a variable, a value saved by an older
+# version or an imported file counts as the limit, since older versions took it; far larger ones
+# broke things (a timeout too long for a socket failed every AI request, a retention back past
+# year 1 overflowed a date in every ingest and cleanup).
+AI_TIMEOUT_MAX = 3600.0
+SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX = 86400.0
+RETENTION_DAYS_MAX = 36500
+
+
+def _cast_ai_timeout(v: str) -> float:
+    val = float(v)
+    if math.isfinite(val) and val > 0.0:
+        return min(val, AI_TIMEOUT_MAX)
+    raise ValueError("ai_timeout must be a number above 0")
+
+
 def _env_ai_timeout() -> float:
-    """AI_TIMEOUT (or LOGSHED_AI_TIMEOUT) when it is a number above 0, else 45.0: a bad value must not stop start-up
+    """AI_TIMEOUT (or LOGSHED_AI_TIMEOUT) when it is a valid timeout, else 45.0: a bad value must not stop start-up
     (warn_env_overrides reports it)."""
     for raw in (os.environ.get("AI_TIMEOUT"), os.environ.get("LOGSHED_AI_TIMEOUT")):
         try:
-            value = float(raw or "")
+            return _cast_ai_timeout(raw or "")
         except ValueError:
             continue
-        if value > 0.0:
-            return value
     return 45.0
 
 
@@ -472,13 +491,6 @@ def _cast_bool(v: Any) -> bool:
     return parsed
 
 
-def _cast_ai_timeout(v: str) -> float:
-    val = float(v)
-    if val > 0.0:
-        return val
-    raise ValueError("ai_timeout must be > 0.0")
-
-
 def warn_retired_env_vars() -> None:
     """Log one warning for each retired variable that is set, so the administrator can remove it."""
     retired = (
@@ -497,23 +509,42 @@ def _cast_positive_int(v: str) -> int:
     raise ValueError("must be a whole number of at least 1")
 
 
+def _cast_retention_days(v: str) -> int:
+    return min(_cast_positive_int(v), RETENTION_DAYS_MAX)
+
+
 def _cast_syslog_inactivity_timeout(v: str) -> float:
     val = float(v)
-    if val >= 0.0:
-        return val
-    raise ValueError("syslog_tcp_inactivity_timeout must be >= 0.0")
+    if math.isfinite(val) and val >= 0.0:
+        return min(val, SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX)
+    raise ValueError("syslog_tcp_inactivity_timeout must be a number of at least 0")
+
+
+# {setting key: the largest value its caster returns}, for the start-up warning about a capped variable
+SETTING_LIMITS: dict[str, float] = {
+    "retention_days": RETENTION_DAYS_MAX,
+    "ai_timeout": AI_TIMEOUT_MAX,
+    "syslog_tcp_inactivity_timeout": SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX,
+}
 
 
 def _cast_app_url(v: str) -> str:
     return v.strip().rstrip("/")
 
 
+# The numbers 1.5.x also took for the standard levels; any other number raises (99999 would silence the log)
+_NUMERIC_LOG_LEVELS = (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)
+
+
 def _cast_log_level(v: str) -> str:
-    """The canonical level name (DEBUG to CRITICAL, or DISABLED); an unrecognised word raises."""
+    """The canonical level name (DEBUG to CRITICAL, or DISABLED); an unrecognised word or number raises."""
     word = str(v).strip().upper()
     if word in VALID_LOG_LEVELS:
         return get_internal_log_level_name(VALID_LOG_LEVELS[word])
-    return get_internal_log_level_name(int(word))
+    level = int(word)
+    if level in _NUMERIC_LOG_LEVELS:
+        return get_internal_log_level_name(level)
+    raise ValueError(f"not a log level: {v!r}")
 
 
 @dataclass(frozen=True)
@@ -556,7 +587,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("enable_mcp", "ENABLE_MCP", False, _cast_bool, aliases=("LOGSHED_ENABLE_MCP",)),
     SettingSpec("backup_before_migration", "AUTO_BACKUP_ON_MIGRATION", True, _cast_bool),
     # The environment's value is also the slider's ceiling (get_max_retention_days)
-    SettingSpec("retention_days", "MAX_RETENTION_DAYS", 14, _cast_positive_int),
+    SettingSpec("retention_days", "MAX_RETENTION_DAYS", 14, _cast_retention_days),
     SettingSpec("oidc_issuer_url", "OIDC_ISSUER_URL", ""),
     SettingSpec("oidc_client_id", "OIDC_CLIENT_ID", ""),
     SettingSpec("oidc_client_secret", "OIDC_CLIENT_SECRET", "", sensitive=True),
@@ -636,6 +667,14 @@ def warn_env_overrides(db_settings: dict[str, str]) -> None:
             )
         if name is None:
             continue
+        limit = SETTING_LIMITS.get(spec.key)
+        if limit is not None and value == limit:
+            raw = dict(candidates)[name]
+            if float(raw) > limit:
+                logger.warning(
+                    f"{name} is set to {raw!r}, above the largest value LogShed allows, so {limit:g} is used. "
+                    f"Set {name} to {limit:g} or less in the container's settings."
+                )
         stored = db_settings.get(spec.key)
         if stored is None or stored == "":
             continue

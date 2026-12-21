@@ -18,7 +18,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import get_current_user, run_db_query
 from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id
-from app.core.config import get_stored_retention_ceiling, is_max_retention_days_overridden
+from app.core.config import (
+    AI_TIMEOUT_MAX,
+    SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX,
+    get_stored_retention_ceiling,
+    is_max_retention_days_overridden,
+)
 from app.models import AiProviderConfig, MaintenanceSchedule, MaintenanceSchedulesUpdateRequest, SettingsUpdateRequest
 from app.services.config_transfer import (
     MIN_PASSWORD_LENGTH,
@@ -489,6 +494,15 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
     for key in plain:
         if key in wanted:
             fields[key] = wanted[key]
+    # Older versions saved timeouts with no upper limit: a larger one is imported as the limit
+    for key, limit, label in (
+        ("ai_timeout", AI_TIMEOUT_MAX, "AI request timeout"),
+        ("syslog_tcp_inactivity_timeout", SYSLOG_TCP_INACTIVITY_TIMEOUT_MAX, "Syslog TCP inactivity timeout"),
+    ):
+        sent = fields.get(key)
+        if isinstance(sent, (int, float)) and not isinstance(sent, bool) and sent > limit:
+            fields[key] = limit
+            result.notes.append(f"{label} set to {limit:g} seconds, the largest this server allows (the file has {sent:g}).")
     if isinstance(wanted.get("retention_days"), int):
         max_days = get_stored_retention_ceiling()
         days = max(1, min(wanted["retention_days"], max_days))

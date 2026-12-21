@@ -101,6 +101,27 @@ describe('AdvancedSettingsCard Component', () => {
     expect(screen.getByLabelText('Request Timeout (seconds)')).toBeInTheDocument();
   });
 
+  it('stops each timeout at the largest value the server accepts', () => {
+    renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Request Timeout (seconds)')).toHaveAttribute('max', '3600');
+    expect(screen.getByLabelText('Client Inactivity Timeout (seconds)')).toHaveAttribute('max', '86400');
+  });
+
+  it('refuses a timeout above the limit when saved from the navigation guard, which skips the browser check', async () => {
+    const saveTriggerRef = { current: null } as { current: (() => Promise<boolean>) | null };
+    renderWithQuery(
+      <AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} saveTriggerRef={saveTriggerRef} />
+    );
+    fireEvent.change(screen.getByLabelText('Request Timeout (seconds)'), { target: { value: '5000' } });
+    let ok: boolean | undefined;
+    await waitFor(async () => {
+      ok = await saveTriggerRef.current!();
+    });
+    expect(ok).toBe(false);
+    expect(await screen.findByText('Request Timeout can be at most 3600 seconds.')).toBeInTheDocument();
+    expect(settingsApi.updateSettings).not.toHaveBeenCalled();
+  });
+
   it('writes number boxes in the normal font', () => {
     renderWithQuery(<AdvancedSettingsCard settings={mockBaseSettings} onSettingsSaved={vi.fn()} />);
     for (const label of ['Request Timeout (seconds)', 'Max Concurrent TCP Connections', 'Client Inactivity Timeout (seconds)']) {

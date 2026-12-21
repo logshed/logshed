@@ -556,6 +556,16 @@ class TestIngestReservedIdentitiesAndTimestamps:
         assert too_old["timestamp"] == too_old["received_at"]
         assert in_range["timestamp"] != in_range["received_at"]
 
+    @pytest.mark.asyncio
+    async def test_a_max_retention_too_large_for_a_date_is_ignored(self, client, write_token, monkeypatch):
+        monkeypatch.setenv("MAX_RETENTION_DAYS", "1000000")
+        resp = await client.post(
+            "/api/v1/ingest",
+            json=[{"message": "hello"}],
+            headers={"Authorization": f"Bearer {write_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+
 
 class TestIngestTokenRevocationRace:
     """A token revoked while an ingest request is between its lookup and its cache write stays revoked."""

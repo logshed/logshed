@@ -1619,7 +1619,7 @@ export interface SettingsUpdateRequest {
   backup_before_migration?: boolean | null;
   /** Global alert maintenance window end time (ISO 8601 datetime string or null/empty to clear). */
   maintenance_until?: string | null;
-  /** AI completion request timeout in seconds (must be > 0.0). */
+  /** AI completion request timeout in seconds (above 0, at most 3600). */
   ai_timeout?: number | null;
   /** Public instance URL used for Single Sign-On redirect URIs, alert notification links and MCP URLs (root HTTP/HTTPS URL or empty). */
   app_url?: string | null;
@@ -1635,7 +1635,7 @@ export interface SettingsUpdateRequest {
   syslog_max_tcp_connections?: number | null;
   /** Maximum concurrent Syslog TCP connections allowed from one source IP (integer >= 1). */
   syslog_max_tcp_connections_per_ip?: number | null;
-  /** Syslog TCP client inactivity timeout in seconds (float >= 0.0, 0 disables). */
+  /** Syslog TCP client inactivity timeout in seconds (0 to 86400, 0 disables). */
   syslog_tcp_inactivity_timeout?: number | null;
   /** Enable Model Context Protocol (MCP) server integration. */
   enable_mcp?: boolean | null;

@@ -286,6 +286,19 @@ class TestPassphraseKeys:
         with pytest.raises(ValueError):
             decrypt_value(stored)
 
+    @pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+    def test_a_blank_variable_counts_as_unset_and_the_key_file_is_used(self, key_env, monkeypatch, blank):
+        """Read as a passphrase, a blank value would give a master key anyone can derive."""
+        file_key = get_or_create_master_key(key_env)
+        stored = encrypt_value("sk-test-value")
+        monkeypatch.setenv("LOGSHED_SECRET_KEY", blank)
+        reset_crypto_cache()
+        scrypt = mock.Mock(wraps=hashlib.scrypt)
+        monkeypatch.setattr(security.hashlib, "scrypt", scrypt)
+        assert get_or_create_master_key(key_env) == file_key
+        assert decrypt_value(stored) == "sk-test-value"
+        assert scrypt.call_count == 0
+
     def test_reading_the_same_key_again_does_not_run_scrypt_again(self, key_env, monkeypatch):
         """Start-up reads the key before an upgrade and again when the services start."""
         monkeypatch.setenv("LOGSHED_SECRET_KEY", PASSPHRASE)
