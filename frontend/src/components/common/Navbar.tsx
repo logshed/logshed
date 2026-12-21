@@ -189,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               tabIndex={0}
               className="flex items-center gap-2.5 cursor-pointer hover:opacity-80 transition-opacity focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent-500 rounded-sm"
             >
-              <LogShedLogo className="w-6 h-6 text-accent-600" />
+              <LogShedLogo className="w-6 h-6 text-accent-500" />
               {/* The logshed.dev wordmark; 1px lower than centre looks centred next to the icon */}
               <span className="relative top-px font-bold tracking-[-0.02em] text-[1.05rem] leading-6 text-fg-strong">LogShed</span>
             </div>

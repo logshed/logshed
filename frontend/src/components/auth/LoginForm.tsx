@@ -112,7 +112,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ notice }) => {
         {/* Brand Header */}
         <div className="flex flex-col items-center mb-6">
           <div className="w-12 h-12 rounded-xl bg-raised border border-line flex items-center justify-center mb-3">
-            <LogShedLogo className="w-7 h-7 text-accent-600" />
+            <LogShedLogo className="w-7 h-7 text-accent-500" />
           </div>
           <h1 className="text-xl font-bold text-fg-strong tracking-[-0.02em]">LogShed</h1>
           <p className="text-xs text-fg-muted mt-1">All your homelab logs. One container.</p>

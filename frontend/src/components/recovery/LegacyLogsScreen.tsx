@@ -126,7 +126,7 @@ export const LegacyLogsScreen: React.FC<{ initialHealth: HealthResponse }> = ({ 
     <main className="min-h-screen bg-canvas flex flex-col items-center p-3 sm:p-6">
       <div className="w-full max-w-2xl space-y-4">
         <div className="flex items-center gap-2 pt-2">
-          <LogShedLogo className="w-6 h-6 text-accent-600" />
+          <LogShedLogo className="w-6 h-6 text-accent-500" />
           <h1 className="text-base font-bold text-fg-strong">LogShed</h1>
           {isAuthenticated && (
             <Button size="sm" variant="ghost" className="ml-auto" onClick={logout} icon={<LogOut className="w-3.5 h-3.5" />}>
