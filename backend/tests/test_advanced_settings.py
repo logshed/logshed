@@ -278,6 +278,62 @@ class TestEnvironmentWins:
         assert resolve_setting({"ai_timeout": "inf"}, "ai_timeout") == 45.0
         assert resolve_setting({"internal_log_level": "99999"}, "internal_log_level") == "WARNING"
 
+    def test_an_invalid_old_name_after_a_valid_new_one_is_reported_as_ignored(self, monkeypatch, caplog):
+        monkeypatch.setenv("ENABLE_MCP", "true")
+        monkeypatch.setenv("LOGSHED_ENABLE_MCP", "maybe")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        lines = [r.getMessage() for r in caplog.records]
+        assert lines == [
+            "LOGSHED_ENABLE_MCP is also set ('maybe'), but ENABLE_MCP is set and wins, so LOGSHED_ENABLE_MCP is "
+            "ignored. Remove LOGSHED_ENABLE_MCP from the container's settings."
+        ]
+
+    def test_each_alias_differing_from_the_name_in_effect_is_reported_once(self, monkeypatch, caplog):
+        monkeypatch.setenv("TRUST_DOCKER_PROXIES", "false")
+        monkeypatch.setenv("TRUST_DOCKER_NETWORKS", "true")
+        monkeypatch.setenv("TRUST_DOCKER_GATEWAY", "no")  # the same as the name in effect
+        monkeypatch.setenv("APP_URL", "https://logs.example.com")
+        monkeypatch.setenv("app_url", "https://logs.example.com/")  # the same once read
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        lines = [r.getMessage() for r in caplog.records]
+        assert len(lines) == 1, lines
+        assert lines[0].startswith("TRUST_DOCKER_NETWORKS is also set ('true'), but TRUST_DOCKER_PROXIES is set and wins")
+
+    def test_saved_proxies_in_another_order_are_not_reported_as_overridden(self, monkeypatch, caplog):
+        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1, 10.0.0.2")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({"trusted_proxies": "10.0.0.2,10.0.0.1"})
+        assert caplog.records == []
+
+    def test_an_invalid_new_name_names_the_old_name_that_locks_the_setting(self, monkeypatch, caplog):
+        monkeypatch.setenv("AI_TIMEOUT", "abc")
+        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "60")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        lines = [r.getMessage() for r in caplog.records]
+        assert len(lines) == 1, lines
+        assert lines[0].startswith("AI_TIMEOUT is set to a value LogShed cannot use ('abc'), so it is ignored")
+        assert "the setting is locked by LOGSHED_AI_TIMEOUT" in lines[0]
+        assert "web UI" not in lines[0]
+
+    def test_an_old_name_with_a_different_value_is_reported_as_ignored(self, monkeypatch, caplog):
+        monkeypatch.setenv("AI_TIMEOUT", "60")
+        monkeypatch.setenv("LOGSHED_AI_TIMEOUT", "90")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        lines = [r.getMessage() for r in caplog.records]
+        assert len(lines) == 1, lines
+        assert "LOGSHED_AI_TIMEOUT" in lines[0] and "ignored" in lines[0] and "AI_TIMEOUT is set" in lines[0]
+
+    def test_an_old_name_with_the_same_value_is_not_reported(self, monkeypatch, caplog):
+        monkeypatch.setenv("INTERNAL_LOG_LEVEL", "error")
+        monkeypatch.setenv("LOGSHED_INTERNAL_LOG_LEVEL", "ERROR")
+        with caplog.at_level(logging.WARNING, logger="app.core.config"):
+            warn_env_overrides({})
+        assert caplog.records == []
+
     def test_startup_names_each_variable_that_overrides_a_different_saved_value(self, monkeypatch, caplog):
         monkeypatch.setenv("APP_URL", "https://env.example.com")
         monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
@@ -868,6 +924,18 @@ class TestEnvironmentLocks:
         res = await client.post("/api/settings", json={"retention_days": days})
         assert res.status_code == 409 and "retention_days (MAX_RETENTION_DAYS)" in res.json()["detail"]
         assert (await client.post("/api/settings", json={"retention_days": 0})).status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sent", ["10.0.0.1,10.0.0.2", "10.0.0.2, 10.0.0.1", "10.0.0.1,10.0.0.2,"])
+    async def test_the_same_proxies_written_differently_are_the_variables_value(
+        self, client: AsyncClient, auth_cookie: dict, monkeypatch: pytest.MonkeyPatch, sent: str
+    ):
+        client.cookies.set(SESSION_COOKIE_NAME, auth_cookie[SESSION_COOKIE_NAME])
+        monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1,  10.0.0.2")
+        res = await client.post("/api/settings", json={"trusted_proxies": sent})
+        assert res.status_code == 200, res.text
+        res = await client.post("/api/settings", json={"trusted_proxies": "10.0.0.1"})
+        assert res.status_code == 409 and "trusted_proxies (TRUSTED_PROXIES)" in res.json()["detail"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

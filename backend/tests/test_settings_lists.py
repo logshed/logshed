@@ -19,8 +19,8 @@ NAME = r"[A-Z][A-Z0-9_]*"
 NOT_DOCUMENTED = {
     "HOSTNAME": "set by Docker to the container's short ID, so LogShed skips its own logs",
     "TMPDIR": "where SQLite falls back to for temporary files; LogShed only reads where they go",
-    "TRUST_DOCKER_NETWORKS": "silent legacy alias of TRUST_DOCKER_PROXIES",
-    "TRUST_DOCKER_GATEWAY": "silent legacy alias of TRUST_DOCKER_PROXIES",
+    "TRUST_DOCKER_NETWORKS": "legacy alias of TRUST_DOCKER_PROXIES",
+    "TRUST_DOCKER_GATEWAY": "legacy alias of TRUST_DOCKER_PROXIES",
     # Named in the new name's row ("Called LOGSHED_... before 2.0.0") rather than in a row of their own
     "LOGSHED_INTERNAL_LOG_LEVEL": "pre-2.0.0 name of INTERNAL_LOG_LEVEL",
     "LOGSHED_AI_TIMEOUT": "pre-2.0.0 name of AI_TIMEOUT",

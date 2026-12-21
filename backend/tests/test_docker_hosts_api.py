@@ -1139,6 +1139,26 @@ class TestPrimaryDockerEnvironment:
         assert warnings[0].startswith("ENABLE_DOCKER overrides Primary Docker's saved enabled (True replaced by False)")
         assert warnings[1].startswith("DOCKER_EXCLUDE_CONTAINERS overrides Primary Docker's saved exclude_containers")
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sent", ["logshed,redis", "redis, Logshed", "logshed,,redis"])
+    async def test_the_same_exclusions_written_differently_are_the_variables_value(
+        self, client, auth_headers, monkeypatch, sent
+    ):
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "logshed,  redis")
+        stored = _primary_row()
+        resp = await client.put("/api/docker/hosts/1", json={"exclude_containers": sent}, headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        assert _primary_row() == stored
+        resp = await client.put("/api/docker/hosts/1", json={"exclude_containers": "logshed"}, headers=auth_headers)
+        assert resp.status_code == 409 and "exclude_containers (DOCKER_EXCLUDE_CONTAINERS)" in resp.json()["detail"]
+
+    def test_startup_says_nothing_for_the_same_exclusions_written_differently(self, monkeypatch, caplog):
+        from app.core.config import warn_primary_docker_env
+        monkeypatch.setenv("DOCKER_EXCLUDE_CONTAINERS", "redis, logshed")
+        with caplog.at_level("WARNING"):
+            warn_primary_docker_env({**_primary_row(), "exclude_containers": "logshed,redis"})
+        assert not [r for r in caplog.records if "DOCKER_EXCLUDE_CONTAINERS" in r.getMessage()]
+
     def test_enabled_only_loading_follows_the_values_in_force(self, monkeypatch):
         from app.services.docker_endpoints import load_docker_endpoints
         with open_db(Path(os.environ["DB_PATH"])) as conn:

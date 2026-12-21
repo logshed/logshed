@@ -29,10 +29,12 @@ from app.core.ai_providers import (
 from app.core.config import (
     DEFAULT_AI_MODEL,
     OIDC_SETTING_KEYS,
+    LIST_SETTING_KEYS,
     SETTINGS_BY_KEY,
     env_setting,
     get_cached_setting,
     get_stored_retention_ceiling,
+    list_entries,
     refresh_settings_cache,
 )
 from app.core.net_guard import AI_PROVIDERS as AI_BASE_URL_POLICY, url_resolves_to_blocked_address
@@ -124,6 +126,8 @@ def _same_as_env(key: str, sent: object, env_value: object) -> bool:
     """Whether a value sent for a setting is the environment's value, in the setting's own terms."""
     if isinstance(sent, bool) or env_value is None:
         return sent == env_value
+    if key in LIST_SETTING_KEYS:
+        return list_entries(sent) == list_entries(env_value)
     try:
         return SETTINGS_BY_KEY[key].caster(str(sent).strip()) == env_value
     except (ValueError, TypeError):

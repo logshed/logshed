@@ -452,6 +452,25 @@ def apply_primary_docker_env(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def list_entries(value: Any) -> frozenset[str]:
+    """
+    The entries of a comma-separated list (trusted proxies, excluded containers), for comparing two
+    lists: spaces, letter case, blank entries, order and repeats make no difference to what they do.
+    """
+    return frozenset(part.strip().lower() for part in str(value or "").split(",") if part.strip())
+
+
+# Settings holding such a list
+LIST_SETTING_KEYS = frozenset({"trusted_proxies"})
+
+
+def same_setting_value(key: str, a: Any, b: Any) -> bool:
+    """Whether two values of a setting are the same, lists compared by their entries."""
+    if key in LIST_SETTING_KEYS:
+        return list_entries(a) == list_entries(b)
+    return a == b
+
+
 def warn_primary_docker_env(stored: Optional[dict[str, Any]]) -> None:
     """
     At startup: a warning when ENABLE_DOCKER is invalid (it is ignored), and one for each variable
@@ -472,7 +491,7 @@ def warn_primary_docker_env(stored: Optional[dict[str, Any]]) -> None:
             current = bool(current)
         else:
             current = str(current or "").strip()
-        if current == value:
+        if current == value or (field == "exclude_containers" and list_entries(current) == list_entries(value)):
             continue
         # A new install with DOCKER_HOST=none saves that URL with the switch on: nothing saved is overridden
         if field == "enabled" and name == "DOCKER_HOST" and str(stored.get("url") or "").strip().lower() in DOCKER_HOST_OFF_WORDS:
@@ -650,20 +669,36 @@ def env_overrides() -> dict[str, str]:
 
 def warn_env_overrides(db_settings: dict[str, str]) -> None:
     """
-    At startup: one warning for each variable whose value is invalid (it is ignored), and one for each
-    variable that overrides a different value saved in the web UI, so that an upgrade from a version
-    where saved values won shows which variables now take precedence. Secrets are never printed.
+    At startup: one warning for each variable whose value is invalid (it is ignored), naming the
+    variable that sets the setting instead if there is one; one for each older name set to a different
+    value than the variable in effect (it is ignored); and one for each variable that overrides a
+    different value saved in the web UI, so that an upgrade from a version where saved values won shows
+    which variables now take precedence. Secrets are never printed.
     """
     for spec in SETTING_SPECS:
         candidates = _env_candidates(spec)
         name, value = env_setting(spec.key)
-        for bad_name, raw in candidates:
-            if bad_name == name:
-                break
+        in_effect = False
+        for other_name, raw in candidates:
+            if other_name == name:
+                in_effect = True
+                continue
             shown = "" if spec.sensitive else f" ({raw!r})"
+            if in_effect:
+                try:
+                    if same_setting_value(spec.key, spec.caster(raw), value):
+                        continue
+                except (ValueError, TypeError):
+                    pass
+                logger.warning(
+                    f"{other_name} is also set{shown}, but {name} is set and wins, so {other_name} is ignored. "
+                    f"Remove {other_name} from the container's settings."
+                )
+                continue
+            where = f"the setting is locked by {name}" if name else "the setting can be changed in the web UI"
             logger.warning(
-                f"{bad_name} is set to a value LogShed cannot use{shown}, so it is ignored and the setting can be "
-                "changed in the web UI. Correct or remove it in the container's settings."
+                f"{other_name} is set to a value LogShed cannot use{shown}, so it is ignored and {where}. "
+                "Correct or remove it in the container's settings."
             )
         if name is None:
             continue
@@ -682,7 +717,7 @@ def warn_env_overrides(db_settings: dict[str, str]) -> None:
             stored_value = spec.caster(stored)
         except (ValueError, TypeError):
             continue
-        if stored_value == value:
+        if same_setting_value(spec.key, stored_value, value):
             continue
         if spec.sensitive:
             detail = "a different value saved in the web UI"
