@@ -713,8 +713,11 @@ class HostAliasCreate(BaseModel):
     alias: str = Field(..., min_length=1, max_length=255, description="Human-readable host name")
     notes: Optional[str] = None
     ips: list[str] = Field(
-        default_factory=list, max_length=HOST_ALIAS_MAX_ADDRESSES,
-        description="IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own).",
+        default_factory=list,
+        description=(
+            f"IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). A host may have "
+            f"up to {HOST_ALIAS_MAX_ADDRESSES}; one already over that may keep them, but gain none."
+        ),
     )
     certificate_names: list[str] = Field(
         default_factory=list, max_length=HOST_ALIAS_MAX_CERTIFICATES,

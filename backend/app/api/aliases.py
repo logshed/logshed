@@ -17,6 +17,7 @@ from app.collectors.syslog import reload_active_alias_caches
 from app.core.day_files import KIND_DOCKER
 from app.core.utils import load_docker_source_aliases, load_former_docker_aliases, load_taken_host_names
 from app.models import (
+    HOST_ALIAS_MAX_ADDRESSES,
     HostAliasAddress,
     HostAliasCertificate,
     HostAliasCreate,
@@ -282,6 +283,14 @@ async def save_host_alias(
             ).fetchone()
         before = _addresses_of(conn, host["id"]) if host else []
         target = list(req.ips) if req.id is not None else before + [ip for ip in req.ips if ip not in before]
+        # Checked here rather than on the payload, so a host joined over the cap by the v6 migration
+        # can still be renamed or lose addresses; checked before the query below, which binds each one
+        if len(target) > HOST_ALIAS_MAX_ADDRESSES and not set(target) <= set(before):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"A host alias can have at most {HOST_ALIAS_MAX_ADDRESSES} addresses, and this would give "
+                f"'{req.alias}' {len(target)}. Remove addresses first.",
+            )
         held = conn.execute(
             f"""
             SELECT a.ip, a.host_id, h.alias FROM syslog_host_addresses a JOIN syslog_hosts h ON h.id = a.host_id

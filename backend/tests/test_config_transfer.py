@@ -30,6 +30,7 @@ from app.core.security import (
 from app.main import create_app
 from app.services import config_transfer
 from tests.alias_helpers import set_alias
+from tests.db_helpers import open_db
 
 PASSWORD = "correct horse battery"
 ADMIN_PASSWORD = "admin password for tests"
@@ -450,6 +451,83 @@ class TestMerge:
         assert again["sections"] == plain["sections"]
         assert again["sections"]["alert_rules"] == doc["sections"]["alert_rules"]
         assert again["sections"]["drop_rules"] == doc["sections"]["drop_rules"]
+
+
+class TestHostAliasNotesAndAddressCap:
+    """A file lists a host once per address; its notes and the 32-address cap are the host's."""
+
+    FILE_15 = [
+        {"ip": "10.0.0.1", "alias": "NAS", "notes": "rack 2"},
+        {"ip": "fd00::1", "alias": "NAS", "notes": None},
+    ]
+
+    @pytest.mark.asyncio
+    async def test_a_blank_entry_from_a_15x_file_keeps_the_hosts_note(self, client, auth_headers):
+        h = auth_headers
+        res = await client.post("/api/aliases", json={"alias": "NAS", "notes": "rack 2", "ips": ["10.0.0.1", "fd00::1"]}, headers=h)
+        assert res.status_code == 200, res.text
+        doc = await _export(client, h)
+        doc["sections"]["host_aliases"] = self.FILE_15
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=h)
+        aliases = next(s for s in res.json()["sections"] if s["name"] == "host_aliases")
+        assert (aliases["add"], aliases["replace"], aliases["unchanged"]) == (0, 0, 2)
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
+        assert res.status_code == 200, res.text
+        [host] = (await client.get("/api/aliases", headers=h)).json()
+        assert host["notes"] == "rack 2"
+
+    @pytest.mark.asyncio
+    async def test_a_hosts_note_is_its_last_non_blank_one_or_cleared_when_all_are_blank(self, client, auth_headers):
+        h = auth_headers
+        await client.post("/api/aliases", json={"alias": "box", "notes": "old note", "ips": ["10.0.0.9"]}, headers=h)
+        doc = await _export(client, h)
+        doc["sections"]["host_aliases"] = [
+            *reversed(self.FILE_15),
+            {"ip": "10.0.0.2", "alias": "nas", "notes": "rack 3"},
+            {"ip": "10.0.0.9", "alias": "box", "notes": "  "},
+        ]
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
+        assert res.status_code == 200, res.text
+        notes = {x["alias"]: x["notes"] for x in (await client.get("/api/aliases", headers=h)).json()}
+        assert notes == {"NAS": "rack 3", "box": None}
+
+    @pytest.mark.asyncio
+    async def test_a_33rd_address_is_refused_by_name_and_by_import(self, client, auth_headers):
+        h = auth_headers
+        ips = [f"10.1.0.{i}" for i in range(1, 33)]
+        res = await client.post("/api/aliases", json={"alias": "big", "ips": ips}, headers=h)
+        assert res.status_code == 200, res.text
+        res = await client.post("/api/aliases", json={"alias": "big", "ips": ["10.1.0.99"]}, headers=h)
+        assert res.status_code == 422, res.text
+        assert "32" in res.json()["detail"]
+        doc = await _export(client, h)
+        doc["sections"]["host_aliases"] = [{"ip": "10.1.0.100", "alias": "big", "notes": None}]
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["host_aliases"]}, headers=h)
+        [result] = [s for s in res.json()["sections"] if s["name"] == "host_aliases"]
+        assert [f["label"] for f in result["failed"]] == ["10.1.0.100 = big"]
+        [host] = (await client.get("/api/aliases", headers=h)).json()
+        assert len(host["addresses"]) == 32
+
+    @pytest.mark.asyncio
+    async def test_a_host_over_the_cap_can_be_edited_without_adding_addresses(self, client, auth_headers, tmp_path):
+        h = auth_headers
+        host = (await client.post("/api/aliases", json={"alias": "migrated", "ips": ["10.2.0.1"]}, headers=h)).json()
+        # The v6 migration joins every address of a 1.5.x alias name into one host, with no cap
+        with open_db(tmp_path / "a" / "logs.db") as conn:
+            conn.executemany(
+                "INSERT INTO syslog_host_addresses (ip, host_id, created_at) VALUES (?, ?, '2026-10-12T00:00:00Z')",
+                [(f"10.2.0.{i}", host["id"]) for i in range(2, 41)],
+            )
+        ips = [f"10.2.0.{i}" for i in range(1, 41)]
+        res = await client.post("/api/aliases", json={"id": host["id"], "alias": "renamed", "ips": ips}, headers=h)
+        assert res.status_code == 200, res.text
+        assert (res.json()["alias"], len(res.json()["addresses"])) == ("renamed", 40)
+        res = await client.post("/api/aliases", json={"id": host["id"], "alias": "renamed", "ips": ips[:35]}, headers=h)
+        assert res.status_code == 200, res.text
+        res = await client.post(
+            "/api/aliases", json={"id": host["id"], "alias": "renamed", "ips": [*ips[:34], "10.2.0.99"]}, headers=h
+        )
+        assert res.status_code == 422, res.text
 
 
 class TestCertificateNameAliases:

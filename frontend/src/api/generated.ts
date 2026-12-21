@@ -851,7 +851,7 @@ export interface HostAliasCreate {
   /** Human-readable host name */
   alias: string;
   notes?: string | null;
-  /** IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). */
+  /** IPv4 or IPv6 addresses, or 'docker' (the local Docker host, on its own). A host may have up to 32; one already over that may keep them, but gain none. */
   ips?: string[];
   /** Names of client certificates (the first subjectAltName DNS name, else the subject CN) whose senders over mutual TLS this host is, from any address. Letter case is ignored. */
   certificate_names?: string[];

@@ -623,6 +623,22 @@ def _plan_aliases(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
         data = {"ip": ip, "alias": alias, "notes": raw.get("notes") if isinstance(raw.get("notes"), str) else None}
         plan.items.append(PlanItem(label=f"{ip} = {alias}", action="replace" if ip in existing else "add", data=data,
                                    existing_id=ip if ip in existing else None))
+    # A file lists a host once per address and certificate name (a 1.5.x file once per address, each
+    # with its own notes), and each entry replaces the host's notes. So every entry carries its host's
+    # last non-blank note, as the v6 migration keeps, and None only when all of them are blank.
+    host_notes: dict[str, Optional[str]] = {}
+    for item in plan.items:
+        if item.data is None:
+            continue
+        key = item.data["alias"].strip().lower()
+        note = item.data["notes"]
+        if note is not None and note.strip():
+            host_notes[key] = note
+        else:
+            host_notes.setdefault(key, None)
+    for item in plan.items:
+        if item.data is not None:
+            item.data["notes"] = host_notes[item.data["alias"].strip().lower()]
     return plan
 
 
