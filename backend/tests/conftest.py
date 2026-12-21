@@ -5,6 +5,7 @@ Pytest configuration and global fixtures for LogShed backend test suite.
 import atexit
 import errno
 import ipaddress
+import logging
 import os
 import shutil
 import socket
@@ -96,7 +97,7 @@ migrations_mod.run_migrations = _run_migrations
 
 
 @pytest.fixture(autouse=True)
-def _no_real_mountinfo(monkeypatch, tmp_path_factory):
+def _no_real_mountinfo(monkeypatch):
     """
     The start-up file system check reads /proc/self/mountinfo; point it at a missing file so a
     pytest temp folder on a network or FUSE file system adds no warning to tests that count them.
@@ -104,6 +105,25 @@ def _no_real_mountinfo(monkeypatch, tmp_path_factory):
     """
     from app.core import data_filesystem
     monkeypatch.setattr(data_filesystem, "MOUNTINFO", Path("/nonexistent/logshed-test-mountinfo"))
+
+
+@pytest.fixture(autouse=True)
+def _detach_internal_log_handler():
+    """
+    A test that saves internal_log_level through the Settings API attaches LogShed's stored-log
+    handler to logger 'app', and nothing stops it (no lifespan runs). Left attached, every later
+    warning in the same worker lands on the ingestion queue, so tests that count queued logs fail
+    depending on which tests ran before them. Put the logger back as it was.
+    """
+    app_logger = logging.getLogger("app")
+    handlers, level = list(app_logger.handlers), app_logger.level
+    module_handler = main_mod._internal_log_handler
+    yield
+    for handler in app_logger.handlers[:]:
+        if handler not in handlers:
+            app_logger.removeHandler(handler)
+    app_logger.setLevel(level)
+    main_mod._internal_log_handler = module_handler
 
 
 @pytest.fixture(autouse=True)
