@@ -33,7 +33,10 @@ function readLoginParams(): { oidcError: string | null; local: boolean } {
   const params = new URL(window.location.href).searchParams;
   const code = params.get('oidc_error');
   const local = params.get('local') === '1';
-  return { oidcError: code === null ? null : OIDC_ERROR_MESSAGES[code] ?? OIDC_ERROR_FALLBACK, local };
+  // Own keys only: the code comes from the address bar, and __proto__ or constructor would find the
+  // object's inherited members
+  const message = code !== null && Object.hasOwn(OIDC_ERROR_MESSAGES, code) ? OIDC_ERROR_MESSAGES[code] : null;
+  return { oidcError: code === null ? null : message ?? OIDC_ERROR_FALLBACK, local };
 }
 
 interface LoginFormProps {

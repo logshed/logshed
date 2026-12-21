@@ -204,7 +204,8 @@ export const App: React.FC = () => {
     pendingUrlRef.current = null;
     setPendingTab(null);
     if (!target) {
-      const currentPath = tabToPath(activeTab);
+      // Back to the shown sub-tab's address (a held-back Back or link changed it), else nothing to do
+      const currentPath = shownPath() ?? tabToPath(activeTab);
       if (window.location.pathname !== currentPath) {
         window.history.pushState(null, '', currentPath);
       }

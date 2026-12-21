@@ -77,6 +77,18 @@ describe('LoginForm with single sign-on', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("Single sign-on failed. LogShed's log has the details.");
   });
 
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'shows the general message for the code %s, which names no message of its own',
+    (code) => {
+      mockAuth.oidc = sso({ auto_redirect: true });
+      window.history.replaceState(null, '', `/?oidc_error=${code}`);
+      render(<LoginForm />);
+      expect(screen.getByRole('alert')).toHaveTextContent("Single sign-on failed. LogShed's log has the details.");
+      expect(window.location.search).toBe('');
+      expect(navigate).not.toHaveBeenCalled();
+    },
+  );
+
   describe('automatic redirect', () => {
     beforeEach(() => {
       mockAuth.oidc = sso({ auto_redirect: true });

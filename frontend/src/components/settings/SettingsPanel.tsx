@@ -46,6 +46,7 @@ import { NetworkProxyCard } from './NetworkProxyCard.tsx';
 import { SingleSignOnCard } from './SingleSignOnCard.tsx';
 import { ConfigTransferCard } from './ConfigTransferCard.tsx';
 import { useSavedForm } from './useSavedForm.ts';
+import { setShownPath } from '../../utils/shownPath.ts';
 
 
 export const pathToSettingsSubTab = (pathname: string): SettingsSubTab => {
@@ -472,6 +473,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (appearanceDirty) discardAppearance();
     if (updatesForm.isDirty) discardUpdates();
   };
+
+  // The unsaved changes guard in App.tsx puts this address back when it holds a navigation back
+  useEffect(() => {
+    setShownPath(settingsSubTabToPath(activeSubTab));
+    return () => setShownPath(null);
+  }, [activeSubTab]);
 
   useEffect(() => {
     if (initialSubTab) {

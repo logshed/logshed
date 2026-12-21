@@ -328,6 +328,32 @@ describe('PatternsView', () => {
     expect(screen.getAllByTestId('pattern-row')).toHaveLength(1);
   });
 
+  it('Load more waits while new filters reload, so it never adds a page at the old offset', async () => {
+    const pattern = (id: number): PatternSummary => ({ ...samplePattern, id, template: `Line ${id} <*>` });
+    const first: PatternListResponse = { ...mockResponse, patterns: [pattern(1), pattern(2)], total: 4 };
+    let finishReload: (value: PatternListResponse) => void = () => {};
+    const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns')
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishReload = resolve; }))
+      .mockResolvedValue({ ...mockResponse, patterns: [pattern(9)], total: 4, offset: 2 });
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const { rerender } = render(<PatternsView filters={{}} {...props} />);
+    await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(2));
+
+    rerender(<PatternsView filters={{ apps: ['a'] }} {...props} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    const loadMore = screen.queryByRole('button', { name: /load more/i });
+    if (loadMore) {
+      expect(loadMore).toBeDisabled();
+      fireEvent.click(loadMore);
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishReload({ ...mockResponse, patterns: [pattern(5), pattern(6)], total: 4 }));
+    expect(screen.getAllByTestId('pattern-row')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /load more/i })).toBeEnabled();
+  });
+
   it('uses solid monospace Logs-style column headings and supports resizing Host, App, Activity, Count, First Seen, and Last Seen columns', async () => {
     window.localStorage.clear();
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);

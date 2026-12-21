@@ -204,7 +204,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   }, [queryKey]);
 
   const handleLoadMore = useCallback(() => {
-    if (!data || loadingMore || data.patterns.length >= data.total) return;
+    // Not while new filters reload: the shown rows are the old filters', so their count is no offset
+    if (!data || loading || loadingMore || data.patterns.length >= data.total) return;
     const controller = new AbortController();
     loadMoreRef.current = controller;
     setLoadingMore(true);
@@ -238,7 +239,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
           setLoadingMore(false);
         }
       });
-  }, [data, loadingMore, filters, sortField, sortOrder]);
+  }, [data, loading, loadingMore, filters, sortField, sortOrder]);
 
   const handleRefresh = useCallback(() => {
     setReloadTick((t) => t + 1);
@@ -533,7 +534,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                   variant="secondary"
                   size="sm"
                   onClick={handleLoadMore}
-                  disabled={loadingMore}
+                  disabled={loading || loadingMore}
                 >
                   {loadingMore ? (
                     <>

@@ -245,6 +245,29 @@ describe('UnsavedChangesGuard Integration', () => {
     setShownPath(null);
   });
 
+  it('Keep Editing leaves the address of the shown sub-tab as it was, with no new history entry', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Storage/i }));
+    await screen.findByTestId('storage-panel');
+    // As StoragePanel reports and shows its Insights sub-tab
+    window.history.replaceState(null, '', '/storage/insights');
+    setShownPath('/storage/insights');
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit retention' }));
+      const entries = window.history.length;
+
+      // A tab click held back for the unsaved edit
+      fireEvent.click(screen.getByRole('button', { name: /^Console$/i }));
+      await waitFor(() => expect(screen.getByText('Unsaved Changes')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
+      await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
+      expect(window.location.pathname).toBe('/storage/insights');
+      expect(window.history.length).toBe(entries);
+    } finally {
+      setShownPath(null);
+    }
+  });
+
   it('intercepts brand logo click when unsaved changes exist', async () => {
     render(<App />);
 
@@ -335,6 +358,33 @@ describe('UnsavedChangesGuard Integration', () => {
           'You have unsaved changes in Settings: Application (Internal Application Logging, Version Updates). Leaving now will discard those edits.'
         )
       ).toBeInTheDocument();
+    });
+
+    it('Keep Editing leaves the address on the Advanced sub-tab, after a tab click or a Back held back', async () => {
+      render(<App />);
+      await openSettings();
+      fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+      await waitFor(() => expect(screen.getByDisplayValue('45')).toBeInTheDocument());
+      fireEvent.change(screen.getByDisplayValue('45'), { target: { value: '90' } });
+      expect(window.location.pathname).toBe('/settings/advanced');
+      const entries = window.history.length;
+
+      fireEvent.click(screen.getByRole('button', { name: /^Console$/i }));
+      await waitFor(() => expect(screen.getByText('Unsaved Changes')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
+      await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
+      expect(window.location.pathname).toBe('/settings/advanced');
+      expect(window.history.length).toBe(entries);
+
+      // Back to a Console address, held back: the shown sub-tab's address comes back
+      window.history.pushState(null, '', '/?source=nas');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitFor(() => expect(screen.getByText('Unsaved Changes')).toBeInTheDocument());
+      expect(window.location.pathname).toBe('/settings/advanced');
+      fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }));
+      await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
+      expect(window.location.pathname).toBe('/settings/advanced');
+      expect(screen.getByDisplayValue('90')).toBeInTheDocument();
     });
 
     it('asks before leaving Settings with unsaved Advanced edits, and Save & Continue saves them', async () => {
