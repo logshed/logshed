@@ -41,6 +41,7 @@ from app.core.log_formats import (
     strip_message_header,
 )
 from app.core.migrations import get_connection
+from app.core.rate_limiter import ip_bucket_key
 from app.core.sockets import IPV4_ANY, IPV6_ANY, ipv6_unavailable, make_ipv6_only_socket  # noqa: F401
 from app.core.pipeline import (
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
@@ -1566,14 +1567,25 @@ class SyslogServer:
         ip = proto.peer_ip
         if ip is None:
             return True
-        same_ip = sum(1 for p in self.tcp_protocols if p is not proto and p.peer_ip == ip)
-        if same_ip >= self.max_tcp_connections_per_ip:
+        others = [p.peer_ip for p in self.tcp_protocols if p is not proto and p.peer_ip is not None]
+        if sum(1 for other in others if other == ip) >= self.max_tcp_connections_per_ip:
             self.tcp_protocols.discard(proto)
             logger.warning(
                 f"Syslog TCP per-IP connection limit reached ({self.max_tcp_connections_per_ip}) "
                 f"for {ip}. Rejecting new connection."
             )
             return False
+        # An IPv6 sender can rotate addresses within its /64, so the /64 as a whole gets half the slots
+        bucket = ip_bucket_key(ip)
+        if bucket != ip:
+            max_per_bucket = max(1, self.max_tcp_connections // 2)
+            if sum(1 for other in others if ip_bucket_key(other) == bucket) >= max_per_bucket:
+                self.tcp_protocols.discard(proto)
+                logger.warning(
+                    f"Syslog TCP per-/64 connection limit reached ({max_per_bucket}) "
+                    f"for {ip} ({bucket}). Rejecting new connection."
+                )
+                return False
         return True
 
     def _on_udp_lost(self, proto: SyslogUDPProtocol, exc: Optional[Exception]) -> None:

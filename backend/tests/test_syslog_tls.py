@@ -307,6 +307,15 @@ class TestSyslogTLSListener:
         assert len(failures) == 1  # rate limited per address
         assert dispatched == []
 
+    def test_handshake_warnings_are_rate_limited_per_ipv6_64(self, pki, caplog):
+        state = SyslogTLSState(SyslogTLSFiles(str(pki["cert"]), str(pki["key"])))
+        with caplog.at_level(logging.WARNING, logger="app.collectors.syslog_tls"):
+            for ip in ("2001:db8:1:2::1", "2001:db8:1:2::99", "2001:db8:1:3::1", "10.0.0.1", "10.0.0.2"):
+                state.log_handshake_failure(ip, ssl.SSLError("bad certificate"))
+        warned = [r.getMessage() for r in caplog.records if "handshake from" in r.getMessage()]
+        # One per /64, naming the address that failed; IPv4 per address
+        assert [m.split()[4] for m in warned] == ["2001:db8:1:2::1", "2001:db8:1:3::1", "10.0.0.1", "10.0.0.2"]
+
     @on_both_loops
     async def test_a_port_check_that_connects_and_closes_is_not_a_warning(self, db_path, pki, dispatched, caplog):
         async with _Running(_server(db_path, pki)) as server:

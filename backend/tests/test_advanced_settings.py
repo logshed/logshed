@@ -1008,6 +1008,12 @@ class TestSubsystemIntegrations:
         req2 = MockRequest(client_ip="198.51.100.5", forwarded_for="203.0.113.10")
         assert get_client_ip(req2) == "203.0.113.10"
 
+        # An IPv4-mapped IPv6 address is read as the IPv4 address, from the header and from the peer
+        req3 = MockRequest(client_ip="198.51.100.5", forwarded_for="::ffff:10.0.0.5")
+        assert get_client_ip(req3) == "10.0.0.5"
+        req4 = MockRequest(client_ip="::ffff:198.51.100.5", forwarded_for="203.0.113.10")
+        assert get_client_ip(req4) == "203.0.113.10"
+
     def test_syslog_server_dynamic_limit_update(self, tmp_path: Path):
         """SyslogServer dynamically updates max connections and inactivity timeout."""
         server = SyslogServer(

@@ -1945,6 +1945,35 @@ class TestSyslogMessageCaps:
             await server.stop()
             await asyncio.wait_for(task, timeout=2.0)
 
+    def test_one_ipv6_64_takes_at_most_half_the_connections(self, db_path: Path):
+        """
+        IPv6 is capped per address and per /64, which holds at most half the total: one device
+        rotating its addresses cannot take every slot, which TLS shares, while the devices of a LAN
+        (one /64) do not share the per-address cap. IPv4 is counted per address only.
+        """
+
+        class Peer:
+            def __init__(self, ip):
+                self.peer_ip = ip
+
+        server = SyslogServer(KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0)
+        assert (server.max_tcp_connections, server.max_tcp_connections_per_ip) == (250, 20)
+
+        def admit(ip):
+            proto = Peer(ip)
+            server.tcp_protocols.add(proto)
+            return server._admit_tcp_connection(proto)
+
+        assert all(admit("2001:db8:1:2::1") for _ in range(20))
+        assert not admit("2001:db8:1:2::1")  # the per-address cap, as for IPv4
+        assert all(admit(f"2001:db8:1:2::{i:x}") for i in range(2, 107))
+        held = sum(1 for p in server.tcp_protocols if p.peer_ip.startswith("2001:db8:1:2:"))
+        assert held == 125
+        assert not admit("2001:db8:1:2:ffff::9")  # a fresh address in the same /64
+        assert admit("2001:db8:1:3::1")  # the next /64
+        # IPv4 addresses have no such shared limit
+        assert all(admit(f"10.0.{i // 200}.{i % 200}") for i in range(100))
+
     @pytest.mark.asyncio
     async def test_per_ip_cap_slot_frees_on_disconnect(self, db_path: Path):
         server = SyslogServer(

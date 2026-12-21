@@ -95,14 +95,24 @@ def _warn_trust_docker_proxies_once() -> None:
 
 
 def _clean_ip(ip_str: str) -> str:
-    """Clean whitespace and optional port numbers from an IP string."""
+    """
+    Clean whitespace and optional port numbers from an IP string. An IPv4-mapped IPv6 address
+    becomes its IPv4 address, the form syslog peers and host aliases use.
+    """
     ip_str = ip_str.strip()
     if ip_str.startswith("["):
         end_bracket = ip_str.find("]")
         if end_bracket != -1:
-            return ip_str[1:end_bracket]
-    if ip_str.count(":") == 1 and "." in ip_str:
+            ip_str = ip_str[1:end_bracket]
+    elif ip_str.count(":") == 1 and "." in ip_str:
         return ip_str.split(":")[0]
+    if ip_str.lower().startswith("::ffff:"):
+        try:
+            mapped = ipaddress.IPv6Address(ip_str).ipv4_mapped
+        except ValueError:
+            mapped = None
+        if mapped is not None:
+            return str(mapped)
     return ip_str
 
 

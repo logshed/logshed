@@ -190,7 +190,7 @@ export const AdvancedSettingsCard: React.FC<AdvancedSettingsCardProps> = ({
               disabled={Boolean(lock('syslog_max_tcp_connections_per_ip'))}
               hint={lock('syslog_max_tcp_connections_per_ip') && <EnvLock envVar={lock('syslog_max_tcp_connections_per_ip')} />}
               required
-              help="The most connections one sender address may hold open at once. A sender over the limit is refused and a warning is logged."
+              help="The most connections one sender address may hold open at once. The IPv6 addresses of one /64 network also share half of Max Concurrent TCP Connections. A sender over either limit is refused and a warning is logged."
             />
 
             <TextField

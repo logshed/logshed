@@ -1545,6 +1545,12 @@ class TestHostAliases:
         assert res.status_code == 200
         assert [a for a in flat_aliases((await client.get("/api/aliases")).json()) if a["ip"] != "docker"] == []
 
+        # An IPv4-mapped address is saved as the IPv4 address peers arrive with
+        res = await set_alias(client, "::ffff:10.0.0.5", "mapped")
+        assert res.status_code == 200, res.text
+        assert res.json()["addresses"][0]["ip"] == "10.0.0.5"
+        assert AliasCache(tmp_path / "logs.db").resolve("10.0.0.5") == "mapped"
+
     def test_batch_update_log_aliases_orders_by_id_desc(self, tmp_path: Path, monkeypatch):
         """_batch_update_log_aliases processes the newest logs (highest id) first."""
         from app.api.aliases import _batch_update_log_aliases

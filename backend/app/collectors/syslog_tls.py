@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 
+from app.core.rate_limiter import ip_bucket_key
 from app.core.tls_keys import RECOMMENDED_KEYS, describe_key
 from app.core.tls_policy import hybrid_only_enabled, with_hybrid_only_hint
 from app.models import normalize_certificate_name
@@ -286,10 +287,12 @@ class SyslogTLSState:
 
     def log_handshake_failure(self, peer_ip: Optional[str], exc: BaseException) -> None:
         """A rate-limited warning naming the sender and why its TLS handshake failed."""
-        key = peer_ip or "unknown"
+        # Keyed by /64 for IPv6, so a sender rotating addresses gets one warning per interval
+        sender = peer_ip or "unknown"
+        key = ip_bucket_key(peer_ip) if peer_ip else sender
         if isinstance(exc, _HUNG_UP):
             # A port check, monitor or scan connects and closes without a handshake: nothing to act on
-            logger.debug(f"Syslog TLS connection from {key} closed before the handshake finished.")
+            logger.debug(f"Syslog TLS connection from {sender} closed before the handshake finished.")
             return
         now = time.monotonic()
         last = self._last_warned.get(key)
@@ -302,5 +305,5 @@ class SyslogTLSState:
             reason = f"no handshake within {TLS_HANDSHAKE_TIMEOUT:g} s"
         else:
             reason = str(exc) or type(exc).__name__
-        message = f"Syslog TLS handshake from {key} failed: {reason}."
+        message = f"Syslog TLS handshake from {sender} failed: {reason}."
         logger.warning(with_hybrid_only_hint(message, exc))

@@ -692,10 +692,14 @@ def normalize_alias_address(value: str) -> str:
     if clean.lower() == "docker":
         return "docker"
     try:
-        # The lookup compares text, so the address is stored the way peers arrive
-        return str(ipaddress.ip_address(clean))
+        addr = ipaddress.ip_address(clean)
     except ValueError:
         raise ValueError(f"'{clean}' is not an IPv4 or IPv6 address.")
+    # The lookup compares text, so the address is stored the way peers arrive. The IPv6 sockets
+    # take IPv6 only, so an IPv4 sender always arrives as IPv4, never as ::ffff:a.b.c.d
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return str(addr.ipv4_mapped)
+    return str(addr)
 
 
 class HostAliasCreate(BaseModel):
