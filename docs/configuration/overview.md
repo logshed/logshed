@@ -14,7 +14,7 @@ Configuration is divided into three distinct groups:
 
 ## The Three-Tier Configuration Hierarchy
 
-A setting that both the web UI and an environment variable can set (every variable marked **Web UI or Compose** below) takes its value from the first of these that has one:
+A setting that both the web UI and an environment variable can set (every variable marked **Web UI or Compose** in these configuration pages) takes its value from the first of these that has one:
 
 1. **Environment Variable (Tier 1)**: A valid value in your `docker-compose.yml` (or Unraid template) always wins. The web UI shows it, with a **Locked by** badge naming the variable, and the field cannot be edited there. A direct `POST /api/settings` that would change it gets `409 Conflict`. A list (`TRUSTED_PROXIES`, `DOCKER_EXCLUDE_CONTAINERS`) sent with the same entries in another order, spacing or letter case counts as unchanged.
 2. **Web UI (Tier 2)**: Otherwise the value saved in the web dashboard applies, at once and without a restart. A value saved there stays in the database while a variable overrides it, and applies again once you remove the variable and restart the container.

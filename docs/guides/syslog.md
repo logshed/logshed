@@ -16,7 +16,7 @@ How LogShed receives syslog, which port to use, and what the health figures in t
 >   - "514:1514/tcp"
 > ```
 >
-> Both listening ports can also be modified directly using the `SYSLOG_PORT` environment variable. See [CONFIGURATION.md](../configuration/overview.md) for full details.
+> Both listening ports can also be modified directly using the `SYSLOG_PORT` environment variable. See [Syslog Listener](../configuration/syslog.md#syslog-listener) for full details.
 
 ## UDP or TCP Syslog
 
