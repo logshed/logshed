@@ -19,11 +19,25 @@ MAX_PAGE_BYTES = 20 * 1024
 PAGES = sorted(DOCS.rglob("*.md"))
 CHECKED = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", REPO_ROOT / "CHANGELOG.md", *PAGES]
 
-# Anchors of the old single-file guides that something outside this repository links to or names
+# Headings of the old single files, which older links point at: every index keeps all of them
 OLD_ANCHORS = {
     "docs/CONFIGURATION.md": [
+        "where-should-i-configure-settings",
+        "the-three-tier-configuration-hierarchy",
+        "example-docker-composeyml",
+        "core-settings",
+        "syslog-listener",
+        "http-ingest-and-rule-patterns",
         "docker-log-tailing",
+        "storage-and-retention",
+        "ai-provider",
+        "model-context-protocol-mcp",
+        "security",
         "hybrid-only-key-exchange",
+        "single-sign-on-oidc",
+        "advanced",
+        "settings-configured-strictly-in-the-web-ui",
+        "data-persistence-paths",
         "backing-up-data",
         "recovery-mode",
         "logs-from-before-140",
@@ -32,11 +46,11 @@ OLD_ANCHORS = {
     ],
     "docs/RULES_GUIDE.md": [
         "alert-rules",
-        "drop-rules",
         "ingestion-drop-rules",
         "severity-rules",
         "maintenance-windows",
         "daily-digest",
+        "drop-rules",
     ],
     "docs/SENDING_LOGS.md": [
         "udp-or-tcp-syslog",
@@ -45,15 +59,85 @@ OLD_ANCHORS = {
         "certificate-files-in-the-container",
         "reading-the-navbar-health-figures",
         "opnsense",
-        "pfsense",
         "proxmox-ve",
         "synology-dsm",
         "unifi-network",
+        "pfsense",
+        "home-assistant",
+        "generic-linux-with-rsyslog",
+        "generic-linux-with-syslog-ng",
+        "docker-containers-via-dockertailer",
         "http-ingest-api",
     ],
-    "docs/MCP_GUIDE.md": ["security--access-guardrails"],
+    "docs/MCP_GUIDE.md": [
+        "overview--why-use-mcp",
+        "conversational-troubleshooting-examples",
+        "quick-start-setup-3-steps",
+        "client-configuration-guides",
+        "available-mcp-tools-reference",
+        "built-in-resources--prompts",
+        "security--access-guardrails",
+    ],
+    "docs/SINGLE_SIGN_ON.md": [
+        "before-you-start",
+        "settings--security",
+        "variables",
+        "provider-examples",
+        "signing-in-and-out",
+        "turning-off-the-password-form",
+        "the-admin-password-is-still-the-way-back-in",
+        "troubleshooting",
+    ],
+    "docs/spec/ai-engine.md": [
+        "1-analysis-modes",
+        "2-ai-provider-abstraction",
+        "3-prompt-templates--structures",
+        "4-reasoning-effort-and-request-settings",
+        "5-sensitive-token-redaction-before-dispatch",
+        "6-audit-logging",
+    ],
+    "docs/spec/api.md": [
+        "1-route-versioning--mirror-router",
+        "2-query-pagination--evaluation-capping",
+        "3-endpoint-directory",
+    ],
+    "docs/spec/architecture.md": [
+        "1-system-architecture--process-model",
+    ],
+    "docs/spec/database.md": [
+        "2-database-schema--storage-engine-sqlite--fts5",
+    ],
+    "docs/spec/frontend.md": [
+        "1-overview--architecture",
+        "2-navigation-hierarchy",
+        "3-core-components--views",
+        "4-theme--visual-styling",
+        "5-build--asset-distribution",
+    ],
+    "docs/spec/pipeline.md": [
+        "1-syslog-ingestion-syslogserver",
+        "2-docker-ingestion-dockertailer",
+        "3-keyed-multiline-assembler",
+        "4-raw-log-storage",
+        "5-bounded-buffer--in-memory-pipeline-queueconsumer",
+        "6-internal-application-logs-internalloghandler",
+    ],
+    "docs/spec/security.md": [
+        "1-overview",
+        "2-password-hashing--verification",
+        "3-first-run-setup-lockout",
+        "4-session-security--cookie-handling",
+        "5-cross-site-request-forgery-csrf-protection",
+        "6-rate-limiting",
+        "7-secret-key-generation-key-derivation--outbound-transport-security",
+        "8-external-api-tokens--permissions",
+        "9-cli-password-recovery",
+        "10-response-headers--cross-origin-requests",
+        "11-ai-answers-and-log-text",
+    ],
     "CHANGELOG.md": ["upgrade-notes", "140---2026-11-30"],
 }
+INDEXES = [file for file in OLD_ANCHORS if file.startswith("docs/")]
 
 
 def _slug(heading: str) -> str:
@@ -94,11 +178,15 @@ def _problem(target: Path, anchor: str) -> str | None:
     return None
 
 
+def _without_code(line: str) -> str:
+    """The line without its code spans, which can hold text that only looks like a link or a tag."""
+    return re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+
+
 def _broken_links(path: Path) -> list[str]:
     broken = []
     for line in _prose(path.read_text(encoding="utf-8")):
-        # Inline code can hold text that only looks like a link
-        for url in re.findall(r"\]\(([^)\s]+)\)", re.sub(r"`[^`]*\]\([^`]*`", "", line)):
+        for url in re.findall(r"\]\(([^)\s]+)\)", _without_code(line)):
             if re.match(r"[a-z][a-z0-9+.-]*:", url):
                 continue
             file, _, anchor = url.partition("#")
@@ -113,10 +201,15 @@ def test_the_link_check_sees_links_and_headings(tmp_path, monkeypatch):
     page.write_text(
         "# A `code` & heading\n## Same\n## Same\n```\n[skipped](gone.md)\n```\n"
         "[ok](#a-code--heading) [ok](#same-1) [ok](page.md#same) [ok](https://example.com/x.md)\n"
-        "[bad](#same-2) [bad](gone.md)\n",
+        "[bad](#same-2) [bad](gone.md)\n"
+        "`code` [bad between code](lost.md) `code` and `[skipped](gone.md)`\n",
         encoding="utf-8",
     )
-    assert _broken_links(page) == ["page.md: #same-2 (no such heading)", "page.md: gone.md (no such file)"]
+    assert _broken_links(page) == [
+        "page.md: #same-2 (no such heading)",
+        "page.md: gone.md (no such file)",
+        "page.md: lost.md (no such file)",
+    ]
 
 
 def test_links_in_the_docs_exist():
@@ -146,13 +239,19 @@ def test_old_addresses_still_lead_somewhere(file):
     assert not missing, f"{file} lost headings that older links point at: {sorted(missing)}"
 
 
+@pytest.mark.parametrize("file", INDEXES)
+def test_every_heading_in_an_index_links_to_its_new_page(file):
+    sections = re.split(r"^#{2,6} ", (REPO_ROOT / file).read_text(encoding="utf-8"), flags=re.M)[1:]
+    without = [section.splitlines()[0] for section in sections if "](" not in section.partition("\n")[2]]
+    assert not without, f"{file} has headings that do not say where their text is now: {without}"
+
+
 def test_placeholders_are_not_read_as_html():
     """A bare <name> is an HTML tag to GitHub, which hides it, and stops a documentation site from building."""
     hidden = []
-    for path in PAGES:
+    for path in [REPO_ROOT / "CHANGELOG.md", *PAGES]:
         for line in _prose(path.read_text(encoding="utf-8")):
-            text = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
-            tags = re.findall(r"(?<!\\)</?[A-Za-z][^>]*>", text)
+            tags = re.findall(r"(?<!\\)</?[A-Za-z][^>]*>", _without_code(line))
             hidden += [f"{path.relative_to(REPO_ROOT)}: {t}" for t in tags if not re.fullmatch(r"<br>|</?a\b.*>", t)]
     assert not hidden, "write these as code or with a backslash (\\<name>):\n" + "\n".join(hidden)
 
