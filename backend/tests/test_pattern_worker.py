@@ -526,6 +526,45 @@ def test_mining_days_again_never_reads_the_whole_bucket_table(env: Path):
         assert _bucket_scans(conn, lambda: pattern_worker.remine_days(conn, days)) == []
 
 
+def _prune(conn) -> None:
+    log_store.prune(conn, _ago(days=2), lambda: None)
+
+
+def test_the_prune_never_reads_the_whole_bucket_table(env: Path):
+    _store_four_days(env)
+    with open_db(env) as conn:
+        assert _bucket_scans(conn, lambda: _prune(conn)) == []
+
+
+def test_other_writers_get_a_turn_between_the_days_of_a_prune(env: Path, monkeypatch):
+    _store_four_days(env)
+    rests = _write_at_each_rest(env, monkeypatch)
+    with open_db(env) as conn:
+        _prune(conn)
+    # One day expired, one folded into hours
+    assert len(rests) == 2
+
+
+@pytest.mark.parametrize("rest", [1, 2])
+def test_a_prune_stopped_after_any_day_is_finished_by_the_next(env: Path, monkeypatch, rest: int):
+    _store_four_days(env)
+    store_logs(env, _row("Backup 1 complete", _ago(days=3), app="backup"))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            _stop_at_rest(patch, rest)
+            with pytest.raises(_Stopped):
+                _prune(conn)
+        _prune(conn)
+        assert _bucket_sums(conn) == {
+            ("nginx", "Request <*> ok", "nas"): 6,
+            ("nginx", "Request <*> ok", "pve"): 3,
+            ("kernel", "Disk sda full", "nas"): 3,
+        }
+        assert {r[0] for r in conn.execute("SELECT app_name FROM log_patterns")} == {"nginx", "kernel"}
+        assert [r[0] for r in conn.execute("SELECT hourly FROM pattern_miner_state ORDER BY day")] == [1, 0, 0]
+
+
 def test_scoped_delete_counts_again(env: Path):
     ts = _ago(hours=1)
     ids = store_logs(env, _row("Request 1 ok", ts), _row("Request 2 ok", ts), _row("Disk sda full", ts, app="kernel"))

@@ -404,11 +404,22 @@ def mine_pending_logs(
         conn.close()
 
 
-def _forget_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
-    """Delete the buckets and miner state of these day files (inside the caller's transaction)."""
-    for day in days:
-        conn.execute("DELETE FROM log_pattern_buckets WHERE day = ?", (day_number(day),))
-    conn.executemany("DELETE FROM pattern_miner_state WHERE day = ?", [(d,) for d in days])
+# No index serves log_pattern_buckets by day alone, so a statement filtered on the day reads the whole
+# table. Its primary key starts (pattern_id, day): the statements on one day look the day up under
+# each pattern instead.
+
+
+def _forget_day(conn: sqlite3.Connection, day: str) -> None:
+    """Delete the buckets and miner state of this day file (inside the caller's transaction)."""
+    _delete_day_buckets(conn, day_number(day))
+    conn.execute("DELETE FROM pattern_miner_state WHERE day = ?", (day,))
+
+
+def _delete_day_buckets(conn: sqlite3.Connection, day_num: int, and_where: str = "") -> None:
+    conn.execute(
+        f"DELETE FROM log_pattern_buckets WHERE pattern_id IN (SELECT id FROM log_patterns) AND day = ?{and_where}",
+        (day_num,),
+    )
 
 
 def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept_days: Collection[str]) -> None:
@@ -417,36 +428,35 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
     whose file is gone), fold the 15-minute slots of days at least HOURLY_AFTER_DAYS old into
     hours, and drop patterns with no bucket left (not while days are being mined again: theirs
     come back). kept_days are the day files still stored.
+
+    Each day is a transaction of its own, with a rest after it, so other writers to logs.db are not
+    held up; the next prune does the days a stop left.
     """
     if not _has_pattern_tables(conn):
         return
+    kept = set(kept_days)
+    state = {str(r[0]): bool(r[1]) for r in conn.execute("SELECT day, hourly FROM pattern_miner_state")}
+    gone = set(expired_days) | {d for d in state if d not in kept}
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    fold_before = (today - datetime.timedelta(days=HOURLY_AFTER_DAYS)).isoformat()
+    to_fold = [d for d, hourly in state.items() if not hourly and d <= fold_before and d not in gone]
+    steps = [(_forget_day, d) for d in sorted(gone)] + [(_fold_day_to_hours, d) for d in sorted(to_fold)]
+    for step, day in steps:
+        with _pattern_write_lock:
+            started = time.monotonic()
+            with _write_step(conn):
+                step(conn, day)
+        _rest_after(started)
     with _pattern_write_lock:
-        try:
-            kept = set(kept_days)
-            state_days = [str(r[0]) for r in conn.execute("SELECT day FROM pattern_miner_state")]
-            gone = set(expired_days) | {d for d in state_days if d not in kept}
-            _forget_days(conn, sorted(gone))
-            today = datetime.datetime.now(datetime.timezone.utc).date()
-            fold_before = (today - datetime.timedelta(days=HOURLY_AFTER_DAYS)).isoformat()
-            to_fold = [
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT day FROM pattern_miner_state WHERE hourly = 0 AND day <= ?", (fold_before,)
-                )
-            ]
-            for day in to_fold:
-                _fold_day_to_hours(conn, day)
+        with _write_step(conn):
             remine_pending = conn.execute(
                 "SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)
             ).fetchone()
             if remine_pending is None:
                 conn.execute(
-                    "DELETE FROM log_patterns WHERE id NOT IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets)"
+                    "DELETE FROM log_patterns WHERE NOT EXISTS"
+                    " (SELECT 1 FROM log_pattern_buckets b WHERE b.pattern_id = log_patterns.id)"
                 )
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
         reset_active_miner()
         _bump_pattern_generation()
 
@@ -461,7 +471,7 @@ def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
         f"""
         INSERT INTO log_pattern_buckets (pattern_id, day, slot, source_id, severity, count, rewritten_mask)
         SELECT pattern_id, day, slot - ((slot % 4) + 4) % 4, source_id, severity, SUM(count), {mask_or}
-        FROM log_pattern_buckets
+        FROM log_patterns p CROSS JOIN log_pattern_buckets b ON b.pattern_id = p.id
         WHERE day = ? AND ((slot % 4) + 4) % 4 != 0
         GROUP BY pattern_id, slot - ((slot % 4) + 4) % 4, source_id, severity
         ON CONFLICT(pattern_id, day, slot, source_id, severity)
@@ -469,7 +479,7 @@ def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
         """,
         (day_num,),
     )
-    conn.execute("DELETE FROM log_pattern_buckets WHERE day = ? AND ((slot % 4) + 4) % 4 != 0", (day_num,))
+    _delete_day_buckets(conn, day_num, " AND ((slot % 4) + 4) % 4 != 0")
     conn.execute("UPDATE pattern_miner_state SET hourly = 1 WHERE day = ?", (day,))
 
 
@@ -534,17 +544,6 @@ def _save_reset_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
         )
     else:
         conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,))
-
-
-# No index serves log_pattern_buckets by day alone, so a statement filtered on the day reads the whole
-# table. Its primary key starts (pattern_id, day): the statements on one day look the day up under
-# each pattern instead.
-
-
-def _delete_day_buckets(conn: sqlite3.Connection, day_num: int) -> None:
-    conn.execute(
-        "DELETE FROM log_pattern_buckets WHERE pattern_id IN (SELECT id FROM log_patterns) AND day = ?", (day_num,)
-    )
 
 
 def _reset_next_day(conn: sqlite3.Connection) -> bool:
