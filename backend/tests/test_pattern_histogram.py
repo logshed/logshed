@@ -155,6 +155,19 @@ async def test_coverage_counted_from_counted_to_and_days_reset_for_counting(mine
 
 
 @pytest.mark.asyncio
+async def test_a_day_still_to_be_reset_is_not_counted_yet(mined: Path, client, monkeypatch):
+    pid = _pid(mined, "Upstream timed out")
+    # The rename has listed its days and reset none
+    monkeypatch.setattr(pattern_worker, "_reset_next_day", lambda _conn: False)
+    with open_db(mined) as conn:
+        oldest_day = conn.execute("SELECT MIN(day) FROM pattern_miner_state").fetchone()[0]
+        pattern_worker.remine_days(conn, [oldest_day])
+        assert conn.execute("SELECT last_mined_id FROM pattern_miner_state WHERE day = ?", (oldest_day,)).fetchone()[0] > 0
+    body = await _chart(client, pattern_id=pid, **{"from": _z(BASE), "to": _z(BASE + datetime.timedelta(hours=3))})
+    assert body["uncounted_days"] == [oldest_day]
+
+
+@pytest.mark.asyncio
 async def test_all_time_starts_at_the_oldest_mined_day(env: Path, client):
     old = datetime.datetime.now(UTC) - datetime.timedelta(days=9)
     store_logs(env, _row("Upstream timed out", old), _row("Upstream timed out", BASE))

@@ -245,7 +245,7 @@ def build_pattern_histogram(
     empty buckets.
     """
     from app.services.pattern_filters import build_bucket_filters
-    from app.services.pattern_worker import REMINE_KEY, SLOT_SECONDS, day_number
+    from app.services.pattern_worker import REMINE_KEY, SLOT_SECONDS, day_number, days_to_reset
 
     now = now or datetime.datetime.now(datetime.timezone.utc)
     state = conn.execute("SELECT day, last_mined_id, hourly FROM pattern_miner_state").fetchall()
@@ -255,7 +255,9 @@ def build_pattern_histogram(
     newest = conn.execute("SELECT MAX(last_seen) FROM log_patterns").fetchone()[0]
     counted_to = _epoch(str(newest).replace("Z", "+00:00")) if newest else None
     remining = conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None
-    uncounted = sorted(str(r[0]) for r in state if remining and int(r[1]) == 0)
+    # Days still to be reset hold the counts from before a rename or delete
+    waiting = set(days_to_reset(conn)) if remining else set()
+    uncounted = sorted(str(r[0]) for r in state if remining and (int(r[1]) == 0 or str(r[0]) in waiting))
 
     oldest = None
     if not log_filter.from_ts:

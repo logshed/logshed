@@ -8,13 +8,15 @@ buckets and per-host first-seen rows into logs.db.
 """
 
 import asyncio
+import contextlib
 import datetime
+import json
 import logging
 import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Awaitable, Callable, Collection, Optional, Union
+from typing import Awaitable, Callable, Collection, Iterator, Optional, Union
 
 from app.core.migrations import get_connection
 from app.core.pattern_miner import (
@@ -98,6 +100,9 @@ BASELINE_KEY = "baseline_complete_at"
 # Set while days reset by remine_days are not mined again yet: their patterns have no buckets for
 # a while, and the prune must not take them for patterns whose logs are gone
 REMINE_KEY = "remine_pending"
+# The days (JSON list) remine_days has still to reset: kept in the database, so the worker finishes
+# them when LogShed stopped, or a write failed, part way
+RESET_DAYS_KEY = "remine_reset_days"
 
 
 def day_number(day: str) -> int:
@@ -116,6 +121,25 @@ def slot_of(ts_us: int) -> int:
 def hour_slot(slot: int) -> int:
     """The first 15-minute slot of the hour that slot is in."""
     return slot - slot % SLOTS_PER_HOUR
+
+
+@contextlib.contextmanager
+def _write_step(conn: sqlite3.Connection) -> Iterator[None]:
+    """One short transaction on logs.db, committed at the end or rolled back as a whole."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _rest_after(started: float) -> None:
+    """Rest as long as the step begun at started (monotonic) took, so other writers get logs.db in between."""
+    time.sleep(max(0.01, time.monotonic() - started))
 
 
 def _utc_now_iso() -> str:
@@ -343,6 +367,9 @@ def mine_pending_chunk(
             except Exception:
                 pass
             raise
+    if days_to_reset(conn):
+        # Not caught up: these days are mined again once they are reset
+        return 0
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
     if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
@@ -362,6 +389,8 @@ def mine_pending_logs(
     """
     conn = get_connection(db_path)
     try:
+        while _reset_next_day(conn):
+            pass
         miner = DrainMiner()
         hydrate_miner(conn, miner)
         total = 0
@@ -491,6 +520,62 @@ def _merge_sources(conn: sqlite3.Connection, old_ids: list[int], new_name: str) 
         conn.execute("DELETE FROM log_pattern_sources WHERE source_id = ?", (old_id,))
 
 
+def days_to_reset(conn: sqlite3.Connection) -> list[str]:
+    """The days remine_days has still to reset, oldest first."""
+    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,)).fetchone()
+    return sorted(json.loads(row[0])) if row else []
+
+
+def _save_reset_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
+    if days:
+        conn.execute(
+            "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)",
+            (RESET_DAYS_KEY, json.dumps(sorted(days))),
+        )
+    else:
+        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,))
+
+
+# No index serves log_pattern_buckets by day alone, so a statement filtered on the day reads the whole
+# table. Its primary key starts (pattern_id, day): the statements on one day look the day up under
+# each pattern instead.
+
+
+def _delete_day_buckets(conn: sqlite3.Connection, day_num: int) -> None:
+    conn.execute(
+        "DELETE FROM log_pattern_buckets WHERE pattern_id IN (SELECT id FROM log_patterns) AND day = ?", (day_num,)
+    )
+
+
+def _reset_next_day(conn: sqlite3.Connection) -> bool:
+    """
+    Take the counts of the newest day remine_days has still to reset off the patterns, delete its
+    buckets and have it mined from the start, in one transaction. Returns whether more days are
+    left. Beside a running worker the caller holds _pattern_write_lock.
+    """
+    if not _has_pattern_tables(conn) or not days_to_reset(conn):
+        return False
+    with _write_step(conn):
+        *left, day = days_to_reset(conn)
+        day_num = day_number(day)
+        conn.execute(
+            """
+            UPDATE log_patterns SET total_count = MAX(0, total_count - gone.n)
+            FROM (
+                SELECT b.pattern_id, SUM(b.count) AS n
+                FROM log_patterns p CROSS JOIN log_pattern_buckets b ON b.pattern_id = p.id
+                WHERE b.day = ? GROUP BY b.pattern_id
+            ) AS gone
+            WHERE gone.pattern_id = log_patterns.id
+            """,
+            (day_num,),
+        )
+        _delete_day_buckets(conn, day_num)
+        conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
+        _save_reset_days(conn, left)
+    return bool(left)
+
+
 def remine_days(
     conn: sqlite3.Connection,
     days: Collection[str],
@@ -513,69 +598,68 @@ def remine_days(
     again under the new name: none of them is news), so its patterns are not new for a day while
     every other app's novelty and the baseline stay.
 
-    Run after the change has committed: this takes the lock the worker holds for a whole chunk,
-    so a chunk read before the change cannot write its buckets after this.
+    Run after the change has committed: every step takes the lock the worker holds for a whole
+    chunk, so a chunk read before the change cannot write its buckets after its day's reset.
+
+    The first step notes the days to reset, and each day is then reset in a transaction of its own
+    with a rest after it, so other writers to logs.db are not held up. After a stop, or when
+    logs.db stays locked (the caller still finishes its own work), the worker resets the days left.
     """
     if not _has_pattern_tables(conn):
         return
-    with _pattern_write_lock:
-        try:
-            state = {str(r[0]): int(r[1]) for r in conn.execute("SELECT day, last_mined_id FROM pattern_miner_state")}
-            redo = [
-                d for d in set(days)
-                if d in state and (mined_past_id is None or state[d] > mined_past_id)
-            ]
-            for day in sorted(redo):
-                day_num = day_number(day)
-                conn.execute(
-                    """
-                    UPDATE log_patterns SET total_count = MAX(0, total_count - (
-                        SELECT COALESCE(SUM(count), 0) FROM log_pattern_buckets b
-                        WHERE b.pattern_id = log_patterns.id AND b.day = ?))
-                    WHERE id IN (SELECT DISTINCT pattern_id FROM log_pattern_buckets WHERE day = ?)
-                    """,
-                    (day_num, day_num),
-                )
-                conn.execute("DELETE FROM log_pattern_buckets WHERE day = ?", (day_num,))
-                conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
-            if redo:
-                conn.execute(
-                    "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso())
-                )
-            if renamed_host is not None:
-                old_names, address, new_name = renamed_host
-                if old_names is not None:
-                    old_ids = [
-                        int(r[0])
-                        for name in old_names
-                        for r in conn.execute(
-                            # Docker rows (address "") are told apart from other hosts of the same name
-                            "SELECT id FROM pattern_sources WHERE name = ? AND (? != '' OR source_ip = '')",
-                            (name, address),
-                        )
-                    ]
-                else:
-                    kept = sorted(set(kept_names) - {new_name})
-                    old_ids = [
-                        int(r[0]) for r in conn.execute(
-                            "SELECT id FROM pattern_sources WHERE source_ip = ? AND name != ?"
-                            f" AND name NOT IN ({','.join('?' * len(kept))})",
-                            (address, new_name, *kept),
-                        )
-                    ]
-                _merge_sources(conn, old_ids, new_name)
-            if warm_up_app is not None and redo:
-                conn.execute(
-                    "INSERT INTO pattern_apps (app_name, first_created_at) VALUES (?, ?)"
-                    " ON CONFLICT(app_name) DO UPDATE SET first_created_at = excluded.first_created_at",
-                    (warm_up_app, _utc_now_iso()),
-                )
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-    if redo:
-        notify_pattern_worker()
+    with _pattern_write_lock, _write_step(conn):
+        state = {str(r[0]): int(r[1]) for r in conn.execute("SELECT day, last_mined_id FROM pattern_miner_state")}
+        redo = {
+            d for d in days
+            if d in state and (mined_past_id is None or state[d] > mined_past_id)
+        }
+        if redo:
+            conn.execute(
+                "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso())
+            )
+            _save_reset_days(conn, redo.union(days_to_reset(conn)))
+        if renamed_host is not None:
+            old_names, address, new_name = renamed_host
+            if old_names is not None:
+                old_ids = [
+                    int(r[0])
+                    for name in old_names
+                    for r in conn.execute(
+                        # Docker rows (address "") are told apart from other hosts of the same name
+                        "SELECT id FROM pattern_sources WHERE name = ? AND (? != '' OR source_ip = '')",
+                        (name, address),
+                    )
+                ]
+            else:
+                kept = sorted(set(kept_names) - {new_name})
+                old_ids = [
+                    int(r[0]) for r in conn.execute(
+                        "SELECT id FROM pattern_sources WHERE source_ip = ? AND name != ?"
+                        f" AND name NOT IN ({','.join('?' * len(kept))})",
+                        (address, new_name, *kept),
+                    )
+                ]
+            _merge_sources(conn, old_ids, new_name)
+        if warm_up_app is not None and redo:
+            conn.execute(
+                "INSERT INTO pattern_apps (app_name, first_created_at) VALUES (?, ?)"
+                " ON CONFLICT(app_name) DO UPDATE SET first_created_at = excluded.first_created_at",
+                (warm_up_app, _utc_now_iso()),
+            )
+    if not redo:
+        return
+    more = True
+    while more:
+        with _pattern_write_lock:
+            started = time.monotonic()
+            try:
+                more = _reset_next_day(conn)
+            except sqlite3.OperationalError as exc:
+                logger.warning(f"Pattern counts are not reset yet, the pattern worker carries on: {exc}")
+                break
+        if more:
+            _rest_after(started)
+    notify_pattern_worker()
 
 
 INGEST_WAIT_STEP_SECONDS = 0.05
@@ -617,6 +701,7 @@ class PatternWorker:
         self._backfill_days = backfill_days
         self._miner = DrainMiner(similarity=similarity, depth=depth, cap_per_app=cap_per_app)
         self._hydrated = False
+        self._resets_left = False
         self._running = False
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
@@ -687,6 +772,9 @@ class PatternWorker:
     def _mine_once_sync(self) -> int:
         with _pattern_write_lock:
             conn = self._get_connection()
+            # A day a rename or delete listed: one still running resets them too, and what it left
+            # when LogShed stopped or logs.db stayed locked is finished here
+            self._resets_left = _reset_next_day(conn)
             if not self._hydrated:
                 hydrate_miner(conn, self._miner)
                 self._hydrated = True
@@ -750,7 +838,7 @@ class PatternWorker:
                     started = time.monotonic()
                     mined = await self._mine_pass()
                     await self._hand_over_new_patterns()
-                    if mined >= self._batch_size:
+                    if mined >= self._batch_size or self._resets_left:
                         # A backlog (the backfill, or days mined again): rest as long as the chunk
                         # took, so mining holds the GIL about half the time and API answers and
                         # ingest keep their pace

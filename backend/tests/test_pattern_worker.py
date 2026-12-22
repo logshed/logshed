@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from app.services.log_query import LogFilter
 from app.services.pattern_novelty import new_pattern_ids
 from app.services.pattern_worker import PatternWorker, baseline_complete_at, mine_pending_logs, slot_of
 from tests.db_helpers import open_db, store_logs
+from tests.wait_helpers import wait_until
 
 
 @pytest.fixture
@@ -251,6 +253,277 @@ def test_a_prune_while_days_are_mined_again_keeps_their_patterns(env: Path):
     with open_db(env) as conn:
         assert conn.execute("SELECT id, total_count FROM log_patterns").fetchall() == [(pattern_id, 1)]
         assert conn.execute("SELECT COUNT(*) FROM pattern_miner_info WHERE key = 'remine_pending'").fetchone()[0] == 0
+
+
+class _Stopped(BaseException):
+    """LogShed stops here: what was committed before it is all that is left."""
+
+
+# host -> count after _store_four_days and a rename of nas to nas-main
+RENAMED = {
+    ("nginx", "Request <*> ok", "nas-main"): 10,
+    ("nginx", "Request <*> ok", "pve"): 4,
+    ("kernel", "Disk sda full", "nas-main"): 4,
+}
+
+
+def _stop_at_rest(monkeypatch, rest: int) -> None:
+    """The rest-th rest between steps (from 1) does not return."""
+    rests = []
+
+    def stop(_started: float) -> None:
+        rests.append(1)
+        if len(rests) == rest:
+            raise _Stopped
+
+    monkeypatch.setattr(pattern_worker, "_rest_after", stop)
+
+
+def _store_four_days(env: Path) -> None:
+    for days in range(4):
+        ts = _ago(days=days)
+        store_logs(
+            env,
+            *[_row(f"Request {i} ok", ts) for i in range(days + 1)],
+            _row("Request 9 ok", ts, host="pve", ip="10.0.0.2"),
+            _row("Disk sda full", ts, app="kernel"),
+        )
+    mine_pending_logs(env)
+
+
+def _count_with_worker(env: Path) -> None:
+    """What a worker started now does until it has caught up."""
+    worker = PatternWorker(env, batch_size=3)
+    try:
+        while worker._mine_once_sync() or worker._resets_left:
+            pass
+    finally:
+        worker.close()
+        pattern_worker.set_pattern_worker(None)
+
+
+def _day_counts(conn) -> dict[int, dict[str, int]]:
+    """day -> host -> count over the day's buckets."""
+    days: dict[int, dict[str, int]] = {}
+    for day, host, count in conn.execute(
+        "SELECT b.day, s.name, SUM(b.count) FROM log_pattern_buckets b JOIN pattern_sources s ON s.id = b.source_id"
+        " GROUP BY b.day, s.name"
+    ):
+        days.setdefault(day, {})[host] = count
+    return days
+
+
+@pytest.mark.parametrize("rest", [0, 1, 2, 3])
+def test_a_rename_stopped_after_any_step_is_finished_after_a_restart(env: Path, monkeypatch, rest: int):
+    """Each day is untouched or due to be mined again, and the counts end as if nothing had stopped."""
+    _store_four_days(env)
+    with open_db(env) as conn:
+        before = _day_counts(conn)
+        ids = sorted(conn.execute("SELECT id, app_name FROM log_patterns").fetchall())
+        with monkeypatch.context() as patch:
+            if rest:
+                _stop_at_rest(patch, rest)
+            else:
+                # Stopped once the days are noted, before the first is reset
+                patch.setattr(pattern_worker, "_reset_next_day", lambda _conn: (_ for _ in ()).throw(_Stopped()))
+            with pytest.raises(_Stopped):
+                log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+        mined_to = {
+            pattern_worker.day_number(day): last
+            for day, last in conn.execute("SELECT day, last_mined_id FROM pattern_miner_state")
+        }
+        counts = _day_counts(conn)
+        reset = sorted(day for day, last in mined_to.items() if last == 0)
+        assert reset == sorted(before)[len(before) - rest:]
+        assert counts == {day: hosts for day, hosts in before.items() if day not in reset}
+        # The totals always match the buckets, and a prune meanwhile keeps every pattern
+        assert sum(_totals(conn).values()) == sum(_bucket_sums(conn).values())
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert sorted(conn.execute("SELECT id, app_name FROM log_patterns").fetchall()) == ids
+
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == RENAMED
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 14, ("kernel", "Disk sda full"): 4}
+        assert sorted(conn.execute("SELECT id, app_name FROM log_patterns").fetchall()) == ids
+        assert conn.execute("SELECT key FROM pattern_miner_info").fetchall() == [("baseline_complete_at",)]
+
+
+@pytest.mark.asyncio
+async def test_a_started_worker_resets_the_days_left_without_waiting_for_its_poll(env: Path, monkeypatch):
+    _store_four_days(env)
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            _stop_at_rest(patch, 1)
+            with pytest.raises(_Stopped):
+                pattern_worker.remine_days(conn, [r[0] for r in conn.execute("SELECT day FROM pattern_miner_state")])
+    worker = PatternWorker(env, poll_interval=60, ingest_waiting=lambda: 0)
+    task = asyncio.create_task(worker.run())
+    try:
+        def all_reset() -> bool:
+            with open_db(env) as conn:
+                return conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = 'remine_reset_days'").fetchone() is None
+
+        await wait_until(all_reset)
+    finally:
+        await worker.stop()
+        await task
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 14, ("kernel", "Disk sda full"): 4}
+
+
+def test_a_rename_finishes_when_the_database_stays_locked_and_the_worker_counts_later(env: Path, monkeypatch, caplog):
+    _store_four_days(env)
+    worker = PatternWorker(env, batch_size=3)
+    try:
+        with open_db(env) as conn, open_db(env) as other:
+            conn.execute("PRAGMA busy_timeout = 0")
+            monkeypatch.setattr(pattern_worker, "_rest_after", lambda _started: other.execute("BEGIN IMMEDIATE"))
+            # Returns: the caller goes on to the host's other addresses
+            assert log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas") == 14
+            assert "the pattern worker carries on" in caplog.text
+            assert len(pattern_worker.days_to_reset(conn)) == 3
+            # The worker fails while the lock lasts, and changes nothing
+            worker._get_connection().execute("PRAGMA busy_timeout = 0")
+            with pytest.raises(sqlite3.OperationalError):
+                worker._mine_once_sync()
+            other.rollback()
+            assert len(pattern_worker.days_to_reset(conn)) == 3
+        while worker._mine_once_sync() or worker._resets_left:
+            pass
+    finally:
+        worker.close()
+        pattern_worker.set_pattern_worker(None)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == RENAMED
+
+
+def test_a_reset_that_fails_half_way_changes_nothing(env: Path, monkeypatch):
+    _store_four_days(env)
+
+    def fail(*_args):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with open_db(env) as conn:
+        totals, buckets = _totals(conn), _day_counts(conn)
+        with monkeypatch.context() as patch:
+            patch.setattr(pattern_worker, "_delete_day_buckets", fail)
+            log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+        assert (_totals(conn), _day_counts(conn)) == (totals, buckets)
+        assert len(pattern_worker.days_to_reset(conn)) == 4
+        # Mining alone does not call the days done
+        miner = DrainMiner()
+        pattern_worker.hydrate_miner(conn, miner)
+        assert pattern_worker.mine_pending_chunk(conn, miner) == 0
+        assert conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = 'remine_pending'").fetchone()
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == RENAMED
+
+
+def test_a_worker_and_new_logs_beside_two_renames_count_every_log_once(env: Path):
+    _store_four_days(env)
+    worker = PatternWorker(env, batch_size=2)
+    failures: list[BaseException] = []
+
+    def rename():
+        try:
+            with open_db(env) as conn:
+                log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+                log_store.relabel_host(conn, "10.0.0.2", "pve-main", only_alias="pve")
+        except BaseException as exc:
+            failures.append(exc)
+
+    renamer = threading.Thread(target=rename)
+    renamer.start()
+    added = 0
+    try:
+        while renamer.is_alive():
+            if added < 20:
+                store_logs(env, _row(f"Request {added} ok", _ago(minutes=1), host="web", ip="10.0.0.3"))
+                added += 1
+            worker._mine_once_sync()
+        while worker._mine_once_sync() or worker._resets_left:
+            pass
+    finally:
+        renamer.join()
+        worker.close()
+        pattern_worker.set_pattern_worker(None)
+    assert failures == [] and added > 0
+    with open_db(env) as conn:
+        assert _bucket_sums(conn) == {
+            ("nginx", "Request <*> ok", "nas-main"): 10,
+            ("nginx", "Request <*> ok", "pve-main"): 4,
+            ("kernel", "Disk sda full", "nas-main"): 4,
+            ("nginx", "Request <*> ok", "web"): added,
+        }
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 14 + added, ("kernel", "Disk sda full"): 4}
+
+
+def test_everything_deleted_while_days_wait_to_be_reset_leaves_no_counts(env: Path, monkeypatch):
+    _store_four_days(env)
+    with open_db(env) as conn:
+        monkeypatch.setattr(pattern_worker, "_rest_after", lambda _started: pattern_worker.clear_all_patterns(conn))
+        pattern_worker.remine_days(conn, [r[0] for r in conn.execute("SELECT day FROM pattern_miner_state")])
+        assert conn.execute("SELECT (SELECT COUNT(*) FROM log_patterns), (SELECT COUNT(*) FROM pattern_miner_info)").fetchone() == (0, 0)
+
+
+def test_the_rest_after_a_step_is_as_long_as_the_step(monkeypatch):
+    slept: list[float] = []
+    monkeypatch.setattr(pattern_worker.time, "sleep", slept.append)
+    pattern_worker._rest_after(pattern_worker.time.monotonic() - 3)
+    pattern_worker._rest_after(pattern_worker.time.monotonic())
+    assert slept[0] >= 3 and slept[1] >= 0.01
+
+
+def _write_at_each_rest(env: Path, monkeypatch) -> list[int]:
+    """Another connection that does not wait for a lock writes at every rest; returns the rests so far."""
+    rests: list[int] = []
+
+    def write(_started: float) -> None:
+        with open_db(env) as other:
+            other.execute("PRAGMA busy_timeout = 0")
+            other.execute("INSERT INTO reported_hosts (name, source_ip, last_seen_us) VALUES (?, 'x', 0)", (f"h{len(rests)}",))
+            other.commit()
+        assert not pattern_worker._pattern_write_lock.locked()
+        rests.append(1)
+
+    monkeypatch.setattr(pattern_worker, "_rest_after", write)
+    return rests
+
+
+def test_other_writers_get_a_turn_between_the_days_of_a_rename(env: Path, monkeypatch):
+    _store_four_days(env)
+    rests = _write_at_each_rest(env, monkeypatch)
+    with open_db(env) as conn:
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+    assert len(rests) == 3
+
+
+def _bucket_scans(conn, run) -> list[str]:
+    """The steps in the query plans of what run() executes that read every row of log_pattern_buckets."""
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    try:
+        run()
+    finally:
+        conn.set_trace_callback(None)
+    assert any("DELETE FROM log_pattern_buckets" in sql for sql in statements)
+    return [
+        f"{step[3]}: {sql}"
+        for sql in statements
+        if "log_pattern_buckets" in sql and not sql.startswith("--")
+        for step in conn.execute(f"EXPLAIN QUERY PLAN {sql}")
+        if step[3].startswith(("SCAN b", "SCAN log_pattern_buckets"))
+    ]
+
+
+def test_mining_days_again_never_reads_the_whole_bucket_table(env: Path):
+    _store_four_days(env)
+    with open_db(env) as conn:
+        days = [r[0] for r in conn.execute("SELECT day FROM pattern_miner_state")]
+        assert _bucket_scans(conn, lambda: pattern_worker.remine_days(conn, days)) == []
 
 
 def test_scoped_delete_counts_again(env: Path):
