@@ -20,6 +20,13 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://demo.logshed.dev">Live demo</a></strong> ·
+  <strong><a href="https://logshed.dev">Website</a></strong> ·
+  <strong><a href="https://github.com/logshed/homeassistant-logshed">Home Assistant integration</a></strong> ·
+  <strong><a href="https://github.com/logshed/logshed/discussions">Discussions</a></strong>
+</p>
+
+<p align="center">
   <img src="assets/logshed-demo.gif" width="960" alt="The LogShed console streaming syslog and Docker logs from opnsense, truenas, pve-node1 and docker-vm, then a search for smartd sdc narrowing the logs and the log volume chart to one critical disk warning">
 </p>
 
@@ -41,6 +48,7 @@
 - [System Requirements](#system-requirements)
 - [Performance](#performance)
 - [Built With](#built-with)
+- [How LogShed Is Built](#how-logshed-is-built)
 - [Local Development](#local-development)
 - [Support the Project](#support-the-project)
 - [Licensing](#licensing)
@@ -261,6 +269,17 @@ LogShed runs as a single process with Python 3.14, FastAPI, Uvicorn, and SQLite 
 
 ---
 
+## How LogShed Is Built
+
+For transparency, LogShed has been created using AI coding assistants to write the code. I decide what LogShed does and how it is designed, and all merges and releases are carried out by me after I have personally tested and approved the work.
+
+- **Tested:** thousands of automated backend and frontend tests cover the code. The [performance figures](#performance) come from load tests on my real hardware, including a 50-million-log database.
+- **Reviewed:** larger changes also get a separate review by an AI agent that did not write them.
+- **Used every day:** I run LogShed on my home Unraid server monitoring my own homelab.
+- **Open to inspection:** the rules the assistants follow are in [AGENTS.md](AGENTS.md), and the security model and its limits are in [SECURITY.md](SECURITY.md).
+
+---
+
 ## Local Development
 
 Requires **Python 3.14+** and **Node.js 24+**:
@@ -290,7 +309,7 @@ DATA_DIR=./data python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 
 
 ## Support the Project
 
-LogShed is free and maintained in spare time. If it is useful to you, you can support it through [GitHub Sponsors](https://github.com/sponsors/BenHornerTech) or [Buy Me a Coffee](https://buymeacoffee.com/benhornertech).
+LogShed is free and maintained in spare time. If it is useful to you, you can support it through [GitHub Sponsors](https://github.com/sponsors/BenHornerTech) or [Buy Me a Coffee](https://buymeacoffee.com/benhornertech). A star on GitHub also helps others find it.
 
 ---
 
