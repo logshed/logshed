@@ -49,7 +49,7 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
   // Each opening starts from the scope it was opened for; format and masking stay as last chosen
   useEffect(() => {
     if (isOpen) {
-      setScope(selectedIds.length > 0 ? initialScope : 'search');
+      setScope(initialScope);
       setError(null);
       setCappedRows(null);
     }
@@ -99,6 +99,9 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
 
   // The server's download takes no pattern filter: a whole-search download would hold logs outside the pattern
   const patternBlocksSearch = scope === 'search' && filters.pattern_id !== undefined && filters.pattern_id !== null;
+  // The list can drop every ticked row while the dialog is open or loading. A request with no ids and
+  // no filters would download the newest logs of the whole store
+  const selectionGone = scope === 'selected' && selectedIds.length === 0;
 
   const scopeOptions: SelectOption[] = [
     { value: 'search', label: 'Current search (newest first)' },
@@ -155,6 +158,12 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
             <span>A pattern filter is on, and a download of the whole search does not follow it. Tick the rows to download, or clear the pattern filter.</span>
           </p>
         )}
+        {selectionGone && !busy && (
+          <p role="status" className="flex items-start gap-2 rounded-sm border border-warning-800/70 bg-warning-950/50 p-2.5 text-warning-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>The ticked rows are no longer in the list, so there is nothing to download. Close this, find the rows again and check that they are ticked.</span>
+          </p>
+        )}
         <p className="text-[11px] text-fg-muted">
           {scope === 'selected'
             ? 'The ticked rows, newest first, with every field and the raw text.'
@@ -187,7 +196,7 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
           <Button
             variant="primary"
             onClick={handleDownload}
-            disabled={busy || patternBlocksSearch}
+            disabled={busy || patternBlocksSearch || selectionGone}
             icon={busy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             {busy ? 'Preparing...' : 'Download'}

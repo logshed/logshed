@@ -140,6 +140,26 @@ describe('Download Logs dialog', () => {
     expect(download.mock.calls[0][0]).toEqual({ format: 'csv', maskSecrets: false, logIds: [7, 9] });
   });
 
+  it('does not download other logs when the ticked rows leave the list while it is open', async () => {
+    const download = vi.spyOn(logsApi, 'downloadLogs').mockResolvedValue({ blob, filename: 'f.csv', rows: 2, capped: false });
+    const props = { isOpen: true, onClose: vi.fn(), filters: { query: 'disk' }, initialScope: 'selected' as const };
+    const { rerender } = render(<DownloadLogsDialog {...props} selectedIds={[7, 9]} />);
+    const button = screen.getByRole('button', { name: 'Download' });
+    expect(button).toBeEnabled();
+
+    rerender(<DownloadLogsDialog {...props} selectedIds={[]} />);
+    fireEvent.click(button);
+    expect(download).not.toHaveBeenCalled();
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('The ticked rows are no longer in the list');
+  });
+
+  it('does not switch to the search when the ticked rows left the list before it opened', () => {
+    renderDialog({ selectedIds: [], initialScope: 'selected' });
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('The ticked rows are no longer in the list');
+  });
+
   it('Cancel during a download stops it and saves nothing', async () => {
     let signal: AbortSignal | undefined;
     vi.spyOn(logsApi, 'downloadLogs').mockImplementation((_req, s) => {

@@ -69,7 +69,6 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Shorter documentation pages.** The guides for sending logs, configuration, rules, MCP and single sign-on are split into one page per topic. The old addresses still work: each old file now lists where its sections went.
 
 ### Fixed
-- **Delete Selected deletes only the logs it counts.** Ticked logs that had since left the Console's list, such as after it reloaded, were not in the number shown but were deleted too.
 - **The Console no longer misses logs when you come back to its tab.** Logs that arrived in the moment between fetching what a hidden tab had missed and reopening the live stream did not appear until you reloaded the page.
 - **An open Console catches up after LogShed restarts.** Logs stored while its live stream was broken, such as during a restart or an update, now appear when it reconnects; before, they were missing until you reloaded the page.
 - **The daily digest's storage change is right again.** Since 1.4.0 it compared logs.db alone with snapshots that include the per-day log files, so every digest reported the change as about minus the whole log store (such as "storage -21.7 GB"); it now counts the day files too.
@@ -105,6 +104,13 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **One crafted log line can no longer stall LogShed.** A logfmt line (`msg=...`) ending in a long run of spaces took time growing with the square of its length to read: about two minutes for one 64 KiB syslog packet, with ingest, the web UI and the API stalled meanwhile. In the Console, a stored logfmt line whose `msg` value held a long run of spaces could freeze the browser tab. Both now read at once.
 - **Log text in alert notifications can no longer carry a hidden link.** A received line such as `[Reset](https://evil.example/login)`, or a fake "View in LogShed" link, was a clickable link in Pushover, Discord, ntfy, Gotify and email. Log lines, patterns, host, app and source names in alerts (titles too) and the daily digest are now shown as written; Slack and plain-text services show a backslash before `[`, `]`, `<` and `\`.
 - **One IPv6 sender can no longer take every syslog TCP connection.** The addresses of one IPv6 /64 network, which a single host can rotate through, now share at most half of Max Concurrent TCP Connections (125 of the default 250), on top of the per-address limit, so one /64 leaves room for other senders.
+
+## [1.5.2] - 2026-12-22
+
+### Fixed
+
+- **Delete Selected deletes only the logs it counts.** Ticked logs that had since left the Console's list, such as after it reloaded, were not in the number shown but were deleted too.
+- **Download Logs never saves other logs in place of the ticked ones.** If every ticked row left the Console's list while the dialog was open, **Download** saved up to 100,000 of the newest stored logs instead. It is now turned off, and the dialog says why.
 
 ## [1.5.1] - 2026-12-10
 
@@ -202,6 +208,7 @@ Now in [docs/changelog/1.1.md](docs/changelog/1.1.md).
 Now in [docs/changelog/1.0.md](docs/changelog/1.0.md).
 
 [2.0.0]: https://github.com/logshed/logshed/compare/v1.5.0...HEAD
+[1.5.2]: https://github.com/logshed/logshed/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/logshed/logshed/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/logshed/logshed/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/logshed/logshed/compare/v1.4.0...v1.4.1

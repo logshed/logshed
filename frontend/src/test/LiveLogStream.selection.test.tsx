@@ -159,6 +159,7 @@ describe('Console selection and the log drawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete Selected Logs' });
+    expect(dialog).toHaveTextContent('Permanently delete 1 selected log record?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Delete' }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(1));
     expect(deleteSpy).toHaveBeenCalledWith({ log_ids: [102] });
