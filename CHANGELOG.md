@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Delete Selected deletes only the logs it counts.** Ticked logs that had since left the Console's list, such as after it reloaded, were not in the number shown but were deleted too.
+- **Download Logs never saves other logs in place of the ticked ones.** If every ticked row left the Console's list while the dialog was open, **Download** saved up to 100,000 of the newest stored logs instead. It is now turned off, and the dialog says why.
 
 ## [1.5.1] - 2026-12-10
 
