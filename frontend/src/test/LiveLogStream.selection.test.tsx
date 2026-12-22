@@ -140,6 +140,28 @@ describe('Console selection and the log drawer', () => {
     });
   });
 
+  it('deletes only the ticked logs still listed, as the dialog counts them', async () => {
+    const deleteSpy = vi.spyOn(logsApi, 'deleteLogs').mockResolvedValue(undefined as any);
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('Nginx upstream connection timeout')).toBeInTheDocument());
+    const box = (row: number) => document.querySelectorAll('.log-row')[row].firstElementChild as HTMLElement;
+    fireEvent.click(box(0)); // id 101
+    fireEvent.click(box(1)); // id 102
+    expect(screen.getByText('2 logs selected')).toBeInTheDocument();
+
+    // The list loads again without log 101
+    vi.spyOn(logsApi, 'fetchLogs').mockResolvedValue(makeLogListResult({ logs: sampleLogs.slice(1), total: 3 }));
+    fireEvent.click(screen.getByLabelText('Search now'));
+    await waitFor(() => expect(screen.getByText('1 log selected')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Selected Logs' });
+    expect(dialog).toHaveTextContent('Permanently delete 1 selected log record?');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(1));
+    expect(deleteSpy).toHaveBeenCalledWith({ log_ids: [102] });
+  });
+
   it('gives a Shift-click range the new state of the row clicked, so it unticks as well as ticks', async () => {
     renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
     await waitFor(() => {
