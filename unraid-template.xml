@@ -7,9 +7,9 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/logshed/logshed/issues</Support>
+  <Support>https://forums.unraid.net/topic/201701-support-logshed-syslog-and-docker-logs-in-one-container/</Support>
   <Project>https://github.com/logshed/logshed</Project>
-  <Overview>LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search, and alerts to 100+ services through Apprise. It also has maintenance windows, a REST API, an MCP server for AI assistants and a Home Assistant integration. AI diagnosis is optional and stays off until you add a provider.</Overview>
+  <Overview>LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search, and alerts to 100+ services through Apprise. It also has maintenance windows, a REST API, an MCP server for AI assistants and a Home Assistant integration. AI diagnosis is optional and stays off until you add a provider. Try it in your browser first, with made-up data: https://demo.logshed.dev</Overview>
   <Category>Tools:Utilities Network:Management</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/logshed/logshed/main/unraid-template.xml</TemplateURL>
