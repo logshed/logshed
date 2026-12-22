@@ -171,7 +171,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
       <RuleCardHeader
         title="Drop Rules"
         icon={<FilterX />}
-        help="Drop repetitive syslog or container chatter before it is stored. Dropped logs are counted, not kept."
+        help="Drop repetitive syslog or container chatter before it is stored. These rules run after the severity rules. Dropped logs are counted, not kept, and trigger no alerts."
         counter={{ total: totalDropped, label: 'dropped' }}
         refresh={{ onRefresh: loadRules, isLoading }}
         presets={{

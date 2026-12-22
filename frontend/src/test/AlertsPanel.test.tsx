@@ -122,7 +122,7 @@ const mockDropRules = [
 describe('AlertsPanel Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    window.history.pushState(null, '', '/operations');
+    window.history.pushState(null, '', '/operations/rules');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -174,7 +174,8 @@ describe('AlertsPanel Component', () => {
   });
 
   it('maps pathname to corresponding AlertViewTab and vice versa', () => {
-    expect(pathToAlertSubTab('/operations')).toBe('rules');
+    expect(pathToAlertSubTab('/operations')).toBe('severity-rules');
+    expect(pathToAlertSubTab('/operations/')).toBe('severity-rules');
     expect(pathToAlertSubTab('/operations/rules')).toBe('rules');
     expect(pathToAlertSubTab('/operations/history')).toBe('history');
     expect(pathToAlertSubTab('/operations/drop-rules')).toBe('drop-rules');
@@ -183,7 +184,7 @@ describe('AlertsPanel Component', () => {
     expect(pathToAlertSubTab('/operations/maintenance')).toBe('maintenance');
 
     // Permanent /rules/* aliases
-    expect(pathToAlertSubTab('/rules')).toBe('rules');
+    expect(pathToAlertSubTab('/rules')).toBe('severity-rules');
     expect(pathToAlertSubTab('/rules/rules')).toBe('rules');
     expect(pathToAlertSubTab('/rules/presets')).toBe('rules');
     expect(pathToAlertSubTab('/rules/quick-rules')).toBe('rules');
@@ -734,7 +735,7 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
 
     await waitFor(() => {
-      expect(helpText('Alert Rules')).toBe('Each rule is checked against new logs as they arrive.');
+      expect(helpText('Alert Rules')).toBe('Each rule is checked against new logs as they arrive, after the severity and drop rules have run.');
       expect(screen.queryByText(/by QueueConsumer/)).toBeNull();
     });
 
@@ -1594,7 +1595,7 @@ describe('AlertsPanel maintenance end-time presets', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    window.history.pushState(null, '', '/operations');
+    window.history.pushState(null, '', '/operations/rules');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -1705,7 +1706,7 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    window.history.pushState(null, '', '/operations');
+    window.history.pushState(null, '', '/operations/rules');
     vi.spyOn(alertsApi, 'fetchAlertRules').mockResolvedValue(mockRules);
     vi.spyOn(alertsApi, 'fetchAlertPresets').mockResolvedValue(mockPresets);
     vi.spyOn(alertsApi, 'fetchAlertHistory').mockResolvedValue(mockHistory);
@@ -1804,8 +1805,18 @@ describe('AlertsPanel schedule edits, stopping a session and clearing history', 
     const labels = Array.from(nav.querySelectorAll('button')).map(
       (b) => b.querySelector('span:not([aria-hidden])')?.textContent
     );
-    expect(labels).toEqual(['Alert Rules', 'Drop Rules', 'Severity Rules', 'Maintenance', 'History']);
+    // The rule tabs in the order a log meets the rules
+    expect(labels).toEqual(['Severity Rules', 'Drop Rules', 'Alert Rules', 'Maintenance', 'History']);
     // Sub-tabs are listed flat with no group headings (matching Storage and Settings)
     expect(nav.querySelectorAll(':scope > div')).toHaveLength(0);
+  });
+
+  it('opens on the first sub-tab at /operations', async () => {
+    window.history.pushState(null, '', '/operations');
+    render(<AlertsPanel />);
+    const nav = await screen.findByRole('navigation', { name: 'Operations sections' });
+    await act(async () => {});
+    expect(nav.querySelector('button')).toHaveAttribute('aria-current', 'page');
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('Severity Rules');
   });
 });

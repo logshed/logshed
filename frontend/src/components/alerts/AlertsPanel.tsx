@@ -414,17 +414,18 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     return getChannelStatus(channelId).name;
   };
 
+  // The rule tabs are in the order a log meets the rules: severity, drop, then alert
   const subTabItems = [
     {
-      id: 'rules' as const,
-      label: 'Alert Rules',
-      shortLabel: 'Alerts',
-      icon: <Bell />,
+      id: 'severity-rules' as const,
+      label: 'Severity Rules',
+      shortLabel: 'Severity',
+      icon: <ArrowDownUp />,
       extra: (
         <SplitCountBadge
-          active={enabledRulesCount}
-          total={rules.length}
-          title={`${enabledRulesCount} of ${rules.length} alert rules active`}
+          active={enabledSeverityRulesCount}
+          total={severityRules.length}
+          title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
         />
       ),
     },
@@ -442,15 +443,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
       ),
     },
     {
-      id: 'severity-rules' as const,
-      label: 'Severity Rules',
-      shortLabel: 'Severity',
-      icon: <ArrowDownUp />,
+      id: 'rules' as const,
+      label: 'Alert Rules',
+      shortLabel: 'Alerts',
+      icon: <Bell />,
       extra: (
         <SplitCountBadge
-          active={enabledSeverityRulesCount}
-          total={severityRules.length}
-          title={`${enabledSeverityRulesCount} of ${severityRules.length} severity rules active`}
+          active={enabledRulesCount}
+          total={rules.length}
+          title={`${enabledRulesCount} of ${rules.length} alert rules active`}
         />
       ),
     },
@@ -522,7 +523,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           />
         }
       >
-        {/* TAB 1: Alert Rules */}
+        {/* Alert Rules */}
         {activeSubTab === 'rules' && (
           <AlertRulesTab
             rules={rules}
@@ -548,12 +549,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           />
         )}
 
-        {/* TAB 2: Drop Rules */}
+        {/* Drop Rules */}
         {activeSubTab === 'drop-rules' && <DropRulesTab onRulesChange={setDropRules} />}
 
         {activeSubTab === 'severity-rules' && <SeverityRulesTab onRulesChange={setSeverityRules} />}
 
-        {/* TAB 3: History */}
+        {/* History */}
         {activeSubTab === 'history' && (
           <AlertHistoryTab
             historyItems={historyItems}
@@ -569,7 +570,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
           />
         )}
 
-        {/* TAB 4: Maintenance */}
+        {/* Maintenance */}
         {activeSubTab === 'maintenance' && (
           <MaintenanceWindowTab
             appUrl={appUrl}

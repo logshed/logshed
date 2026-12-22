@@ -140,7 +140,7 @@ export const AlertRulesTab: React.FC<AlertRulesTabProps> = ({
         <RuleCardHeader
           title="Alert Rules"
           icon={<Bell />}
-          help="Each rule is checked against new logs as they arrive."
+          help="Each rule is checked against new logs as they arrive, after the severity and drop rules have run."
           presets={{
             onOpen: onOpenPresetsModal,
             title: 'Browse and install pre-configured alert presets',

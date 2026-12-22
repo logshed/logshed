@@ -14,7 +14,8 @@ export const pathToAlertSubTab = (pathname: string): AlertViewTab => {
   if (sub === 'drop-rules' || sub === 'drop') {
     return 'drop-rules';
   }
-  if (sub === 'severity-rules') {
+  // /operations itself opens the first tab
+  if (sub === 'severity-rules' || sub === '') {
     return 'severity-rules';
   }
   if (sub === 'maintenance') {
