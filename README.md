@@ -162,11 +162,13 @@ docker run -d \
 
 ### Unraid Installation
 
-An Unraid template is included in [`unraid-template.xml`](unraid-template.xml):
+LogShed is in Community Applications:
 
-1. Copy `unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-LogShed.xml` on your Unraid flash drive.
-2. Map `/data` directly to your cache pool (for example `/mnt/cache/appdata/logshed`), not `/mnt/user/`.
-3. Map `/var/run/docker.sock` read-only (`:ro`) to collect local container logs.
+1. In the **Apps** tab, search for **LogShed** and select **Install**.
+2. Keep **Application Data** (`/data`) on a pool path such as `/mnt/cache/appdata/logshed`, not `/mnt/user/`. If your pool is not called `cache`, change the path to match. SQLite needs file locking that Unraid user shares do not provide.
+3. Leave **Docker Socket** mapped (read-only) to collect the logs of your Unraid containers, then select **Apply**.
+
+To install without Community Applications, copy [`unraid-template.xml`](unraid-template.xml) to `/boot/config/plugins/dockerMan/templates-user/my-LogShed.xml` on your Unraid flash drive, then choose **LogShed** under **Docker > Add Container > Template**.
 
 ### First-Run Setup
 
