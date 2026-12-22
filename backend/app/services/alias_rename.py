@@ -16,10 +16,14 @@ import asyncio
 import json
 import logging
 import sqlite3
+import time
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
+
+from fastapi import BackgroundTasks
 
 from app.api.deps import run_db_query
+from app.core.pipeline import wait_for_received_logs
 from app.core.rule_index import exact_match_key
 from app.core.utils import load_taken_host_names, normalize_pattern_list, split_pattern_list
 from app.services import log_store
@@ -221,6 +225,38 @@ def follow_alias_rename(conn: sqlite3.Connection, old_alias: str, new_alias: str
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+# Held for the wait and the rename: two quick changes to one host rename its logs in the order they
+# were saved, so the last name saved is the one that stays
+_rename_lock = asyncio.Lock()
+# When the last wait for received logs began (monotonic)
+_last_wait_started = float("-inf")
+
+
+def schedule_stored_rename(background_tasks: BackgroundTasks, rename: Callable[[sqlite3.Connection], None]) -> None:
+    """
+    After the response, run rename on the stored logs, once the logs received until now are stored
+    too: they carry the old name, and rename changes only the rows it finds. Call it once the
+    alias caches are reloaded.
+    """
+    background_tasks.add_task(_rename_stored_logs, rename, time.monotonic())
+
+
+async def _rename_stored_logs(rename: Callable[[sqlite3.Connection], None], scheduled_at: float) -> None:
+    global _last_wait_started
+    from app.main import get_assembler
+
+    async with _rename_lock:
+        # A wait begun since then covered the same logs (a configuration import schedules every
+        # host before the first runs), so a busy database holds up an import once, not per host
+        if _last_wait_started < scheduled_at:
+            _last_wait_started = time.monotonic()
+            if not await wait_for_received_logs(get_assembler()):
+                logger.warning(
+                    "Logs received before the last change to host names are not stored yet, so some may keep an earlier name"
+                )
+        await run_db_query(rename)
 
 
 async def reload_after_alias_rename(result: Optional[AliasRenameResult]) -> None:

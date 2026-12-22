@@ -912,6 +912,19 @@ class KeyedMultilineAssembler:
 
         filter_and_enqueue(merged_entry)
 
+    async def wait_for_open_streams(self, timeout: float) -> bool:
+        """
+        Wait up to timeout seconds until every entry now buffered has gone to the shared queue.
+        Entries started later are not waited for. False when the time ran out first.
+        """
+        waiting = dict(self._stream_start_times)
+        deadline = time.monotonic() + timeout
+        while waiting := {k: t for k, t in waiting.items() if self._stream_start_times.get(k) == t}:
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.01)
+        return True
+
     async def flush_all(self) -> None:
         """Flush all streams. Called on shutdown."""
         keys = list(self._buffers.keys())
@@ -974,6 +987,8 @@ class QueueConsumer:
         self._paused = False
         # True while a batch insert is being retried, so stored logs (and last-seen times) lag
         self._insert_failing = False
+        # Entries taken off the queue and stored (or given up on) so far, for wait_until_stored
+        self._finished_entries = 0
         # When a batch was last stored (monotonic), for stalled_seconds
         self._last_stored = time.monotonic()
         self._resume_event = asyncio.Event()
@@ -997,6 +1012,22 @@ class QueueConsumer:
     def insert_failing(self) -> bool:
         """True while a batch insert is being retried after a busy or locked database."""
         return self._insert_failing
+
+    async def wait_until_stored(self, timeout: float) -> bool:
+        """
+        Wait up to timeout seconds until every entry now queued, or in the batch being written, is
+        stored. Entries queued later are not waited for. False when the time ran out first.
+        """
+        if not self._running:
+            return True
+        # The queue is first in, first out, so these are done once as many more entries are
+        target = self._finished_entries + get_queue()._unfinished_tasks
+        deadline = time.monotonic() + timeout
+        while self._finished_entries < target and self._running:
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.01)
+        return True
 
     async def pause_writes(self) -> None:
         """
@@ -1133,6 +1164,7 @@ class QueueConsumer:
         # Mark as done, a failed batch too, so the queue is not stuck
         for _ in batch:
             queue.task_done()
+        self._finished_entries += len(batch)
         return inserted
 
     async def _insert_with_retries(self, batch: list[dict]) -> tuple[bool, list[dict]]:
@@ -1377,3 +1409,23 @@ class QueueConsumer:
             except Exception:
                 if entry.get("received_at"):
                     entry["timestamp"] = entry["received_at"]
+
+
+# The longest a rename waits for the logs received before it: an open multi-line entry is held for
+# up to MAX_STREAM_LIFETIME, then queued and stored
+RECEIVED_LOGS_TIMEOUT = 10.0
+
+
+async def wait_for_received_logs(
+    assembler: Optional[KeyedMultilineAssembler], timeout: Optional[float] = None
+) -> bool:
+    """
+    Wait until the logs already named (buffered as multi-line entries, queued or being written) are
+    stored, so a rename of stored logs that starts now misses none of them. False when the time ran
+    out first (the database is busy, or writes are paused).
+    """
+    deadline = time.monotonic() + (RECEIVED_LOGS_TIMEOUT if timeout is None else timeout)
+    buffered = assembler is None or await assembler.wait_for_open_streams(deadline - time.monotonic())
+    consumer = get_queue_consumer()
+    stored = consumer is None or await consumer.wait_until_stored(deadline - time.monotonic())
+    return buffered and stored

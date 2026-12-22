@@ -39,6 +39,7 @@ from app.services.alias_rename import (
     follow_alias_rename,
     follow_reported_names,
     reload_after_alias_rename,
+    schedule_stored_rename,
 )
 from app.services import log_store
 from app.services.docker_endpoints import load_docker_endpoints, public_endpoint
@@ -337,7 +338,7 @@ async def create_docker_endpoint(
     await asyncio.to_thread(reload_active_alias_caches)
     # Syslog senders that reported this name are shown under their address from now on
     new_alias = payload.source_alias.strip() or "docker"
-    background_tasks.add_task(run_db_query, lambda conn: follow_reported_names(conn, taken=new_alias))
+    schedule_stored_rename(background_tasks, lambda conn: follow_reported_names(conn, taken=new_alias))
 
     ep_data = {
         "id": new_id,
@@ -608,7 +609,7 @@ async def save_docker_endpoint(
                     f"Background retroactive Docker alias update failed for {target_ip} ({prev_alias} -> {new_alias}): {exc}"
                 )
 
-        background_tasks.add_task(run_db_query, _run_docker_batch)
+        schedule_stored_rename(background_tasks, _run_docker_batch)
 
     overrides = {field: name for field, (name, _value) in primary_docker_env().items()} if endpoint_id == 1 else {}
     return DockerEndpointResponse(**updated, env_overrides=overrides)
@@ -642,7 +643,7 @@ async def delete_docker_endpoint(
 
     old_alias = await run_db_query(_delete)
     await asyncio.to_thread(reload_active_alias_caches)
-    background_tasks.add_task(run_db_query, lambda conn: follow_reported_names(conn, freed=old_alias))
+    schedule_stored_rename(background_tasks, lambda conn: follow_reported_names(conn, freed=old_alias))
 
     from app.main import get_docker_pool
     pool = get_docker_pool()

@@ -32,6 +32,7 @@ from app.services.alias_rename import (
     follow_alias_rename,
     follow_reported_names,
     reload_after_alias_rename,
+    schedule_stored_rename,
 )
 from app.services import log_store
 from app.services.source_activity import certificate_key, get_source_activity, us_to_iso
@@ -443,7 +444,7 @@ async def save_host_alias(
         except Exception as exc:
             logger.error(f"Background retroactive alias update failed for {change.name}: {exc}")
 
-    background_tasks.add_task(run_db_query, _run_batch)
+    schedule_stored_rename(background_tasks, _run_batch)
     return (await run_db_query(lambda conn: _host_responses(conn, [host_id])))[0]
 
 
@@ -505,5 +506,5 @@ async def delete_alias(
         except Exception as exc:
             logger.error(f"Background retroactive alias reversion failed for {gone['name']}: {exc}")
 
-    background_tasks.add_task(run_db_query, _run_batch_delete)
+    schedule_stored_rename(background_tasks, _run_batch_delete)
     return MessageResponse(status="ok")
