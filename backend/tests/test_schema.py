@@ -1836,3 +1836,29 @@ def test_host_aliases_view_takes_writes_as_the_table_did(db_path: Path):
         assert conn.execute("SELECT count(*) FROM syslog_hosts").fetchone()[0] == 1
         conn.execute("DELETE FROM host_aliases")
         assert conn.execute("SELECT count(*) FROM syslog_hosts").fetchone()[0] == 0
+
+
+def _schema_text(path: Path) -> str:
+    """Every table, index, view and trigger of a database as SQL, one per line and sorted, with whitespace evened out."""
+    with open_db(path) as conn:
+        # SQLite makes the shadow tables of a full-text index itself, so their SQL depends on its version
+        shadow = {row[1] for row in conn.execute("PRAGMA table_list") if row[2] == "shadow"}
+        rows = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'"
+            " ORDER BY type, name"
+        ).fetchall()
+    return "".join(" ".join(sql.split()) + ";\n" for _type, name, sql in rows if name not in shadow)
+
+
+def test_v6_makes_the_schema_it_was_frozen_with(tmp_path: Path, monkeypatch):
+    """
+    Preview and beta databases are already at schema 6, so they never run an edit to v6: a schema
+    change is a new step. Do not update the saved schema to make this test pass.
+    """
+    p = tmp_path / "v6.db"
+    monkeypatch.setattr(migrations_mod, "MIGRATIONS", [(v, fn) for v, fn in MIGRATIONS if v <= 6])
+    migrations_mod.run_migrations(p)
+    with open_db(p) as conn:
+        assert get_user_version(conn) == 6
+    frozen = (Path(__file__).parent / "fixtures" / "schema_v6.sql").read_text()
+    assert _schema_text(p).splitlines() == frozen.splitlines(), "v6 is frozen: add a new migration step instead"

@@ -1220,7 +1220,7 @@ class MigrationNeeds:
 _V4_EXTRA_SPACE = 16 * 1024**2
 
 # Steps not listed need nothing beyond the default (a full backup, no extra space).
-# v4 changes no log row (new logs go to day files), and v5 and v6 only settings, Docker host 1 and alert tables, so their
+# v4 to v6 change no log row (new logs go to day files, and v6's log patterns are mined after the upgrade), so their
 # backups leave the logs out.
 MIGRATION_NEEDS: dict[int, MigrationNeeds] = {
     4: MigrationNeeds(extra_space=lambda db_size: _V4_EXTRA_SPACE, backup_without_logs=True),

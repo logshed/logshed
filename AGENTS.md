@@ -70,7 +70,7 @@ These are the project rules for any AI coding agent working in this repository (
 Users and their tools rely on these, so keep changes backward compatible: `/api/v1/*`, the MCP tool names and argument schemas, the HTTP ingest format, the syslog formats, environment variable names and `unraid-template.xml`. When a path is renamed, keep the old one as a hidden alias (`include_in_schema=False`), as the alert rule export and import routes do. The web UI routes under `/api` ship with the frontend and may change together with it.
 
 ## Migrations
-- Never change a migration that has shipped in a release; add `migrate_vN` and register it in `MIGRATIONS`. Each migration and its `user_version` bump run in one transaction.
+- Never change a migration that has shipped in a release, or in a preview or beta build (v6 is frozen): a database already at that version never runs the edit. Add `migrate_vN` and register it in `MIGRATIONS`. Each migration and its `user_version` bump run in one transaction.
 - Add a test that upgrades a database from the previous version.
 - Keep the FTS5 triggers consistent with the `logs` table.
 
