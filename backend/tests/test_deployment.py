@@ -318,6 +318,14 @@ class TestGitHubWorkflow:
         assert "linux/amd64" in content
         assert "linux/arm64" in content
 
+    def test_docker_hub_copy_cannot_hold_back_a_release(self):
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        assert jobs["mirror-to-docker-hub"]["needs"] == "build-and-push"
+        assert jobs["create-release"]["needs"] == "build-and-push"
+        copy = jobs["mirror-to-docker-hub"]["steps"][-1]
+        assert copy["env"]["TARGET"] == "docker.io/logshed/logshed"
+        assert "outputs.digest" in copy["env"]["SOURCE"]
+
     def test_ci_workflow_and_issue_templates_valid_yaml(self):
         ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
         assert ci_path.exists(), ".github/workflows/ci.yml must exist"
