@@ -29,8 +29,8 @@
 - **Redaction Pipeline:** Applied to all log lines, host notes, and operator context strings prior to LLM dispatch.
 - **Pattern Coverage:** Matches and scrubs high-entropy credentials, including:
   - Cloud provider API keys (Google, OpenAI, Anthropic, AWS access keys).
-  - Authentication tokens (`Authorization` header credentials with the `Bearer`, `Token`, `ApiKey` or `Api-Key` scheme, JWT headers and signatures, GitHub and Slack personal access tokens).
-  - Private keys, certificates, and hashed credential lines.
+  - Authentication tokens (`Authorization` header credentials with the `Bearer`, `Token`, `ApiKey` or `Api-Key` scheme, JWT headers and signatures, GitHub personal access tokens).
+  - Private keys. Bare Slack tokens (`xoxb-`), certificates and password hashes are not matched, and neither are IP addresses, host names, user names or email addresses.
   - Common password assignments and key-value secret pairs.
   - Secrets in JSON and quoted keys (double or single quotes, escaped JSON inside a log message, quoted values with spaces or backslash-escaped quotes), `Cookie` and `Set-Cookie` headers (the rest of the line after `Cookie:`), the user name in any `scheme://user@host` URL, Discord webhook URLs, Telegram bot tokens (30 to 50 characters after the bot id, and anything after `api.telegram.org/bot`), Google API keys, Stripe live keys, GitLab and GitHub fine-grained tokens, bare LogShed API tokens, encrypted and PGP private keys (text after a lone `-----BEGIN ... PRIVATE KEY-----` up to the next punctuation), and signed-URL `sig=` and `signature=` parameters.
 - **Bounded Cost:** Matching runs in linear time on hostile input. Lines longer than 16,384 characters in redacted output (AI prompts, MCP and external API responses, alert samples) are cut and end with a `...[truncated]` marker, and any single input longer than 500,000 characters is cut at a line break and marked truncated before matching. The log lines of an AI analysis (up to 200) and of an alert enrichment (up to 50) are redacted in one call in a worker thread, so a large batch cannot stall the event loop.
