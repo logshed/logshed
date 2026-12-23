@@ -252,8 +252,9 @@ class TestDropPresetsApi:
         )
         assert res.status_code == 201
         data = res.json()
-        assert data["message_pattern"] == "healthcheck|health_status"
+        assert "healthcheck" in data["message_pattern"]
         assert data["is_regex"] is True
+        assert data["severity_threshold"] == 6
         assert data["is_enabled"] is True
         assert data["dropped_count"] == 0
 
@@ -683,8 +684,32 @@ DROP_PRESET_SAMPLES = {
         "keep": [("sshd", "(root) CMD (run-parts /etc/cron.hourly)", None)],
     },
     "docker_healthcheck": {
-        "drop": [(None, "container 3f2a health_status: healthy", None)],
-        "keep": [(None, "routine heartbeat ok", None)],
+        "drop": [
+            (None, "container 3f2a health_status: healthy", None),
+            ("vaultwarden", "healthcheck passed", 6),
+            ("web", "healthcheck: status OK in 412 ms", 6),
+            ("docker", "container 3f2a health_status: starting", 6),
+            ("docker", "container exec_create: /bin/sh -c /healthcheck.sh 3f2a (image=web)", 6),
+            ("docker", "container exec_die: /healthcheck.sh 3f2a (execID=1, exitCode=0, image=web)", 6),
+            ("web", '172.17.0.1 - - [18/Sep/2026:12:00:00 +0000] "GET /healthcheck HTTP/1.1" 200 2', 6),
+        ],
+        "keep": [
+            (None, "routine heartbeat ok", None),
+            ("web", "Healthcheck failed: connection refused", 3),
+            # Failures an app logs as Info
+            ("web", "Healthcheck failed: connection refused", 6),
+            ("docker", "container 3f2a health_status: unhealthy", 6),
+            ("web", "healthcheck timed out after 30s", 6),
+            ("web", "healthcheck returned exit code 1", 6),
+            ("web", "healthcheck: connection reset by peer", 6),
+            ("web", "healthcheck: context deadline exceeded", 6),
+            ("web", "healthcheck status: DOWN", 6),
+            ("web", "healthcheck not ok", 6),
+            ("web", "healthcheck ok: false", 6),
+            ("docker", "container exec_die: /healthcheck.sh 3f2a (execID=1, exitCode=1, image=web)", 6),
+            ("web", "healthcheck\nerror: no route to host", 6),
+            ("web", '172.17.0.1 - - [18/Sep/2026:12:00:00 +0000] "GET /healthcheck HTTP/1.1" 503 19', 6),
+        ],
     },
     "systemd_session": {
         "drop": [("systemd", "pam_unix(systemd-user:session): session closed for user bob", None)],
@@ -698,8 +723,30 @@ DROP_PRESET_SAMPLES = {
             ("dnsmasq", "reply example.com is 93.184.215.14", 6),
             ("dnsmasq", "cached example.com is 93.184.215.14", 6),
             ("dnsmasq", "config example.lan is NXDOMAIN", 6),
+            ("dnsmasq", "query[type=65] example.com from fd00::20", 6),
+            ("dnsmasq", "forwarded example.com to 127.0.0.1#5335", 6),
+            ("dnsmasq", "reply www.example.com is <CNAME>", 6),
+            ("dnsmasq", "reply example.com is NODATA-IPv6", 6),
+            ("dnsmasq", "cached-stale example.com is 2606:2800:21f:cb07:6820:80da:af6b:8b2c", 6),
+            ("dnsmasq", "17 192.168.1.20/51234 reply example.com is 93.184.215.14", 6),
+            ("dnsmasq", "reply 192.168.1.20 is laptop.lan", 6),
+            ("dnsmasq", "cached 2001:db8::5 is host.example.com", 6),
+            ("dnsmasq", "reply nas.lan is fe80::1%eth0", 6),
+            ("dnsmasq", "reply nas.lan is ::ffff:192.168.1.5", 6),
+            ("dnsmasq", "reply example.com is duplicate", 6),
+            ("dnsmasq", "dnssec-query[DS] com to 1.1.1.1", 6),
+            ("dnsmasq", "reply com is DS keytag 19718, algo 13, digest 2", 6),
+            ("pihole", "Dec 23 08:00:00 dnsmasq[123]: query[A] example.com from 192.168.1.20", 6),
         ],
         "keep": [
+            ("web", "Loaded config file from /etc/app.yml", 6),
+            ("web", "config file is /etc/app.yml", 6),
+            ("mail", "message rejected: reply 550 from mx.example.com", 6),
+            ("proxy", "request forwarded upstream to 10.0.0.5", 6),
+            ("proxy", "forwarded request to 10.0.0.5", 6),
+            ("proxy", "forwarded request to 10.0.0.5:8080", 6),
+            ("web", "config version is 1.2.3", 6),
+            ("dnsmasq", "reply error is SERVFAIL (EDE: network error)", 6),
             ("dnsmasq", "gravity blocked ads.example.com is 0.0.0.0", 6),
             ("dnsmasq", "failed to send packet: Network is unreachable", 3),
             ("dnsmasq", "Maximum number of concurrent DNS queries reached (max: 150)", 4),
@@ -862,6 +909,27 @@ class TestShippedPresetsWithUserRegexEngine:
             assert preset.get("category") in PRESET_CATEGORIES, preset["id"]
             for field in ("name", "description"):
                 assert preset[field].isascii(), f"{preset['id']} {field} must be plain ASCII"
+
+    @pytest.mark.parametrize("app_name", ["sshd", "sshd-session", "sshd-auth"])
+    def test_ssh_preset_covers_every_openssh_process(self, app_name: str):
+        """OpenSSH 9.8 and later log failed logins as sshd-session, 10.0 also as sshd-auth."""
+        rule = _compiled_alert_rule(get_alert_preset_by_id("ssh_bruteforce"))
+        line = "Failed password for root from 10.0.0.5 port 22 ssh2"
+        assert rule.matches({"app_name": app_name, "severity": 6, "message": line})
+        assert not rule.matches({"app_name": "vsftpd", "severity": 6, "message": line})
+
+    @pytest.mark.parametrize("line", [
+        "reply x is " + "." * 60000 + "z", "reply x is " + ":" * 60000 + "z", "healthcheck " * 5000,
+        "forwarded " + "." * 60000, "dnsmasq[1]: " * 5000, "exec_die: healthcheck " * 3000,
+        "exec_die: healthcheck " * 45, "healthcheck " * 83,
+    ])
+    def test_drop_presets_stay_far_below_the_match_time_limit(self, line: str):
+        """A rule whose match keeps passing the 50 ms limit is switched off, so no long line may come near it."""
+        import regex
+
+        for preset_id in ("docker_healthcheck", "dns_query_chatter"):
+            compiled = regex.compile(get_drop_preset_by_id(preset_id)["message_pattern"], regex.IGNORECASE)
+            compiled.search(line, timeout=0.2)
 
     def test_existing_preset_ids_are_kept(self):
         alert_ids = {p["id"] for p in get_alert_presets()}

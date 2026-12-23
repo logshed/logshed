@@ -62,7 +62,7 @@ Each example is one rule. Tick **Interpret message pattern as Regular Expression
 
 Drops requests that were answered with a 2xx status, in the usual nginx, Apache and Traefik access log format. A failed check, such as one answered with 503, is kept. The **Health and Metrics Endpoint Requests** preset does the same for more paths, and for Caddy.
 
-Avoid a pattern as broad as `healthcheck`, which would also drop `healthcheck failed`. The **Docker Healthcheck Noise** preset is that broad and drops at every severity, so use the rule above or the **Health and Metrics Endpoint Requests** preset instead.
+Avoid a pattern as broad as `healthcheck`, which would also drop `healthcheck failed`. The **Docker Healthcheck Noise** preset drops only lines that report success.
 
 ### Routine cron jobs
 

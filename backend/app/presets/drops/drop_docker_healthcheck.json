@@ -2,10 +2,10 @@
   "id": "docker_healthcheck",
   "name": "Docker Healthcheck Noise",
   "category": "VMs and containers",
-  "description": "Filters repetitive container health checks and status probe messages.",
+  "description": "Drops health check and health_status messages that report success, and Docker's lines about starting a check. Failed checks and all other lines are kept.",
   "source_pattern": null,
   "app_pattern": null,
-  "message_pattern": "healthcheck|health_status",
+  "message_pattern": "^(?=.{0,1000}$).*?(?:\\bhealth_status: (?:healthy|starting)\\b|healthcheck\\b(?:(?!\\b(?:not|no|never|fail\\w*|error\\w*)\\b)[^\\n]){0,60}?\\b(?:ok|okay|pass(?:ed)?|success(?:ful(?:ly)?)?|succeeded|healthy)\\b(?!\\W{0,3}(?:false|no|0)\\b)|\\\"(?:GET|HEAD) /[^\\s\\\"]{0,200}healthcheck[^\\s\\\"]{0,200} HTTP/[0-9.]+\\\" 2\\d\\d\\b|\\bexec_(?:create|start): [^\\n]{0,500}healthcheck|\\bexec_die: [^\\n]{0,500}healthcheck[^\\n]{0,500}\\bexitCode=0\\b)",
   "is_regex": true,
-  "severity_threshold": null
+  "severity_threshold": 6
 }
