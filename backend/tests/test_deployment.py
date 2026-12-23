@@ -2,13 +2,16 @@
 Tests for packaging, deployment, container privilege dropping, Unraid template, and GitHub Actions workflow.
 """
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import pathlib
 from pathlib import Path
 import re
 import secrets
+import socket
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 import pytest
@@ -245,9 +248,8 @@ class TestDockerfileStatic:
         assert "node:24-alpine" in content and "frontend-builder" in content
         assert "RUN npm ci" in content
         assert "npm run build" in content
-        assert "FROM python:3.14-slim" in content
+        assert "FROM python:3.14-slim AS runtime" in content
         assert "tini" in content
-        assert "curl" in content
         assert "gosu" in content
 
     def test_dockerfile_ports_volumes_and_entrypoint(self):
@@ -262,6 +264,72 @@ class TestDockerfileStatic:
         """Commands run with docker exec skip the entrypoint, so the image itself sets the folder."""
         content = DOCKERFILE_PATH.read_text()
         assert "SQLITE_TMPDIR=/data/.tmp" in content
+
+    def test_dockerfile_does_not_install_curl(self):
+        code = [line for line in DOCKERFILE_PATH.read_text().splitlines() if not line.lstrip().startswith("#")]
+        assert not any("curl" in line for line in code)
+
+
+class TestDockerfileHealthcheck:
+    """Runs the image's own health check command against a small local server."""
+
+    @staticmethod
+    def run_healthcheck(port: int, **env: str) -> subprocess.CompletedProcess:
+        command = re.search(r"^HEALTHCHECK .*\\\n\s*CMD (.+)$", DOCKERFILE_PATH.read_text(), re.MULTILINE).group(1)
+        path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
+        return subprocess.run(
+            ["sh", "-c", command],
+            env={"PATH": path, "PORT": str(port), **env},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    @pytest.fixture
+    def health_server(self):
+        class Handler(BaseHTTPRequestHandler):
+            status = 200
+            paths: list[str] = []
+
+            def do_GET(self):
+                self.paths.append(self.path)
+                self.send_response(self.status)
+                self.end_headers()
+                self.wfile.write(b'{"status":"test"}')
+
+            def log_message(self, *args):
+                pass
+
+        Handler.paths = []
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+            thread.start()
+            yield server.server_address[1], Handler
+            server.shutdown()
+            thread.join()
+
+    @pytest.mark.parametrize("status,healthy", [(200, True), (401, False), (503, False)])
+    def test_the_status_decides(self, health_server, status: int, healthy: bool):
+        port, handler = health_server
+        handler.status = status
+        res = self.run_healthcheck(port)
+        assert (res.returncode == 0) is healthy, res.stderr
+        assert res.returncode in (0, 1)
+        assert handler.paths == ["/api/health"]
+        assert '{"status":"test"}' in res.stdout
+
+    def test_proxy_variables_are_ignored(self, health_server):
+        port, handler = health_server
+        proxy = "http://127.0.0.1:9"
+        res = self.run_healthcheck(port, HTTP_PROXY=proxy, http_proxy=proxy, ALL_PROXY=proxy)
+        assert res.returncode == 0, res.stderr
+        assert handler.paths == ["/api/health"]
+
+    def test_no_server_is_unhealthy(self):
+        with socket.socket() as unused:
+            unused.bind(("127.0.0.1", 0))
+            res = self.run_healthcheck(unused.getsockname()[1])
+        assert res.returncode == 1
 
 
 class TestEntrypointStatic:
@@ -325,6 +393,37 @@ class TestGitHubWorkflow:
         copy = jobs["mirror-to-docker-hub"]["steps"][-1]
         assert copy["env"]["TARGET"] == "docker.io/logshed/logshed"
         assert "outputs.digest" in copy["env"]["SOURCE"]
+
+    def test_no_tag_moves_before_the_scan_passes(self):
+        """The build is pushed by digest only, that digest is scanned, and then it gets its tags."""
+        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
+        build = next(i for i, s in enumerate(steps) if s.get("id") == "build")
+        scan = next(i for i, s in enumerate(steps) if "SCANNER" in s.get("env", {}))
+        tag = next(i for i, s in enumerate(steps) if "imagetools create" in s.get("run", ""))
+        assert build < scan < tag
+        assert "tags" not in steps[build]["with"] and "push" not in steps[build]["with"]
+        assert "push-by-digest=true" in steps[build]["with"]["outputs"]
+        assert steps[scan]["env"]["IMAGE"] == steps[tag]["env"]["SOURCE"]
+        assert "steps.build.outputs.digest" in steps[scan]["env"]["IMAGE"]
+        assert "@sha256:" in steps[scan]["env"]["SCANNER"]
+        for step in (steps[scan], steps[tag]):
+            assert "if" not in step and "continue-on-error" not in step
+        for platform in steps[build]["with"]["platforms"].split(","):
+            assert platform in steps[scan]["run"]
+
+    def test_a_build_takes_current_debian_packages(self):
+        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
+        build = next(s for s in steps if s.get("id") == "build")["with"]
+        assert build["pull"] is True
+        dockerfile = DOCKERFILE_PATH.read_text()
+        assert f"AS {build['no-cache-filters']}\n" in dockerfile
+        assert "apt-get upgrade -y" in dockerfile
+
+    def test_scan_stops_only_for_a_fixable_critical_or_high(self):
+        settings = yaml.safe_load((REPO_ROOT / ".grype.yaml").read_text())
+        assert settings["fail-on-severity"] == "high"
+        assert settings["only-fixed"] is True
+        assert all(entry.get("reason") for entry in settings["ignore"])
 
     def test_ci_workflow_and_issue_templates_valid_yaml(self):
         ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"

@@ -1,0 +1,12 @@
+# Grype settings for the scan in .github/workflows/build-publish.yml, which runs before a release gets
+# its tags. Only a Critical or High vulnerability that has a fix stops a release: most findings are in
+# Debian packages Debian has not fixed yet, and stopping for those would block every release.
+fail-on-severity: high
+only-fixed: true
+
+# Accept a finding here, with the reason, when its fix cannot be taken yet (for example one fixed only
+# in the next Python version):
+#   - vulnerability: CVE-2026-0000
+#     include-aliases: true  # Python packages are listed under a GHSA ID; this matches either
+#     reason: LogShed does not use the affected module
+ignore: []

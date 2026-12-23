@@ -15,12 +15,13 @@ RUN npm run build
 # ==========================================
 # Stage 2: Python 3.14 Runtime
 # ==========================================
-FROM python:3.14-slim
+FROM python:3.14-slim AS runtime
 
-# Install system utilities: tini (init), curl (healthchecks), gosu (privilege drop), procps
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install system utilities: tini (init), gosu (privilege drop), procps. No curl: it and its libraries
+# brought in nearly half of the vulnerabilities scanners reported, for the health check alone.
+# The upgrade takes Debian fixes newer than the base image, which the scan before a release asks for.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     tini \
-    curl \
     gosu \
     procps \
     && rm -rf /var/lib/apt/lists/*
@@ -71,9 +72,9 @@ VOLUME ["/data"]
 # listening only when SYSLOG_TLS_CERT_FILE and SYSLOG_TLS_KEY_FILE are set)
 EXPOSE 8080/tcp 1514/tcp 1514/udp 6514/tcp
 
-# Container healthcheck
+# Container healthcheck. http.client ignores proxy variables such as HTTP_PROXY, which urllib would follow.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD curl -f http://localhost:${PORT:-8080}/api/health || exit 1
+  CMD python3 -I -c "import http.client, sys; c = http.client.HTTPConnection('localhost:${PORT:-8080}', timeout=4); c.request('GET', '/api/health'); r = c.getresponse(); print(r.read().decode()); sys.exit(r.status >= 400)" || exit 1
 
 # Start container through privilege-dropping entrypoint
 ENTRYPOINT ["/entrypoint.sh"]

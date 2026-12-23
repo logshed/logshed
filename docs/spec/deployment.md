@@ -14,15 +14,19 @@ LogShed executes as a single container, single OS process application running mu
   * Action: Installs npm dependencies and compiles React SPA (`npm run build`), emitting output directly to static assets directory, with Brotli and gzip copies of the text files (see [Build & Asset Distribution](frontend/overview.md#build--asset-distribution)).
 * **Stage 2 (Runtime Environment):**
   * Base Image: `python:3.14-slim`
-  * System Packages: `tini` (init process), `curl` (container health checks), `gosu` (privilege dropping), and `procps` (process table queries).
+  * System Packages: `tini` (init process), `gosu` (privilege dropping), and `procps` (process table queries). `curl` is not installed: it and its libraries brought in nearly half of the vulnerabilities scanners reported.
   * Backend Dependencies: Installed via `pip install --no-cache-dir -r /app/backend/requirements.txt`.
   * Asset Integration: Compiled static assets from Stage 1 copied into `/app/backend/app/static`.
 
 ### Healthcheck
 ```dockerfile
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://localhost:${PORT:-8080}/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python3 -I -c "import http.client, sys; c = http.client.HTTPConnection('localhost:${PORT:-8080}', timeout=4); c.request('GET', '/api/health'); r = c.getresponse(); print(r.read().decode()); sys.exit(r.status >= 400)" || exit 1
 ```
+The check fails on a status of 400 or above, on no answer within 4 seconds and on a refused connection. It uses `http.client`, which ignores proxy variables such as `HTTP_PROXY`.
+
+### Publishing and Vulnerability Scan
+`.github/workflows/build-publish.yml` pushes the image to GHCR without a tag, scans that digest with Grype on `linux/amd64` and `linux/arm64`, and only then gives it its tags and copies it to Docker Hub, so the scanned image is the published one. A Critical or High vulnerability that has a fix stops the run before any tag moves; the settings, and the list of accepted findings, are in `.grype.yaml`. The runtime stage is built without the cache and upgrades the base image's Debian packages, so each build has the current ones.
 
 ### Network Ports
 * `8080/tcp`: Web UI and REST API (configurable via `PORT` environment variable).
@@ -62,7 +66,7 @@ else
     exec gosu appuser tini -- python3 -m app.serve
 fi
 ```
-* `app/serve.py` runs uvicorn as `uvicorn app.main:app --workers 1 --no-access-log --no-proxy-headers` would, on `PORT` (8080), with two listening sockets it binds itself and hands to `uvicorn.Server.run(sockets=...)`: one on `0.0.0.0` and one on `::` with `IPV6_V6ONLY` (`make_ipv6_only_socket` in `app/core/sockets.py`, shared with the syslog listeners). A single dual-stack socket on `::` would give IPv4 clients `::ffff:1.2.3.4` addresses, putting every IPv4 client into one login-limit /64 and changing the address HTTP ingest records. When the container has no IPv6 (`EAFNOSUPPORT`, `EPROTONOSUPPORT`, `EADDRNOTAVAIL`), it logs one line and listens on IPv4 only; any other bind error (a port in use) stops it with exit code 1. The health check's `curl http://localhost:8080` reaches either socket.
+* `app/serve.py` runs uvicorn as `uvicorn app.main:app --workers 1 --no-access-log --no-proxy-headers` would, on `PORT` (8080), with two listening sockets it binds itself and hands to `uvicorn.Server.run(sockets=...)`: one on `0.0.0.0` and one on `::` with `IPV6_V6ONLY` (`make_ipv6_only_socket` in `app/core/sockets.py`, shared with the syslog listeners). A single dual-stack socket on `::` would give IPv4 clients `::ffff:1.2.3.4` addresses, putting every IPv4 client into one login-limit /64 and changing the address HTTP ingest records. When the container has no IPv6 (`EAFNOSUPPORT`, `EPROTONOSUPPORT`, `EADDRNOTAVAIL`), it logs one line and listens on IPv4 only; any other bind error (a port in use) stops it with exit code 1. The health check's request to `localhost` reaches either socket.
 
 ## Unraid Template Directives
 * The template is `unraid-template.xml` at the repository root (container name `LogShed`), with its own raw GitHub URL in `<TemplateURL>`, categories `Tools:Utilities Network:Management` and a `<Requires>` note that `/data` must be a pool path. `ca_profile.xml` beside it is the repository profile Community Applications shows (it refuses a submission without a non-empty `<Profile>`).

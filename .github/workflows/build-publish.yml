@@ -48,18 +48,49 @@ jobs:
             type=raw,value=beta,enable=${{ contains(github.ref, '-beta') || contains(github.ref, '-rc') }}
             type=raw,value=preview,enable=${{ startsWith(github.ref, 'refs/heads/') }}
 
-      - name: Build and push container image
+      # Pushed without a tag, so nobody receives the image before the scan below has passed. The
+      # runtime stage is never taken from the cache: a cached package layer would keep old Debian
+      # packages after Debian has fixed them.
+      - name: Build the image and push it without a tag
         id: build
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
+          pull: true
+          no-cache-filters: runtime
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
+
+      # What stops a release, and how to accept a finding, is in .grype.yaml. The scanner is pinned by
+      # digest (v0.124.0) and gets no credentials; it downloads the current vulnerability list itself.
+      - name: Scan the image for vulnerabilities that have a fix
+        env:
+          SCANNER: anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+        run: |
+          failed=0
+          for platform in linux/amd64 linux/arm64; do
+            echo "== $platform"
+            docker run --rm -v grype-db:/db -e GRYPE_DB_CACHE_DIR=/db \
+              -v "$PWD/.grype.yaml:/grype.yaml:ro" \
+              "$SCANNER" --config /grype.yaml --platform "$platform" "registry:$IMAGE" || failed=1
+          done
+          exit "$failed"
+
+      - name: Give the scanned image its tags
+        env:
+          SOURCE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && args+=(--tag "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$SOURCE"
 
   # A job of its own, so a Docker Hub failure never holds back the GHCR image or the
   # GitHub release: fix the cause and re-run only this job. It copies the published
