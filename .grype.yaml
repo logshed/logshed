@@ -1,5 +1,5 @@
-# Grype settings for the scan in .github/workflows/build-publish.yml, which runs before a release gets
-# its tags. Only a Critical or High vulnerability that has a fix stops a release: most findings are in
+# Grype settings for the scans in .github/workflows. The one in build-publish.yml runs before a release
+# gets its tags. The Docker Scout scan beside it accepts the CVE IDs in the ignore list too. Only a Critical or High vulnerability that has a fix stops a release: most findings are in
 # Debian packages Debian has not fixed yet, and stopping for those would block every release.
 fail-on-severity: high
 only-fixed: true

@@ -3,11 +3,13 @@ Tests for packaging, deployment, container privilege dropping, Unraid template, 
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 import pathlib
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -45,6 +47,7 @@ DOCKERFILE_PATH = REPO_ROOT / "Dockerfile"
 ENTRYPOINT_PATH = REPO_ROOT / "entrypoint.sh"
 UNRAID_TEMPLATE_PATH = REPO_ROOT / "unraid-template.xml"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "build-publish.yml"
+SCOUT_SCRIPT_PATH = REPO_ROOT / ".github" / "scripts" / "scout-image.sh"
 SCAN_SCRIPT_PATH = REPO_ROOT / ".github" / "scripts" / "scan-image.sh"
 
 
@@ -425,6 +428,54 @@ class TestGitHubWorkflow:
         assert settings["fail-on-severity"] == "high"
         assert settings["only-fixed"] is True
         assert all(entry.get("reason") for entry in settings["ignore"])
+
+    def test_docker_scout_scans_the_same_digest_before_the_tags(self):
+        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
+        scout = next(i for i, s in enumerate(steps) if "scout-image.sh" in s.get("run", ""))
+        tag = next(i for i, s in enumerate(steps) if "imagetools create" in s.get("run", ""))
+        assert scout < tag
+        assert steps[scout]["env"]["IMAGE"] == steps[tag]["env"]["SOURCE"]
+        assert steps[scout]["run"].endswith("linux/amd64 linux/arm64 || [ $? -eq 3 ]")
+        assert "continue-on-error" not in steps[scout]
+        assert re.search(r'^SCANNER="[^"]+@sha256:[0-9a-f]{64}"$', SCOUT_SCRIPT_PATH.read_text(), re.M)
+
+    @pytest.mark.skipif(shutil.which("jq") is None, reason="scout-image.sh needs jq")
+    @pytest.mark.parametrize(
+        "docker_body,ignore,status",
+        [
+            ("cat report.json", "", 1),
+            ("cat report.json", "  - vulnerability: CVE-2026-0001\n", 0),
+            ("cat report.json", "#   - vulnerability: CVE-2026-0001\n", 1),
+            ("""echo '{"runs":[{"tool":{"driver":{"name":"docker scout","rules":[]}}}]}'""", "", 0),
+            ("exit 1", "", 3),
+            ("echo not a report", "", 3),
+            ("true", "", 3),
+        ],
+    )
+    def test_docker_scout_tells_findings_from_a_failed_scan(self, tmp_path, docker_body, ignore, status):
+        scripts = tmp_path / ".github" / "scripts"
+        scripts.mkdir(parents=True)
+        shutil.copy(SCOUT_SCRIPT_PATH, scripts)
+        (tmp_path / ".grype.yaml").write_text("ignore:\n" + ignore)
+        rule = {
+            "id": "CVE-2026-0001",
+            "properties": {"cvssV3_severity": "HIGH", "fixed_version": "2.0", "purls": ["pkg:pypi/x@1.0"]},
+        }
+        report = {"runs": [{"tool": {"driver": {"name": "docker scout", "rules": [rule]}}}]}
+        (tmp_path / "report.json").write_text(json.dumps(report))
+        docker = tmp_path / "docker"
+        docker.write_text(f"#!/bin/sh\n{docker_body}\n")
+        docker.chmod(0o755)
+        res = subprocess.run(
+            ["bash", str(scripts / "scout-image.sh"), "registry:example/image", "linux/amd64", "linux/arm64"],
+            cwd=tmp_path,
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert res.returncode == status, res.stdout + res.stderr
+        assert ("::warning::" in res.stdout) == (status == 3)
 
     def test_scan_reports_the_go_version_a_program_was_built_with(self):
         golang = yaml.safe_load((REPO_ROOT / ".grype.yaml").read_text())["match"]["golang"]

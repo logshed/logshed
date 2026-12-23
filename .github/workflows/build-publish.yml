@@ -71,6 +71,17 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
         run: .github/scripts/scan-image.sh "registry:$IMAGE" linux/amd64 linux/arm64
 
+      # Docker Scout finds what the image's Docker Hub page would show. When it cannot scan (status 3:
+      # Docker Hub is down, or the token has expired) the run goes on with a warning, so a Docker Hub
+      # failure never holds back a release.
+      - name: Scan the image with Docker Scout
+        if: github.repository == 'logshed/logshed'
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          DOCKER_SCOUT_HUB_USER: logshed
+          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: .github/scripts/scout-image.sh "registry:$IMAGE" linux/amd64 linux/arm64 || [ $? -eq 3 ]
+
       - name: Give the scanned image its tags
         env:
           SOURCE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
