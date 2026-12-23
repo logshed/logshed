@@ -1,52 +1,116 @@
 # Rule presets
 
-**Presets** on the Alert Rules and Drop Rules tabs (or **Browse Presets** inside the **More actions** menu on phones) opens a library of ready-made rules. Choose a category to show only its presets, then **Install Rule** to add one as a normal rule that you can edit, test or delete. Installing a preset again adds a second copy. Each preset is tested against sample lines in its tools' own formats, and a drop preset with a severity range never drops a warning or an error.
+Presets are ready-made alert and drop rules for common home lab problems and noise. Installing one adds a normal rule, which you can edit, test, switch off or delete.
 
-Most presets match on the message, not the app name, because app and container names differ between installs. Check a preset with **Test rule** on your own logs before you rely on it.
+## Install a preset
+
+1. Open **Operations > Alert Rules** or **Operations > Drop Rules** and click **Presets**. On a phone, open **More actions** (`...`) and tap **Browse Presets**.
+2. Choose a category if you want a shorter list.
+3. For an alert preset, choose the **Target Channel**. **None (History only)** records alerts without sending them.
+4. Click **Install Rule**. The rule is active at once. Installing it again adds a second copy.
+5. Open the new rule with **Edit rule** and click **Check last 24h** to see what it matches in your own logs. Quiet Source presets have **List sources** instead.
+
+Most presets look at the message, not the app name, because app and container names differ between installs.
+
+Almost all alert presets have AI diagnosis switched on. If you have set up an [AI provider](../configuration/ai.md), it receives the matching log lines when the rule fires. Passwords and tokens are masked where LogShed finds them, but host names, IP addresses and user names are not. To keep the logs to yourself, edit the rule and untick **AI Root-Cause Incident Enrichment**. Without a provider, the alerts are sent as usual.
 
 ## Alert presets
 
-| Preset | Category | What it catches | What to adjust |
-|---|---|---|---|
-| **Certificate Renewal Failures** (`cert_renewal_failure`) | Security | Catches failed certificate renewals from certbot, acme.sh, Traefik and Caddy. These tools retry for days before a certificate expires, so it alerts at most every 6 hours. | None usually. |
-| **Fail2ban Ban Wave** (`fail2ban_bans`) | Security | Alerts when fail2ban bans 5 or more addresses within 10 minutes, in any jail. Bans restored after a fail2ban restart are not counted. Lower the threshold to 1 to hear about every ban. | Set the threshold to 1 for every ban, or raise it on a busy host. |
-| **Web Proxy 401/403 Auth Flood** (`proxy_auth_flood`) | Security | Detects high-volume bursts of 401 Unauthorized and 403 Forbidden responses from proxies. | Raise the threshold if a login page sees many failed logins. |
-| **SSH Brute-Force Detection** (`ssh_bruteforce`) | Security | Detects repeated failed SSH authentication attempts from offending IP addresses. | Raise the threshold on a host exposed to the internet. |
-| **Sudo Privilege Escalation** (`sudo_escalation`) | Security | Detects execution of commands run with elevated root privileges via sudo. | Set an app filter or a longer cooldown if scripts run sudo often. |
-| **Disk Health Warning (SMART)** (`disk_smart_failure`) | Storage and disks | Catches smartd reports of a failing disk: a failed health self-check, a failed attribute, pending or offline uncorrectable sectors, a change in the reallocated or pending sector attributes, and new self-test or ATA errors. Needs smartd running on the host. Disks behind some RAID controllers report nothing to smartd. | Pending sectors repeat at every smartd check, so the cooldown is 6 hours. |
-| **Filesystem and Disk I/O Errors** (`filesystem_errors`) | Storage and disks | Catches kernel errors from EXT4, XFS and Btrfs and block layer I/O errors (Buffer I/O error, I/O error on a sector). A failing disk logs many of these at once, so it alerts at most every 30 minutes. | None usually. |
-| **Software RAID Degraded (mdadm)** (`mdadm_degraded`) | Storage and disks | Catches mdadm monitor events for a degraded array, a failed member or spare and a vanished device, and the kernel's disk failure notice for md arrays. Needs mdadm --monitor (enabled by most distributions). | None usually. |
-| **ZFS Pool Errors** (`zfs_pool_errors`) | Storage and disks | Catches ZFS event daemon (zed) lines for checksum, I/O and data errors and for a device going DEGRADED, FAULTED, REMOVED or UNAVAIL. Needs zed with its syslog script (the default). Repeated errors on one pool alert once an hour. | None usually; a scrub that finds errors alerts too. |
-| **Backup Failures** (`backup_failure`) | Backups | Catches failed Proxmox VE backups (vzdump, including jobs to Proxmox Backup Server), borg runs that end with an error (only with --show-rc), and common restic failures (wrong password, repository not found or locked). Tools that do not write to syslog or Docker logs, such as Duplicati, are not covered. | Add your backup tool's own failure text to the pattern. |
-| **UPS On Battery or Low Battery** (`ups_power`) | Power | Catches apcupsd and NUT (upsmon) notices for a power failure, running on battery, a low or exhausted battery, a battery that needs replacing and lost communication with the UPS. Power coming back is not matched. | Lengthen the cooldown if the power flickers often. |
-| **Gateway Down or Packet Loss** (`wan_gateway_alarm`) | Network | Catches dpinger gateway alarms on OPNsense and pfSense (high latency or packet loss) and gateways dropped from a gateway group. A gateway coming back is not matched. | Raise dpinger's alarm thresholds on the firewall if a busy link alarms often. |
-| **Proxmox Cluster Trouble** (`proxmox_cluster`) | VMs and containers | Catches corosync link loss, a node losing quorum, a lost cluster member and HA fencing in a Proxmox VE cluster. A single-node install never logs these. | None usually. |
-| **Critical or Worse** (`critical_severity`) | System | Alerts on any log at Critical (2), Alert (1) or Emergency (0) severity, from any app. Some apps log routine messages as critical: add a drop rule for those, or raise the bar to Alert (1). | Raise the severity to Alert (1), or drop the apps that log routine lines as critical. |
-| **Hardware Errors (MCE, ECC, PCIe)** (`hardware_errors`) | System | Catches machine check exceptions, corrected and uncorrected ECC memory errors (EDAC) and uncorrected PCIe errors (AER). Corrected PCIe errors are not matched. | None usually. |
-| **Log Storm & Rate Spike Detection** (`log_storm_detection`) | System | Alerts when incoming log volume exceeds 100 logs/second over 30s and identifies culprit services. | Raise the rate on a busy install. |
-| **LogShed's Own Failures** (`logshed_failures`) | System | Catches LogShed's own lines that mean a missed backup or lost logs: a failed scheduled backup, received logs lost because LogShed could not keep up or store them (`LogShed lost <n> logs in the last <m> minutes`, written once a minute while it happens), a syslog server that failed to start (the TLS listener too), old logs no longer being removed, and a [syslog TLS certificate](../guides/syslog-tls.md#certificate-expiry-and-the-health-panel) that expires within 14 days (once a day), has expired or whose renewal could not be loaded. Watches lines from 127.0.0.1, where LogShed's own lines come from, and needs **Settings > Internal Log Severity Threshold** at Warning (the default), Info or Debug. Alerts at most once an hour. Failed notification sends are left out: a send that fails cannot report itself. | None usually. |
-| **Kernel Out-Of-Memory (OOM) Kill** (`oom_killer`) | System | Detects Linux kernel out-of-memory killer invocations and terminated container tasks. | None usually. |
-| **Program Crashes (Segfaults)** (`segfault`) | System | Catches kernel reports of a program crashing with a segmentation fault or general protection fault. A crash loop alerts at most every 30 minutes. | Add an app filter to watch only some programs. |
-| **Systemd Unit Failed** (`systemd_unit_failed`) | System | Catches systemd units (services, mounts, timers, sockets) entering the failed state. Containers without systemd never log this. | None usually. |
-| **CPU or Disk Overheating** (`temperature_warning`) | System | Catches the kernel's CPU throttling notices and smartd disk temperature limits (smartd needs a limit set with -W). Alerts at most once an hour. | None usually. |
+| Preset | What it alerts on | Good to know |
+|---|---|---|
+| **Certificate Renewal Failures** (`cert_renewal_failure`) | Failed certificate renewals from certbot, acme.sh, Traefik and Caddy. | Alerts at most every 6 hours, because these tools retry for days before a certificate expires. |
+| **Fail2ban Ban Wave** (`fail2ban_bans`) | 5 or more fail2ban bans within 10 minutes, in any jail. Bans restored after a restart do not count. | Set the threshold to 1 to hear about every ban. |
+| **Web Proxy 401/403 Auth Flood** (`proxy_auth_flood`) | 20 or more 401 or 403 responses from a web proxy within a minute. | Raise the threshold if a login page sees many failed logins. |
+| **SSH Brute-Force Detection** (`ssh_bruteforce`) | 5 log lines about failed SSH logins within a minute. One failed login can write two or three. | Newer OpenSSH (9.8 and later) logs as `sshd-session` or `sshd-auth`: edit the rule and change its app filter to `sshd*`. Raise the threshold on a host exposed to the internet. |
+| **Sudo Privilege Escalation** (`sudo_escalation`) | Every command run through sudo, at most one alert a minute. | Add a host filter or a longer cooldown if scripts use sudo often. |
+| **Disk Health Warning (SMART)** (`disk_smart_failure`) | smartd reports of a failing disk: failed health checks or attributes, pending or uncorrectable sectors, new self-test or ATA errors. | Needs smartd on the host. Disks behind some RAID controllers report nothing to it. Alerts at most every 6 hours. |
+| **Filesystem and Disk I/O Errors** (`filesystem_errors`) | Kernel errors from EXT4, XFS and Btrfs, and disk read or write errors. | Alerts at most every 30 minutes, because a failing disk logs many at once. |
+| **Software RAID Degraded (mdadm)** (`mdadm_degraded`) | A degraded array, a failed member or spare, or a missing device. | Needs `mdadm --monitor`, which most distributions enable. |
+| **ZFS Pool Errors** (`zfs_pool_errors`) | Checksum, I/O and data errors, and a device that is DEGRADED, FAULTED, REMOVED or UNAVAIL. | Needs the ZFS event daemon (zed) with its syslog script, which is the default. A scrub that finds errors alerts too. |
+| **Backup Failures** (`backup_failure`) | Failed Proxmox VE backups (including jobs to Proxmox Backup Server), borg runs that end with an error, and common restic failures. | borg needs `--show-rc`. Tools that do not write to syslog or Docker logs, such as Duplicati, are not covered. Add your own tool's failure text to the pattern. |
+| **UPS On Battery or Low Battery** (`ups_power`) | apcupsd and NUT messages: power failure, on battery, low battery, battery needs replacing, or lost contact with the UPS. | Does not tell you when power returns. Use a longer cooldown if the power flickers often. |
+| **Gateway Down or Packet Loss** (`wan_gateway_alarm`) | OPNsense and pfSense gateway alarms for high latency or packet loss, and gateways dropped from a group. | Does not tell you when the gateway returns. If a busy link alarms often, raise the thresholds on the firewall. |
+| **Proxmox Cluster Trouble** (`proxmox_cluster`) | Lost corosync links, a node without quorum, a lost cluster member and HA fencing. | A single Proxmox node never logs these. |
+| **A source has sent nothing for 30 minutes** (`quiet_source`) | A host alias or Docker host that stops sending logs, and again when it returns. | See [Quiet Sources](quiet-and-rate-rules.md#quiet-sources) before you add devices that log rarely. |
+| **Critical or Worse** (`critical_severity`) | Any log at Critical, Alert or Emergency severity. | Some apps log routine messages as critical. Drop those, or change the filter to `Alert (1) and more severe`. |
+| **Hardware Errors (MCE, ECC, PCIe)** (`hardware_errors`) | CPU machine checks, ECC memory errors and uncorrected PCIe errors. | Corrected ECC errors alert too. Corrected PCIe errors do not. |
+| **Log Storm & Rate Spike Detection** (`log_storm_detection`) | 100 logs per second or more over 30 seconds, from all sources together. | Raise the rate on a busy install. See [Rate spikes](quiet-and-rate-rules.md#rate-spikes). |
+| **LogShed's Own Failures** (`logshed_failures`) | A missed backup, lost logs, or another problem inside LogShed. | See [below](#logsheds-own-failures). |
+| **Kernel Out-Of-Memory (OOM) Kill** (`oom_killer`) | The Linux kernel killing a program because memory ran out, in a container too. | |
+| **Program Crashes (Segfaults)** (`segfault`) | Kernel reports of a crashing program. | Alerts at most every 30 minutes. To watch one program, replace the pattern with its name and the error, such as `plex.*(segfault at\|general protection fault)`. |
+| **Systemd Unit Failed** (`systemd_unit_failed`) | A systemd service, mount, timer or socket that failed. | Containers without systemd never log this. |
+| **CPU or Disk Overheating** (`temperature_warning`) | CPU throttling because of heat, and disks over their temperature limit. | For disks, smartd needs a limit set with `-W`. Alerts at most once an hour. |
+
+### LogShed's Own Failures
+
+Install this one on every LogShed server. It alerts, at most once an hour, when:
+
+- a scheduled backup failed;
+- LogShed lost logs because it could not keep up or store them;
+- a syslog server did not start, or the TLS one is still off 5 minutes after LogShed started;
+- old logs are no longer being removed;
+- a [syslog TLS certificate](../guides/syslog-tls.md#certificate-expiry-and-the-health-panel) is about to expire, has expired, or could not be loaded after renewal.
+
+It needs **Settings > Application > Internal Log Severity Threshold** at Warning (the default), Info or Debug. It watches the address 127.0.0.1, where LogShed's own logs come from, so keep that in the host filter. It cannot tell you that sending notifications fails.
 
 ## Drop presets
 
-| Preset | Category | What it catches | What to adjust |
-|---|---|---|---|
-| **SMART Attribute Changes** (`smartd_attribute_chatter`) | Storage and disks | Drops smartd notices of routine SMART attributes changing: temperature, read and seek error rates, ECC recovered, spin-up time, hours, load cycles and wear. Changes to every other attribute, including reallocated, pending and uncorrectable sectors, are kept. | None usually. |
-| **DNS Query Chatter** (`dns_query_chatter`) | Network | Drops the per-query lines of dnsmasq and Pi-hole (query, forwarded, reply, cached). Blocked queries (gravity blocked) and warnings are kept. | None usually. |
-| **Firewall Pass Entries** (`firewall_pass`) | Network | Drops OPNsense and pfSense firewall log (filterlog) lines for passed traffic. Blocked and rejected traffic is kept. | None usually. |
-| **Health and Metrics Endpoint Requests** (`health_endpoint_access`) | Network | Drops successful (2xx) GET and HEAD requests to /health, /healthz, /healthcheck, /ping, /metrics, /ready, /readyz and /livez in nginx, Apache, Traefik (common log format) and Caddy (JSON) access logs. Failing health checks are kept. | Add your own health paths to the pattern. |
-| **Docker Healthcheck Noise** (`docker_healthcheck`) | VMs and containers | Filters repetitive container health checks and status probe messages. | None usually. |
-| **Proxmox Worker and Status Chatter** (`proxmox_status_chatter`) | VMs and containers | Drops Proxmox VE daemon worker restarts (worker started, finished, starting workers) and pvestatd's status update time notices. A status update time line means a status cycle took over 5 seconds, often slow storage: leave this preset off while you look into that. | Leave it off while you look into slow storage. |
-| **Routine CRON Noise** (`cron_noise`) | System | Filters routine CRON execution and service reload notices. | None usually. |
-| **Rsyslog MARK Lines** (`rsyslog_mark`) | System | Drops the -- MARK -- lines that rsyslog and syslogd write at a fixed interval to show they are alive. | None usually. |
-| **Systemd Session Chatter** (`systemd_session`) | System | Filters routine systemd PAM user session opened and closed logs. | None usually. |
-| **Systemd Timer and Slice Chatter** (`systemd_timer_chatter`) | System | Drops systemd's routine lines for user slices and sessions being created and removed, timer jobs finishing, units stopping cleanly (Deactivated successfully) and CPU time used. Failures and units starting are kept. | None usually. |
-| **Radarr and Sonarr Refresh Chatter** (`arr_chatter`) | Apps | Drops the routine library refresh lines of Radarr, Sonarr, Lidarr and Readarr: updating info, scanning disk, and finding no existing metadata, subtitle or extra files. Matched on the message, so it works whatever the containers are called. | None usually. |
-| **Home Assistant Custom Integration Warnings** (`ha_custom_integration`) | Apps | Drops the warning Home Assistant logs at every start for each custom integration (for example those installed with HACS): "We found a custom integration ... which has not been tested by Home Assistant". | None usually. |
+> [!WARNING]
+> Dropped logs are not stored, and you cannot get them back. A preset starts dropping as soon as you install it: switch the rule off, click **Check last 24h** in it, then switch it on.
+
+Most of these drop only Info and Debug lines, so warnings and errors are kept. The exceptions are marked in the last column.
+
+| Preset | What it drops | Good to know |
+|---|---|---|
+| **SMART Attribute Changes** (`smartd_attribute_chatter`) | Routine smartd notices: temperature, read and seek error rates, spin-up time, hours, load cycles and wear. | Changes to other attributes are kept, including reallocated, pending and uncorrectable sectors. |
+| **DNS Query Chatter** (`dns_query_chatter`) | The line dnsmasq and Pi-hole write for each query, forward, reply and cache hit. | Blocked queries are kept. It looks at every app and can drop their Info lines too, so set **Apps or Containers** to your DNS server right after you install it. |
+| **Firewall Pass Entries** (`firewall_pass`) | OPNsense and pfSense firewall lines for traffic that was let through. | Blocked and rejected traffic is kept. |
+| **Health and Metrics Endpoint Requests** (`health_endpoint_access`) | Successful requests to `/health`, `/ping`, `/metrics` and similar paths in nginx, Apache, Traefik and Caddy access logs. | Failing checks are kept. Add your own health paths to the pattern. |
+| **Docker Healthcheck Noise** (`docker_healthcheck`) | Any message with `healthcheck` or `health_status` in it. | Drops at every severity, so failed health checks go too. |
+| **Proxmox Worker and Status Chatter** (`proxmox_status_chatter`) | Proxmox VE worker restarts and `status update time` notices. | A `status update time` line means a status check took over 5 seconds, often because of slow storage. Leave this off while you look into that. |
+| **Routine CRON Noise** (`cron_noise`) | Lines from the app `CRON` for jobs that ran, and for reloads and startup. | Drops at every severity. |
+| **Rsyslog MARK Lines** (`rsyslog_mark`) | The `-- MARK --` lines rsyslog and syslogd write to show they are alive. | |
+| **Systemd Session Chatter** (`systemd_session`) | systemd user sessions being opened and closed. | Drops at every severity. |
+| **Systemd Timer and Slice Chatter** (`systemd_timer_chatter`) | Routine systemd lines for sessions, finished timer jobs, units that stopped cleanly and CPU time used. | Failures and units starting are kept. |
+| **Radarr and Sonarr Refresh Chatter** (`arr_chatter`) | Routine library refresh lines from Radarr, Sonarr, Lidarr and Readarr. | Works whatever your containers are called. |
+| **Home Assistant Custom Integration Warnings** (`ha_custom_integration`) | The "We found a custom integration ... which has not been tested by Home Assistant" warning at every start. | Drops that one message at Warning severity and below. |
+
+## Export and import rules
+
+Use this to share rules, or to copy them to another LogShed server. To move everything at once, use [Configuration Export & Import](../configuration/moving-servers.md) instead.
+
+- **Export every rule:** open **More actions** (`...`) on the Alert Rules, Drop Rules or Severity Rules tab and choose **Export all rules**. Each tab exports its own rules to a JSON file.
+- **Export one rule:** click **Export rule** beside it.
+- **Import:** open **More actions** on the same kind of tab, choose **Import rules (JSON)** and pick the file.
+
+A file may hold up to 500 rules. An alert rule is skipped if you already have one with the same name, a drop rule if you have one with the same hosts, apps and pattern, and a severity rule if one has the same hosts, apps, pattern and sent severity. Alert rules do not carry their notification target: after an import they send to **All Enabled Channels**, unless they were set to History only. Edit them to choose another target.
 
 ## Your own presets
 
-JSON files in `/data/presets/alerts/` and `/data/presets/drops/` appear in the same libraries, marked **Custom**. A file with the `id` of a built-in preset replaces it. Give a file a `category` to list it under one of the categories above, or a new one; without it, the preset is listed under **Other**. An alert preset may set `filter_host` (host names or addresses, separated by commas, `*` allowed) to watch only those hosts, as **LogShed's Own Failures** does with `127.0.0.1`.
+Put a JSON file in `/data/presets/alerts/` or `/data/presets/drops/` and it appears in the same list, marked **Custom**. For example, `/data/presets/alerts/my_backup.json`:
+
+```json
+{
+  "id": "my_backup_failed",
+  "name": "My backup failed",
+  "category": "Backups",
+  "description": "The nightly backup script reported an error.",
+  "rule_type": "pattern",
+  "match_pattern": "nightly backup failed",
+  "is_regex": false,
+  "threshold_count": 1,
+  "window_seconds": 60,
+  "cooldown_seconds": 3600,
+  "ai_enrichment": false
+}
+```
+
+- An alert preset needs every field in the example except `category`, `match_pattern` and `is_regex`. `rule_type` is `pattern`, `threshold`, `rate`, `silence` or `new_pattern`.
+- An alert preset can also set `filter_app`, `filter_host` (names or addresses separated by commas, `*` allowed) and `filter_severity` (0 to 7).
+- A drop preset needs `id`, `name`, `description` and `message_pattern`. It can also set `app_pattern`, `source_pattern` (hosts), `is_regex` and `severity_threshold`. `severity_threshold` (0 to 7) drops only that level and less severe ones: use `6` to keep warnings and errors. Without it, every severity is dropped. Set `is_regex` to `true` if `message_pattern` is a regular expression.
+- Without a `category`, the preset is listed under **Other**.
+- A file with the `id` of a built-in preset (the names in brackets above) replaces it.
+
+If a preset does not appear, look in the LogShed log: a file that is not valid JSON, or has no `id`, `name` or `rule_type` (`message_pattern` for a drop preset), is skipped with a warning that names it.
+
+If **Operations** shows an error and no alert rules, or the drop presets list is empty, a preset file probably has no `description` or has text where a number belongs. Fix or remove the file and reload the page. Your rules are safe and keep running.

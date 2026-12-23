@@ -1,25 +1,43 @@
 # Severity rules
 
-Some senders mark lines with a severity their text does not mean: an OpenWrt router sends many routine messages as errors (`<27>... collectd[10565]: plugin_load: plugin "rrdtool" successfully loaded.` arrives as Error), apcupsd sends `UPS Self Test completed: Battery OK` as Alert, and Supervisor writes `[CRIT]` before a warning about its own settings. A severity rule stores such lines with the severity they mean, so they stop raising alerts and showing red in the Console.
+Some devices send harmless messages as errors. An OpenWrt router can report `plugin "rrdtool" successfully loaded` as an Error, and apcupsd sends `UPS Self Test completed: Battery OK` as an Alert. A severity rule stores such lines with the severity they should have had, so they stop setting off alerts and showing red in the Console. The logs are kept. To discard them instead, use a [drop rule](drop-rules.md).
 
-Severity rules are under **Operations > Severity Rules**.
+## Create a rule from a log
 
-| Field | Description |
+1. In the Console, click the log entry, then **Create Rule from Log** and **Severity Rule**. The host, app, message and original severity are filled in.
+2. Shorten the **Message Pattern** to the part that repeats, such as `Self Test completed`.
+3. Choose the right severity under **Store As**.
+4. Click **Check last 24h** to see which stored logs the rule matches. It compares **Only When Sent As** with the severity those logs were stored with.
+5. Click **Create Rule**.
+
+If a severity rule already changed that line, the menu shows **Modify Severity Rule** and opens the existing rule. To start from an empty form, go to **Operations > Severity Rules** and click **New Rule**.
+
+A rule changes only lines that arrive after you save it. Logs already stored keep their severity, and editing or deleting the rule later does not change them back.
+
+## Rule fields
+
+| Field | What it does |
 |---|---|
-| **Rule Name** | Optional. Left empty, the name is the apps (or hosts) and the new severity, for example `apcupsd as Info`. |
-| **Hosts or IPs**, **Apps or Containers** | As for drop rules: lists of names or patterns with `*` and `?`; a line matches when any host and any app match. |
-| **Message Pattern** | Optional text the message must contain (case-insensitive), with `*` and `?` as wildcards, or a regular expression with the regex box ticked (same time limit and automatic disabling as drop rules). Empty matches every line from the hosts and apps. |
-| **Only When Sent As** | Optional. Match only lines that arrive with this severity, for example Error (3) for the router above, so a real Critical from the same app is left alone. |
-| **Store As** | The severity a matching line is stored with. |
+| **Rule Name** | Optional. If you leave it empty, LogShed makes one, such as `apcupsd as Info`. |
+| **Hosts or IPs**, **Apps or Containers** | Match only these hosts and apps. They work as in [drop rules](drop-rules.md#rule-fields), including patterns with `*` and `?`. |
+| **Message Pattern** | Optional. Text the message must contain, in any letter case, with `*` and `?` as wildcards. Tick the box below it to use a regular expression. |
+| **Only When Sent As** | Optional. Match only lines that arrive with this severity. Set it to Error for the router above, and a real Critical from the same app is left alone. |
+| **Store As** | The severity to store the line with. |
 
-A rule must name at least a host, an app, a message pattern or a sent severity, and Only When Sent As cannot equal Store As.
+Fill in at least a host, an app, a message pattern or **Only When Sent As**. Keep the message pattern specific: a rule for all of apcupsd would also hide `UPS battery failed`, while a rule for `Self Test completed` leaves it alone.
 
-**From a log.** In the Console, click a log entry, then **Create Rule from Log** and **Severity Rule**. The dialog starts with the log's host and app, its message (as for a drop rule) and Only When Sent As set to the severity the line arrived with; choose the severity to store it as. When a severity rule already changed that line, the option reads **Modify Severity Rule** and opens that rule instead.
+## Several rules for the same line
 
-**How they run.** Severity rules run on every received line (syslog, Docker, the HTTP ingest API and LogShed's own lines) before the drop rules. The first enabled rule in the list that matches decides; drag rules, or use their arrows, to change the order. The new severity is what everything after them sees: drop rules' severity range, alert rules, the Console, the live stream, search and the daily digest. A line that is really an alert, such as `UPS battery failed` from apcupsd, is not changed by a rule for `Self Test completed`.
+The first enabled rule in the list that matches is used, and the rest are skipped. Drag the rules, or use their arrows, to change the order.
 
-**Sent as.** In the Console list, a row whose severity was rewritten shows a small corner marker on its severity badge (hovering it names the original severity; you can hide these markers under **Settings > Application > Appearance**). The log drawer always shows `Sent as Alert (1)` beside the severity badge when a rule changed a line's severity. LogShed reads this from the stored raw line (the syslog priority, or the level word in a container line), so it is shown for syslog and Docker lines, while an enabled rule still matches the line as sent and gives it its stored severity. Lines from the HTTP ingest API, LogShed's own lines and lines merged from several (a traceback) do not show it.
+Severity rules run before drop rules and alert rules, so both see the new severity. So do the Console, search and the daily digest.
 
-**What does not change.** A rule changes lines that arrive after it is saved; logs already stored keep their severity, and deleting or editing a rule does not change them back. Each rule counts the lines it changed (reset with **Reset all counters** in the **More actions** menu, as for drop rules). **Check last 24h** counts stored logs the rule would have matched, compared with the severity they were stored with.
+## See the original severity
 
-Severity rules are exported and imported like drop rules (**Export all rules** and **Import rules (JSON)** in the **More actions** menu, and one rule at a time), and are part of the configuration file under **Settings > Advanced > Configuration Export & Import**.
+A small corner mark on the severity badge in the Console shows that a rule changed it. Hover over the mark to see the original. You can hide the marks with **Mark logs whose severity was rewritten by a rule** under **Settings > Application > Appearance**.
+
+When you open the log, its details show the original too, for example `Sent as Alert (1)`. For stored logs this works for syslog and Docker lines while the rule is still enabled. It is not shown for stored logs that came through the HTTP ingest API, LogShed's own logs, or several lines joined into one, such as a traceback.
+
+## Counters, export and import
+
+Each rule counts the lines it changed. The **More actions** (`...`) menu has **Reset all counters**, **Export all rules** and **Import rules (JSON)**, and you can export a single rule from the list. Severity rules are also part of the file under **Settings > Advanced > Configuration Export & Import**.

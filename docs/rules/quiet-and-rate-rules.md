@@ -1,50 +1,60 @@
 # Quiet source and rate spike rules
 
-Rules that watch for a source that stops sending logs, or one that suddenly sends far more.
+Two kinds of [alert rule](alert-rules.md) watch how many logs arrive instead of what they say. A **Quiet Source** rule tells you when a host or app stops sending logs. A **Rate Spike** rule tells you when logs suddenly pour in, and which app or host is behind it.
 
 ## Quiet Sources
 
-A Quiet Source rule tells you when a source stops sending logs, which no other rule can: while a device is silent, nothing arrives to match. The preset **A source has sent nothing for 30 minutes** watches every source with one click.
+Use this to notice a NAS that is down, a Docker host that lost its connection, or a router that stopped forwarding its logs after a firmware update.
 
-### What it watches
-- **No hosts and no apps:** every host alias (one source per alias name, whichever of its addresses or client certificate names sent last) and every enabled Docker host, as **Settings > Sources** lists them.
-- **Hosts:** the aliases and Docker hosts they match, by name, address or an alias's certificate name (wildcards allowed), and any address written out in full that no alias has.
-- **Apps:** exact names only (no `*` or `?`). With hosts, each app on each host is a source of its own; without hosts, the app from any host.
-- **List sources** in the form shows the sources the rule would watch and when each last sent a log.
+The quickest way is the preset **A source has sent nothing for 30 minutes**, which watches every host alias and Docker host. To make your own:
 
-When each source last sent a log is what **Settings > Sources** shows. LogShed keeps a last-seen time per app only for apps an enabled Quiet Source rule names, so an app is watched from its first log after the rule is saved.
-
-### When it fires
-- A source counts as quiet once it has sent nothing for the whole window. All sources that go quiet in the same check share one notification and one Incident History entry, so a network outage sends one message, not one per device.
-- It fires once per quiet spell, not again until the source has sent logs. With **Tell me when logs arrive again** ticked (the default), a second notice says when its logs arrive again, at most once per quiet spell. Quiet notices count as alert firings; recovery notices do not.
-- **Sources already quiet when you save the rule** (longer than its window, such as a device retired long ago) are not alerted: they are watched from their next log. **List sources** marks them "already quiet".
-- **After LogShed starts** (a restart or an upgrade), each source gets one full window before it counts as quiet, however long ago its last log was. A notice sent before the restart is not sent again, and its recovery notice still follows.
-- **Editing, disabling or enabling a rule** starts it afresh, as when it was saved. Renaming an alias does too, for a rule that names the alias; for a rule without hosts, the renamed source starts afresh under its new name, as does a Docker host whose address or alias you change.
-- **When LogShed itself cannot see logs arrive** (storing logs is paused, failing or stuck, the log queue is more than half full, LogShed is starting or in recovery mode, LogShed itself stalled, or the server's clock jumps), no source counts as quiet, and each source gets one more full window afterwards. Your sources do not all alert at once because LogShed was busy.
-- **Maintenance windows:** while one covers a source (a window without a target covers every source), it is not reported quiet. When the window ends, the source gets one more full window before it counts as quiet. A recovery notice during a window without a target is recorded in Incident History but not sent, as for other alerts.
+1. In **Operations > Alert Rules**, click **New Rule** and choose **Quiet Source (No Logs for a While)**.
+2. Set **No Logs For (minutes)**: 5 minutes to 7 days, and 30 minutes to start with.
+3. Choose **Hosts** and **Apps**, or leave both empty to watch every host alias and enabled Docker host.
+4. Click **List sources** to see what the rule would watch and when each source last sent a log.
+5. Leave **Tell me when logs arrive again** ticked if you want a second message when the source is back.
+6. Click **Create Rule**.
 
 ### Choosing the window
-Chatty sources (routers, firewalls, Docker hosts) suit a short window such as 15 or 30 minutes. A device that logs only a few times a day needs a window longer than its quietest normal gap, or it will alert on ordinary quiet.
 
-## Rate Spike & Culprit Analysis
+Routers, firewalls and Docker hosts log all the time, so 15 or 30 minutes suits them. A device that logs a few times a day needs a window longer than its longest normal gap, or you will get alerts when nothing is wrong. Make separate rules for the two kinds.
 
-When a rate spike or log storm occurs, diagnosing which container, virtual machine, or script went wild can be tedious. LogShed solves this with zero disk I/O overhead using in-memory culprit frequency analysis.
+### What it watches
 
-### How It Works
-- While counting a rate rule's matches, the alert engine keeps frequency counters for their apps, hosts and message starts, plus the newest 50 matches. A storm of any size uses the same small amount of memory.
-- When the rule fires, it calculates:
-  - **Top Service / Container**: Identifies the primary offending service and its percentage share of total burst volume (for example, `unbound (1820/2000, 91%)`).
-  - **Top Originating Host**: Pinpoints the host IP or alias producing the surge.
-  - **Repeated Message Signature**: Isolates the most frequent repeating message pattern causing the storm.
-- The figures cover every match in the window. Each span of a sixtieth of the window counts at most 100 different apps, hosts and message starts (further ones in that span are left out of the figures, but not out of the rate), and they may include matches from up to a sixtieth of a window before it. The notification sample is the newest match of the top service, and AI enrichment reads the newest 50 matches.
-- This attribution is immediately embedded into the alert notification payload sent to your mobile phone or chat channel, giving you immediate clarity on which container or daemon to check without having to query the database.
+- **Hosts and Apps both empty:** every host alias and enabled Docker host in **Settings > Sources**. A device without an alias is not watched, so give it one or enter its address.
+- **Hosts:** names or addresses of aliases and Docker hosts, or an alias's TLS certificate name, with wildcards if you like. For a device without an alias, enter its full IP address. The list also offers names marked "self-reported": without an alias, such a name watches nothing, and **List sources** says so.
+- **Apps:** exact names, without `*` or `?`. With hosts, each app is watched on each host. Without hosts, an app counts as quiet when no host sends its logs. An app is watched from its first log after you save the rule.
 
-### Canary Preset Example: Log Storm Detection
-LogShed includes a built-in canary alert preset based on `alert_log_storm.json`:
-- **Preset Identifier**: `log_storm_detection`
-- **Rule Type**: `Rate Spike (Velocity Detection)`
-- **Threshold**: `100` logs/second
-- **Window Duration**: `30` seconds
-- **Cooldown**: `900` seconds (15 minutes)
-- **AI Enrichment**: Enabled
-- **Action**: Fires when overall incoming log volume crosses 100 logs/second over a 30-second window, reporting culprit services, volume percentages, and recommended diagnostic steps.
+### When it alerts
+
+LogShed checks about every 30 seconds. Logs that a drop rule discards still count as a sign of life. You get one alert each time a source goes quiet, not a repeat every window. Sources that go quiet at the same time share one message, so a network outage does not flood your phone.
+
+In these cases LogShed waits before it alerts:
+
+- **Already quiet when you save the rule:** the source is watched from its next log, so a device you retired long ago does not alert. **List sources** marks it "already quiet".
+- **After you save, edit or switch on the rule, rename an alias it names, or restart LogShed:** each source gets one full window first. An alert sent before a restart is not sent again.
+- **During a maintenance window that covers the source:** it is not reported, and gets one full window afterwards.
+- **While LogShed itself could not receive or store logs,** or after the server's clock jumped: each source gets one full window afterwards, so they do not all alert because of a problem in LogShed.
+
+To test a rule, stop a source that is sending logs and wait for the whole window.
+
+If a source comes back during a maintenance window without a target, that is recorded in History but not sent.
+
+## Rate spikes
+
+Use this to catch a container stuck in an error loop, or a device flooding the network with logs, before it fills your disk.
+
+The preset **Log Storm & Rate Spike Detection** fires at 100 logs per second over 30 seconds, with a 15-minute cooldown. If your normal traffic is higher or much lower, edit the rate after you install it.
+
+To make your own, choose **Rate Spike (Logs / Second)** as the rule type and set:
+
+- **Rate Threshold (logs / second)**: the average rate that counts as a spike, 1 to 100000.
+- **Measurement Window (seconds)**: the time the average is taken over, up to 86400 (one day). A longer window ignores short bursts.
+
+The rule fires as soon as the window holds the rate times its length: 100 logs per second over 30 seconds means 3,000 logs. A very large burst can reach that before the 30 seconds are over. Without filters, the rule counts all logs together. Add a host or app filter to watch one source. If the rate stays high, the rule fires again after the **Cooldown**.
+
+### Finding the cause
+
+The notification names the busiest host and app with their share of the logs, for example `unbound (1820/2000, 91%)`, then the measured rate, the message that repeats most and a sample log.
+
+If the logs are noise you never need, stop them at the source or add a [drop rule](drop-rules.md).

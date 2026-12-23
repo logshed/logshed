@@ -1,25 +1,55 @@
 # Docker log tailing settings
 
+LogShed collects the logs of the containers on the machine it runs on, through the Docker socket you mount into it. Use these settings to leave containers out, use a socket proxy, or add other Docker hosts. For how container logs are named, see [Docker containers](../guides/docker.md).
+
+You can change most of this in **Settings > Sources**, where the local Docker host is called **Primary Docker**. The first four variables below affect only that host. Other hosts have their own settings there.
+
+## The local Docker host
+
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web UI or Compose | Docker daemon endpoint of the local Docker host, "Primary Docker" in Settings > Sources (`unix:///path/to/socket` or `tcp://host:port`). Set, it wins over the URL saved for that host and locks the field (the saved URL is kept for when the variable is removed). `none`, `off` or `disabled` also turns the host off and locks its switch. Unset, the URL saved in Settings > Sources applies (this socket on a new install). Other Docker hosts are not affected. | 1.0.0 |
-| `ENABLE_DOCKER` | `true` | Web UI or Compose | Enable or disable log collection from the local Docker host ("Primary Docker" in Settings > Sources; `true` or `false`). Set, it wins over the switch saved in Settings > Sources, both ways, and locks it; on a new install it also sets the saved switch. A value LogShed cannot read is ignored with a warning at startup. `DOCKER_HOST=none` keeps the host off whatever this says. Other Docker hosts have their own switches and keep collecting. | 1.1.0 |
-| `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Host or source name assigned to logs collected from the local Docker host. Read only when LogShed creates its database: after that, change it on the host in Settings > Sources (a change to the variable does nothing, and it never locks the field, since renaming an alias also renames it in rules and views). | 1.1.0 |
-| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web UI or Compose | Comma-separated list of container names or container IDs the local Docker host leaves out of log tailing. Set, it wins over the list saved in Settings > Sources and locks the field; unset, the saved list applies (on a new install it starts as this variable's value). | 1.1.0 |
-| `DOCKER_READ_TIMEOUT` | `60.0` | Docker Compose only | Read timeout in seconds for streaming container log output from the Docker API. | 1.1.0 |
-| `DOCKER_HEARTBEAT_INTERVAL` | `30.0` | Docker Compose only | Interval in seconds between Docker API connection health checks. | 1.1.0 |
-| `DOCKER_SOCKET_POLL_INTERVAL` | `5.0` | Docker Compose only | Initial delay in seconds when polling for socket availability during startup or reconnect. | 1.1.0 |
-| `DOCKER_SOCKET_POLL_MAX` | `60.0` | Docker Compose only | Maximum backoff duration in seconds for Docker socket reconnect attempts. | 1.1.0 |
-| `DOCKER_DISCOVERY_INTERVAL` | `60.0` | Docker Compose only | Interval in seconds between periodic container discovery scans to detect newly started or stopped containers. | 1.2.0 |
-| `DOCKER_ALLOWED_SOCKETS` | *(empty)* | Docker Compose only | Comma-separated list of extra Unix socket paths that Docker hosts may use. By default a `unix://` host URL must end in `docker.sock` or be the `DOCKER_HOST` socket; any other path is refused with `422` when you save the host. Stored hosts are not re-checked, so collection from an already saved host keeps running. Example: `/run/podman/podman.sock`. | 1.3.0 |
-| `DOCKER_ADDITIONAL_HOSTS` | *(empty)* | Docker Compose only | JSON-encoded array of remote Docker endpoints to pre-seed on startup (for example, `[{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]`). A host whose name already exists is left as it is, and the hosts never lock: change them in Settings > Sources. | 1.3.0 |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web UI or Compose | The Docker socket (`unix:///path/to/socket`) or socket proxy (`tcp://host:port`). `none`, `off` or `disabled` turns collection from the local host off. | 1.0.0 |
+| `ENABLE_DOCKER` | `true` | Web UI or Compose | Turns collection from the local host on or off. It cannot turn it on while `DOCKER_HOST` is `none`. | 1.1.0 |
+| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web UI or Compose | Comma-separated names or IDs of containers to leave out. | 1.1.0 |
+| `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Source name for the local host's logs. Read only on a new install; after that, change it in **Settings > Sources**, which also updates your rules and saved views. | 1.1.0 |
+
+On a new install, the values of these variables are also saved as Primary Docker's settings. If you installed with `DOCKER_HOST=none` or `ENABLE_DOCKER=false` and remove the variable later, collection stays off until you change the host in **Settings > Sources**.
 
 > [!WARNING]
-> **Docker socket owned by group 0:** when the mounted Docker socket belongs to the `root` group (some Docker Desktop and rootful setups), the container adds its app user to the root group so it can read the socket, as in 1.2.x, and logs a warning at startup. Any process that can use the Docker socket can already control the host, so prefer a Docker socket proxy (such as `tecnativa/docker-socket-proxy`) with `DOCKER_HOST=tcp://proxy:2375` instead.
+> Any program that can use the Docker socket can control the host. For more protection, use a socket proxy such as `tecnativa/docker-socket-proxy`, with `CONTAINERS=1` set on the proxy, and set `DOCKER_HOST=tcp://proxy:2375` on LogShed. If your socket belongs to the `root` group, LogShed has to join that group to read it and logs a warning at start: a proxy avoids that too.
 
-**TLS to remote Docker hosts:** each Docker host has a "Verify TLS host name" toggle (on by default). With it on, the daemon certificate must match the host name in the URL, so a host reached by IP address needs a certificate that lists that IP (an IP SAN). Turn the toggle off for such hosts. TLS to a host that is not on this machine also requires a CA certificate. Docker host URLs that point at link-local or cloud metadata addresses, or whose host name resolves to one, are refused when a host is saved or tested in the web UI (`DOCKER_HOST` and `DOCKER_ADDITIONAL_HOSTS` are not checked). A `DOCKER_ADDITIONAL_HOSTS` value that is not a valid JSON array of objects is ignored with a warning in the log, and so is each entry that is not an object or has no `name` or `url`. Hosts are added at start-up only when no Docker host of that name exists, so later changes in the web UI are kept.
+## Other Docker hosts
 
-**Docker TLS certificate keys:** when TLS is on, Settings > Sources marks a Docker host "Weak key" when its CA or client certificate has a P-256, Ed25519 or RSA key under 3072 bits, and Test Connection lists the same warnings. Since the December 2026 NSA advisory, 256-bit elliptic curve keys may be forgeable; RSA-3072 and P-384 are the stopgap until Docker takes post-quantum (ML-DSA) certificates. LogShed still connects with such keys. To reissue the daemon's CA and certificates with P-384 keys:
+Add them with **Add Docker Host** in **Settings > Sources**, or list them in a variable:
+
+| Variable | Default | Where to Configure | Description | Since |
+|---|---|---|---|:---:|
+| `DOCKER_ADDITIONAL_HOSTS` | *(empty)* | Docker Compose only | Docker hosts to add at start-up, as a JSON list. | 1.3.0 |
+| `DOCKER_ALLOWED_SOCKETS` | *(empty)* | Docker Compose only | Comma-separated extra socket paths you may enter for a Docker host, for example `/run/podman/podman.sock`. Mount the socket into the container too, and make sure `PUID` or `PGID` can read and write it. | 1.3.0 |
+
+An example of `DOCKER_ADDITIONAL_HOSTS`:
+
+```json
+[{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]
+```
+
+Each host needs a `name` and a `url`; one without them is skipped with a warning in the log. LogShed adds a host only if none with that name exists, so your later changes in the web UI are kept. That also means a host you delete there comes back at the next start while it is still in the variable.
+
+**If saving a host fails:**
+
+- `Unix socket path must end in docker.sock...`: add the path to `DOCKER_ALLOWED_SOCKETS` and recreate the container.
+- `Docker URL points to a link-local or cloud metadata address...`: use the host's normal LAN address.
+- `A CA certificate is required...`: TLS to another machine needs the CA certificate that signed the Docker host's certificate.
+
+## TLS to a Docker host
+
+Edit the host in **Settings > Sources**, tick **Use Mutual TLS (mTLS)** and paste in the certificates. **Verify TLS host name** is on by default, so the certificate must list the name or IP address in the URL. If you connect by IP address and the certificate does not list it, reissue the certificate or turn the option off for that host.
+
+### The "Weak key" badge
+
+A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 3072 bits. After an NSA advisory in December 2026, such keys may be forgeable. LogShed still connects, but P-384 or RSA-3072 keys are safer.
+
+To make new certificates with P-384 keys, replace `docker.lan` and `192.168.1.50` with your host's name and address:
 
 ```sh
 openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
@@ -34,4 +64,19 @@ printf 'extendedKeyUsage=clientAuth\n' > client.ext
 openssl x509 -req -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out client-cert.pem -extfile client.ext
 ```
 
-For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the CA's `keyUsage` line: LogShed checks Docker certificates strictly (Python 3.13 and later), and refuses a CA certificate without it. The daemon takes `ca.pem`, `server-cert.pem` and `server-key.pem` (`--tlsverify --tlscacert --tlscert --tlskey`); LogShed takes `ca.pem`, `client-cert.pem` and `client-key.pem`.
+For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the `keyUsage` part of the first command: LogShed refuses a CA certificate without it.
+
+- The Docker host needs `ca.pem`, `server-cert.pem` and `server-key.pem` (`--tlsverify --tlscacert --tlscert --tlskey`).
+- LogShed needs `ca.pem`, `client-cert.pem` and `client-key.pem`.
+
+## Timing
+
+You should not need to change these. All are in seconds, and apply to every Docker host.
+
+| Variable | Default | Where to Configure | Description | Since |
+|---|---|---|---|:---:|
+| `DOCKER_SOCKET_POLL_INTERVAL` | `5.0` | Docker Compose only | How often LogShed looks for the Docker socket when it is missing at start-up. | 1.1.0 |
+| `DOCKER_SOCKET_POLL_MAX` | `60.0` | Docker Compose only | How long it keeps looking. After that it stops trying, although **Settings > Sources** still shows **Reconnecting**. Once the socket is there, restart LogShed, or edit the host and save it. | 1.1.0 |
+| `DOCKER_HEARTBEAT_INTERVAL` | `30.0` | Docker Compose only | How often LogShed checks that a Docker connection still works. `0` turns the check off. | 1.1.0 |
+| `DOCKER_DISCOVERY_INTERVAL` | `60.0` | Docker Compose only | How often LogShed checks for containers that have gone and stops following them. New containers are picked up as they start, not by this check. `0` turns it off. | 1.2.0 |
+| `DOCKER_READ_TIMEOUT` | *(empty)* | Docker Compose only | Leave this empty, which means no limit. A number makes LogShed drop and reopen any Docker connection that has been silent for that long, including the one that reports new containers. `0` does not mean "no limit": it stops collection from working. | 1.1.0 |

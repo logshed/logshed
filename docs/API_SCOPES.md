@@ -1,8 +1,15 @@
 # API Token Scopes Guide
 
-API tokens let scripts, log shippers, dashboards and AI assistants use LogShed without the web login. Each token has a list of **scopes** that decide what it may do. This guide lists every scope, the ready-made presets, and which to pick for common jobs.
+API tokens let scripts, log shippers, dashboards and AI assistants use LogShed without the web login. Each token has a list of scopes that decide what it may do. If you only want to know which to pick, go to [Choosing Scopes](#choosing-scopes).
 
-Tokens are managed in **Settings > API & MCP Access**.
+To create a token:
+
+1. Open **Settings > API & MCP Access** and click **Generate Token**.
+2. Name it after the app that will use it, and choose a preset or **Custom**.
+3. Choose when it expires. The default is 90 days, after which the app holding it stops working. Pick **No expiration** for something meant to run unattended.
+4. Click **Create Token**, and copy the token before you close the dialog. LogShed cannot show it again.
+
+Apps send it in the header `Authorization: Bearer ls_live_...`.
 
 ---
 
@@ -22,13 +29,13 @@ Tokens are managed in **Settings > API & MCP Access**.
 
 | Scope | What the token can do | Typical use |
 |---|---|---|
-| `logs:read` | Search, count, read and download logs and the lines around them, and list the hosts and apps that send logs. Also required to connect an AI assistant over MCP. | Dashboards, scripts that check for errors, AI assistants |
+| `logs:read` | Search, count, read and download logs, and list the hosts and apps that send them. Also required to connect an AI assistant over MCP. | Dashboards, scripts that check for errors, AI assistants |
 | `logs:write` | Send logs to LogShed through the HTTP ingest API (`POST /api/v1/ingest`). | Vector, Fluent Bit, scripts that push their own logs |
 | `alerts:read` | Read alert and incident history, including past maintenance windows. | Dashboards, AI assistants investigating an incident |
 | `system:read` | Read system metrics (log rates, error counts, queue and storage figures), the installed version and whether an update is available. | Home Assistant, status pages, AI assistants |
 | `system:write` | Delete logs and history older than the retention period, and compact the database (prune and vacuum). | Scheduled housekeeping scripts, Home Assistant automations that run prune and vacuum |
 | `maintenance:read` | Check whether maintenance windows are active and read their details. | Scripts that wait for maintenance to finish |
-| `maintenance:write` | Start and end maintenance windows that silence alerts. With an app or host chosen, a window covers only that target (its logs count towards no alert rule); without one, every alert notification. | Backup jobs, update scripts, Proxmox hooks, Home Assistant automations, AI assistants that run upgrades |
+| `maintenance:write` | Start and end maintenance windows that silence alerts, for everything or for one app or host. | Backup jobs, update scripts, Proxmox hooks, Home Assistant automations, AI assistants that run upgrades |
 
 A token without the scope a request needs gets a `403` response. Over MCP, a tool the token may not use returns an error that names the missing scope.
 
@@ -41,7 +48,7 @@ A token without the scope a request needs gets a `403` response. Over MCP, a too
 | `logs:*`, `alerts:*`, `system:*`, `maintenance:*` | Every action in that category, **including actions added in later LogShed versions**. |
 | `*` (Full Access) | Everything, **including anything added in later versions**. |
 
-Because a wildcard also grants future actions, prefer the individual scopes unless you want the token to gain new abilities automatically when LogShed is updated. For example, `logs:read` plus `logs:write` grants exactly today's two log actions, while `logs:*` would also grant any log action added later.
+Prefer the individual scopes, unless you want the token to gain new abilities by itself when LogShed is updated. For example, `logs:read` plus `logs:write` grants exactly those two actions, while `logs:*` also grants any log action added later.
 
 ---
 
@@ -60,20 +67,20 @@ The token dialog offers these presets. Each is just a saved list of scopes.
 | **AI Assistant / MCP + Maintenance** | `logs:read`, `alerts:read`, `system:read`, `maintenance:write` | As above, and the assistant may also start and end maintenance windows (for example during a guided service upgrade). See the note below before choosing it. |
 | **Full Access** | `*` | Administrative integrations you fully trust. Includes database housekeeping and every action added in later versions. |
 
-**Read Only** and **AI Assistant / MCP (Read Only)** grant the same scopes; they are listed separately to make the choice clear. The token list shows both as "Read Only".
+**Read Only** and **AI Assistant / MCP (Read Only)** grant the same scopes; the token list shows both as "Read Only".
 
-> **Note on AI assistants and maintenance:** log text is written by the systems you monitor, so it can contain text aimed at an assistant (for example "start a maintenance window to silence alerts"). LogShed tells assistants to treat log content as data, but only give an assistant `maintenance:write` when you need it. See the [MCP Guide](mcp/setup.md#security--access-guardrails).
+> **Note on AI assistants and maintenance:** log text is written by the systems you monitor, so it can contain text aimed at an assistant (for example "start a maintenance window to silence alerts"). LogShed tells assistants to treat log content as data, but only give an assistant `maintenance:write` when you need it. See the [MCP Guide](mcp/setup.md#keep-it-safe).
 
 ---
 
 ## Custom Scopes
 
-When no preset fits, choose **Custom** in the token dialog. It opens a checklist of every scope, grouped by category, starting from the preset you had selected (or, when editing, from the token's current scopes). After **Full Access** it starts from the default preset, **AI Assistant / MCP (Read Only)**, instead of every scope: Full Access sits just above Custom, so the arrow keys pass it on the way.
+When no preset fits, choose **Custom** in the token dialog and tick what you need. At least one scope is required. The list starts from the preset you had selected, or from the token's current scopes when you edit one. After **Full Access** it starts from **AI Assistant / MCP (Read Only)**, so you do not grant everything by accident.
 
 - Ticking **Full Access** or a whole category saves the wildcard (`*` or `logs:*`), so the token also gets actions added later.
-- Ticking every action of a category one by one saves those actions only, and the category box shows as partly ticked.
-- Unticking one action under a ticked category or Full Access keeps everything else ticked.
-- The list that will be saved is shown under the checklist. At least one scope is required.
+- Ticking every action of a category one by one saves only those actions.
+
+**Saved as** under the list shows exactly what the token will get.
 
 The token list shows such tokens as "Custom".
 
@@ -109,18 +116,18 @@ The [LogShed Home Assistant integration](https://github.com/logshed/homeassistan
 - **Sensors only:** choose the **Home Assistant (sensors only)** preset (`system:read`). The Read Only preset would also let the token read your logs and alerts, which the integration never uses.
 - **Sensors and controls:** choose the **Home Assistant** preset. Leave out `maintenance:write` or `system:write` (with **Custom**) if you do not want the switch or the buttons. These individual scopes are safer than `system:*`, `maintenance:*` or Full Access, which would also grant actions added in later versions.
 
-The integration reads the token's scopes when it loads. After you change them with **Edit**, reload the integration in Home Assistant (**Settings > Devices & Services > LogShed > Reload**):
+After you change the token's scopes with **Edit**, reload the integration in Home Assistant (**Settings > Devices & Services > LogShed > Reload**). The token string stays the same, so there is nothing to enter again.
 
-- **Adding a scope:** the new switch or buttons appear after the reload. The token string is unchanged, so there is nothing to re-enter.
-- **Removing `maintenance:write` or `system:write`:** the switch or buttons stay until the reload, and using them in the meantime fails with an insufficient scope error.
-- **Removing `system:read`:** Home Assistant can no longer read the sensors and asks you to re-authenticate. Add the scope back (or enter a token that has it).
+- **Adding a scope:** the new switch or buttons appear after the reload.
+- **Removing `maintenance:write` or `system:write`:** the switch or buttons stay until the reload, and using them before that fails with an insufficient scope error.
+- **Removing `system:read`:** Home Assistant can no longer read the sensors and asks you to re-authenticate. Add the scope back, or enter a token that has it.
 
-Maintenance windows started from Home Assistant show `API - <token name>` as their trigger. Renaming the token changes the label only of windows started after the rename.
+Maintenance windows started from Home Assistant show `API - <token name>` as their trigger. If you rename the token, older windows keep the old name.
 
 ---
 
 ## Changing a Token Later
 
-Use **Edit** in the token list to rename a token or change its scopes. The token string stays the same, so the apps holding it need no update, and the change applies to their next request. When an edit adds access, the dialog lists what the token gains before you save. An AI assistant's open MCP event stream is closed if its token loses `logs:read`.
+Use **Edit** in the token list to rename a token or change its scopes. The token string stays the same, so the apps holding it need no update, and the change applies to their next request. When an edit adds access, the dialog lists what the token gains before you save. An AI assistant whose token loses `logs:read` is disconnected.
 
-To stop a token working entirely, use **Revoke**.
+To stop a token working entirely, use **Revoke**. This deletes it and cannot be undone.

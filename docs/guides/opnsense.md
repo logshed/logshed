@@ -1,24 +1,27 @@
 # OPNsense
 
-OPNsense includes native remote syslog forwarding support for system processes, daemon events, and packet filter logs (`filterlog`).
+Send your OPNsense firewall, login, DNS and DHCP logs to LogShed with OPNsense's own remote logging.
 
-LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+## What you need
 
-## Configuration Steps
+- Admin access to the OPNsense web interface.
+- LogShed's IP address and syslog port. The port is `1514` unless you [mapped port 514](syslog.md#use-port-514).
 
-1. In the OPNsense web management interface, navigate to:
-   **System > Settings > Logging > Remote Syslog**
-   *(On newer releases, navigate to **System > Settings > Logging > Targets** and click **+ Add**)*.
-2. Configure the connection fields:
-   - **Enable**: Check the box to enable remote syslog forwarding.
-   - **Transport**: Select **UDP** (or **TCP** if supported on your version).
-   - **IP / Hostname**: Enter the IP address of your LogShed server.
-   - **Port**: Enter `514` (if port 514 is mapped to 1514) or `1514`.
-3. Configure log facilities:
-   - We recommend checking all facilities to capture complete firewall and system state.
-   - At a minimum, select:
-     - `kern` (Kernel messages, firewall state events)
-     - `auth` (Authentication and login audits)
-     - `authpriv` (Privileged authentication actions)
-     - `daemon` (System services, Unbound DNS, DHCP)
-4. Click **Save** and **Apply changes**.
+## Set up OPNsense
+
+1. Go to **System > Settings > Logging**, open the **Remote** tab (**Targets** on older releases) and add a destination.
+2. Fill it in:
+   - **Enabled**: checked.
+   - **Transport**: **TCP(4)**, or **UDP(4)**. [UDP or TCP](syslog.md#udp-or-tcp-syslog) explains the difference.
+   - **Hostname**: LogShed's IP address.
+   - **Port**: `1514` (or `514` if you mapped it).
+3. Leave **Applications**, **Levels** and **Facilities** empty to send everything. If you choose facilities yourself, include `local0`: the firewall log uses it.
+4. Select **Save**, then **Apply**.
+
+To encrypt the logs on their way, see [OPNsense over TLS](syslog-tls.md#opnsense).
+
+## Check that logs arrive
+
+Open the **Console** in LogShed. Firewall log lines have the app name `filterlog`. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

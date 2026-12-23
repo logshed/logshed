@@ -10,15 +10,15 @@ Older links to this file still work: each heading below says where its text is n
 
 ## Overview & Why Use MCP?
 
-Now in [Set up the MCP server](mcp/setup.md#overview--why-use-mcp).
+Now in [Set up the MCP server](mcp/setup.md).
 
 ## Conversational Troubleshooting Examples
 
-Now in [Set up the MCP server](mcp/setup.md#conversational-troubleshooting-examples).
+Now in [Set up the MCP server](mcp/setup.md#what-you-can-ask).
 
 ## Quick Start Setup (3 Steps)
 
-Now in [Set up the MCP server](mcp/setup.md#quick-start-setup-3-steps).
+Now in [Set up the MCP server](mcp/setup.md#connect-an-assistant).
 
 ## Client Configuration Guides
 
@@ -26,12 +26,12 @@ Now in [MCP client configuration](mcp/clients.md).
 
 ## Available MCP Tools Reference
 
-Now in [MCP tools, resources and prompts](mcp/tools.md#available-mcp-tools-reference).
+Now in [MCP tools, resources and prompts](mcp/tools.md#tools).
 
 ## Built-In Resources & Prompts
 
-Now in [MCP tools, resources and prompts](mcp/tools.md#built-in-resources--prompts).
+Now in [MCP tools, resources and prompts](mcp/tools.md#resources).
 
 ## Security & Access Guardrails
 
-Now in [Set up the MCP server](mcp/setup.md#security--access-guardrails).
+Now in [Set up the MCP server](mcp/setup.md#keep-it-safe).

@@ -1,39 +1,66 @@
 # The data folder
 
-All persistent application data is stored under the `/data` directory:
-
-| Path | Description |
-|---|---|
-| `/data/logs.db` | Primary SQLite database holding alert rules, drop rules, settings, history and the list of log files; after an upgrade from 1.3.x, also the logs received before the upgrade, until LogShed 2.0.0 converts or deletes them ([Logs from before 1.4.0](upgrading.md#logs-from-before-140)). When they are gone, LogShed drops their table and, when the disk has room for it, compacts `logs.db` once, which gives its space back to the disk (otherwise `POST /api/v1/system/vacuum` can reclaim it later). |
-| `/data/logs-YYYY-MM-DD-UTC.db` | The logs LogShed received on that day (UTC), one file per day, each with its own `-wal` and `-shm` files while in use. Retention deletes a day's file whole once the whole day is past the retention setting. A delete from the Storage page or the Console that removes every log of a day before yesterday deletes that day's file too; once deletes have left at least 25% of a sealed day file's pages free, LogShed compacts it (checking disk space first) in the background just after the delete, or at the nightly cleanup for yesterday's file and for any it could not do then, which gives the space back to the disk. A file with less free space keeps it until the file expires. |
-| `/data/logs-YYYY-MM-DD-UTC.db.unlisted-<time>` | A day file LogShed found beside the database with no record of it in `logs.db` (left after going back to an older copy of the database, or copied in by hand), renamed when logs of that day arrived, so they go to a new file. LogShed never reads it, because its log IDs may be ones the database hands out again. It warns about such a file at each start while it keeps its own name, and once more when it renames it. Move or delete it. |
-| `/data/logs.db-wal` | SQLite Write-Ahead Log file for concurrent writes and non-blocking reads. |
-| `/data/logs.db-shm` | SQLite shared-memory index file for WAL checkpointing. |
-| `/data/.secret_key` | Auto-generated 256-bit encryption key used to encrypt sensitive settings at rest (file mode `0600`). Anyone holding a backup of `/data` also holds this key. To keep the key out of `/data` backups, set `LOGSHED_SECRET_KEY` instead (see [Security](security.md#security)) and store the value separately. It may be a symbolic link to a key file (a mounted secret, for example): LogShed reads the key through it. If the file exists but cannot be read, or is not a regular file (a dangling link or a directory, for example), LogShed stops at start-up with an error naming it rather than replace the key. An empty file is replaced, unless it is reached through a link: then LogShed stops with an error and leaves the link alone. |
-| `/data/presets/alerts/` | Directory for custom and community alert rule JSON definitions. |
-| `/data/presets/drops/` | Directory for custom and community ingestion drop rule JSON definitions. |
-| `/data/backups/` | Database backups: one `.tar.gz` archive per backup, made before an upgrade changes the schema, by the `backup` command or **Create backup now** (deleted after 30 days), or by the backup schedule (the last 1 to 30 kept) (see [Database Backups](backups.md#database-backups)). It sits beside the database (it follows `DATA_DIR` and `DB_PATH`). |
-| `/data/.logshed.lock` | An empty file LogShed locks while it runs, so the `restore` command cannot replace the database under it. Safe to delete while LogShed is stopped. |
-| `/data/before-restore-<time>/` | The database and day files the `restore` command replaced, kept until you delete the folder. |
-| `/data/.migration_failed` | Written when an upgrade of the database stopped; it keeps LogShed in [recovery mode](upgrading.md#recovery-mode) across restarts. Removed by a retry, or when another version starts. |
-| `/data/.legacy_logs_convert` | Written while LogShed converts the [logs from before 1.4.0](upgrading.md#logs-from-before-140): how far it got, so **Keep them** carries on from there after a stop. Removed when the conversion finishes or the logs are deleted. |
-| `/data/.tmp/` | SQLite's temporary files: the copy of a database built during `VACUUM` compaction, and large sorts. They are deleted as soon as they are created, so the folder looks empty while they take space. It sits beside the database (it follows `DATA_DIR` and `DB_PATH`), so this space comes from the `/data` disk and not from the container's own filesystem (on Unraid, `docker.img`). |
-
-**Free space for database compaction (`VACUUM`):** compacting writes a copy of the live data in the database and then all of it again into the `-wal` file, so it needs free space of about **twice the size of that data** on the `/data` disk (the file's size, less the free pages inside it). LogShed checks before compacting a sealed day file after deletes (skipping with a warning if there is not enough room) and before `POST /api/v1/system/vacuum` (refusing with the figures). The extra space is released when it finishes.
+LogShed keeps everything it stores in `/data`: settings, rules, history, logs and backups. This page says what each file is, which ones you can delete, and which disk to put the folder on.
 
 > [!WARNING]
-> Always host the `/data` directory on a local filesystem (such as ext4, btrfs, or zfs) or an SSD cache pool. Network mounts (NFS, SMB) and Unraid FUSE user shares (`/mnt/user/`) do not reliably support POSIX shared memory (`mmap`) or file locking required for SQLite WAL mode. LogShed checks this at every start and every 24 hours after, and logs a warning in `docker logs` when the folder holding the database (`/data`, or the folder of `DB_PATH`) is on NFS, SMB or any FUSE file system (an Unraid user share shows as `fuse.shfs`). Once LogShed is running the warning is also stored in its own logs in the Console, unless `INTERNAL_LOG_LEVEL` is `ERROR` or `DISABLED`; while the [recovery screen](upgrading.md#recovery-mode) or the screen for [logs from before 1.4.0](upgrading.md#logs-from-before-140) is shown, it is in `docker logs` only and does not repeat. Inside a container a mapped folder reports the file system of its source, so `/mnt/cache/...` and Unraid exclusive shares give no warning.
+> Keep `/data` on a local disk (ext4, btrfs, zfs or an SSD cache pool). On a network share (NFS, SMB) or an Unraid user share (`/mnt/user/`), the database can be corrupted. On Unraid, use a pool path such as `/mnt/cache/appdata/logshed`.
 
-## Saving Disk Space with Btrfs or ZFS Compression
+LogShed checks this at each start and every 24 hours, and logs a warning in `docker logs` if the folder is on a network share or a FUSE file system (an Unraid user share shows as `fuse.shfs`). Unraid exclusive shares are fine and give no warning.
 
-LogShed's database files compress well, and Btrfs and ZFS can compress them on the fly, with no change to LogShed. In tests that compressed each 128 KiB block on its own, as Btrfs does, zstd (Btrfs `compress=zstd`, ZFS `compression=zstd`) stored a 1.3.x database of real homelab logs at about a sixth of its size, and a 1.4.0 day file of real homelab logs at about a fifth (day files already leave out text the 1.3.x layout repeated, so there is less left to compress); a faster setting such as `lz4` saved somewhat less (about a quarter on the day file). Compression costs some CPU time on each write; LogShed's speed on a compressed filesystem has not been measured.
+## What is in it
 
-- **Unraid:** look for **Compression** in the settings of the Btrfs or ZFS pool that holds your appdata. On Btrfs, compression applies only to copy-on-write files: a share set to **Enable Copy-on-write: No** (`nodatacow`) is never compressed. Data stays as it was written, so the space is saved as new data is written: within your retention period for the logs, since each day's logs go to a new file.
-- **TrueNAS and other ZFS hosts:** `zfs set compression=zstd <pool>/<dataset>` for the dataset that holds `/data` (`lz4`, the default on many systems, saves somewhat less). `zfs get compressratio <pool>/<dataset>` shows what it saves.
-- **Plain Btrfs:** mount with `compress=zstd` (or `compress-force=zstd`), and check what it saves with `compsize /path/to/data`.
+| Path | What it is |
+|---|---|
+| `/data/logs.db` | The main database: settings, rules, history and the list of log files. After an upgrade from 1.3.x it can also hold [logs from before 1.4.0](upgrading.md#logs-from-before-140). |
+| `/data/logs-YYYY-MM-DD-UTC.db` | The logs received on that day (UTC), one file per day. Deleted whole when the day is past your retention setting. |
+| `/data/*.db-wal`, `/data/*.db-shm` | Working files of the databases above. They can hold data not yet in the main file: never delete them, and copy them with it. |
+| `/data/.secret_key` | The key that decrypts stored passwords and API keys. **Back it up, and keep it private** (see [below](#the-encryption-key)). |
+| `/data/backups/` | [Database backups](backups.md#database-backups), one `.tar.gz` file each. |
+| `/data/presets/alerts/` | Your own and community alert rule presets (JSON). |
+| `/data/presets/drops/` | Your own and community drop rule presets (JSON). |
+| `/data/before-restore-<time>/` | The database and logs that a [restore](backups.md#restoring-a-backup) replaced. Delete it once you are sure you do not need them. |
+| `/data/logs-YYYY-MM-DD-UTC.db.unlisted-<time>` | A daily file that LogShed found but has no record of, for example one copied in by hand or left after restoring an older database. LogShed never reads it. Move or delete it. |
+| `/data/.tmp/` | Temporary files. The folder looks empty even while they take up space. |
+| `/data/.logshed.lock` | Stops a restore from running while LogShed is running. Safe to delete while LogShed is stopped. |
+| `/data/.migration_failed` | An upgrade stopped, and LogShed is in [recovery mode](upgrading.md#recovery-mode). Follow the steps there rather than deleting it. |
+| `/data/.legacy_logs_convert` | How far the conversion of [logs from before 1.4.0](upgrading.md#logs-from-before-140) got. Removed when it is done. |
 
-The database sizes LogShed shows (on the Storage page, and in the API, MCP and Home Assistant) are the files' own sizes, not the space they take on a compressed disk; the disk's free and used space are what the filesystem reports, so they include the saving.
+If you set `DATA_DIR` or `DB_PATH`, the backups, daily files and temporary files are beside the database, wherever that is.
 
-## Memory Shown for the Container
+## The encryption key
 
-`docker stats`, the Unraid Docker page and similar tools count the file cache of `/data/logs.db` as the container's memory. After LogShed reads or writes much of a large database (a search over many days, a large prune, or deleting millions of logs), they can show several GiB while LogShed itself holds a few hundred MiB. In a test that deleted 4 million logs, LogShed's own memory stayed under 250 MiB while the figure shown rose to about 3 GiB. The kernel frees the cache as soon as anything else needs the memory, so it does not take memory from other containers. Compacting (`VACUUM`) also releases it (to under 400 MiB in that test). To see LogShed's own share, run `docker exec <container> grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat`: `anon` is LogShed's memory and `file` the cache, both in bytes.
+LogShed creates `/data/.secret_key` at the first start. Anyone who has a copy of the whole `/data` folder also has this key, and can read the passwords stored in it. To keep the two apart, set `LOGSHED_SECRET_KEY` instead (see [Security](security.md#security)) and store its value somewhere else. On an existing install, use the contents of `.secret_key` as the value: a different key makes the stored passwords and keys unreadable.
+
+The file can be a symbolic link to a mounted secret. If LogShed cannot read the file, or the link leads nowhere or to an empty file, it does not start, and the error in `docker logs` names the file. Fix the file or its permissions. Do not delete it, unless you accept entering every stored password and key again. An empty key file that is not a link is replaced with a new key, so check the size of a copy before you use it.
+
+## Getting disk space back
+
+When a day passes your retention setting, its file is deleted and the space is free at once. To free space sooner, lower the retention or delete logs on the **Storage** page.
+
+Deleting every log of a day before yesterday removes that day's file too. If you delete only some logs of a day, the file may not shrink straight away. LogShed shrinks files from past days by itself once at least 25% of the file is empty, right after the delete or at the nightly cleanup. Otherwise the space is freed when the file expires.
+
+To shrink `logs.db` itself, call `POST /api/v1/system/vacuum` with an API token that has the `system:write` scope. Shrinking a file temporarily needs free space of about **twice the size of the data in it**. LogShed checks this first. If there is too little room, the API call is refused with the figures, and automatic shrinking is skipped with a warning in the log.
+
+## Saving disk space with Btrfs or ZFS compression
+
+Btrfs and ZFS can compress LogShed's files on the fly. In tests with real homelab logs, zstd stored a daily log file at about a fifth of its size, and `lz4` at about a quarter. It costs some CPU time on each write; its effect on LogShed's speed has not been measured.
+
+- **Unraid:** look for **Compression** in the settings of the Btrfs or ZFS pool that holds your appdata. On Btrfs, a share set to **Enable Copy-on-write: No** is never compressed.
+- **TrueNAS and other ZFS hosts:** run `zfs set compression=zstd <pool>/<dataset>` for the dataset that holds `/data`. `zfs get compressratio <pool>/<dataset>` shows what it saves.
+- **Plain Btrfs:** mount with `compress=zstd` (or `compress-force=zstd`). `compsize /path/to/data` shows what it saves.
+
+Only newly written data is compressed. Each day's logs go to a new file, so all of them are compressed once your retention period has passed.
+
+The database sizes LogShed shows are the sizes before compression. The disk's free and used space include the saving.
+
+## Why the container seems to use a lot of memory
+
+`docker stats` and the Unraid Docker page count cached files as the container's memory. After a search over many days or a large delete, they can show several GiB while LogShed itself uses a few hundred MiB. This is normal: the system frees the cache as soon as something else needs the memory.
+
+To see the real figure, run:
+
+```
+docker exec <container> grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat
+```
+
+`anon` is LogShed's own memory and `file` is the cache, both in bytes.

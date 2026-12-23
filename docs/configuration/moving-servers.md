@@ -1,10 +1,45 @@
 # Moving the configuration to another server
 
-**Settings > Advanced > Configuration Export & Import** puts every saved setting and every list in one JSON file: settings, notification targets, Docker hosts, host aliases, alert rules, drop rules, severity rules, saved views and maintenance schedules. Settings left at their defaults stay out, so the other server keeps its own defaults (and its environment variables) for them. Logs, alert history and AI analyses are never in it; to move those too, copy `/data` with its `.secret_key` instead.
+There are two ways to move LogShed to another server:
 
-- **Secrets stay out by default.** AI keys, notification URLs, Docker TLS client keys and the OIDC client secret are stored encrypted with this server's `.secret_key`, which the file never holds. Tick **Include secrets** to add them and your API tokens, encrypted with a file password you choose (at least 8 characters); LogShed also asks for your admin password, so a signed-in browser alone cannot take them. LogShed keeps no copy of the password: without it the file's secrets cannot be read. Moved API tokens keep working on the new server, so Home Assistant and other clients need no new token.
-- **Import** shows each section of the file and what it would do: how many items it adds, how many it replaces because one with the same name is already there but differs (a host alias matches by address: the file has one entry per address and one per client certificate name, and an address or certificate name another host has here moves to the host the file names; a host's notes are the last ones its entries give that are not blank, as a file from 1.5.x gives each address its own; the local Docker host matches the local Docker host), and how many are already the same. Only the ticked sections are imported, and nothing already on the server is removed. Each item is checked as if you had added it by hand, except that a host keeps every address the file gives it, even past the 32 you can give one by hand (as the 2.0.0 upgrade keeps every address of a host); one that fails is listed and the rest are imported.
-- **A file read without its secrets** (no password typed, or none in the file) still imports. A new notification target needs its URL, so it is skipped; a new Docker host with a TLS client key is added turned off until you enter the key; an alert rule whose notification target is not on the server is imported turned off, so it does not notify every target instead. An AI key stays as it is when the file has none, except where the file changes that provider's base URL: as in Settings, the key is then cleared (a key must never follow a changed endpoint) and the result says so.
-- **Settings that depend on how the server is reached** (Public Instance URL, trusted proxies, Force Secure Session Cookies) come from the old server. The preview names them when the file changes them: leave Settings unticked if the new server is reached another way. The local Docker host keeps its own address.
-- **Settings an environment variable sets on this server** are still saved from the file, but the variable keeps winning: the preview and the result name each one (for example "app_url is set by APP_URL on this server"), and the saved value applies once the variable is removed.
-- A file from a newer LogShed version is refused; update the server first.
+- **Move the configuration only**, with an export file. The new server starts without your logs and history.
+- **Move everything**, including logs, alert history and AI analyses, by copying the `/data` folder.
+
+## Moving everything
+
+1. [Copy the whole `/data` folder](backups.md#backing-up-data) with the container stopped, including the hidden `.secret_key`. Without that key, the stored passwords and API keys cannot be read.
+2. Put the copy where the new server's `/data` will be.
+3. Start LogShed there with the same environment variables, on the same version or a newer one. If you set `LOGSHED_SECRET_KEY`, use the same value.
+
+## Moving the configuration only
+
+The file holds your settings, notification targets, Docker hosts, host aliases, alert, drop and severity rules, saved views and maintenance schedules. Settings left at their defaults are left out, so the new server uses its own defaults for them. The admin password is not in the file.
+
+### Export from the old server
+
+1. Go to **Settings > Advanced** and find **Configuration Export & Import**.
+2. To take passwords and keys along, tick **Include secrets and API tokens**. Enter your admin password, then choose a file password of at least 8 characters.
+3. Select **Export Configuration**.
+
+The secrets are AI keys, notification URLs, Docker TLS client keys, the OIDC client secret and your API tokens. In the file they are encrypted with the file password. LogShed keeps no copy of that password, and without it the secrets in the file cannot be read. With the tokens moved, Home Assistant and other clients do not need new ones.
+
+### Import on the new server
+
+1. Update the new server to the same LogShed version as the old one, or a newer one. A file from a newer version is refused.
+2. In the same card, select **Import from File** and choose the file.
+3. If the file holds secrets, enter the file password and select **Open Secrets**, or select **Import Without Secrets**.
+4. Check the preview. It shows what each section would add, replace or leave as it is. An item that has the same name as one already on the server replaces it (severity rules are compared by the lines they match, not by name). Nothing else on the server is removed.
+5. Untick what you do not want, then select the **Import** button, which shows the number of sections.
+
+Untick **Settings** if people reach the new server in a different way, for example without the HTTPS proxy. Otherwise it takes over the old server's Public Instance URL, trusted proxies and **Force Secure Session Cookies**. With that last one on, you cannot sign in over plain HTTP.
+
+If an item cannot be imported, the result says why, and the rest are still imported.
+
+### What to check afterwards
+
+- **Without secrets:** new notification targets are skipped, because their URL is a secret. New Docker hosts that use a TLS client key are added turned off: enter the key, then turn them on.
+- **Alert rules** whose notification target is not on the new server are imported turned off. Choose a target, then turn them on.
+- **AI keys** already on the new server stay, unless the file changes that provider's base URL. Then the key is cleared, and you need to enter it again.
+- **Host aliases** match by address or certificate name. If another host on the new server already has that address or name, it moves to the host in the file.
+- **The local Docker host** keeps the new server's own address.
+- **Settings that an environment variable sets on the new server** keep the variable's value. The imported value is saved, and applies once you remove the variable. The preview names each one.

@@ -1,17 +1,20 @@
 # Proxmox VE
 
-Proxmox VE runs on Debian GNU/Linux and uses `rsyslog` for system event logging. You can forward host events, cluster events (`corosync`), web management logs (`pveproxy`), and virtual machine lifecycle actions to LogShed.
+Send a Proxmox VE host's logs to LogShed with `rsyslog`: system messages, VM and container tasks, web interface logins and cluster events. In a cluster, repeat this on every node.
 
-LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+## What you need
 
-## Configuration Steps
+- A root shell on the Proxmox host, over SSH or from the web interface.
+- `rsyslog` on the host. If `systemctl status rsyslog` says the unit could not be found, install it with `apt install rsyslog`.
+- LogShed's IP address and syslog port. The port is `1514` unless you [mapped port 514](syslog.md#use-port-514).
 
-1. Log into your Proxmox VE host via SSH or the web console as `root`.
-2. Create a dedicated rsyslog configuration file:
+## Set up Proxmox
+
+1. Create a configuration file:
    ```bash
    nano /etc/rsyslog.d/logshed.conf
    ```
-3. Add the forwarding directive depending on your preferred transport:
+2. Add **one** of these lines, with LogShed's IP address in place of `<LOGSHED_IP>` (and port `514` if you mapped it). [UDP or TCP](syslog.md#udp-or-tcp-syslog) explains the difference.
 
    **For UDP forwarding:**
    ```text
@@ -22,19 +25,22 @@ LogShed listens on port `1514` by default. To send to the standard syslog port `
    ```text
    *.* @@<LOGSHED_IP>:1514
    ```
-
-   *(Replace `<LOGSHED_IP>` with the IP address of your LogShed instance, and adjust the port to `514` if host port mapping is in use).*
-
-4. Restart the rsyslog daemon:
+3. Restart rsyslog:
    ```bash
    systemctl restart rsyslog
    ```
 
-## Useful Log Sources in Proxmox
+## Check that logs arrive
 
-Once connected, watch for the following key application tags in LogShed:
-- `pve-manager`: VM and container creation, migration, and backup tasks.
-- `pveproxy`: REST API access logs and web management authentication attempts.
-- `pvedaemon`: Background cluster worker and task execution.
-- `qemu-server` / `lxc`: Virtual machine and Linux container runtime messages.
-- `corosync`: Multi-node cluster quorum and heartbeat state.
+Run `logger "Hello from Proxmox"` on the host, then open the **Console** in LogShed. The message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).
+
+## Which app names to look for
+
+| App name in LogShed | What it logs |
+|---|---|
+| `pvedaemon` | Tasks started from the web interface, such as creating, migrating or backing up a VM, and failed logins (`authentication failure`) |
+| `pvescheduler` | Scheduled backups and other scheduled jobs |
+| `pveproxy` | The web interface's own service |
+| `corosync` | Cluster quorum and links between nodes |

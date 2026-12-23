@@ -1,20 +1,27 @@
 # Synology DSM
 
-Synology DiskStation Manager (DSM) provides a built-in Log Center application that forwards system events, connection audits, and file transfer logs to remote syslog collectors.
+Send system events, connections and file transfer logs from a Synology NAS to LogShed with DSM's Log Center.
 
-LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+## What you need
 
-## Configuration Steps
+- An administrator account on DSM.
+- LogShed's IP address and syslog port. The port is `1514` unless you [mapped port 514](syslog.md#use-port-514).
 
-1. Open Synology DSM and open **Control Panel**.
-2. Select **Log Center** (under the Applications group).
-3. In the left navigation sidebar, select **Log Sending**.
-4. Check the box marked **Send logs to a syslog server**.
-5. Enter the following parameters:
-   - **Server**: Enter the IP address of your LogShed server.
-   - **Port**: Enter `514` (or `1514` depending on your port mapping).
-   - **Transfer protocol**: Select **UDP**.
-   - **Log format**: Select **BSD (RFC 3164)** or **IETF (RFC 5424)**. LogShed automatically parses both standards.
-6. Under the **Filter** section, select which categories to forward (System, Connection, File Transfer).
-7. Click **Apply**.
-8. Optional: Click **Send test log** to verify that LogShed receives the test message immediately in the live stream.
+## Set up DSM
+
+1. In DSM, open **Package Center** and install **Log Center** if you do not have it. The Log Center built into DSM cannot send logs.
+2. Open **Log Center** from the main menu and select **Log Sending**.
+3. Check **Send logs to a syslog server**.
+4. Fill in the connection:
+   - **Server**: LogShed's IP address.
+   - **Port**: `1514` (or `514` if you mapped it).
+   - **Transfer protocol**: **UDP**.
+   - **Log format**: **BSD (RFC 3164)** or **IETF (RFC 5424)**. LogShed reads both.
+5. Under **Filter**, choose what to send: System, Connection, File Transfer.
+6. Select **Apply**.
+
+## Check that logs arrive
+
+Select **Send test log** in Log Center, then open the **Console** in LogShed. The test message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

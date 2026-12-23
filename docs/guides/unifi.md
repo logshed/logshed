@@ -1,21 +1,28 @@
 # UniFi Network
 
-UniFi Network controllers and gateways (UniFi Dream Machine, Dream Router, Cloud Gateway, or self-hosted UniFi Network Application) forward access point, switch, and security gateway events using standard syslog.
+Send access point, switch and gateway logs to LogShed from a UniFi Dream Machine, Dream Router, Cloud Gateway or self-hosted UniFi Network Application.
 
-LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+## What you need
 
-## Configuration Steps
+- Admin access to the UniFi Network application.
+- LogShed's IP address and syslog port. The port is `1514` unless you [mapped port 514](syslog.md#use-port-514).
 
-1. Log into your UniFi Network application interface.
-2. Navigate to:
-   **Settings > System > Advanced > Remote Logging**
-3. Enable the **Syslog** toggle.
-4. Fill in the connection settings:
-   - **IP Address**: Enter the IP address of your LogShed server.
-   - **Port**: Enter `514` (or `1514`).
-5. Choose your desired logging level (e.g. **Normal** or **Debug**).
-6. Click **Apply Changes**.
+## Set up UniFi
 
-## UniFi Log Facility Note
+1. In the UniFi Network application, go to **Settings > Control Plane > Integrations**. Some versions have the same option under **Settings > CyberSecure > Traffic Logging**, and older ones under **Settings > System > Remote Logging**.
+2. For **Activity Logging (Syslog)**, select **SIEM Server**.
+3. Choose the categories to send.
+4. Fill in the connection:
+   - **Server Address**: LogShed's IP address.
+   - **Port**: `1514` (or `514` if you mapped it).
+5. Select **Apply Changes**.
 
-UniFi gateways, switches, and access points typically dispatch syslog messages under the `local0` or `daemon` facilities. Events from UniFi include Wi-Fi client association handshakes, rogue access point detections, port link state transitions, and gateway threat detections.
+UniFi's names for these settings change between versions. UniFi sends many of these logs in a format called CEF: LogShed stores them as they are, with the app name `CEF`.
+
+## Check that logs arrive
+
+Open the **Console** in LogShed. Lines from your UniFi devices appear as they are sent. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).
+
+If the logs are too noisy, choose fewer categories in UniFi, or discard the lines you do not want with [drop rules](../rules/drop-rules.md).

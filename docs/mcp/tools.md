@@ -1,36 +1,94 @@
 # MCP tools, resources and prompts
 
-What an assistant connected to LogShed can call and read.
+What an assistant [connected to LogShed](setup.md) can do. You do not need to know these names to use it: ask in your own words, and the assistant picks the tools. This page helps when you write your own prompts or agents, or want to know what a token allows.
 
-## Available MCP Tools Reference
+## Tools
 
-LogShed registers eight dedicated tools with your AI assistant:
-
-| Tool Name | Parameters | Purpose |
+| Tool | What it does | Scope |
 |---|---|---|
-| `get_system_metrics` | None | Retrieves live homelab telemetry: current log ingestion rate, `udp_receive_errors` (UDP datagrams the kernel discarded because the receive buffer was full since syslog started, or `null` when unknown), the event loop lag over the last 60 seconds (`loop_lag_ms`, `loop_lag_p95_ms`, `loop_lag_max_ms`), 1-hour and 24-hour error totals, 24-hour counts per severity from emergency to warning (`severity_counts_24h`), top error applications and hosts, active alert rule states, disk usage, maintenance status, the configured sources (host aliases and enabled Docker hosts) with when each last sent a log (`sources`), the time and size of the newest backup (`last_backup`, or `null`), and the new error patterns of the last 24 hours (`new_error_patterns`: a count and the newest ten, templates redacted). The response includes `live_counters_available`; it is `false` over stdio, where the live ingestion counters are `null`. |
-| `list_services` | None | Returns distinct application names (`app_name`) and host sources (`source_alias` / `source_ip`) currently sending logs to LogShed, along with host-to-app relationship maps. At most 500 hosts and 500 apps are returned; `truncated` is `true` when the lists were capped (use `count_logs` with `group_by` to explore further). |
-| `count_logs` | `query`, `apps`, `sources`, `severity`, `severity_max`, `from_time`, `to_time`, `group_by`, `group_limit` | Counts logs matching filters with optional grouping (`severity`, `app`, `source`; aliases `level`, `app_name`, `source_alias`, `host`). Fast and token-efficient for checking error volume and trends without fetching full payloads. Logs without an app name group as `(no app name)`, which `apps` also accepts. App and source grouping returns at most `group_limit` groups (default 25, max 200) and sets `truncated` when more exist, while `total` still counts every matching log. Reports `query_fallback_reason` when a query fell back to plain words. Supports relative time (`"1h"`, `"24h"`, `"since_midnight"`) and named severity (`"error"`, `"warning"`). |
-| `query_logs` | `query`, `apps`, `sources`, `severity`, `severity_max`, `from_time`, `to_time`, `limit`, `cursor`, `include_raw`, `fields` | Searches logs using SQLite FTS5 syntax. Column filters accept `app:` (or `app_name:`), `host:` or `source:` (or `source_alias:`) and `msg:` (or `message:`), for example `host:pve1 AND msg:refused`. Words of three or more characters match as the start of a word; shorter words match only the whole word unless they end in `*`. A search still running after 2 minutes is stopped with an error asking for a narrower time range or terms. Compact by default (omits redundant raw syslog packets, facility and receive time to reduce token usage). `limit` defaults to 50 (max 200). Results are newest first; when the response contains `next_cursor`, pass it back as `cursor` to fetch the next page (`null` on the last page). `total` counts all matching logs up to 1001 (`total_capped` is true at the cap), and `query_fallback_reason` says when a query fell back to plain words. There is no `offset` parameter. Supports field projection (`fields`; names that are not log fields are silently dropped), named severities (`"error"`, `"warning"`, `"info"`), and relative time bounds (`"1h"`, `"24h"`, `"since_midnight"`). |
-| `get_log_context` | `log_id`, `lines`, `same_app`, `include_raw`, `fields` | Fetches surrounding chronological log entries (up to 50 lines before and after) around a specific log ID to inspect complete stack traces and request flows. Compact by default. |
-| `get_recent_alerts` | `limit` (default 10, max 50) | Retrieves historical incident firing records (newest first), triggering sample log lines, and previous AI root-cause summaries. Text is redacted. Maintenance windows appear as `Maintenance Window` entries with `maintenance_*` start, end, trigger, type, target, and dropped-count fields. |
-| `enable_maintenance` | `duration_minutes`, `reason`, `log_handling`, `target_app`, `target_host` | Starts an on-demand maintenance window to silence alert notifications during planned restarts. Returns a tracking `session_id`. `duration_minutes` must be 1 to 1440 (default 30), `log_handling` accepts `silence_alerts` (default) and deprecated `drop_errors` (applied as `silence_alerts`), and `reason`, `target_app` and `target_host` are limited to 255 characters, the same limits as `POST /api/v1/maintenance/enable`; invalid values return a tool error. At most 20 sessions can be active at once. With `target_app`, `target_host` or both, the window covers only its target: the target's logs count towards no alert rule, and other alerts are sent as usual. Without a target it holds back every alert notification. |
-| `disable_maintenance` | `session_id` | Deactivates an active maintenance session (or all active sessions if `session_id` is omitted). Returns `terminated_sessions`, `remaining_active_sessions`, `active` and `server_time`, like `POST /api/v1/maintenance/disable`. An unknown or already ended `session_id` is an error. |
+| `query_logs` | Searches logs, newest first. | `logs:read` |
+| `count_logs` | Counts matching logs, in total or per severity, app or host. | `logs:read` |
+| `get_log_context` | Shows the lines before and after one log. | `logs:read` |
+| `list_services` | Lists the hosts and apps in your logs, and which app runs on which host. | `logs:read` |
+| `get_recent_alerts` | Lists recent alerts with a sample line and any AI summary, and past maintenance windows. | `alerts:read` |
+| `get_system_metrics` | Shows error counts, log rate, disk use, alert state and more. | `system:read` |
+| `enable_maintenance` | Starts a [maintenance window](../rules/maintenance-windows.md). | `maintenance:write` |
+| `disable_maintenance` | Ends one maintenance window, or all of them. | `maintenance:write` |
 
-## Built-In Resources & Prompts
+Log text, alert samples and AI summaries have passwords and tokens blanked out where LogShed can spot them.
 
-In addition to tools, LogShed exposes read-only MCP resources and investigation prompts:
+### Search and count logs
 
-### MCP Resources
-- `logshed://system/metrics`: Live JSON snapshot of current server telemetry and error distributions.
-- `logshed://services`: Real-time directory of active applications and host sources.
-- `logshed://alerts/active`: Current maintenance state (`maintenance_active`, `maintenance_until`, `log_handling`) and the 5 most recent incident history entries.
+`query_logs` and `count_logs` take the same filters, all optional:
 
-### MCP Prompts
-- `investigate_incident` (optional `app_name`, `time_window` default `"1h"`): A structured diagnostic workflow that guides the AI agent through a systematic 5-step triage sequence:
-  1. Querying system metrics and error velocity.
-  2. Searching error logs with SQLite FTS5.
-  3. Fetching surrounding log context for the most critical or recurring errors.
-  4. Checking related alert firings.
-  5. Reporting the root cause with recommended remediation steps.
-- `safe_service_upgrade` (`service_name`, optional `duration_minutes` default 30): A deployment workflow that checks the service's recent logs, starts a `silence_alerts` maintenance window targeted at the service (alerts stay quiet, every log is kept), waits for the upgrade, looks for errors from the service since the window started (`severity_max=3`) and reads their context, checks the newest lines for a clean start, and ends the maintenance window. Any error it finds is reported, and the upgrade is not called healthy.
+| Argument | Meaning |
+|---|---|
+| `query` | Words to search for. See below. |
+| `apps`, `sources` | Lists of app names, and of host names or IP addresses. |
+| `severity` or `severity_max` | This severity or worse: a name such as `"error"`, or a number from 0 (Emergency) to 7 (Debug). `severity_max` takes only a number. |
+| `from_time`, `to_time` | A date and time, or a relative time such as `"1h"`, `"24h"` or `"since_midnight"`. |
+
+In `query`, every word must match, and a word of three or more letters also matches longer words that start with it (`time` finds `timeout`). Shorter words match only as whole words, unless they end in `*`. Put a phrase in double quotes. Combine words with `AND`, `OR`, `NOT` and brackets, and search one field with `app:`, `host:` or `msg:`, for example `host:pve1 AND msg:refused`. If LogShed cannot read the query as written, it searches for the plain words and says why in `query_fallback_reason`.
+
+`query_logs` also takes:
+
+- `limit`: logs per page, 50 by default and at most 200.
+- `cursor`: for the next page, pass the `next_cursor` from the last answer. It is `null` on the last page.
+- `include_raw`: also return the original, unparsed line.
+- `fields`: return only these fields.
+
+The answer's `total` stops counting at 1001 (`total_capped` is then true). Use `count_logs` for an exact number. A search that runs longer than 2 minutes is stopped: ask for a shorter time range.
+
+`count_logs` also takes `group_by` (`severity`, `app` or `source`) and `group_limit` (25 groups by default, at most 200). If there are more groups, `truncated` is true, but `total` still counts everything. Logs without an app name are listed as `(no app name)`.
+
+### Look around a log
+
+`get_log_context` needs a `log_id` from a search result. `lines` sets how many lines to show on each side (10 by default, at most 50), and `same_app` leaves out other apps. It takes `include_raw` and `fields` too.
+
+### List hosts and apps
+
+`list_services` takes no arguments. It returns at most 500 hosts and 500 apps, and sets `truncated` if there are more.
+
+### Read alerts and system state
+
+`get_recent_alerts` takes `limit` (10 by default, at most 50).
+
+`get_system_metrics` takes no arguments. It returns:
+
+- the log rate, the queue and the number of dropped logs
+- errors in the last hour and 24 hours, and the apps and hosts with the most errors
+- new error patterns from the last 24 hours, and sources that are quiet now
+- when each configured host last sent a log
+- alert and maintenance state, database size, disk use and the newest backup
+
+Some live figures are missing when Claude Desktop connects [through Docker on the same machine](clients.md#claude-desktop-same-machine-docker).
+
+### Start and end maintenance
+
+`enable_maintenance` takes, all optional:
+
+- `duration_minutes`: 1 to 1440, 30 by default.
+- `target_host`, `target_app`: hold back alerts for this host or app only. Without either, every alert is held back.
+- `reason`: a note shown in LogShed.
+
+Text can be up to 255 characters, and up to 20 windows can run at once. There is also `log_handling`, which you can leave out: its only effect is `silence_alerts`, and the older value `drop_errors` now does the same. The answer has a `session_id`.
+
+`disable_maintenance` takes that `session_id`. **Without one, it ends every window that was started by hand, from a script or by an assistant**, not only its own.
+
+## Resources
+
+Some clients can also attach these read-only summaries to a chat:
+
+| Resource | Contents | Scope |
+|---|---|---|
+| `logshed://system/metrics` | The same as `get_system_metrics`. | `system:read` |
+| `logshed://services` | The same as `list_services`. | `logs:read` |
+| `logshed://alerts/active` | Whether maintenance is active, and the 5 newest entries in the alert history. | `alerts:read` |
+
+## Prompts
+
+Prompts are ready-made instructions. Clients that support them usually list them in a menu.
+
+**`investigate_incident`** looks for the cause of recent errors: it checks the system state, searches for errors, reads the lines around the worst ones, checks related alerts, and reports a likely cause with suggested fixes. You can give it an `app_name` and a `time_window` (`1h` by default). A read-only token is enough.
+
+**`safe_service_upgrade`** guides an assistant that upgrades a service for you. It checks the service's logs, holds back that service's alerts, waits for the upgrade, looks for new errors, and ends the maintenance window. Give it the `service_name` and, if you like, `duration_minutes` (30 by default). It needs `maintenance:write`. LogShed does not do the upgrade itself: you, or an assistant with access to your server, must do that part.

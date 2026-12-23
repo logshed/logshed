@@ -14,11 +14,11 @@ Now in [Set up single sign-on](single-sign-on/setup.md#before-you-start).
 
 ## Settings > Security
 
-Now in [Set up single sign-on](single-sign-on/setup.md#settings--security).
+Now in [Set up single sign-on](single-sign-on/setup.md#set-it-up-in-the-web-interface).
 
 ## Variables
 
-Now in [Set up single sign-on](single-sign-on/setup.md#variables).
+Now in [Set up single sign-on](single-sign-on/setup.md#set-it-up-in-docker-compose).
 
 ## Provider examples
 
@@ -34,7 +34,7 @@ Now in [Set up single sign-on](single-sign-on/setup.md#turning-off-the-password-
 
 ## The admin password is still the way back in
 
-Now in [Set up single sign-on](single-sign-on/setup.md#the-admin-password-is-still-the-way-back-in).
+Now in [Set up single sign-on](single-sign-on/setup.md#keep-the-admin-password).
 
 ## Troubleshooting
 

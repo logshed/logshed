@@ -17,11 +17,11 @@ Older links to this file still work: each heading below says where its text is n
 
 ## Where Should I Configure Settings?
 
-Now in [Configuring LogShed](configuration/overview.md#where-should-i-configure-settings).
+Now in [Configuring LogShed](configuration/overview.md#variable-or-web-ui).
 
 ## The Three-Tier Configuration Hierarchy
 
-Now in [Configuring LogShed](configuration/overview.md#the-three-tier-configuration-hierarchy).
+Now in [Configuring LogShed](configuration/overview.md#which-value-wins).
 
 ## Example docker-compose.yml
 
@@ -73,7 +73,7 @@ Now in [Core, storage, MCP and advanced settings](configuration/core.md#advanced
 
 ## Settings Configured Strictly in the Web UI
 
-Now in [Configuring LogShed](configuration/overview.md#settings-configured-strictly-in-the-web-ui).
+Now in [Configuring LogShed](configuration/overview.md#set-only-in-the-web-ui).
 
 ## Data Persistence Paths
 

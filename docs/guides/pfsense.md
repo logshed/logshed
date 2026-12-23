@@ -1,25 +1,29 @@
 # pfSense
 
-pfSense includes remote syslog capabilities to transmit packet filter activity, authentication attempts, and system events over RFC 3164 syslog.
+Send your pfSense firewall, login, DHCP and DNS logs to LogShed with pfSense's own remote logging.
 
-LogShed listens on port `1514` by default. To send to the standard syslog port `514`, map it first: see [Syslog over UDP or TCP](syslog.md).
+## What you need
 
-## Configuration Steps
+- Admin access to the pfSense web interface.
+- LogShed's IP address and syslog port. The port is `1514` unless you [mapped port 514](syslog.md#use-port-514).
 
-1. In the pfSense web dashboard, navigate to:
-   **Status > System Logs > Settings**
-2. Scroll down to the **Remote Logging Options** section.
-3. Check **Enable Remote Logging**.
-4. Configure the destination:
-   - **Remote log servers**: Enter the IP address and port of your LogShed server (for example, `<LOGSHED_IP>:514` or `<LOGSHED_IP>:1514`).
-5. In the **Remote Syslog Contents** section, check the event categories you wish to forward:
-   - **System Events** (Kernel, system service messages)
-   - **Firewall Events** (Filter rules and state table messages)
-   - **DHCP Service** (Lease grants, renewals)
-   - **DNS Events** (Unbound / DNS resolver queries)
-   - **Authentication Events** (SSH and web UI logins)
-6. Click **Save**.
+## Set up pfSense
 
-## Format Note
+1. Go to **Status > System Logs > Settings** and scroll down to **Remote Logging Options**.
+2. Check **Enable Remote Logging**.
+3. In **Remote log servers**, enter LogShed's address and port together: `<LOGSHED_IP>:1514` (or `<LOGSHED_IP>:514` if you mapped it).
+4. Under **Remote Syslog Contents**, check what to send:
+   - **System Events**: kernel and system services
+   - **Firewall Events**: filter rules and the state table
+   - **DHCP Events**: leases granted and renewed
+   - **DNS Events**: DNS resolver (Unbound)
+   - **General Authentication Events**: SSH and web interface logins
+5. Select **Save**.
 
-pfSense generates BSD-style (RFC 3164) log payloads. LogShed natively extracts the originating hostname, application name, and severity code from pfSense frames.
+pfSense sends the older BSD syslog format (RFC 3164). LogShed reads it as it is. pfSense can send over UDP only.
+
+## Check that logs arrive
+
+Open the **Console** in LogShed. Firewall log lines have the app name `filterlog`. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

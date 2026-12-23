@@ -1,109 +1,118 @@
 # Drop rules
 
-Drop rules discard noisy logs before they are stored.
+A drop rule throws away logs you never want to see, such as a cron job that reports every minute or a health check that runs every 10 seconds. Matching logs are discarded as they arrive, so they take no disk space and do not clutter the Console.
 
-## Purpose & Architecture
+> [!WARNING]
+> **Dropped logs are gone for good.** They are not stored, not shown in the Console and not counted by alert rules, and there is no way to get them back. Keep each rule narrow, and test it before you save it. Logs that were already stored when you add a rule stay where they are.
 
-In any homelab environment, certain daemons and containers produce overwhelming chatter: routine cron triggers every minute, periodic container health check pings every 10 seconds, or web crawler vulnerability scans hitting 404s.
+If you want to keep the logs and only stop their alerts, use a [severity rule](severity-rules.md) for lines sent with the wrong severity, or a [maintenance window](maintenance-windows.md) while you work on a machine.
 
-Ingestion Drop Rules evaluate incoming syslog and container logs **in memory** before SQLite database persistence and FTS5 full-text indexing:
-- **Zero Disk Write Overhead**: Dropped logs never hit disk, saving SSD write cycles and keeping SQLite database files lean.
-- **Index Protection**: Prevents full-text search indexes from bloating with repetitive noise.
-- **Accurate Live Counters**: LogShed maintains in-memory drop counters for each active rule, flushing aggregate counts periodically to SQLite so you can see exactly how many log lines each rule has filtered. See [Resetting Counters](alert-rules.md#resetting-counters) to start a count again.
+## Drop a log you see in the Console
 
-## Drop Rule Fields & Filtering
+1. Click the log entry, then **Create Rule from Log** and **Drop Rule**. LogShed fills in a name, the host, the app and the message.
+2. Shorten the **Message Pattern** to the part that repeats. A pattern that still holds a time, a number or an ID matches only that one line. You can also select the repeating part in the **Sample Log Message** box and click **Use selection as pattern**.
+3. Under **Severity Range**, choose `Info (6) and less severe` unless you also want to lose warnings and errors that match.
+4. Click **Dry-Run Test** to check that the sample line matches. Then change the sample to a line you want to keep, and check that it does not. Set **Sample Severity** too: while it is `Unspecified`, the test ignores the severity range.
+5. Click **Check last 24h** to see how many stored logs the rule would have dropped, with the newest five. Look for anything you would miss.
+6. Click **Create Rule**.
 
-When creating or editing a drop rule, you configure:
+To start from an empty form, go to **Operations > Drop Rules** and click **New Rule**. For common noise, click **Presets** there: the [rule presets](presets.md#drop-presets) cover cron, systemd, health checks, DNS queries, firewall traffic and more. A preset starts dropping logs as soon as you install it, so read what it drops first. A few drop matching logs at every severity.
 
-| Field | Description | Purpose |
-|---|---|---|
-| **Rule Name** | Friendly identifier for the rule | Appears in the Drop Rules table and statistics cards |
-| **Hosts or IPs** | Filter by originating hosts or IPs | Pick hosts from the list or type patterns with wildcards (for example, `192.168.1.*` or `router-*`). A log matches when any one of them matches its alias or IP. Optional if App or Message is set |
-| **Apps or Containers** | Filter by application or container names | Pick apps from the list or type patterns with wildcards (for example, `CRON`, `systemd*`, or `traefik`). A log matches when any one of them matches. Optional if Host or Message is set |
-| **Message Pattern** | Keyword substring or regular expression | Matches log payload. Can be a case-insensitive substring or regex. Enter `*` to match all messages |
-| **Regex Toggle** | Regular expression parsing toggle | Enables safe regex evaluation when checked (with a 50 ms limit per match; a rule that times out 20 times in 5 minutes is disabled automatically, see [Match Pattern](alert-rules.md#match-pattern-and-match-as-a-regular-expression) for alert rules), or fast case-insensitive substring matching when unchecked. With the toggle on, write `\\` for a literal backslash |
-| **Severity Range** | Drop only logs at this level or less severe | Preserves critical entries while discarding routine chatter (detailed below) |
+**Check last 24h** can only count stored logs, so once a rule is saved, the logs it drops no longer appear there. On a busy server it checks the newest 200,000 logs, or as many as it can in 5 seconds.
 
-When a rule has both hosts and apps, a log must match one of the hosts and one of the apps. One rule for `cron, sshd, systemd-logind` replaces three rules with the same message pattern. The rule stores each list as one comma-separated field (`cron, sshd, systemd-logind`, up to 255 characters), which is also how it appears in exports and in the API. Leave a list empty to match every host or app.
+## Drop a whole log pattern
 
-LogShed 1.3.0 and earlier read such a list as one name, so after going back to 1.3.0 a rule with several hosts or apps matches nothing until you edit it.
+The Console's **Patterns** view groups lines that differ only in their numbers, names or IDs. Click **Drop rule** on a pattern to drop every line with that shape. LogShed fills in the app too. Set a **Severity Range** here as well.
 
-## Renaming a Host
+In the pattern, `<*>` stands for one value that changes and `<**>` for several words, for example `Downloading Poster for <*> [<**>] <*>`. The rule matches the whole line, not a part of it. For a very long line, the pattern covers the first 80 words and the rule matches lines that start that way.
 
-When you rename a syslog host alias or a Docker host alias under Settings > Sources, LogShed updates what names the host by its old alias, so it keeps matching the host's new logs. Deleting a syslog host alias works the same way, with the host's IP address as the new name, because its logs show the IP again:
-- drop rules, severity rules and alert rules that list the old alias exactly (any letter case) among their hosts; only that entry changes,
-- running maintenance windows and maintenance schedules aimed at the host,
-- saved views that filter on the host.
+**View regex** shows the regular expression behind the pattern, and **Edit expression** lets you change it. Saving a changed expression turns the rule into an ordinary one. Until you save, **Revert to log pattern** puts the pattern back. In the rules list, these rules have a **LOG PATTERN** badge.
 
-Some things are not changed:
-- **Wildcard patterns** such as `nas*`: check that they still fit the new name.
-- **A name another host still uses:** while another syslog host or Docker host has the old alias, the rules and views keep it, because it still matches that host.
-- **A host's first alias:** until a host has an alias, its logs carry the host name it sends (or its IP), and a rule written against that name stops matching once you give the host an alias. Write such rules with the host's IP address, which an alias does not change, or edit them after adding the alias. A rule that names the IP keeps matching after you add an alias, and the drop rule dialog shows the link: in the host list each alias shows its IP, and an IP that has an alias shows that alias, with a note under the field.
+## Rule fields
 
-Links and bookmarks with the old name in them are not changed.
+| Field | What it does |
+|---|---|
+| **Rule Name** | The name shown in the rules list. |
+| **Hosts or IPs** | Drop only logs from these hosts. Pick from the list, or type a name, an IP address or a pattern such as `192.168.1.*` or `router-*`. |
+| **Apps or Containers** | Drop only logs from these apps. Pick from the list, or type a name or a pattern such as `systemd*`. |
+| **Message Pattern** | Text to find anywhere in the message, in any letter case. `*` stands for any text and `?` for one character. |
+| **Interpret message pattern as Regular Expression** | Reads the Message Pattern as a regular expression instead. |
+| **Severity Range** | Drop only logs at this level or less severe. |
 
-## Severity Range Handling
+You need to fill in at least one of hosts, apps, message pattern or severity range. A log must match every field you fill in. Within the host or app list, any one entry is enough, so one rule for `cron, sshd, systemd-logind` replaces three. Each list can hold up to 255 characters.
 
-The **Severity Range** allows conditional filtering based on standard syslog severity levels (0 = Emergency to 7 = Debug).
+If you leave the message pattern empty or enter `*`, the rule drops **every** log that matches the other fields. LogShed asks you to confirm before it saves a rule like that.
 
-LogShed drops matching logs only if their severity is the selected level or less severe (a higher number is less severe). The dropdown shows each level as, for example, `Info (6) and less severe`, and `Debug (7) only` for debug logs alone:
-- If Severity Range is set to `Info (6) and less severe`, LogShed will drop logs matching the criteria if they are `6 - Info` or `7 - Debug`.
-- If an application generates an unexpected `3 - Error` or `4 - Warning` matching the same pattern, LogShed **preserves** the log and writes it to SQLite, ensuring critical failures are never missed.
-- If Severity Range is left unset, all logs matching the pattern are dropped regardless of severity.
+In a regular expression, write `\\` for a literal backslash. A rule whose expression is too slow is switched off automatically, and its logs are stored again: see [match patterns](alert-rules.md#match-pattern-and-match-as-a-regular-expression).
 
-## 1-Click Creation & Testing
+### Keep errors with a severity range
 
-LogShed makes rule creation effortless:
+Severity runs from 0 (Emergency) to 7 (Debug), so a higher number is less severe. With `Info (6) and less severe`, a rule drops matching Info and Debug logs. A matching Notice, Warning or Error is still stored. With no range set, the rule drops matching logs of every severity, errors included.
 
-1. **1-Click Creation from Log Detail**:
-   - While browsing the live stream or search results, click any log entry to open the Log Detail modal.
-   - Click **Create Rule from Log** in the action bar and choose **Drop Rule**.
-   - LogShed fills in a rule name, the host (its alias, or the IP when the host has no alias), the app name and the log message as the Console row shows it, without a leading level or time; the tester's **Sample Log Message** gets the whole stored line. Shorten the message to the part that repeats: while the pattern is still the filled-in line, a tip suggests removing the numbers, times or IDs that change between lines. Or select that part in the tester's **Sample Log Message** box and click **Use selection as pattern**. A drop rule's plain text reads `*` and `?` as wildcards, so a selection holding either is put in as an escaped regular expression (the Regular Expression box is ticked), and it matches only that text.
+The range looks at the severity LogShed gives the log. Some apps report failures as Info, so do not rely on the range alone: keep the message pattern specific too. If a [severity rule](severity-rules.md) changes a log's severity, the drop rule sees the new one.
 
-2. **From a log pattern**:
-   - In the Console, switch to **Patterns** and click **Drop rule** on a pattern. The dialog shows the pattern itself as the rule's **Log Pattern**, such as `Downloading Poster for <*> [<**>] <*>`: each `<*>` matches one word that changes (a number, an address, an ID), and `<**>` matches several words (a title in brackets, a quoted JSON value, a file path with spaces in it, or a title that differs between lines with the same words around it). The rule drops lines with that shape from start to end, and nothing longer (for a very long line, whose pattern keeps only its first 80 words, the rule matches lines that start that way).
-   - The rule is stored as the regular expression made from the pattern; **View regex** shows it. **Edit expression** shows it in the Message Pattern box to change it: saving a changed expression (or one made with **Use selection as pattern**) turns the rule into an ordinary regular expression or text rule, and **Revert to log pattern** before saving puts the pattern back.
-   - In the Drop Rules list such a rule shows its pattern with a **LOG PATTERN** badge; point at the pattern to read it in full. The regular expression is under **View regex** in the rule's dialog.
+## Examples
 
-3. **Dry-Run Test Simulation**:
-   - Inside the drop rule creation modal, use the integrated test simulator before saving.
-   - Enter a sample log message, test against candidate app names or severities, and receive instant feedback confirming whether the entry would be dropped or kept.
-   - Click **Check last 24h** to see how many logs stored in the last 24 hours the rule would have dropped, with the newest five (on a busy server, the newest 200,000 logs or what 5 seconds allow). Only stored logs can be counted: logs that a drop rule already discarded are not, so after you save a rule its own matches no longer appear.
+Each example is one rule. Tick **Interpret message pattern as Regular Expression** for all of them, and leave out the fields that are not mentioned. Test them on your own logs first, because log formats differ.
 
-## Practical Drop Rule Examples
+### Successful health checks in web server logs
 
-### Example 1: Docker Container Healthcheck Noise
-- **Rule Name**: `Docker Healthcheck Noise`
-- **App Pattern**: `*` (or leave empty)
-- **Message Pattern**: `healthcheck|health_status`
-- **Regex**: Enabled
-- **Severity Range**: None
-- **Use Case**: Eliminates repetitive internal healthcheck pings from containers like Pi-hole, Vaultwarden, or custom web services that pollute logs every few seconds.
-
-### Example 2: Routine CRON Chatter
-- **Rule Name**: `Routine CRON Noise`
-- **App Pattern**: `CRON`
-- **Message Pattern**: `CMD|RELOAD|STARTUP`
-- **Regex**: Enabled
+- **Message Pattern**: `"(GET|HEAD) /(health|healthz|healthcheck|ping) HTTP/[0-9.]+" 2\d\d\b`
 - **Severity Range**: `Info (6) and less severe`
-- **Use Case**: Silences routine minute-by-minute cron job execution records while preserving any cron error outputs (`3 - Error`).
 
-### Example 3: Systemd User Session Chatter
-- **Rule Name**: `Systemd Session Chatter`
-- **App Pattern**: `systemd*`
-- **Message Pattern**: `pam_unix(systemd-user:session): session opened|session closed`
-- **Regex**: Enabled
-- **Severity Range**: None
-- **Use Case**: Strips out Linux PAM session open and close messages triggered by monitoring scripts and automated background jobs.
+Drops requests that were answered with a 2xx status, in the usual nginx, Apache and Traefik access log format. A failed check, such as one answered with 503, is kept. The **Health and Metrics Endpoint Requests** preset does the same for more paths, and for Caddy.
 
-### Example 4: Web Crawler 404 Probes
-- **Rule Name**: `Web Crawler 404 Probes`
-- **App Pattern**: `nginx` (or `traefik`, `caddy`)
-- **Message Pattern**: `"(GET|POST) /(wp-admin|\.env|xmlrpc\.php|phpmyadmin).* 404`
-- **Regex**: Enabled
-- **Severity Range**: None
-- **Use Case**: Prevents public-facing reverse proxy search indexes from being inundated by automated bot vulnerability scans.
+Avoid a pattern as broad as `healthcheck`, which would also drop `healthcheck failed`. The **Docker Healthcheck Noise** preset is that broad and drops at every severity, so use the rule above or the **Health and Metrics Endpoint Requests** preset instead.
 
-## Preset Bundles & Sharing
+### Routine cron jobs
 
-- **JSON Export & Import**: Export all configured drop rules as a clean, human-readable JSON bundle. Import rules across multiple LogShed instances with automatic conflict resolution and deduplication.
+- **Apps or Containers**: `CRON` (add `CROND` for Fedora, Rocky Linux and similar systems)
+- **Message Pattern**: `^\(\S+\) (CMD|RELOAD|STARTUP) \(`
+- **Severity Range**: `Info (6) and less severe`
+
+Drops the line cron writes each time it starts a job, such as `(root) CMD (run-parts /etc/cron.hourly)`, and its reload and startup lines. Other lines from cron, such as `(CRON) error (grandchild failed with exit status 1)`, are kept.
+
+### Systemd user sessions
+
+- **Message Pattern**: `pam_unix\(systemd-user:session\): session (opened|closed)`
+- **Severity Range**: `Info (6) and less severe`
+
+Drops the pair of lines written when a systemd user session starts and ends. SSH logins use a different name (`sshd:session`) and are kept.
+
+### Bots looking for WordPress and phpMyAdmin
+
+- **Apps or Containers**: `nginx` (or the name of your web server or proxy)
+- **Message Pattern**: `"(GET|POST) /(wp-admin|\.env|xmlrpc\.php|phpmyadmin)[^"]*" 404\b`
+- **Severity Range**: `Info (6) and less severe`
+
+Drops probes that got a 404. A probe that found something (status 200) is kept, and that is the one you want to know about. The pattern needs the usual nginx, Apache or Traefik access log format, and does not match JSON logs.
+
+> [!TIP]
+> When you write your own regular expression, put brackets around alternatives. `session opened|closed` means "`session opened`, or `closed` anywhere", so it drops far more than `session (opened|closed)`.
+
+## See what a rule has dropped
+
+The rules list shows how many logs each rule has dropped. To start a count again, see [resetting counters](alert-rules.md#resetting-counters). To stop dropping, switch the rule off or delete it: new logs are stored again, but the ones it dropped do not come back.
+
+If a device seems to have gone silent, check whether a drop rule covers it. Dropped logs still count as a sign of life for quiet source alerts, so those alerts will not tell you.
+
+## Renaming a host
+
+When you rename a syslog host alias or a Docker host alias under **Settings > Sources**, LogShed updates everything that names the host by its old alias:
+
+- drop rules, severity rules and alert rules
+- running maintenance windows and maintenance schedules
+- saved views
+
+If you delete a syslog host alias, the same places are changed to the host's IP address.
+
+LogShed does not change these, so check them yourself:
+
+- **Patterns** such as `nas*`: make sure they still fit the new name.
+- **A name that another host still uses:** rules and views keep it, because it still matches that host.
+- **The first alias you give a host:** before that, its logs carry the name it sends, or its IP address. A rule written for the name it sends stops matching once the host has an alias. Use the IP address in the rule, which keeps matching, or edit the rule after you add the alias.
+- **Links and bookmarks** that contain the old name.
+
+## Copy rules to another server
+
+In the **More actions** (`...`) menu on the Drop Rules tab, choose **Export all rules** to save your rules as a JSON file, and **Import rules (JSON)** to load one. See [export and import rules](presets.md#export-and-import-rules).

@@ -1,77 +1,105 @@
 # Syslog over UDP or TCP
 
-How LogShed receives syslog, which port to use, and what the health figures in the navbar mean.
+Most network devices, NAS boxes and servers can send their logs to another machine with syslog. This page covers the port to use, choosing UDP or TCP, what to do when logs do not arrive, and what the health figures in LogShed's navbar mean.
 
-> [!IMPORTANT]
-> **Default Ports & Port Mapping:**
-> LogShed listens on UDP port `1514` and TCP port `1514` by default, over IPv4 and IPv6.
->
-> **IPv6 senders** need IPv6 on the container's network: for example Unraid's `br0` with IPv6 turned on, or a Docker Compose network with `enable_ipv6: true`. On a network without IPv6, Docker's proxy (`docker-proxy`, on by default) forwards IPv6 senders that reach a published port over IPv4, so LogShed sees them all as the network's gateway address (such as `172.17.0.1`) and one alias cannot tell them apart; with the proxy turned off they do not arrive at all. A container with no IPv6 at all logs one warning at start and listens on IPv4 only. A link-local sender (an `fe80::` address) arrives with its interface, such as `fe80::1%eth0`: give its alias the address in that form.
->
-> Many appliances and network devices forward to the standard syslog port `514` by default. If your forwarders cannot specify a custom destination port, map host port `514` to container port `1514` in your `docker-compose.yml` or `docker run` command:
->
-> ```yaml
-> ports:
->   - "514:1514/udp"
->   - "514:1514/tcp"
-> ```
->
-> Both listening ports can also be modified directly using the `SYSLOG_PORT` environment variable. See [Syslog Listener](../configuration/syslog.md#syslog-listener) for full details.
+## Point a device at LogShed
+
+1. In the device's settings, look for "remote logging" or "syslog server". There are step-by-step pages for [OPNsense](opnsense.md), [pfSense](pfsense.md), [UniFi](unifi.md), [Proxmox VE](proxmox.md), [Synology](synology.md), [Home Assistant](home-assistant.md) and [Linux](linux.md).
+2. Enter LogShed's IP address and port `1514`. LogShed listens there for both UDP and TCP. If the device can only send to port 514, see [Use port 514](#use-port-514).
+3. Choose UDP or TCP. If you are not sure, [TCP is safer](#udp-or-tcp-syslog).
+4. Open the **Console** in LogShed. New logs appear under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+
+Plain syslog is not encrypted, and anything that can reach the port can send logs. For devices outside your own network, use [syslog over TLS](syslog-tls.md).
+
+## Use port 514
+
+Port 514 is the standard syslog port, and some devices cannot send to any other. Map it to LogShed's port `1514` in `docker-compose.yml`:
+
+```yaml
+ports:
+  - "514:1514/udp"
+  - "514:1514/tcp"
+```
+
+Then recreate the container with `docker compose up -d`. You can keep the `1514:1514` lines beside these, so both ports work. On Unraid, edit the container and set the host port of **Syslog Ingestion (UDP)** and **Syslog Ingestion (TCP)** to `514`. To change the port LogShed itself listens on, set [`SYSLOG_PORT`](../configuration/syslog.md#syslog-listener).
+
+## No logs arrive
+
+Send a test message from another Linux machine, with LogShed's address in place of `<LOGSHED_IP>`:
+
+```bash
+logger -n <LOGSHED_IP> -P 1514 "Hello from LogShed"
+```
+
+This tests UDP. Add `-T` to test TCP, and use `514` if you mapped it.
+
+If it appears in the Console, LogShed is fine and the problem is in the device's settings. If it does not:
+
+- Check that the container publishes the port for the protocol you use. UDP and TCP are separate lines in `docker-compose.yml`.
+- Check that no firewall blocks the port, on the Docker host or between VLANs.
+- Look at LogShed's log with `docker logs logshed` (on Unraid the container is named `LogShed`). A line containing `Failed to start Syslog` means it could not open the port.
+- If the container does not start and Docker says the port is already in use, another syslog program on the host has it. Use another port on the left of the mapping, such as `1515:1514/udp`.
+
+**The times are hours out.** Many devices send local time without saying which time zone it is. LogShed reads such times as its own time zone or as UTC, whichever is closer to now. Set `TZ` on the LogShed container to the time zone your devices use.
+
+**The device sends over IPv6.** LogShed listens on IPv6 too, but its container needs a network with IPv6: for example Unraid's `br0` with IPv6 turned on, or a Compose network with `enable_ipv6: true`. Without it, Docker normally passes these logs on over IPv4, so all IPv6 senders appear under one gateway address such as `172.17.0.1`. If Docker's `docker-proxy` is turned off, they do not arrive at all. A link-local sender needs its interface in the host alias, for example `fe80::1%eth0`.
 
 ## UDP or TCP Syslog
 
-Most devices let you choose UDP or TCP when you add LogShed as a syslog target. The choice matters when a lot of logs arrive at once.
+**Use TCP** when the device offers it, above all for logs you cannot afford to lose, such as firewall and login logs. When LogShed is busy it slows TCP senders down instead of losing their messages. Only a long stall, such as deleting a large number of logs, can lose some. On rsyslog and syslog-ng, give a busy TCP target a queue of its own, so that a slow connection does not hold up the programs writing the logs: the `queue.type` line in [this rsyslog example](syslog-tls.md#rsyslog-82108-or-later) shows how.
 
-- **UDP can lose messages in bursts.** UDP has no delivery guarantee. If a burst arrives faster than LogShed reads it, the kernel discards the datagrams that do not fit in the socket receive buffer. The sender is not told, and LogShed never sees those messages, so they are not part of the **Lost** figure. LogShed counts them separately and shows **UDP lost: N** in the navbar (only when above 0). The same count is `udp_receive_errors` in `GET /api/health` and `GET /api/v1/system/metrics`.
-- **TCP does not lose messages this way.** TCP resends data and slows the sender down instead of discarding it, so nothing is lost in the kernel buffer. LogShed also slows TCP senders down while its own queues are full, for up to 2 seconds at a time when storage falls behind, instead of discarding their messages. Only a longer stall (such as a large delete) loses TCP messages, and those count in **Lost**. A TCP sender that keeps sending faster than LogShed can store is held back for as long as it does, so give such a sender a queue of its own (rsyslog and syslog-ng have one) rather than letting it block the program that writes the logs. Use TCP for sources that must not lose lines (firewalls, authentication logs), when the device supports it. Persistent TCP connections count against `SYSLOG_MAX_TCP_CONNECTIONS` (250) and `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP` (20), and the IPv6 addresses of one /64 network share at most half of the first (125).
-- **Raise the UDP buffer for busy UDP sources.** LogShed asks for an 8 MiB receive buffer by default (`SYSLOG_UDP_RECEIVE_BUFFER_BYTES`), but the kernel caps the request at `net.core.rmem_max`, which is only 212992 bytes on many Linux hosts. The startup log reports the size LogShed actually got and logs a warning with the fix when it is smaller than requested. On the Docker host, run:
+**UDP** works everywhere and is fine for quiet devices, but it can lose messages in a burst. Neither the device nor LogShed can get them back. The navbar shows how many were lost as **UDP lost**.
 
-  ```bash
-  sudo sysctl -w net.core.rmem_max=8388608                           # takes effect at once
-  echo "net.core.rmem_max=8388608" | sudo tee -a /etc/sysctl.conf    # keeps it after a reboot
-  ```
+LogShed accepts up to 250 TCP connections, and 20 from one address. To change that, go to **Settings > Advanced**, or see [the syslog settings](../configuration/syslog.md#syslog-listener).
 
-  Then restart the LogShed container. Do not try to set this with a `sysctls:` entry in `docker-compose.yml`: Docker refuses `net.core.rmem_max` there because it is a host-wide setting. If you cannot change the host, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size the startup log reports to silence the warning (the buffer then stays small).
-- **Watch the processing load.** When LogShed gets close to the most it can handle, UDP messages start to be lost before anything else goes wrong. The navbar shows how close it is: see [Reading the Navbar Health Figures](#reading-the-navbar-health-figures).
-- **What "UDP lost" counts.** It is the kernel's receive-buffer error counter for UDP, over IPv4 and IPv6 together, since the syslog listener started. The counter belongs to the network namespace: in a normal container it counts only LogShed's own sockets, but with `network_mode: host` it counts every UDP socket on the host, including ones that have nothing to do with syslog. It is blank (and the navbar hides it) when LogShed cannot read it, for example on a host that is not Linux.
+### Lose fewer UDP messages
+
+LogShed asks Linux for an 8 MiB buffer to hold UDP messages during a burst, but many hosts allow only about 200 KB. LogShed then logs a warning at start that begins `Syslog UDP receive buffer is`. To allow the full size, run this on the Docker host:
+
+```bash
+sudo sysctl -w net.core.rmem_max=8388608                           # takes effect at once
+echo "net.core.rmem_max=8388608" | sudo tee /etc/sysctl.d/99-logshed.conf    # keeps it after a reboot
+```
+
+On Unraid, add the first command, without `sudo`, to `/boot/config/go` instead.
+
+Then restart the LogShed container. This is a setting of the host: Docker refuses it under `sysctls:` in `docker-compose.yml`.
+
+If you cannot change the host, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size in the warning. That only silences the warning; the buffer stays small.
 
 ## Reading the Navbar Health Figures
 
-The figures next to the LogShed logo show how LogShed is keeping up with the logs it receives. Rest the mouse on a figure to see what it means, or click or tap the rate for the **Ingestion health** panel, which lists every figure below (on a phone too, where the navbar shows only the rate and any losses). They refresh every 10 seconds while the tab is open.
+The figures next to the LogShed logo show whether LogShed is keeping up. Select the rate to open the **Ingestion health** panel with all of them. On a phone, the navbar itself shows only the rate and any losses.
 
 | Figure | What it means | What is normal |
 |---|---|---|
-| **Rate** | Logs received per second, averaged over the last 5 seconds. | Whatever your senders produce. A sudden jump usually means a device is in trouble or has become noisy. |
-| **Queue** | Logs received but not yet stored. The queue holds up to 10,000. | Close to 0. It may climb briefly in a burst and then drain. |
-| **Lost** (only when above 0) | Logs LogShed had to turn away because the queue was full, since it last started. Logs removed by drop rules are not counted here. | Not shown. |
-| **UDP lost** (only when above 0) | Syslog UDP messages the operating system threw away before LogShed could read them, since it last started. They are not part of Lost. See [UDP or TCP Syslog](#udp-or-tcp-syslog). | Not shown. |
-| **Amber dot** | LogShed is near its processing limit, the health check failed, or syslog over TLS needs attention (its certificate is near its expiry or has expired, its listener is off, or a renewal could not be loaded: see [Certificate expiry and the health panel](syslog-tls.md#certificate-expiry-and-the-health-panel)). Rest the mouse on it for the reason. | Not shown. |
+| **Rate** | Logs received per second. | Whatever your devices send. A sudden jump usually means a device is in trouble or has become noisy. |
+| **Queue** | Logs received but not stored yet. | Close to 0. It may climb in a burst and then drain. |
+| **Lost** | Logs LogShed could not take in because its queue was full (10,000 logs). | Not shown in the navbar. |
+| **UDP lost** | UDP messages the operating system threw away before LogShed could read them. Not included in Lost. | Not shown in the navbar. |
+| **Loop lag** (panel only) | How late LogShed gets to its work. Look at the 95th percentile. | A few milliseconds. A short spike in the max is normal during a large search or delete. |
+| **Syslog TLS** (panel only) | The state of the [TLS listener and its certificate](syslog-tls.md#certificate-expiry-and-the-health-panel), if you set one up. | The port and expiry date. |
 
-### Event loop lag (in the Ingestion health panel)
+**Lost** and **UDP lost** count from the last time LogShed started. Logs discarded by your drop rules are not in either.
 
-LogShed does nearly all its work in one place, called the event loop: reading syslog, applying drop and alert rules, streaming to open Console tabs and answering the web interface. The loop works through one small job at a time. When there is more to do than it can keep up with, every job waits a little longer for its turn.
-
-To measure this, LogShed asks to be woken every 100 ms and records how late each wake-up actually is. That delay is the **loop lag**. The Ingestion health panel (click the rate) shows three figures for the last 60 seconds:
-
-- **now:** the lag of the latest wake-up.
-- **95th percentile:** 95 out of 100 wake-ups were at least this punctual. This is the figure to watch: it shows how LogShed is coping in general and ignores rare spikes.
-- **max:** the single worst wake-up. A spike of a few hundred milliseconds is normal during a large search, a delete or the nightly prune.
-
-A healthy LogShed shows a 95th percentile of a few milliseconds. While the lag is high, LogShed reads its syslog sockets late, and UDP messages that arrive in the meantime can overflow the receive buffer and show up as **UDP lost**.
+If **UDP lost** keeps growing, move the busiest devices to TCP and [raise the UDP buffer](#lose-fewer-udp-messages). With `network_mode: host`, the figure counts every UDP program on the host, so it may have nothing to do with LogShed.
 
 ### When the amber dot turns on
 
-The amber dot appears when one of these has held for 30 seconds (three health checks in a row):
+Rest the mouse on the dot to see the reason. It is one of these:
 
-- the 95th percentile loop lag is 50 ms or more, or
-- the queue holds at least 5,000 logs (half full), or the Lost count keeps growing.
+- **The health check failed**, or the browser cannot reach LogShed. Look at `docker logs logshed`.
+- **LogShed is near its processing limit.** For 30 seconds, it has been getting to its work at least 50 ms late, its queue has been at least half full, or **Lost** has kept growing. **UDP lost** does not turn the dot on.
+- **Syslog over TLS needs attention.** See [Certificate expiry and the health panel](syslog-tls.md#certificate-expiry-and-the-health-panel).
 
-Its tooltip says which. The dot clears at the first check where neither holds. If it stays on:
+If LogShed stays near its limit:
 
-- send fewer logs: drop noisy sources at the sender, or with [drop rules](../rules/drop-rules.md) in LogShed;
-- simplify or remove regex alert and drop rules;
-- move busy senders to TCP, which slows them down instead of losing messages.
+- Send fewer logs. Turn off noisy sources on the device, or discard their lines with [drop rules](../rules/drop-rules.md).
+- Simplify or remove alert and drop rules that use regular expressions.
+- Move busy devices from UDP to TCP.
 
-While the dot is on because of the event loop, the Console shows "LogShed is busy: live updates may arrive late." above the log rows. When a flood is more than a browser tab can keep up with, LogShed skips live rows for that tab rather than slowing everything else down, and the Console says how many it skipped. Every log is still stored: search to see them.
+### When the Console says it skipped live updates
 
-The same figures are in `GET /api/health` and `GET /api/v1/system/metrics`: `ingest_rate`, `queue_depth`, `dropped_logs` (Lost), `udp_receive_errors` (UDP lost), and `loop_lag_ms`, `loop_lag_p95_ms` and `loop_lag_max_ms`.
+When logs arrive faster than a browser tab can show them, LogShed skips some of them in the live view, and the Console says how many. It may also say "LogShed is busy: live updates may arrive late." Skipped updates are still stored: search to see them.
+
+The same figures are available to scripts and dashboards from `GET /api/v1/system/metrics`. See the [REST API specification](../spec/api.md).

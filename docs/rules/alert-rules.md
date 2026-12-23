@@ -1,139 +1,148 @@
 # Alert rules
 
-## Overview
+An alert rule watches your logs and tells you when something needs attention: failed logins, a dying disk, a router that has gone silent. When a rule fires, LogShed records it in **Operations > History** and sends a notification to the targets you set up in **Settings > Application**, such as Discord, Pushover, Gotify, Telegram or ntfy. If you set the **Public Instance URL** there, the notification has a link to the alert.
 
-The LogShed Alert Engine evaluates incoming syslog and container log batches in memory as logs arrive. When log events match your rule criteria and cross configured thresholds, LogShed records an incident in the audit history and dispatches notifications via your configured notification targets (such as Pushover, Discord, Gotify, Telegram, Ntfy, or custom webhooks).
+You may not need to write one: [Rule presets](presets.md) covers the usual problems, and [Alert rule examples](alert-examples.md) has rules to copy.
 
-## Rule Types
+## Choose a rule type
 
-LogShed provides five rule types. Quiet Source watches for logs that stop arriving; the others watch the logs that arrive:
+| You want to know when... | Rule Type | Example |
+|---|---|---|
+| a certain log line appears, even once | **Pattern (Immediate Match)** | A kernel panic |
+| the same kind of line repeats in a short time | **Threshold (Sliding Window)** | 5 failed logins within 60 seconds |
+| logs arrive much faster than usual | **Rate Spike (Logs / Second)** | 100 logs per second for 30 seconds |
+| a host or app stops sending logs | **Quiet Source (No Logs for a While)** | No logs from the NAS for 30 minutes |
+| a kind of message LogShed has never seen appears | **New Pattern (First Seen on Any Host)** | A new error after an update |
 
-- **Threshold (Sliding Window)**:
-  - Tracks matching events within a rolling time window (for example, at least 5 events within 60 seconds).
-  - Designed for burst detection, repeated failures, denial of service attempts, and rate anomalies.
-  - Keeps an in-memory chronological sliding window for evaluation.
-  - Displays linked **Threshold Count**, **Window Duration**, and **Count matches** options directly below the Rule Type selector.
-  - **Count matches** defaults to **Together (all matching logs)**, or can count separately **Per host**, **Per app**, or **Per host and app**. When grouped, each host or app gets its own sliding window and cooldown (capped at 256 active buckets and 200,000 counted matches per rule, evicting the least-recently-seen bucket when full, so with a very high threshold on many hosts a host that has been quiet a while starts counting again; the cooldowns are kept across restarts, like a rule's own; when more than 10 hosts or apps reach the threshold in the same moment, for example as they come back after a power cut, the first 10 notify and the rest are recorded in History only, without AI, and LogShed logs a warning), notifications name the host/app that fired, and Incident History records it so **Inspect in Console** filters to that source even without AI enrichment.
+If you are not sure, start with **Pattern** for something that should never happen, and **Threshold** for something that is only a problem when it repeats. Rate Spike and Quiet Source are explained in [Quiet source and rate spike rules](quiet-and-rate-rules.md), and New Pattern [below](#new-pattern-rules).
 
-- **Pattern (Immediate Match)**:
-  - Triggers immediately upon a single occurrence of a matching log line (threshold of 1).
-  - Designed for high-severity, critical alarms where even a single event demands immediate attention (for example, kernel panics, system halts, or unexpected root logins).
+## Create a rule
 
-- **Rate Spike (Velocity Detection)**:
-  - Detects sudden surges in log velocity measured in logs per second over rolling time windows.
-  - Designed for runaway debug loops, broken network equipment packet flooding, and unexpected log storms across your infrastructure.
-  - Calculates moving log velocity over the configured window duration without waiting for full window expiration.
-  - Fires when the window holds threshold times window duration matching logs (for example, 100 logs/second over 300 seconds fires at 30,000 logs). The matches are counted rather than kept, so every threshold and window the form allows works and memory use does not grow with them.
-  - Automatically activates in-memory top-culprit analysis during storm events.
+1. Open **Operations > Alert Rules** and click **New Rule**.
+2. Enter a **Rule Name**. It appears in the notification title.
+3. Choose the **Rule Type** and fill in the settings that appear under it.
+4. Choose a **Target Channel**: one notification target, **All Enabled Channels**, or **None (History only)**.
+5. Narrow the rule down with the host, app and severity filters and a **Match Pattern**. A log must pass every one you fill in.
+6. Click **Check last 24h** to see what the rule would have matched, and adjust it.
+7. Click **Create Rule**.
 
-- **Quiet Source (No Logs for a While)**:
-  - Fires when a host or app has sent no logs for the window you set (5 minutes to 7 days), for example a router whose syslog forwarding broke after a firmware update, a NAS that is down, or a Docker host that lost its connection.
-  - Checked about every 30 seconds, not per log, so it costs nothing as logs arrive. It has no pattern, severity, count, cooldown or AI analysis. See [Quiet Sources](quiet-and-rate-rules.md#quiet-sources).
+### Start from a log
 
-- **New Pattern (First Seen on Any Host)**:
-  - Fires when the background pattern miner finds a log pattern LogShed has never seen before, on any host, from the hosts and apps you choose, with a log at the severity or worse (**Error** unless you choose another). One alert lists every new pattern found at once, with its app, hosts and worst severity; Incident History keeps the whole list.
-  - Patterns found while LogShed first reads its stored logs (after an upgrade or a restore), and those of a newly added host's or container's app during its first day, do not count. A pattern already known from one host does not fire again when another host logs it.
-  - It has no text pattern or count; the cooldown and maintenance windows apply as for other rules (a pattern whose every host is under a targeted maintenance window counts for no rule). With AI enrichment, the patterns (template and one sample line each, redacted) are sent instead of log lines.
+If you have already seen the line you want to be told about:
 
-## Form Fields & Configuration
+1. Click the line in the Console, then **Create Rule from Log > Alert Rule**. The new rule starts with that log's host, and its app if LogShed knows it.
+2. In the **From log** box, select the part of the message that identifies the problem and click **Use selection as pattern**. Leave out parts that change each time, such as times and process IDs.
+3. Remove the host from **Host Filter** if you want to watch every host.
+4. Choose the rule type and target, then click **Create Rule**. You return to the same log.
 
-When creating or editing an alert rule, you configure the following fields:
+## Test a rule
 
-### Rule Name
-A clear, descriptive name identifying the alert (for example, `SSH Auth Failure Spike` or `Kernel Panic Detected`). This name appears in notification titles and incident logs.
+**Check last 24h**, in the rule dialog, runs the filters and pattern over the logs stored in the last 24 hours. It shows how many matched and the newest five. It counts single logs and ignores the threshold, cooldown and maintenance windows, so a rule usually fires less often than the number suggests. On a busy server the check stops after 200,000 logs or 5 seconds and says how far back it got.
 
-### Rule Type
-Select between `Threshold (Sliding Window)`, `Pattern (Immediate Match)`, `Rate Spike (Velocity Detection)`, `Quiet Source (No Logs for a While)` or `New Pattern (First Seen on Any Host)`.
+**Test Rule**, the play button beside a saved rule, checks a message you paste in. Set the sample host, app and severity too if the rule filters on them. It also shows the IP address LogShed found in the message, if there is one. It sends no notification.
+
+Quiet Source and New Pattern rules have neither test, because they do not match single logs. A Quiet Source rule has **List sources** instead.
+
+## Rule settings
 
 ### Target Channel
-Select a specific notification target or choose **All Enabled Channels** to broadcast alerts across all active webhooks and endpoints configured in Settings. Choose **None (History only)** for a rule you want on record but not on your phone: each firing is recorded in Incident History as usual (with its AI analysis when the rule has AI enrichment on), but no notification is sent. The rules list shows such a rule's target as **History only**, and the Presets dialog offers the same choice, also before you add a notification target (a preset installed for All Enabled Channels then starts notifying once you add one). For a Quiet Source rule, the recovery checkbox then reads **Also record when logs arrive again**.
 
-### Host Filter (Optional)
-A multi-select dropdown listing the hosts in your logs, as the Console's host list does.
-- Pick one or more hosts, or type a name, an IP address or a wildcard pattern such as `192.168.1.*` or `nas*`. Any one of them must match.
-- A host matches by its name as the Console shows it (its alias, a Docker host's name, or the name a device sent) or by its IP address, the same way drop rules and maintenance targets match hosts.
-- A name that a device reported for itself (shown with a question mark in the Console, and marked "self-reported" in this list) can be sent by any device until you make it that address's alias. The dialog says so under the field. To be sure a rule watches one device, use its IP address, or click **Make it the alias** in the log drawer first.
-- If left empty, logs from every host are evaluated.
+**All Enabled Channels** sends to every enabled notification target. **None (History only)** records each firing in History, with its AI diagnosis if that is on, but sends nothing. Use it to try out a rule before letting it reach your phone.
 
-### App Filter (Optional)
-A multi-select dropdown listing known applications and daemons discovered across your ingested logs.
-- You can select one or more specific apps (for example, `sshd`, `nginx`, `docker`).
-- You can also enter custom expressions or wildcards if needed.
-- If left empty, all ingested logs from any application or service are evaluated.
+### Host Filter and App Filter
 
-With both a host filter and an app filter, a log must match both.
+Pick names from the lists, or type your own. `*` and `?` work as wildcards: `nas*`, `192.168.1.*`. If you pick several hosts, any one of them may match, and the same goes for apps. With both filters set, a log must match a host and an app. Empty means every host or every app.
 
-### Severity Filter (Optional)
-Restricts rule evaluation to logs at the chosen syslog severity level or more severe (syslog levels 0 to 7, where a lower number is more severe). The dropdown shows each level as, for example, `Warning (4) and more severe`, with `Emergency (0) only` and `Debug (7): every level` at the ends:
-- `0 - Emergency`: System unusable
-- `1 - Alert`: Action must be taken immediately
-- `2 - Critical`: Critical conditions
-- `3 - Error`: Error conditions
-- `4 - Warning`: Warning conditions
-- `5 - Notice`: Normal but significant condition
-- `6 - Info`: Informational messages
-- `7 - Debug`: Debug-level messages
+A host matches by the name the Console shows or by its IP address. A name marked "self-reported" was sent by the device itself, so another device could send it too. To be sure a rule watches one device, use its IP address, or open one of its logs and click **Make it the alias** first.
 
-Choosing `Error (3) and more severe` matches Emergency (0), Alert (1), Critical (2), and Error (3). If left empty, all severity levels are permitted.
+The host list may hold up to 255 characters and the app list 100. If a list gets too long, use a wildcard.
+
+If you rename a host later, LogShed updates most rules for you: see [Renaming a host](drop-rules.md#renaming-a-host).
+
+### Severity Filter
+
+Each choice includes everything more severe: `Error (3) and more severe` matches Error, Critical, Alert and Emergency. **Any Severity** matches all logs. Programs do not always use the level you expect, so check a real line in the Console first.
+
+| Level | Name | Meaning |
+|---|---|---|
+| 0 | Emergency | System unusable |
+| 1 | Alert | Needs action at once |
+| 2 | Critical | Critical condition |
+| 3 | Error | Something failed |
+| 4 | Warning | May become a problem |
+| 5 | Notice | Normal but worth noting |
+| 6 | Info | Routine information |
+| 7 | Debug | Detail for troubleshooting |
 
 ### Match Pattern and "Match as a regular expression"
-Text matched against the log message and the raw line, ignoring letter case. The checkbox under the field says how it is read:
-- **Plain text** (the checkbox off, the start for a new rule): the text is found anywhere in the message, and every character means itself. `failed password`, `C:\Temp` and `disk (sda)` match exactly those characters.
-- **Regular expression** (the checkbox on): `Failed (password|publickey) for .* from (?P<ip>\d+\.\d+\.\d+\.\d+)`. When plain text looks like a regular expression (it has one of `* + ? [ ] ( ) { } ^ $ |`, or a code such as `\d` or `\b`), the dialog offers **Match as a regular expression** under the field.
-- Leave the pattern empty or enter `*` to match all log entries satisfying the host, app and severity filters, either way. Saving such a rule asks first (**Drop every log that matches?**, naming the hosts, apps and severity), because it discards everything from them; editing a rule that already had no pattern does not ask again.
 
-**Regular expressions:**
-- Backslash codes work as in any regular expression: `\bKilled` matches "Killed" at the start of a word, `error \d+` matches "error " followed by digits, and `foo\.bar` matches a literal dot.
-- **To match a literal backslash, write `\\`** (for example `C:\\Temp` to match `C:\Temp`), or match the text as plain text. A single backslash starts an escape code, so `C:\temp` means "C:", a tab and "emp".
-- A regular expression is checked for length (at most 1,000 characters) and valid syntax when you save or import the rule: `C:\Temp` as a regular expression is refused because `\T` is not a valid escape. Plain text is never run as a regular expression, so it is not checked.
-- Slow patterns are not refused at save time; instead, each match is stopped at the time limit below and a rule that keeps timing out is disabled automatically.
+The pattern is searched for anywhere in the log message and the original line, ignoring letter case. Leave it empty, or enter `*`, to match every log that passes the filters. It can be up to 1,000 characters.
 
-**Rules made before 1.4.0** keep matching as they did: the upgrade sets the checkbox on for each pattern LogShed read as a regular expression (one with any of `* + ? [ ] ( ) { } ^ $ | \`), and off for the rest, including a stored `C:\Temp` that was matched as plain text because it is not a valid regular expression. Rule files exported from 1.3.x, and API requests that leave `is_regex` out, are read the same way.
+**Match as a regular expression** is off for a new rule. The pattern is then plain text, and every character means itself: `failed password`, `disk (sda)` and `C:\Temp` match exactly that text.
 
-**Time limit and automatic disabling:** each match attempt is stopped after 50 ms (`USER_REGEX_TIMEOUT_MS`) and counts as no match, with a warning in the LogShed log that names the rule. A rule whose pattern times out 20 times within 5 minutes is **disabled automatically**: it is saved as disabled (it shows as off in the rules list), and LogShed logs an error naming the rule and the reason. Simplify the pattern (for example, anchor it or replace `.*` with a narrower class), then switch the rule on again. This applies to alert rules and to drop rules alike.
+Tick it to match variations with one pattern:
 
-### Threshold Count & Window Duration (seconds)
-*Appears when Rule Type is set to Threshold or Rate Spike.*
-- **Threshold Count**: Minimum number of matching events (for Threshold rules) or target logs per second (for Rate Spike rules).
-- **Window Duration**: Duration in seconds for the sliding time window (for example, `30` or `60` seconds).
+- `Failed password|authentication failure` matches either text.
+- `error \d+` matches "error " followed by digits.
+- `\bKilled` matches "Killed" at the start of a word.
+- `foo\.bar` matches "foo.bar" with a real dot.
+- `C:\\Temp` matches `C:\Temp`. To match a backslash, write it twice.
 
-### Cooldown Flap Dampening (seconds)
-Defines how long LogShed must suppress duplicate notifications after an alert fires.
-- Prevents alert fatigue and notification flood during ongoing incidents.
-- For example, a cooldown of `300` seconds ensures you receive one notification immediately when the incident begins, without receiving hundreds of repeat messages while the issue continues.
+LogShed checks a regular expression when you save it and refuses one that is not valid.
+
+**If a rule with a regular expression switched itself off**, its pattern was too slow. LogShed stops each match after 50 ms and counts it as no match. After 20 such timeouts within 5 minutes it disables the rule and logs an error that names it. Simplify the pattern, for example by replacing `.*` with something narrower, then switch the rule on again. This applies to drop rules too. The time limit is [`USER_REGEX_TIMEOUT_MS`](../configuration/syslog.md).
+
+**Upgrading from before 1.4.0:** your rules keep matching as they did. LogShed ticks the box for each pattern it used to read as a regular expression, and does the same for rule files exported from 1.3.x.
+
+### Threshold Count, Window Duration and Count matches
+
+These appear for a Threshold rule. It fires when at least **Threshold Count** logs (1 to 10000) match within **Window Duration** seconds (up to 86400, one day).
+
+**Count matches** decides what is counted together. **Together (all matching logs)** adds up every match. **Per host**, **Per app** and **Per host and app** count each one separately, with its own cooldown, and the notification names the one that fired. Choose **Per host** if five failures spread over five machines should not raise an alert.
+
+If more than 10 hosts or apps reach the threshold at the same moment, for example after a power cut, the first 10 notify you. The rest are recorded in History only, without an AI diagnosis. A rule counts up to 256 hosts or apps at a time.
+
+### Cooldown Flap Dampening
+
+How many seconds the rule stays silent after it fires: 5 to 86400, and 300 (5 minutes) for a new rule. Matches during the cooldown send nothing and are not recorded in History as new alerts. Raise it if one problem sends you too many messages.
 
 ### AI Root-Cause Incident Enrichment
-When enabled, LogShed automatically masks sensitive data (passwords, tokens, API keys, IPs) from triggering logs and requests root-cause diagnosis from your configured Large Language Model (Gemini, OpenAI, or local Ollama).
-- Appends diagnosis summary and root cause insights to the incident record.
-- Each log line sent to the model gives its time in UTC and in the server's time zone (`TZ`), so the diagnosis can name both.
-- The model gets the AI System Instructions saved in **Settings**, as Analyze with AI does.
-- In notification messages, a concise summary is included along with a link to review the full remediation steps in the LogShed UI.
-- If the AI provider times out, is overloaded or declines the request, the alert is still sent, and its notification and Incident History say why it has no AI diagnosis. Failed AI alert entries are marked with a red dot beside the **AI Alert** badge in the History list and include a **Retry analysis** button (when AI is enabled in Settings), plus an expandable **Model & Provider Settings** selector so you can retry with a different provider or model without changing global Settings. Retrying rebuilds the rule's matching logs from storage around the trigger time, applies best-effort secret redaction, and replaces the failure details in place.
 
-## Testing Alert Rules
+When this is on, LogShed sends the logs behind an alert to your [AI provider](../configuration/ai.md) and adds its diagnosis to History, with a short version in the notification. Passwords, tokens and API keys are masked first on a best-effort basis. Host names, IP addresses and user names are not masked, so unless your model runs on your own network, leave this off for logs that must stay private.
 
-Use the **Test Rule** button on any configured rule to open the dry-run tester. Enter sample log messages to verify that your regular expression or substring matches as expected and confirm that offending IP addresses are parsed correctly before activating rules in production.
+If the AI call fails, the alert is still sent and says why it has no diagnosis. In History, a red dot marks the entry. While AI is switched on in Settings, you can open it and click **Retry analysis**, with another provider or model if you like. A diagnosis is advice: check any command it suggests before you run it.
 
-To see how often a rule would have matched real logs, click **Check last 24h** in the rule dialog while you write it. LogShed runs the rule's own matching (its filters and pattern, exactly as a saved rule matches) over the logs stored in the last 24 hours, newest first, and shows how many matched with the newest five. It counts single logs: a threshold rule fires only when enough of them fall inside its window, and cooldowns and maintenance windows are not applied, so the rule alerts less often than the count suggests. On a busy server the check stops after 200,000 logs or 5 seconds and says how far back it reached. One check runs at a time.
+## New Pattern rules
+
+LogShed groups log lines that differ only in details such as numbers and addresses into patterns. A New Pattern rule fires when a pattern appears that LogShed has not seen on any host before, from the hosts and apps you choose, with a log at the **Severity Filter** level or worse (`Error (3) and more severe` unless you change it). One alert lists all the new patterns found together.
+
+These do not count as new:
+
+- patterns found while LogShed first reads its stored logs, after an upgrade or a restore;
+- patterns from a newly added app during its first day;
+- a pattern already known from another host.
+
+The rule has no text pattern or count. Patterns that first appear during its cooldown are not reported later, so keep the cooldown short. With AI enrichment on, the patterns and one masked sample line for each are sent instead of the logs.
+
+## Look into an alert
+
+In **Operations > History**, open the alert and click **Inspect in Console**. The Console shows that host's logs from at least 1 minute before the alert (or the rule's whole window, if longer) to 1 minute after it, with the log that triggered it highlighted. **Same app only** narrows it to the alert's app.
+
+## If a rule does not fire
+
+- Click **Check last 24h**. If nothing matches, remove filters one at a time to find the one that is wrong. The app or severity is often not what you expected.
+- If **Check last 24h** finds the log but the rule stays silent, check the clock on the device that sent it. A log whose own time is more than a minute old when it arrives does not fire a Pattern rule, and one older than the window does not count for a Threshold or Rate Spike rule.
+- Check that the rule is switched on and not in its cooldown. The list shows when it was last triggered.
+- If History has the alert but you got no notification, check the rule's target and that the target is enabled. A [maintenance window](maintenance-windows.md) without a target also holds back every notification.
+- Logs from the target of a maintenance window count towards no rule while it runs.
+- [Drop rules](drop-rules.md) and [severity rules](severity-rules.md) run first, so a dropped log never reaches an alert rule, and a changed severity is the one the rule sees.
+- LogShed's own logs about alerts, notifications and AI analysis never trigger a rule, so that a rule cannot set itself off.
 
 ## Resetting Counters
 
-Each alert rule counts how often it fired ("Fired 3x" in the list), and each drop rule how many logs it dropped. To start a count again:
+The rules list shows how often each alert rule fired ("Fired 3x") and how many logs each drop rule dropped.
 
-- **One rule:** open it with Edit and click **Reset counter to 0**. The editor stays open, and the count shows 0 at once.
-- **Every rule:** open the **More actions** (`...`) menu at the top of the Alert Rules, Drop Rules or Severity Rules tab and choose **Reset all counters**. A dialog says how many rules and what total it clears before anything changes.
+- **One rule:** open it with **Edit rule** and click **Reset counter to 0**.
+- **Every rule:** open **More actions** (`...`) at the top of the Alert Rules, Drop Rules or Severity Rules tab and choose **Reset all counters**.
 
-A reset sets only the count to 0: an alert rule keeps its "Last triggered" time and its incidents in Alert History, and the next firing (or dropped log) counts from 1. Changing a drop rule's host, app, pattern or severity also resets its counter, since the old count no longer describes it.
-
-## Creating an Alert Rule from a Log
-
-In the Console, click a log entry to open the Log Detail drawer, then click **Create Rule from Log** and choose **Alert Rule**. A new rule dialog opens on top of the drawer, starting with:
-- the name `Alert on <app>` (or `Alert on <host>` for a log with no app), the log's host in the Host Filter (its name as the Console shows it, or its IP address when it has none), and the log's app in the App Filter (when LogShed has seen that app before);
-- an empty Severity Filter and Match Pattern;
-- a **From log** box under the Match Pattern field with the whole stored log message (a copy: editing it changes nothing). Select the part you want to match and click **Use selection as pattern**: it becomes the Match Pattern, as written for plain text, or escaped (so every character means itself) when **Match as a regular expression** is ticked. Ticking or unticking the box afterwards rewrites the pattern to match the same text, until you edit it. Colour codes are stripped from the box, so select text that has none inside it.
-
-Remove the host from the Host Filter to watch the app on every host. Saving or closing the dialog takes you back to the same log in the drawer; the new rule is listed in **Operations > Alert Rules**.
-
-## Inspecting an Incident in the Console
-
-In **Operations > History**, open an alert raised by a rule and click **Inspect in Console** (or **View in Console** next to the triggering log snippet). The Console opens on the alert's host, from 1 minute before the alert (or the rule's window, when that is longer and the rule still exists) to 1 minute after it, scrolled to the log that triggered the alert, which is highlighted in amber. Alerts recorded before LogShed kept that log open the same range without a highlight. You can widen the range with the time pickers. **Same app only** also filters to the alert's app. Daily Digest and On-Demand Analysis items have no Console link.
+Only the count is cleared. An alert rule keeps its "Last triggered" time and its alerts in History. Changing what a drop rule matches (its host, app, pattern or severity) also resets its count.

@@ -1,32 +1,29 @@
 # MCP client configuration
 
-Depending on where your AI assistant runs relative to your LogShed server, choose one of the three setup options below.
+How to connect Claude Desktop, Cursor, Windsurf, Antigravity and other assistants to LogShed. First [turn on MCP and create a token](setup.md#connect-an-assistant).
 
-LogShed serves MCP over two transports:
+| Your assistant | Use |
+|---|---|
+| Claude Desktop, with LogShed on another machine (a NAS, Proxmox, Unraid) | [Claude Desktop with a remote LogShed](#claude-desktop-with-a-remote-logshed) |
+| Cursor, Windsurf, Antigravity or another client that connects by URL | [Cursor, Windsurf and Antigravity](#cursor-windsurf-and-antigravity) |
+| Claude Desktop, with the LogShed container on the same machine | [Claude Desktop (same-machine Docker)](#claude-desktop-same-machine-docker) |
 
-- **Streamable HTTP** at `/api/v1/mcp` (also `/mcp`): the standard transport for network MCP clients. The API token is checked on every request. An open event stream (`GET` with `mcp-session-id`) is closed when its token is revoked or loses `logs:read`.
-- **Legacy SSE was removed in LogShed 2.0.0.** A client set up for it (`GET /api/v1/mcp/sse` without `mcp-session-id`, then `POST /api/v1/mcp/messages`) now gets `410 Gone` naming `/api/v1/mcp`, and LogShed logs one warning: point the client at `/api/v1/mcp` with a Streamable HTTP transport. A client that already speaks Streamable HTTP at `/api/v1/mcp/sse` keeps working there.
-- A request body over 1 MiB gets `413` on every HTTP transport; MCP messages are a few KB.
-- **stdio** (`python -m app.cli mcp`, see [Claude Desktop (Same-Machine Docker)](#claude-desktop-same-machine-docker)): runs inside the container and needs no token.
+In the examples, replace `<YOUR_LOGSHED_IP_OR_HOST>` with LogShed's address and `ls_live_YOUR_ACTUAL_TOKEN_HERE` with your token. If the file already has an `mcpServers` section, add only the `logshed` entry to it.
 
-Network clients must send the token in the `Authorization: Bearer <token>` header (a raw token as the whole `Authorization` value also works). Tokens in the URL query string (`?token=`) are refused, because URLs are written to reverse proxy access logs, which LogShed may then ingest. If your MCP client cannot send custom headers and can only be given a URL, set the environment variable `MCP_ALLOW_QUERY_TOKEN=true` to accept `?token=` on the MCP routes. It is off by default, and LogShed logs a warning whenever a token arrives in the URL.
+## Claude Desktop with a remote LogShed
 
-## Claude Desktop (Remote Server / Proxmox / NAS)
+Claude Desktop starts MCP servers as programs on your own computer. A small program called [`mcp-proxy`](https://github.com/sparfenyuk/mcp-proxy) passes its requests on to LogShed.
 
-Use this method when Claude Desktop runs on your laptop or workstation and LogShed runs remotely on a server (such as Proxmox VE, unRAID, TrueNAS, or a separate Docker host).
-
-Because Claude Desktop communicates strictly through local command-line processes, it uses the Python [`mcp-proxy`](https://github.com/sparfenyuk/mcp-proxy) on your workstation to bridge local standard I/O to LogShed's remote Streamable HTTP endpoint. `mcp-proxy` reads the token from its `API_ACCESS_TOKEN` environment variable and sends it as an `Authorization: Bearer` header:
-
-1. Install `mcp-proxy` from PyPI on your workstation with [`uv`](https://docs.astral.sh/uv/) (or `pipx install mcp-proxy`):
+1. Install `mcp-proxy` on the computer that runs Claude Desktop, with [`uv`](https://docs.astral.sh/uv/) (or `pipx install mcp-proxy`):
    ```bash
    uv tool install mcp-proxy
    ```
-   Do not use `npm install -g mcp-proxy`: the npm package with that name is a different tool that serves a local stdio server over HTTP and cannot connect to LogShed. If Claude Desktop reports that `mcp-proxy` cannot be found, set `"command"` below to the full path printed by `which mcp-proxy` (`where mcp-proxy` on Windows).
-2. Open Claude Desktop settings:
+   Do not use `npm install -g mcp-proxy`. The npm package with that name is a different tool and cannot connect to LogShed.
+2. Open Claude Desktop's configuration file, or create it if it does not exist:
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
    - Linux: `~/.config/Claude/claude_desktop_config.json`
-3. Add the following entry to `mcpServers`:
+3. Add LogShed to `mcpServers`:
    ```json
    {
      "mcpServers": {
@@ -43,19 +40,19 @@ Because Claude Desktop communicates strictly through local command-line processe
      }
    }
    ```
-4. Restart Claude Desktop. You will see the LogShed hammer/tool icon appear in the chat composer.
+4. Restart Claude Desktop. LogShed's tools appear in the chat box.
 
----
+If Claude Desktop says it cannot find `mcp-proxy`, set `"command"` to its full path. `which mcp-proxy` prints it (`where mcp-proxy` on Windows).
 
-## Cursor / Windsurf / Antigravity (Remote Streamable HTTP)
+## Cursor, Windsurf and Antigravity
 
-Use this method for modern AI coding editors with native network MCP support (such as Cursor, Windsurf, or Google Antigravity). These clients connect directly over Streamable HTTP at `/api/v1/mcp` (also served at `/mcp`) without intermediary proxy tools.
+These connect to LogShed directly.
 
-1. Open your project or global MCP configuration:
+1. Open the MCP configuration:
    - In Cursor: Go to **Cursor Settings > Features > MCP**, or edit `.cursor/mcp.json`.
    - In Windsurf: Go to **Settings > Model Context Protocol** (Windsurf accepts either `"url"` or `"serverUrl"`).
    - In Antigravity CLI: Add to your active MCP configuration file.
-2. Add the following configuration:
+2. Add LogShed:
    ```json
    {
      "mcpServers": {
@@ -70,13 +67,13 @@ Use this method for modern AI coding editors with native network MCP support (su
    ```
 3. Save and refresh the server list.
 
----
+For any other client, choose **Streamable HTTP** as the transport, use the same URL, and send the header `Authorization: Bearer <token>`.
 
-## Claude Desktop (Same-Machine Docker)
+## Claude Desktop (same-machine Docker)
 
-Use this method when Claude Desktop runs on the exact same physical workstation as your LogShed Docker container. In this setup, Claude Desktop can attach directly to the container process using standard input/output without network proxies:
+If Claude Desktop and the LogShed container run on the same computer, Claude can start LogShed's MCP server inside the container. You do not need a token or `mcp-proxy`, but MCP must still be turned on in LogShed.
 
-1. Edit your `claude_desktop_config.json`:
+1. Add this to `claude_desktop_config.json` (see the paths above):
    ```json
    {
      "mcpServers": {
@@ -98,9 +95,17 @@ Use this method when Claude Desktop runs on the exact same physical workstation 
    Replace `logshed` in `args` with your container's name if it differs (the Unraid template names it `LogShed`).
 2. Restart Claude Desktop.
 
-The stdio server reads the same database as the web process (`DB_PATH`, or `logs.db` in `DATA_DIR`). To point it at another database file, add `"--db-path", "/path/to/logs.db"` after `"mcp"` in `args`. The **Model Context Protocol** switch must be on in that database's settings.
+This connection has full access, including maintenance windows, because no token limits it. It also differs in two ways:
 
-The stdio server runs as a separate process inside the container, with full access (it needs no token, because only someone who can run `docker exec` can start it). Two limits follow from that:
+- Live figures, such as the current log rate and queue length, are missing (`null`). Error counts, storage, alerts and backups work as usual. The times when sources last sent a log can be up to a minute old.
+- Starting or ending a maintenance window takes up to 30 seconds to apply.
 
-- **Live counters:** the ingestion queue depth, ingest rate and dropped-log counters live in the memory of the web process, so `get_system_metrics` returns them (and `udp_receive_errors`, the loop lag figures and `syslog_tls`) as `null` and sets `live_counters_available` to `false`. Figures read from the database (error counts, storage, alert state, maintenance status and the newest backup) are reported as usual. The sources' last-seen times are the ones the web process saves once a minute, so they can be up to a minute old.
-- **Maintenance timing:** `enable_maintenance` and `disable_maintenance` write to the database at once, but the web process picks up the change on its next maintenance sweep, within 30 seconds. Both tools add a `note` saying so.
+The server uses the container's own database. To use another file, add `"--db-path", "/path/to/logs.db"` after `"mcp"` in `args`. MCP must be turned on in that database's settings too.
+
+## Clients that cannot send headers
+
+LogShed refuses a token in the URL (`?token=...`), because reverse proxies write URLs to their access logs, where others may read the token. If your client can only be given a URL, set `MCP_ALLOW_QUERY_TOKEN=true` on the LogShed container and add `?token=<token>` to the URL. Give that client its own token with as few scopes as possible. LogShed logs a warning when a token arrives this way.
+
+## Setups from before 2.0.0
+
+LogShed 2.0.0 removed the old SSE transport. A client that still uses it gets `410 Gone`, and LogShed logs a warning. Change its URL from `/api/v1/mcp/sse` to `/api/v1/mcp` and its transport to Streamable HTTP. For `mcp-proxy`, use the arguments [shown above](#claude-desktop-with-a-remote-logshed). A client that already uses Streamable HTTP at `/api/v1/mcp/sse` keeps working.
