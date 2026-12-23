@@ -131,6 +131,13 @@ describe('AlertsPanel Component', () => {
     vi.spyOn(alertsApi, 'fetchMaintenanceWindow').mockResolvedValue(makeMaintenanceWindowResponse({ active: false, until: null }));
   });
 
+  it('still shows the rules when the presets cannot be loaded', async () => {
+    vi.spyOn(alertsApi, 'fetchAlertPresets').mockRejectedValue(new Error('presets failed'));
+    render(<AlertsPanel />);
+    expect(await screen.findByRole('button', { name: /Alert Rules.*1\s*\/\s*1/i })).toBeInTheDocument();
+    expect(await screen.findByText('The alert presets could not be loaded.')).toBeInTheDocument();
+  });
+
   it('renders Operations heading, subtitle-free layout, and enabled drop rules tab count', async () => {
     render(<AlertsPanel />);
 
@@ -722,7 +729,7 @@ describe('AlertsPanel Component', () => {
     const channelSelect = screen.getByLabelText(/Target Channel:/i);
     expect(optionLabels(channelSelect)).toEqual(['All Enabled Channels', 'None (History only)']);
     // All Enabled Channels with no target: the hint says how to add one
-    expect(screen.getByTestId('alert-presets-no-channels-warning')).toHaveTextContent(/No notification targets yet: add one in Settings > Notifications/);
+    expect(screen.getByTestId('alert-presets-no-channels-warning')).toHaveTextContent(/No notification targets yet: add one in Settings > Application/);
     chooseOption(channelSelect, 'None (History only)');
     expect(screen.queryByTestId('alert-presets-no-channels-warning')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: /Install Rule/i })[0]);

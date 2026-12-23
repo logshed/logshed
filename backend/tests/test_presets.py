@@ -342,6 +342,57 @@ class TestPresetEdgeCasesAndConventions:
         assert "no_msg" not in preset_ids
 
     @pytest.mark.asyncio
+    async def test_a_faulty_custom_alert_preset_leaves_the_rest_usable(
+        self, client: AsyncClient, auth_headers: dict, tmp_path, monkeypatch, caplog
+    ):
+        monkeypatch.setenv("DATA_DIR", str(tmp_path))
+        folder = tmp_path / "presets" / "alerts"
+        folder.mkdir(parents=True)
+        base = {"name": "Mine", "rule_type": "pattern", "match_pattern": "FATAL"}
+        (folder / "alert_bare.json").write_text(json.dumps({**base, "id": "bare"}))
+        (folder / "alert_wrong_type.json").write_text(
+            json.dumps({**base, "id": "wrong_type", "description": "x", "filter_severity": "error"})
+        )
+
+        (folder / "alert_group_list.json").write_text(
+            json.dumps({**base, "id": "group_list", "rule_type": "threshold", "group_by": ["host"]})
+        )
+
+        res = await client.get("/api/alerts/presets", headers=auth_headers)
+        assert res.status_code == 200
+        by_id = {p["id"]: p for p in res.json()}
+        assert "oom_killer" in by_id
+        assert "group_list" not in by_id
+        assert by_id["bare"]["description"] == ""
+        assert "wrong_type" not in by_id
+        assert "alert_wrong_type.json" in caplog.text and "filter_severity" in caplog.text
+
+        # Fields left out get the defaults the list shows, so the preset installs too
+        res = await client.post("/api/alerts/presets/bare/install", headers=auth_headers)
+        assert res.status_code == 201
+        assert res.json()["cooldown_seconds"] == by_id["bare"]["cooldown_seconds"]
+
+    @pytest.mark.asyncio
+    async def test_a_faulty_custom_drop_preset_leaves_the_rest_usable(
+        self, client: AsyncClient, auth_headers: dict, tmp_path, monkeypatch, caplog
+    ):
+        monkeypatch.setenv("DATA_DIR", str(tmp_path))
+        folder = tmp_path / "presets" / "drops"
+        folder.mkdir(parents=True)
+        (folder / "drop_bare.json").write_text(json.dumps({"id": "bare", "name": "Mine", "message_pattern": "noise"}))
+        (folder / "drop_wrong_type.json").write_text(
+            json.dumps({"id": "wrong_type", "name": "Mine", "message_pattern": "noise", "severity_threshold": "info"})
+        )
+
+        res = await client.get("/api/drop-rules/presets", headers=auth_headers)
+        assert res.status_code == 200
+        by_id = {p["id"]: p for p in res.json()}
+        assert "cron_noise" in by_id
+        assert by_id["bare"]["description"] == ""
+        assert "wrong_type" not in by_id
+        assert "drop_wrong_type.json" in caplog.text and "severity_threshold" in caplog.text
+
+    @pytest.mark.asyncio
     async def test_installed_rule_continues_functioning_when_preset_file_deleted(
         self, client: AsyncClient, auth_headers: dict, tmp_path, monkeypatch
     ):

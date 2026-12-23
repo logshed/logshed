@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import get_data_dir
+from app.models import AlertPresetResponse
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,22 @@ def extract_ip_from_message(message: str) -> Optional[str]:
     return loopback_fallback
 
 
+def _with_defaults(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    A user's preset with the defaults of the fields it leaves out. Raises when a field has a value of
+    the wrong type: one such preset would otherwise fail the whole list. `is_regex` and `group_by` stay
+    as written, because the API reads a missing or unknown one its own way.
+    """
+    if not isinstance(data.get("group_by"), (str, type(None))):
+        raise ValueError("group_by must be text")
+    as_written = {key: data[key] for key in ("is_regex", "group_by") if key in data}
+    checked = AlertPresetResponse(**{
+        **{key: value for key, value in data.items() if key not in ("is_regex", "group_by")},
+        "description": data.get("description") or "",
+    }).model_dump(exclude={"is_regex", "group_by"})
+    return {**checked, **as_written}
+
+
 def get_alert_presets() -> list[dict[str, Any]]:
     """
     Load alert presets from built-ins and user persistent directory.
@@ -106,6 +123,7 @@ def get_alert_presets() -> list[dict[str, Any]]:
             try:
                 data = json.loads(file_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and "id" in data and "name" in data and "rule_type" in data:
+                    data = _with_defaults(data)
                     data["is_custom"] = True
                     presets[data["id"]] = data
                 else:

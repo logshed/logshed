@@ -1091,19 +1091,13 @@ async def install_preset(
     # Custom presets are user-written JSON: a quiet-source preset gets the limits of a new rule; the
     # other types install as they did before these limits
     if preset["rule_type"] == "silence":
-        try:
-            window = int(preset["window_seconds"])
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The preset's window is not a number.")
-        _check_rule_limits("silence", window, preset.get("filter_app"))
-        preset = {**preset, "window_seconds": window}
+        _check_rule_limits("silence", preset["window_seconds"], preset.get("filter_app"))
     rule = _rule_type_fields({
         "name": preset["name"],
         "rule_type": preset["rule_type"],
         "channel_id": channel_id,
         "filter_app": preset.get("filter_app"),
-        # Custom presets are user-written JSON: the host filter may be any value
-        "filter_host": normalize_pattern_list(str(preset["filter_host"])) if preset.get("filter_host") is not None else None,
+        "filter_host": normalize_pattern_list(preset["filter_host"]) if preset.get("filter_host") is not None else None,
         "filter_severity": preset.get("filter_severity"),
         "match_pattern": preset.get("match_pattern"),
         "is_regex": is_regex,

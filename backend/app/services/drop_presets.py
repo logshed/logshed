@@ -11,10 +11,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import get_data_dir
+from app.models import DropPresetResponse
 
 logger = logging.getLogger(__name__)
 
 _BUILTIN_DIR = Path(__file__).resolve().parent.parent / "presets" / "drops"
+
+
+def _with_defaults(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    A user's preset with the defaults of the fields it leaves out. Raises when a field has a value of
+    the wrong type: one such preset would otherwise fail the whole list.
+    """
+    return DropPresetResponse(**{**data, "description": data.get("description") or ""}).model_dump()
 
 
 def get_drop_presets() -> list[dict[str, Any]]:
@@ -47,6 +56,7 @@ def get_drop_presets() -> list[dict[str, Any]]:
             try:
                 data = json.loads(file_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and "id" in data and "name" in data and "message_pattern" in data:
+                    data = _with_defaults(data)
                     data["is_custom"] = True
                     presets[data["id"]] = data
                 else:

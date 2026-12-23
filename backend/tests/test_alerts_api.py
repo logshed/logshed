@@ -1266,9 +1266,10 @@ class TestQuietSourceRulesApi:
         (folder / "c.json").write_text(json.dumps({**base, "id": "q_short", "name": "Short", "window_seconds": 60}))
         res = await client.post("/api/alerts/presets/q_text/install", headers=auth_headers)
         assert res.status_code == 201 and res.json()["window_seconds"] == 900
-        for preset_id in ("q_bad", "q_short"):
+        # A window that is not a number leaves the preset out of the list; one below the limit is refused
+        for preset_id, code in (("q_bad", 404), ("q_short", 422)):
             res = await client.post(f"/api/alerts/presets/{preset_id}/install", headers=auth_headers)
-            assert res.status_code == 422, (preset_id, res.text)
+            assert res.status_code == code, (preset_id, res.text)
 
 
 class TestHistoryOnlyRulesApi:

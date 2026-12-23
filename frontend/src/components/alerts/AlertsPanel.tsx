@@ -211,11 +211,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
   }, [setMaintenance]);
 
   const loadAll = useCallback(async () => {
+    let presetsFailed = false;
     try {
       const [rulesData, channelsData, presetsData, historyData, facetsData, dropRulesData, maintData, settingsData, severityRulesData] = await Promise.all([
         fetchAlertRules(),
         fetchNotificationChannels(),
-        fetchAlertPresets(),
+        fetchAlertPresets().catch(() => {
+          presetsFailed = true;
+          return [];
+        }),
         fetchAlertHistory(50, 0),
         fetchLogFacets().catch(() => ({ sources: [], apps: [], host_to_apps: {}, app_to_hosts: {} })),
         fetchDropRules().catch(() => []),
@@ -226,6 +230,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
       setRules(rulesData);
       setChannels(channelsData);
       setPresets(presetsData);
+      if (presetsFailed) {
+        setFeedbackMsg({ text: 'The alert presets could not be loaded.', isError: true });
+      }
       history.showFirstPage(historyData);
       setDropRules(dropRulesData);
       setSeverityRules(severityRulesData);

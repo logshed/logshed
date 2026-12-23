@@ -21,7 +21,7 @@ Almost all alert presets have AI diagnosis switched on. If you have set up an [A
 | **Certificate Renewal Failures** (`cert_renewal_failure`) | Failed certificate renewals from certbot, acme.sh, Traefik and Caddy. | Alerts at most every 6 hours, because these tools retry for days before a certificate expires. |
 | **Fail2ban Ban Wave** (`fail2ban_bans`) | 5 or more fail2ban bans within 10 minutes, in any jail. Bans restored after a restart do not count. | Set the threshold to 1 to hear about every ban. |
 | **Web Proxy 401/403 Auth Flood** (`proxy_auth_flood`) | 20 or more 401 or 403 responses from a web proxy within a minute. | Raise the threshold if a login page sees many failed logins. |
-| **SSH Brute-Force Detection** (`ssh_bruteforce`) | 5 log lines about failed SSH logins within a minute. One failed login can write two or three. | Newer OpenSSH (9.8 and later) logs as `sshd-session` or `sshd-auth`: edit the rule and change its app filter to `sshd*`. Raise the threshold on a host exposed to the internet. |
+| **SSH Brute-Force Detection** (`ssh_bruteforce`) | 5 log lines about failed SSH logins within a minute. One failed login can write two or three. | Raise the threshold on a host exposed to the internet. |
 | **Sudo Privilege Escalation** (`sudo_escalation`) | Every command run through sudo, at most one alert a minute. | Add a host filter or a longer cooldown if scripts use sudo often. |
 | **Disk Health Warning (SMART)** (`disk_smart_failure`) | smartd reports of a failing disk: failed health checks or attributes, pending or uncorrectable sectors, new self-test or ATA errors. | Needs smartd on the host. Disks behind some RAID controllers report nothing to it. Alerts at most every 6 hours. |
 | **Filesystem and Disk I/O Errors** (`filesystem_errors`) | Kernel errors from EXT4, XFS and Btrfs, and disk read or write errors. | Alerts at most every 30 minutes, because a failing disk logs many at once. |
@@ -63,10 +63,10 @@ Most of these drop only Info and Debug lines, so warnings and errors are kept. T
 | Preset | What it drops | Good to know |
 |---|---|---|
 | **SMART Attribute Changes** (`smartd_attribute_chatter`) | Routine smartd notices: temperature, read and seek error rates, spin-up time, hours, load cycles and wear. | Changes to other attributes are kept, including reallocated, pending and uncorrectable sectors. |
-| **DNS Query Chatter** (`dns_query_chatter`) | The line dnsmasq and Pi-hole write for each query, forward, reply and cache hit. | Blocked queries are kept. It looks at every app and can drop their Info lines too, so set **Apps or Containers** to your DNS server right after you install it. |
+| **DNS Query Chatter** (`dns_query_chatter`) | The line dnsmasq and Pi-hole write for each query, forward, reply and cache hit. | Blocked queries and server failures (`SERVFAIL`) are kept. |
 | **Firewall Pass Entries** (`firewall_pass`) | OPNsense and pfSense firewall lines for traffic that was let through. | Blocked and rejected traffic is kept. |
 | **Health and Metrics Endpoint Requests** (`health_endpoint_access`) | Successful requests to `/health`, `/ping`, `/metrics` and similar paths in nginx, Apache, Traefik and Caddy access logs. | Failing checks are kept. Add your own health paths to the pattern. |
-| **Docker Healthcheck Noise** (`docker_healthcheck`) | Any message with `healthcheck` or `health_status` in it. | Drops at every severity, so failed health checks go too. |
+| **Docker Healthcheck Noise** (`docker_healthcheck`) | `healthcheck` and `health_status` messages that report success, and Docker's lines about starting a check. | Failed checks are kept, and so is anything that does not clearly say it went well. |
 | **Proxmox Worker and Status Chatter** (`proxmox_status_chatter`) | Proxmox VE worker restarts and `status update time` notices. | A `status update time` line means a status check took over 5 seconds, often because of slow storage. Leave this off while you look into that. |
 | **Routine CRON Noise** (`cron_noise`) | Lines from the app `CRON` for jobs that ran, and for reloads and startup. | Drops at every severity. |
 | **Rsyslog MARK Lines** (`rsyslog_mark`) | The `-- MARK --` lines rsyslog and syslogd write to show they are alive. | |
@@ -74,6 +74,8 @@ Most of these drop only Info and Debug lines, so warnings and errors are kept. T
 | **Systemd Timer and Slice Chatter** (`systemd_timer_chatter`) | Routine systemd lines for sessions, finished timer jobs, units that stopped cleanly and CPU time used. | Failures and units starting are kept. |
 | **Radarr and Sonarr Refresh Chatter** (`arr_chatter`) | Routine library refresh lines from Radarr, Sonarr, Lidarr and Readarr. | Works whatever your containers are called. |
 | **Home Assistant Custom Integration Warnings** (`ha_custom_integration`) | The "We found a custom integration ... which has not been tested by Home Assistant" warning at every start. | Drops that one message at Warning severity and below. |
+
+**If you installed SSH Brute-Force Detection, Docker Healthcheck Noise or DNS Query Chatter before 2.0.0**, delete the rule and install the preset again. The old SSH rule misses logins on OpenSSH 9.8 and later, and the old drop rules discard more than they should. Installed rules do not change when LogShed is updated.
 
 ## Export and import rules
 
@@ -105,12 +107,10 @@ Put a JSON file in `/data/presets/alerts/` or `/data/presets/drops/` and it appe
 }
 ```
 
-- An alert preset needs every field in the example except `category`, `match_pattern` and `is_regex`. `rule_type` is `pattern`, `threshold`, `rate`, `silence` or `new_pattern`.
+- An alert preset needs `id`, `name` and `rule_type`. The other fields have defaults: a count of 1, a window of 60 seconds, a cooldown of 300 seconds and AI diagnosis on. A `silence` preset needs its own `window_seconds`, 300 or more. `rule_type` is `pattern`, `threshold`, `rate`, `silence` or `new_pattern`.
 - An alert preset can also set `filter_app`, `filter_host` (names or addresses separated by commas, `*` allowed) and `filter_severity` (0 to 7).
-- A drop preset needs `id`, `name`, `description` and `message_pattern`. It can also set `app_pattern`, `source_pattern` (hosts), `is_regex` and `severity_threshold`. `severity_threshold` (0 to 7) drops only that level and less severe ones: use `6` to keep warnings and errors. Without it, every severity is dropped. Set `is_regex` to `true` if `message_pattern` is a regular expression.
+- A drop preset needs `id`, `name` and `message_pattern`. It can also set `description`, `app_pattern`, `source_pattern` (hosts), `is_regex` and `severity_threshold`. `severity_threshold` (0 to 7) drops only that level and less severe ones: use `6` to keep warnings and errors. Without it, every severity is dropped. Set `is_regex` to `true` if `message_pattern` is a regular expression.
 - Without a `category`, the preset is listed under **Other**.
 - A file with the `id` of a built-in preset (the names in brackets above) replaces it.
 
-If a preset does not appear, look in the LogShed log: a file that is not valid JSON, or has no `id`, `name` or `rule_type` (`message_pattern` for a drop preset), is skipped with a warning that names it.
-
-If **Operations** shows an error and no alert rules, or the drop presets list is empty, a preset file probably has no `description` or has text where a number belongs. Fix or remove the file and reload the page. Your rules are safe and keep running.
+If a preset does not appear, look in the LogShed log: a file that is not valid JSON, lacks a field it needs, or has text where a number belongs is skipped with a warning that names it.
