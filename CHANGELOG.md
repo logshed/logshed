@@ -100,6 +100,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Renaming a host renames the logs arriving at that moment too.** Logs received just before a host alias was saved, changed or deleted (or a Docker host's alias changed) could be stored under the old name after the past logs had been renamed, and kept it.
 - **Two drop presets no longer discard logs you need.** Docker Healthcheck Noise also dropped failed and unhealthy checks, at every severity, and DNS Query Chatter dropped some Info lines of apps that have nothing to do with DNS. The first now drops only checks that report success, the second only lines in the form dnsmasq writes.
 - **The SSH Brute-Force Detection preset covers current OpenSSH.** OpenSSH 9.8 and later can log failed logins as `sshd-session` or `sshd-auth`, which the preset's app filter `sshd` missed. It is now `sshd*`.
+- **`reset-admin` changes the password of the database LogShed uses.** With `DATA_DIR` or `DB_PATH` set, it changed or created `/data/logs.db` instead and still reported success.
 
 ### Security
 - **A blank `LOGSHED_SECRET_KEY` no longer becomes a master key anyone can work out.** Set to spaces only, it counted as set and was read as an empty passphrase, so the key protecting session cookies and stored secrets could be derived by anyone. Blank now counts as unset and the key file in `/data` is used, as when the variable is missing.

@@ -69,6 +69,29 @@ class TestResetAdminPassword:
         assert PasswordHasher().verify(_stored_hash(db), "ValidPassword123")
 
 
+class TestResetAdminDatabasePath:
+    """Without --db-path the command changes the database the web process uses."""
+
+    @pytest.mark.parametrize("variable, value", [("DATA_DIR", "moved"), ("DB_PATH", "moved/other.db")])
+    def test_follows_the_environment(self, tmp_path, monkeypatch, variable, value):
+        (tmp_path / "moved").mkdir()
+        monkeypatch.delenv("DB_PATH", raising=False)
+        monkeypatch.delenv("DATA_DIR", raising=False)
+        monkeypatch.setenv(variable, str(tmp_path / value))
+        db = tmp_path / value if variable == "DB_PATH" else tmp_path / value / "logs.db"
+        run_migrations(db)
+        used = []
+        monkeypatch.setattr(cli_mod, "reset_admin", lambda password, db_path: used.append(str(db_path)))
+        monkeypatch.setattr("sys.argv", ["app.cli", "reset-admin", "--password", "ValidPassword123"])
+        cli_mod.main()
+        assert used == [str(db)]
+
+        # --db-path wins over both
+        monkeypatch.setattr("sys.argv", ["app.cli", "reset-admin", "--password", "ValidPassword123", "--db-path", "/x/y.db"])
+        cli_mod.main()
+        assert used[-1] == "/x/y.db"
+
+
 class TestResetAdminFunction:
     def test_sets_the_password_on_an_empty_table(self, tmp_path):
         db = tmp_path / "empty.db"

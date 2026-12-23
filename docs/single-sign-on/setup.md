@@ -107,7 +107,7 @@ If you have forgotten the admin password, set a new one, with your container's n
 docker exec -it logshed python -m app.cli reset-admin
 ```
 
-This changes the password and ends every session, but does not bring the password form back: you still need the steps above. If you set `DATA_DIR` or `DB_PATH`, add `--db-path` with the path of your `logs.db`.
+This changes the password and ends every session, but does not bring the password form back: you still need the steps above.
 
 ## Keep the admin password
 

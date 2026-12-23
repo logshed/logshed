@@ -337,8 +337,8 @@ def main() -> None:
     )
     reset_parser.add_argument(
         "--db-path",
-        default=_DEFAULT_DB_PATH,
-        help=f"Path to SQLite database (default: {_DEFAULT_DB_PATH})",
+        default=None,
+        help="Path to SQLite database (default: DB_PATH, or logs.db in DATA_DIR, as for the web process)",
     )
 
     # seed-logs subcommand
@@ -418,8 +418,10 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+        from app.core.config import get_db_path
+
         try:
-            reset_admin(password, args.db_path)
+            reset_admin(password, args.db_path or str(get_db_path()))
         except (DatabaseNewerThanAppError, MigrationBackupError) as e:
             print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
