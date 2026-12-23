@@ -7,7 +7,7 @@ Presets are ready-made alert and drop rules for common home lab problems and noi
 1. Open **Operations > Alert Rules** or **Operations > Drop Rules** and click **Presets**. On a phone, open **More actions** (`...`) and tap **Browse Presets**.
 2. Choose a category if you want a shorter list.
 3. For an alert preset, choose the **Target Channel**. **None (History only)** records alerts without sending them.
-4. Click **Install Rule**. The rule is active at once. Installing it again adds a second copy.
+4. Click **Install Rule**. The rule is active at once. Installing it again adds a second copy. If the preset shows **Older version or edited copy installed**, you have a rule with its name that matches differently: to get the current version, install it again and delete the old rule.
 5. Open the new rule with **Edit rule** and click **Check last 24h** to see what it matches in your own logs. Quiet Source presets have **List sources** instead.
 
 Most presets look at the message, not the app name, because app and container names differ between installs.
@@ -75,7 +75,7 @@ Most of these drop only Info and Debug lines, so warnings and errors are kept. T
 | **Radarr and Sonarr Refresh Chatter** (`arr_chatter`) | Routine library refresh lines from Radarr, Sonarr, Lidarr and Readarr. | Works whatever your containers are called. |
 | **Home Assistant Custom Integration Warnings** (`ha_custom_integration`) | The "We found a custom integration ... which has not been tested by Home Assistant" warning at every start. | Drops that one message at Warning severity and below. |
 
-**If you installed SSH Brute-Force Detection, Docker Healthcheck Noise or DNS Query Chatter before 2.0.0**, delete the rule and install the preset again. The old SSH rule misses logins on OpenSSH 9.8 and later, and the old drop rules discard more than they should. Installed rules do not change when LogShed is updated.
+**If you installed SSH Brute-Force Detection, Docker Healthcheck Noise or DNS Query Chatter before 2.0.0**, delete the rule and install the preset again. The old SSH rule misses logins on OpenSSH 9.8 and later, and the old drop rules discard more than they should. Installed rules do not change when LogShed is updated. The Presets dialog marks them **Older version or edited copy installed**.
 
 ## Export and import rules
 

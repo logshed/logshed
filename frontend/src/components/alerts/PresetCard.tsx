@@ -1,6 +1,7 @@
 import React from 'react';
-import { Plus, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { Plus, RefreshCw, CheckCircle2, Info } from 'lucide-react';
 import { Button } from '../common/Button.tsx';
+import { PresetStatus } from '../../utils/presetStatus.ts';
 
 export interface PresetCardProps {
   name: string;
@@ -10,7 +11,7 @@ export interface PresetCardProps {
   description: string;
   /** The chips that describe what the preset matches. */
   children: React.ReactNode;
-  alreadyInstalled: boolean;
+  status: PresetStatus;
   installedText: string;
   notInstalledText: string;
   isInstalling: boolean;
@@ -24,7 +25,7 @@ export const PresetCard: React.FC<PresetCardProps> = ({
   badge,
   description,
   children,
-  alreadyInstalled,
+  status,
   installedText,
   notInstalledText,
   isInstalling,
@@ -51,10 +52,15 @@ export const PresetCard: React.FC<PresetCardProps> = ({
 
     <div className="pt-3 border-t border-line-subtle flex items-center justify-between gap-2">
       <span className="text-[11px] text-fg-muted">
-        {alreadyInstalled ? (
+        {status === 'same' ? (
           <span className="flex items-center gap-1 text-success-400">
             <CheckCircle2 className="w-3 h-3 shrink-0" />
             <span>{installedText}</span>
+          </span>
+        ) : status === 'differs' ? (
+          <span className="flex items-center gap-1 text-warning-300">
+            <Info className="w-3 h-3 shrink-0" />
+            <span>Older version or edited copy installed</span>
           </span>
         ) : (
           notInstalledText
@@ -74,7 +80,7 @@ export const PresetCard: React.FC<PresetCardProps> = ({
         ) : (
           <>
             <Plus className="w-3 h-3" />
-            <span>{alreadyInstalled ? 'Install Again' : 'Install Rule'}</span>
+            <span>{status === 'none' ? 'Install Rule' : 'Install Again'}</span>
           </>
         )}
       </Button>

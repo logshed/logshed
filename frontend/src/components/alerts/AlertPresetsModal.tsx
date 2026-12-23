@@ -6,6 +6,7 @@ import { SelectDropdown } from '../common/SelectDropdown.tsx';
 import { PresetCard } from './PresetCard.tsx';
 import { PresetCategoryFilter, usePresetCategoryFilter } from './PresetCategoryFilter.tsx';
 import { AlertPreset, AlertRule, NotificationChannel } from '../../types.ts';
+import { alertPresetStatus } from '../../utils/presetStatus.ts';
 import { formatSilenceWindow } from '../../utils/silenceWindow.ts';
 import { parseTargetChannel, targetChannelOptions } from '../../utils/targetChannel.ts';
 
@@ -98,9 +99,6 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {visible.map((preset) => {
-              const alreadyInstalled = rules.some(
-                (r) => r.name.toLowerCase() === preset.name.toLowerCase()
-              );
               const isInstalling = installingPresetId === preset.id;
 
               return (
@@ -114,7 +112,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
                     </span>
                   }
                   description={preset.description}
-                  alreadyInstalled={alreadyInstalled}
+                  status={alertPresetStatus(preset, rules)}
                   installedText="Preset already installed"
                   notInstalledText="Instant 1-click activation"
                   isInstalling={isInstalling}

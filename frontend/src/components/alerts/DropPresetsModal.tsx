@@ -3,6 +3,7 @@ import { Modal } from '../common/Modal.tsx';
 import { PresetCard } from './PresetCard.tsx';
 import { PresetCategoryFilter, usePresetCategoryFilter } from './PresetCategoryFilter.tsx';
 import { DropPreset, DropRule } from '../../types.ts';
+import { dropPresetStatus } from '../../utils/presetStatus.ts';
 import { lessSevereLabel } from '../../utils/severityLabels.ts';
 
 export interface DropPresetsModalProps {
@@ -48,11 +49,6 @@ export const DropPresetsModal: React.FC<DropPresetsModalProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {visible.map((preset) => {
-              const alreadyInstalled = rules.some(
-                (r) =>
-                  r.message_pattern === preset.message_pattern &&
-                  r.app_pattern === preset.app_pattern
-              );
               const isInstalling = installingPresetId === preset.id;
 
               return (
@@ -66,7 +62,7 @@ export const DropPresetsModal: React.FC<DropPresetsModalProps> = ({
                     </span>
                   }
                   description={preset.description}
-                  alreadyInstalled={alreadyInstalled}
+                  status={dropPresetStatus(preset, rules)}
                   installedText="Rule already configured"
                   notInstalledText="Instant 1-click filter"
                   isInstalling={isInstalling}
