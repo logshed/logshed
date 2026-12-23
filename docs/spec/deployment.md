@@ -14,8 +14,8 @@ LogShed executes as a single container, single OS process application running mu
   * Action: Installs npm dependencies and compiles React SPA (`npm run build`), emitting output directly to static assets directory, with Brotli and gzip copies of the text files (see [Build & Asset Distribution](frontend/overview.md#build--asset-distribution)).
 * **Stage 2 (Runtime Environment):**
   * Base Image: `python:3.14-slim`
-  * System Packages: `tini` (init process), `gosu` (privilege dropping), and `procps` (process table queries). `curl` is not installed: it and its libraries brought in nearly half of the vulnerabilities scanners reported.
-  * Backend Dependencies: Installed via `pip install --no-cache-dir -r /app/backend/requirements.txt`.
+  * System Packages: `tini` (init process) and `procps` (process table queries); `setpriv` (privilege dropping) is in the base image. `curl` is not installed: it and its libraries brought in nearly half of the vulnerabilities scanners reported. `gosu` is not installed either: Debian builds it with an old Go version that has many known vulnerabilities.
+  * Backend Dependencies: Installed via `pip install --no-cache-dir -r /app/backend/requirements.txt`. The same step then removes `pip`, so the finished image has none.
   * Asset Integration: Compiled static assets from Stage 1 copied into `/app/backend/app/static`.
 
 ### Healthcheck
@@ -26,7 +26,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
 The check fails on a status of 400 or above, on no answer within 4 seconds and on a refused connection. It uses `http.client`, which ignores proxy variables such as `HTTP_PROXY`.
 
 ### Publishing and Vulnerability Scan
-`.github/workflows/build-publish.yml` pushes the image to GHCR without a tag, scans that digest with Grype on `linux/amd64` and `linux/arm64`, and only then gives it its tags and copies it to Docker Hub, so the scanned image is the published one. A Critical or High vulnerability that has a fix stops the run before any tag moves; the settings, and the list of accepted findings, are in `.grype.yaml`. The runtime stage is built without the cache and upgrades the base image's Debian packages, so each build has the current ones.
+`.github/workflows/build-publish.yml` pushes the image to GHCR without a tag, scans that digest with Grype on `linux/amd64` and `linux/arm64`, and only then gives it its tags and copies it to Docker Hub, so the scanned image is the published one. A Critical or High vulnerability that has a fix stops the run before any tag moves; the settings, and the list of accepted findings, are in `.grype.yaml`. `.github/workflows/image-scan.yml` runs the same scan (`.github/scripts/scan-image.sh`, which also works on a local build) when a push or pull request changes a file that decides what is installed, and every Monday on the published `latest`. The runtime stage is built without the cache and upgrades the base image's Debian packages, so each build has the current ones.
 
 ### Network Ports
 * `8080/tcp`: Web UI and REST API (configurable via `PORT` environment variable).
@@ -40,7 +40,7 @@ The check fails on a status of 400 or above, on no answer within 4 seconds and o
 ## Container Startup & Privilege Dropping (`entrypoint.sh`)
 
 ### Non-Root User & Group Resolution
-* LogShed drops root privileges via `gosu` to run as an unprivileged user defined by `PUID` and `PGID` environment variables (defaulting to `1000:1000`).
+* LogShed drops root privileges via `setpriv` to run as an unprivileged user defined by `PUID` and `PGID` environment variables (defaulting to `1000:1000`).
 * `entrypoint.sh` checks for existing users or groups matching `PUID`/`PGID` and dynamically maps or creates the `appuser` account and group.
 * `PUID` or `PGID` set to `0` (or any spelling of zero such as `00`) is refused: the entrypoint prints an error for each such variable and one line saying LogShed refuses to start, then exits with status 1 before it changes any user, group or file, also when a custom command is given. There is no override setting. Docker restarts the container under its restart policy, so the error repeats in `docker logs` until the variables are fixed. The Docker socket group `0` handling below is a separate case and stays.
 
@@ -58,12 +58,13 @@ The check fails on a status of 400 or above, on no answer within 4 seconds and o
 
 ### Process Execution Handoff
 * The entrypoint sets `umask 027` before the handoff, so the database files (`logs.db`, `-wal`, `-shm`) are not world-readable on the host bind mount.
-* Process handoff executes via `gosu`:
+* Process handoff executes via `setpriv`, which leaves `HOME` alone, so the entrypoint sets it to the home folder of `appuser`. `--init-groups` gives the process the groups of `appuser`, including the Docker socket's:
 ```sh
+export HOME=/app
 if [ $# -gt 0 ]; then
-    exec gosu appuser tini -- "$@"
+    exec setpriv --reuid=appuser --regid=appuser --init-groups tini -- "$@"
 else
-    exec gosu appuser tini -- python3 -m app.serve
+    exec setpriv --reuid=appuser --regid=appuser --init-groups tini -- python3 -m app.serve
 fi
 ```
 * `app/serve.py` runs uvicorn as `uvicorn app.main:app --workers 1 --no-access-log --no-proxy-headers` would, on `PORT` (8080), with two listening sockets it binds itself and hands to `uvicorn.Server.run(sockets=...)`: one on `0.0.0.0` and one on `::` with `IPV6_V6ONLY` (`make_ipv6_only_socket` in `app/core/sockets.py`, shared with the syslog listeners). A single dual-stack socket on `::` would give IPv4 clients `::ffff:1.2.3.4` addresses, putting every IPv4 client into one login-limit /64 and changing the address HTTP ingest records. When the container has no IPv6 (`EAFNOSUPPORT`, `EPROTONOSUPPORT`, `EADDRNOTAVAIL`), it logs one line and listens on IPv4 only; any other bind error (a port in use) stops it with exit code 1. The health check's request to `localhost` reaches either socket.

@@ -17,12 +17,12 @@ RUN npm run build
 # ==========================================
 FROM python:3.14-slim AS runtime
 
-# Install system utilities: tini (init), gosu (privilege drop), procps. No curl: it and its libraries
-# brought in nearly half of the vulnerabilities scanners reported, for the health check alone.
+# Install system utilities: tini (init), procps. No curl: it and its libraries brought in nearly half
+# of the vulnerabilities scanners reported, for the health check alone. No gosu: Debian builds it with
+# an old Go version, and setpriv (util-linux, in the base image) drops privileges as well.
 # The upgrade takes Debian fixes newer than the base image, which the scan before a release asks for.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     tini \
-    gosu \
     procps \
     && rm -rf /var/lib/apt/lists/*
 
@@ -42,9 +42,11 @@ ENV PYTHONUNBUFFERED=1 \
 # Set application directory
 WORKDIR /app/backend
 
-# Install Python backend dependencies
+# Install Python backend dependencies, then remove pip: nothing uses it after this, and scanners report
+# the packages it carries inside itself
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt && \
+    pip uninstall -y --root-user-action=ignore pip
 
 # Copy backend source code
 COPY backend/ /app/backend/

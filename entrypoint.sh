@@ -107,11 +107,13 @@ esac
 # Keep new files (logs.db, -wal, -shm) unreadable by other users on the host
 umask 027
 
-# Execute custom command or the web server with gosu privilege drop. app.serve runs uvicorn with one
+# Execute custom command or the web server as appuser. setpriv leaves HOME as root's, so set it here;
+# --init-groups keeps the Docker socket's group. app.serve runs uvicorn with one
 # worker and no proxy headers (LogShed decides which proxies may set X-Forwarded-For, TRUSTED_PROXIES)
 # on PORT (8080), on every IPv4 address and, where the container has IPv6, every IPv6 address.
+export HOME=/app
 if [ $# -gt 0 ]; then
-    exec gosu appuser tini -- "$@"
+    exec setpriv --reuid=appuser --regid=appuser --init-groups tini -- "$@"
 else
-    exec gosu appuser tini -- python3 -m app.serve
+    exec setpriv --reuid=appuser --regid=appuser --init-groups tini -- python3 -m app.serve
 fi

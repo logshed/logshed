@@ -1,0 +1,59 @@
+name: Image Scan
+
+# Finds vulnerabilities before a release build does: in the image a change would make, and every week
+# in the published image, because new ones are announced after a release. GitHub runs the schedule
+# from the default branch only.
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+    paths:
+      - Dockerfile
+      - entrypoint.sh
+      - backend/requirements.txt
+      - .grype.yaml
+      - .github/scripts/scan-image.sh
+      - .github/workflows/image-scan.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - entrypoint.sh
+      - backend/requirements.txt
+      - .grype.yaml
+      - .github/scripts/scan-image.sh
+      - .github/workflows/image-scan.yml
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changed-image:
+    name: Scan the image this commit builds
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --pull -t logshed:scan .
+
+      - name: Scan the image for vulnerabilities that have a fix
+        run: .github/scripts/scan-image.sh docker:logshed:scan
+
+  published-image:
+    name: Scan the published image
+    if: github.repository == 'logshed/logshed' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Scan the image for vulnerabilities that have a fix
+        run: .github/scripts/scan-image.sh registry:logshed/logshed:latest linux/amd64 linux/arm64

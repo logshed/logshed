@@ -45,6 +45,7 @@ DOCKERFILE_PATH = REPO_ROOT / "Dockerfile"
 ENTRYPOINT_PATH = REPO_ROOT / "entrypoint.sh"
 UNRAID_TEMPLATE_PATH = REPO_ROOT / "unraid-template.xml"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "build-publish.yml"
+SCAN_SCRIPT_PATH = REPO_ROOT / ".github" / "scripts" / "scan-image.sh"
 
 
 def is_docker_daemon_running() -> bool:
@@ -250,7 +251,6 @@ class TestDockerfileStatic:
         assert "npm run build" in content
         assert "FROM python:3.14-slim AS runtime" in content
         assert "tini" in content
-        assert "gosu" in content
 
     def test_dockerfile_ports_volumes_and_entrypoint(self):
         content = DOCKERFILE_PATH.read_text()
@@ -265,9 +265,10 @@ class TestDockerfileStatic:
         content = DOCKERFILE_PATH.read_text()
         assert "SQLITE_TMPDIR=/data/.tmp" in content
 
-    def test_dockerfile_does_not_install_curl(self):
+    def test_image_has_no_curl_gosu_or_pip(self):
         code = [line for line in DOCKERFILE_PATH.read_text().splitlines() if not line.lstrip().startswith("#")]
-        assert not any("curl" in line for line in code)
+        assert not any("curl" in line or "gosu" in line for line in code)
+        assert any("pip uninstall -y" in line for line in code)
 
 
 class TestDockerfileHealthcheck:
@@ -349,8 +350,7 @@ class TestEntrypointStatic:
         assert "CURRENT_OWNER" in content
         assert "chown -R appuser:appuser /data" in content
         # The web server starts through app.serve (one uvicorn worker on IPv4 and IPv6, test_serve.py)
-        assert "exec gosu appuser tini -- python3 -m app.serve" in content
-        assert "gosu" in content
+        assert "exec setpriv --reuid=appuser --regid=appuser --init-groups tini -- python3 -m app.serve" in content
         assert "tini" in content
 
 
@@ -398,14 +398,15 @@ class TestGitHubWorkflow:
         """The build is pushed by digest only, that digest is scanned, and then it gets its tags."""
         steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
         build = next(i for i, s in enumerate(steps) if s.get("id") == "build")
-        scan = next(i for i, s in enumerate(steps) if "SCANNER" in s.get("env", {}))
+        scan = next(i for i, s in enumerate(steps) if "scan-image.sh" in s.get("run", ""))
         tag = next(i for i, s in enumerate(steps) if "imagetools create" in s.get("run", ""))
         assert build < scan < tag
         assert "tags" not in steps[build]["with"] and "push" not in steps[build]["with"]
         assert "push-by-digest=true" in steps[build]["with"]["outputs"]
         assert steps[scan]["env"]["IMAGE"] == steps[tag]["env"]["SOURCE"]
         assert "steps.build.outputs.digest" in steps[scan]["env"]["IMAGE"]
-        assert "@sha256:" in steps[scan]["env"]["SCANNER"]
+        assert '"registry:$IMAGE"' in steps[scan]["run"]
+        assert re.search(r'^SCANNER="[^"]+@sha256:[0-9a-f]{64}"$', SCAN_SCRIPT_PATH.read_text(), re.M)
         for step in (steps[scan], steps[tag]):
             assert "if" not in step and "continue-on-error" not in step
         for platform in steps[build]["with"]["platforms"].split(","):
@@ -424,6 +425,23 @@ class TestGitHubWorkflow:
         assert settings["fail-on-severity"] == "high"
         assert settings["only-fixed"] is True
         assert all(entry.get("reason") for entry in settings["ignore"])
+
+    def test_scan_reports_the_go_version_a_program_was_built_with(self):
+        golang = yaml.safe_load((REPO_ROOT / ".grype.yaml").read_text())["match"]["golang"]
+        assert golang["using-cpes"] is True
+        assert golang["always-use-cpe-for-stdlib"] is True
+
+    def test_changed_and_published_images_are_scanned(self):
+        """A change to what the image installs is scanned on push, the published image every week."""
+        workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "image-scan.yml").read_text())
+        triggers = workflow.get("on") or workflow.get(True)
+        assert triggers["schedule"]
+        for event in ("push", "pull_request"):
+            assert {"Dockerfile", "backend/requirements.txt"} <= set(triggers[event]["paths"])
+            assert all((REPO_ROOT / path).exists() for path in triggers[event]["paths"])
+        for job in workflow["jobs"].values():
+            assert "scan-image.sh" in job["steps"][-1]["run"]
+        assert os.access(SCAN_SCRIPT_PATH, os.X_OK)
 
     def test_ci_workflow_and_issue_templates_valid_yaml(self):
         ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
@@ -635,9 +653,9 @@ class TestEntrypointHardening:
         stub("getent", "exit 2")
         stub("stat", f'echo "{socket_gid}"')
         stub(
-            "gosu",
-            f'echo "gosu $*" >> "{log}"\necho "umask $(umask)" >> "{log}"\n'
-            f'echo "SQLITE_TMPDIR=$SQLITE_TMPDIR" >> "{log}"',
+            "setpriv",
+            f'echo "setpriv $*" >> "{log}"\necho "umask $(umask)" >> "{log}"\n'
+            f'echo "SQLITE_TMPDIR=$SQLITE_TMPDIR" >> "{log}"\necho "HOME=$HOME" >> "{log}"',
         )
 
         env = {
@@ -697,7 +715,7 @@ class TestEntrypointHardening:
         res, calls = self._run_entrypoint(tmp_path, {"PUID": puid, "PGID": pgid})
         assert res.returncode == 0, res.stderr
         assert "refuses to start" not in res.stderr
-        assert any(c.startswith("gosu") for c in calls)
+        assert any(c.startswith("setpriv") for c in calls)
 
     def test_non_root_ids_print_no_root_warning(self, tmp_path: Path):
         res, calls = self._run_entrypoint(tmp_path, {"PUID": "1000", "PGID": "1000"})
@@ -710,13 +728,20 @@ class TestEntrypointHardening:
         assert "usermod -aG root appuser" in calls
         assert "WARNING" in res.stderr
         assert "socket proxy" in res.stderr.lower()
-        assert any(c.startswith("gosu") for c in calls)
+        assert any(c.startswith("setpriv") for c in calls)
 
     def test_other_socket_gid_does_not_add_root_group(self, tmp_path: Path):
         res, calls = self._run_entrypoint(tmp_path, {}, socket_gid="999")
         assert res.returncode == 0, res.stderr
         assert "usermod -aG root appuser" not in calls
         assert "WARNING: Docker socket" not in res.stderr
+
+    @pytest.mark.parametrize("args,command", [((), "python3 -m app.serve"), (("id", "-u"), "id -u")])
+    def test_hands_over_to_appuser_with_its_groups_and_home(self, tmp_path: Path, args: tuple, command: str):
+        res, calls = self._run_entrypoint(tmp_path, {"HOME": "/root"}, args=args)
+        assert res.returncode == 0, res.stderr
+        assert f"setpriv --reuid=appuser --regid=appuser --init-groups tini -- {command}" in calls
+        assert "HOME=/app" in calls
 
     def test_umask_027_applied_before_exec(self, tmp_path: Path):
         res, calls = self._run_entrypoint(tmp_path, {})
@@ -740,8 +765,8 @@ class TestEntrypointHardening:
         assert f"chown appuser:appuser {folder}" in calls
         assert f"chmod 700 {folder}" in calls
         assert f"SQLITE_TMPDIR={folder}" in calls
-        gosu = next(i for i, c in enumerate(calls) if c.startswith("gosu"))
-        assert calls.index(f"chown appuser:appuser {folder}") < gosu
+        handoff = next(i for i, c in enumerate(calls) if c.startswith("setpriv"))
+        assert calls.index(f"chown appuser:appuser {folder}") < handoff
 
     def test_sqlite_temporary_folder_chosen_by_the_user_is_left_alone(self, tmp_path: Path):
         res, calls = self._run_entrypoint(tmp_path, {"SQLITE_TMPDIR": "/scratch"})

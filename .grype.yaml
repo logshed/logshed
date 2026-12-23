@@ -4,6 +4,13 @@
 fail-on-severity: high
 only-fixed: true
 
+# Without these, Grype misses most vulnerabilities in the Go version a program was built with (it
+# reported 1 of the dozens in Debian's gosu, which Docker Hub showed).
+match:
+  golang:
+    using-cpes: true
+    always-use-cpe-for-stdlib: true
+
 # Accept a finding here, with the reason, when its fix cannot be taken yet (for example one fixed only
 # in the next Python version):
 #   - vulnerability: CVE-2026-0000

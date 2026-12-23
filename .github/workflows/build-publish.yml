@@ -65,21 +65,11 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false
 
-      # What stops a release, and how to accept a finding, is in .grype.yaml. The scanner is pinned by
-      # digest (v0.124.0) and gets no credentials; it downloads the current vulnerability list itself.
+      # What stops a release, and how to accept a finding, is in .grype.yaml.
       - name: Scan the image for vulnerabilities that have a fix
         env:
-          SCANNER: anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
           IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
-        run: |
-          failed=0
-          for platform in linux/amd64 linux/arm64; do
-            echo "== $platform"
-            docker run --rm -v grype-db:/db -e GRYPE_DB_CACHE_DIR=/db \
-              -v "$PWD/.grype.yaml:/grype.yaml:ro" \
-              "$SCANNER" --config /grype.yaml --platform "$platform" "registry:$IMAGE" || failed=1
-          done
-          exit "$failed"
+        run: .github/scripts/scan-image.sh "registry:$IMAGE" linux/amd64 linux/arm64
 
       - name: Give the scanned image its tags
         env:
