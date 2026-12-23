@@ -2620,6 +2620,9 @@ class TestSyslogUdpReceiveBuffer:
         assert "sysctl -w net.core.rmem_max=8388608" in warnings[0]
         assert f"SYSLOG_UDP_RECEIVE_BUFFER_BYTES={usable}" in warnings[0]
         assert "sysctls" not in warnings[0]
+        # Debian 13 no longer reads /etc/sysctl.conf
+        assert "/etc/sysctl.d/" in warnings[0]
+        assert "sysctl.conf" not in warnings[0]
 
     def test_other_systems_report_the_size_as_is(self, caplog, monkeypatch):
         import logging

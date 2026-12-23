@@ -886,11 +886,50 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
       />
     );
     expect(screen.getByTestId('alert-rule-no-channels-warning')).toHaveTextContent(
-      /No notification targets yet: add one in Settings > Notifications/
+      /No notification targets yet: add one in Settings > Application/
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Settings > Notifications' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings > Application' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onNavigateToSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the default cooldown when the field is empty, and asks for at least 5 seconds', async () => {
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue(mockRule);
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={null}
+        channels={mockChannels}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    const cooldown = screen.getByLabelText(/^Cooldown Flap Dampening/);
+    expect(cooldown).toHaveAttribute('min', '5');
+    fireEvent.change(screen.getByLabelText(/^Rule Name/), { target: { value: 'Disk errors' } });
+    fireEvent.change(cooldown, { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    expect(cooldown).toBeInvalid();
+    expect(createSpy).not.toHaveBeenCalled();
+    fireEvent.change(cooldown, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ cooldown_seconds: 300 });
+  });
+
+  it('says that AI enrichment does not mask IP addresses and host names', () => {
+    render(
+      <AlertRuleModal
+        isOpen={true}
+        ruleToEdit={null}
+        channels={mockChannels}
+        availableApps={[]}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(helpText('AI Root-Cause Incident Enrichment')).toMatch(/IP addresses and host names are not masked/);
   });
 
   it('warns on New Alert Rule when every target is disabled and defaults to All Enabled Channels', () => {

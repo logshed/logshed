@@ -358,7 +358,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
 
     const filterAppPayload = formFilterApps.length > 0 ? formFilterApps.join(', ') : null;
     const filterHostPayload = hostPattern || null;
-    const finalCooldown = formCooldownSeconds === '' ? 0 : Number(formCooldownSeconds);
+    // A quiet-source rule hides the field, so a value too low for the API must not block it
+    const finalCooldown = formCooldownSeconds === '' || (isSilence && Number(formCooldownSeconds) < 5) ? 300 : Number(formCooldownSeconds);
     const finalThreshold = formThresholdCount === '' ? 1 : Number(formThresholdCount);
     const finalWindow = formWindowSeconds === '' ? 60 : Number(formWindowSeconds);
     // A quiet-source rule matches no log: no severity, pattern or AI analysis
@@ -514,7 +515,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-channels-warning">
                 No notification targets yet: add one in{' '}
                 <Button variant="link" size="sm" onClick={handleGoToSettings}>
-                  Settings &gt; Notifications
+                  Settings &gt; Application
                 </Button>
                 .
               </p>
@@ -522,7 +523,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-no-enabled-channels-warning">
                 All notification targets are disabled: enable one in{' '}
                 <Button variant="link" size="sm" onClick={handleGoToSettings}>
-                  Settings &gt; Notifications
+                  Settings &gt; Application
                 </Button>
                 .
               </p>
@@ -530,7 +531,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
               <p className="text-[11px] text-warning-300" data-testid="alert-rule-disabled-channel-warning">
                 This notification target is disabled: enable it in{' '}
                 <Button variant="link" size="sm" onClick={handleGoToSettings}>
-                  Settings &gt; Notifications
+                  Settings &gt; Application
                 </Button>
                 .
               </p>
@@ -894,7 +895,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           <TextField
             id={`${fieldId}-cooldown`}
             type="number"
-            min="0"
+            min="5"
             max="86400"
             value={formCooldownSeconds}
             onChange={(e) =>
@@ -923,8 +924,8 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             </label>
             <HelpTip topic="AI Root-Cause Incident Enrichment">
               {isNewPattern
-                ? 'When the alert fires, its patterns (with one sample line each) are redacted and sent to your AI provider, and what it makes of them is added to the notification.'
-                : 'When the alert fires, its logs are redacted and sent to your AI provider, and the root cause and fix it suggests are added to the notification.'}
+                ? 'When the alert fires, its patterns (with one sample line each) are redacted and sent to your AI provider, and what it makes of them is added to the notification. IP addresses and host names are not masked.'
+                : 'When the alert fires, its logs are redacted and sent to your AI provider, and the root cause and fix it suggests are added to the notification. IP addresses and host names are not masked.'}
             </HelpTip>
           </div>
 

@@ -61,7 +61,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
               <p className="mt-1 text-[11px] text-warning-300" data-testid="alert-presets-no-channels-warning">
                 No notification targets yet: add one in{' '}
                 <Button variant="link" size="sm" onClick={handleGoToSettings}>
-                  Settings &gt; Notifications
+                  Settings &gt; Application
                 </Button>
                 , or install as None (History only).
               </p>

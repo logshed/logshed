@@ -707,9 +707,9 @@ def configure_udp_receive_buffer(sock: Any, requested: int, quiet: bool = False)
             f"Syslog UDP receive buffer is {size} bytes, less than the {requested} bytes requested "
             f"(SYSLOG_UDP_RECEIVE_BUFFER_BYTES), because the kernel limit net.core.rmem_max is lower. "
             f"UDP syslog messages can be lost during bursts. To allow the full size, run "
-            f"'sysctl -w net.core.rmem_max={requested}' on the host (add it to /etc/sysctl.conf to keep it "
-            f"after a reboot), or set SYSLOG_UDP_RECEIVE_BUFFER_BYTES={size} to use the current limit "
-            f"without this warning."
+            f"'sysctl -w net.core.rmem_max={requested}' on the host (put the setting in a file in "
+            f"/etc/sysctl.d/ to keep it after a reboot), or set SYSLOG_UDP_RECEIVE_BUFFER_BYTES={size} "
+            f"to use the current limit without this warning."
         )
     else:
         logger.info(f"Syslog UDP receive buffer: {size} bytes")
