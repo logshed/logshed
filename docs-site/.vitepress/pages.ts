@@ -4,7 +4,7 @@ import type { DefaultTheme } from 'vitepress'
 type Page = [file: string, text: string]
 
 const guides: [string, Page[]][] = [
-  ['Start here', [['index.md', 'LogShed documentation']]],
+  ['Start here', [['index.md', 'Getting Started']]],
   [
     'Send logs to LogShed',
     [
@@ -42,7 +42,6 @@ const guides: [string, Page[]][] = [
       ['configuration/core.md', 'Core, storage, MCP and advanced'],
       ['configuration/syslog.md', 'Syslog and ingest'],
       ['configuration/docker.md', 'Docker log tailing'],
-      ['configuration/ai.md', 'AI providers'],
       ['configuration/security.md', 'Security and sign-in'],
     ],
   ],
@@ -64,9 +63,10 @@ const guides: [string, Page[]][] = [
     ],
   ],
   [
-    'AI assistants and API',
+    'AI and API',
     [
-      ['mcp/setup.md', 'Set up the MCP server'],
+      ['configuration/ai.md', 'Set up an AI provider'],
+      ['mcp/setup.md', 'Connect an AI assistant (MCP)'],
       ['mcp/clients.md', 'MCP clients'],
       ['mcp/tools.md', 'MCP tools, resources and prompts'],
       ['API_SCOPES.md', 'API token scopes'],
@@ -189,7 +189,8 @@ function groups(sections: [string, Page[]][]): DefaultTheme.SidebarItem[] {
 }
 
 export const sidebar: DefaultTheme.SidebarMulti = {
-  '/spec/': groups(reference),
+  // On a phone this menu is all a reader sees, so it needs its own way back
+  '/spec/': [{ text: '← Back to the guides', link: address('index.md') }, ...groups(reference)],
   '/': [
     ...groups(guides),
     { text: 'For developers', items: [{ text: 'Technical reference', link: address('SPEC.md') }] },

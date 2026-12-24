@@ -2,6 +2,8 @@
 
 LogShed can ask an AI model to explain logs and to add a diagnosis to alerts. You choose the provider: a cloud service, or a model on your own network. You set it all up in the web UI. Only the timeout can also be set with a variable.
 
+To let an assistant such as Claude Desktop or Cursor search your logs instead, [set up the MCP server](../mcp/setup.md). It needs no AI provider in LogShed.
+
 ## Set up a provider
 
 1. In **Settings > Application**, tick **Enable AI Features**.
@@ -11,6 +13,11 @@ LogShed can ask an AI model to explain logs and to add a diagnosis to alerts. Yo
 5. Click **Save**.
 
 Prompts contain your log text. LogShed masks passwords, tokens and keys it finds, but not host names, IP addresses or user names, and it cannot catch every secret. Check the provider's privacy and data retention terms first.
+
+## Use it
+
+- **Explain a log:** open it in the **Console** and select **Explain with AI**. To explain several together, tick their rows and select **Run Analysis**.
+- **Explain alerts:** turn on [AI Root-Cause Incident Enrichment](../rules/alert-rules.md#ai-root-cause-incident-enrichment) in an alert rule. Its notifications then include a short diagnosis.
 
 ## Variables
 

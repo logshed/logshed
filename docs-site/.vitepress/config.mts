@@ -65,7 +65,7 @@ function introduction(source: string): string {
 
 export default defineConfig({
   title: 'LogShed',
-  titleTemplate: ':title | LogShed docs',
+  titleTemplate: ':title | LogShed Docs',
   description: 'How to install, configure and use LogShed, the single-container log server for home labs.',
   lang: 'en',
   // Dark until the reader picks light, as in LogShed itself
@@ -77,7 +77,7 @@ export default defineConfig({
   sitemap: { hostname: siteUrl },
   head: [
     ['link', { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }],
-    ['meta', { property: 'og:site_name', content: 'LogShed docs' }],
+    ['meta', { property: 'og:site_name', content: 'LogShed Docs' }],
     ['meta', { property: 'og:type', content: 'article' }],
   ],
   markdown: {
@@ -122,7 +122,7 @@ export default defineConfig({
   },
   themeConfig: {
     logo: '/favicon.svg',
-    siteTitle: 'LogShed docs',
+    siteTitle: 'LogShed Docs',
     nav: [
       { text: 'Guides', link: address('index.md'), activeMatch: '^/(?!spec/)' },
       { text: 'Reference', link: address('SPEC.md'), activeMatch: '^/spec/' },

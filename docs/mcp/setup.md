@@ -4,6 +4,8 @@ MCP (Model Context Protocol) is a standard way to let an AI assistant, such as C
 
 It can search logs, read the lines around an error, look at past alerts and check LogShed's own state. If you allow it, it can also start and end maintenance windows. It cannot delete logs or change settings, rules or passwords. MCP is off until you turn it on.
 
+This page is about an assistant outside LogShed. To have LogShed itself explain logs and alerts with an AI model, [set up an AI provider](../configuration/ai.md). Neither needs the other.
+
 > [!WARNING]
 > The log lines an assistant reads are sent to the company that runs it (Anthropic, OpenAI and so on), unless you use a local model. LogShed blanks out passwords and tokens it can spot first, but it cannot catch every secret. Do not connect an assistant if your logs hold things that must not leave your network.
 

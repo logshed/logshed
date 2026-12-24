@@ -1,8 +1,6 @@
-# LogShed documentation
+# Getting Started
 
 LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search and alerts.
-
-## Get started
 
 1. [Install LogShed](../README.md#quick-start) with Docker Compose, `docker run` or Unraid's Apps tab.
 2. Point your devices at it. Most send [syslog](guides/syslog.md), and containers on the same machine [show up by themselves](guides/docker.md).
@@ -23,7 +21,8 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [Upgrade, or go back to an older version](configuration/upgrading.md)
 - [Run LogShed behind a reverse proxy](configuration/security.md)
 - [Sign in through Authelia, Authentik or another provider](single-sign-on/setup.md)
-- [Connect an AI assistant](mcp/setup.md)
+- [Add an AI provider, so that LogShed can explain logs and alerts](configuration/ai.md)
+- [Let an AI assistant such as Claude Desktop search your logs](mcp/setup.md)
 
 ## Help
 
