@@ -23,6 +23,8 @@ const statusRowText = (label: string) => {
   const dt = screen.getByText(label);
   return dt.parentElement?.textContent ?? '';
 };
+const badge = (label: string) => screen.getByText(label).nextElementSibling!.firstElementChild!;
+const PENDING_NOTE = 'Stays enabled until an SSO sign-in succeeds with these settings';
 
 describe('SingleSignOnCard', () => {
   beforeEach(() => {
@@ -30,7 +32,7 @@ describe('SingleSignOnCard', () => {
     vi.mocked(settingsApi.updateSettings).mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
   });
 
-  it('shows the stored values, the masked secret, the redirect URI and the structured status block', () => {
+  it('shows the stored values, the masked secret, the redirect URI and a status badge per item', () => {
     renderWithQuery(
       <SingleSignOnCard
         settings={settingsWith({
@@ -49,9 +51,9 @@ describe('SingleSignOnCard', () => {
     expect(screen.getByLabelText('Client ID')).toHaveValue('logshed');
     expect(screen.getByLabelText('Client Secret (Masked)')).toHaveValue('********');
     expect(screen.getByText('https://logs.example.com/api/auth/oidc/callback')).toBeInTheDocument();
-    expect(statusRowText('Single Sign-On:')).toContain('Enabled');
-    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
-    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+    expect(statusRowText('Single Sign-On')).toBe('Single Sign-OnEnabled');
+    expect(statusRowText('Password Sign-In')).toBe('Password Sign-InEnabled');
+    expect(statusRowText('Auto-Redirect')).toBe('Auto-RedirectDisabled');
   });
 
   it('places Allowed Groups ahead of Scopes and shows contextual Client Secret help', () => {
@@ -252,21 +254,26 @@ describe('SingleSignOnCard', () => {
         onSettingsSaved={vi.fn()}
       />,
     );
-    expect(statusRowText('Single Sign-On:')).toContain('Enabled');
-    expect(statusRowText('Password Sign-In:')).toContain('Pending');
-    expect(statusRowText('Auto-Redirect:')).toContain('Enabled');
+    expect(statusRowText('Single Sign-On')).toBe('Single Sign-OnEnabled');
+    expect(statusRowText('Password Sign-In')).toBe('Password Sign-InPending');
+    expect(badge('Password Sign-In')).toHaveClass('text-warning-300');
+    expect(badge('Auto-Redirect')).toHaveClass('text-success-400');
+    expect(screen.getByText(PENDING_NOTE)).toBeInTheDocument();
+    expect(statusRowText('Auto-Redirect')).toBe('Auto-RedirectEnabled');
   });
 
-  it('shows the warning status row when single sign-on has a configuration problem', () => {
+  it('shows a warning badge and the reason under it when single sign-on has a configuration problem', () => {
     renderWithQuery(
       <SingleSignOnCard
         settings={settingsWith({ issuer_url: ISSUER, problem: 'it needs both the issuer URL and the client ID.' })}
         onSettingsSaved={vi.fn()}
       />,
     );
-    expect(statusRowText('Single Sign-On:')).toContain('Disabled - it needs both the issuer URL and the client ID.');
-    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
-    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+    expect(statusRowText('Single Sign-On')).toBe('Single Sign-OnDisabled');
+    expect(badge('Single Sign-On')).toHaveClass('text-warning-300');
+    expect(screen.getByText('It needs both the issuer URL and the client ID.')).toHaveClass('text-warning-300');
+    expect(statusRowText('Password Sign-In')).toBe('Password Sign-InEnabled');
+    expect(statusRowText('Auto-Redirect')).toBe('Auto-RedirectDisabled');
   });
 
   it('shows idle disabled status when explicitly disabled', () => {
@@ -277,9 +284,11 @@ describe('SingleSignOnCard', () => {
       />,
     );
     expect(screen.getByLabelText('Enable Single Sign-On')).not.toBeChecked();
-    expect(statusRowText('Single Sign-On:')).toContain('Disabled');
-    expect(statusRowText('Password Sign-In:')).toContain('Enabled');
-    expect(statusRowText('Auto-Redirect:')).toContain('Disabled');
+    expect(badge('Single Sign-On')).toHaveClass('text-fg-soft');
+    expect(screen.queryByText(PENDING_NOTE)).toBeNull();
+    expect(statusRowText('Single Sign-On')).toBe('Single Sign-OnDisabled');
+    expect(statusRowText('Password Sign-In')).toBe('Password Sign-InEnabled');
+    expect(statusRowText('Auto-Redirect')).toBe('Auto-RedirectDisabled');
   });
 
   it('tests the unsaved values even while Single Sign-On is toggled off', async () => {

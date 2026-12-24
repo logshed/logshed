@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Info, KeyRound, Play } from 'lucide-react';
+import { AlertCircle, Check, KeyRound, Play } from 'lucide-react';
 import { MASKED_SECRET, testOidcProvider } from '../../api/settings.ts';
 import type { OIDCSettings, OIDCTestResponse } from '../../api/generated.ts';
 import { SystemSettings } from '../../types.ts';
+import { Badge, BadgeTone } from '../common/Badge.tsx';
 import { Button } from '../common/Button.tsx';
 import { Card, CardHeader } from '../common/Card.tsx';
 import { CardSaveFooter } from '../common/CardSaveFooter.tsx';
@@ -348,59 +349,37 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
   );
 };
 
-/** Structured status block: what the saved SSO settings do right now. */
+type StatusValue = { text: 'Enabled' | 'Disabled' | 'Pending'; tone: BadgeTone };
+const ON: StatusValue = { text: 'Enabled', tone: 'success' };
+const OFF: StatusValue = { text: 'Disabled', tone: 'neutral' };
+const PENDING: StatusValue = { text: 'Pending', tone: 'warning' };
+
+/** What the saved SSO settings do right now: a badge per item, and a line under them when one needs explaining. */
 const SsoStatus: React.FC<{ oidc: OIDCSettings }> = ({ oidc }) => {
-  const tone = oidc.problem
-    ? {
-        box: 'bg-warning-950/40 border-warning-800/60 text-warning-300',
-        label: 'font-medium',
-        icon: <AlertTriangle className="w-4 h-4 text-warning-400 shrink-0 mt-0.5" />,
-      }
-    : oidc.enabled
-      ? {
-          box: 'bg-success-950/40 border-success-800/60 text-success-300',
-          label: 'font-medium',
-          icon: <Check className="w-4 h-4 text-success-400 shrink-0 mt-0.5" />,
-        }
-      : {
-          box: 'bg-canvas border-line-subtle text-fg-muted',
-          label: 'font-medium text-fg-soft',
-          icon: <Info className="w-4 h-4 text-fg-subtle shrink-0 mt-0.5" />,
-        };
-
-  const ssoValue = oidc.problem
-    ? `Disabled - ${oidc.problem}`
-    : oidc.enabled
-      ? 'Enabled'
-      : 'Disabled';
-
-  const passwordValue = !oidc.enabled
-    ? 'Enabled'
-    : {
-        on: 'Enabled',
-        off: 'Disabled',
-        pending: 'Pending (stays enabled until an SSO sign-in succeeds with these settings)',
-      }[oidc.password_login];
-
-  const autoRedirectValue = oidc.enabled && oidc.auto_redirect_active ? 'Enabled' : 'Disabled';
-
+  const passwordLogin = oidc.enabled ? { on: ON, off: OFF, pending: PENDING }[oidc.password_login] : ON;
+  const items: [string, StatusValue][] = [
+    ['Single Sign-On', oidc.problem ? { ...OFF, tone: 'warning' } : oidc.enabled ? ON : OFF],
+    ['Password Sign-In', passwordLogin],
+    ['Auto-Redirect', oidc.enabled && oidc.auto_redirect_active ? ON : OFF],
+  ];
   return (
-    <div className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 ${tone.box}`}>
-      {tone.icon}
-      <dl className="space-y-1 min-w-0 flex-1">
-        <div className="flex flex-wrap gap-x-2">
-          <dt className={tone.label}>Single Sign-On:</dt>
-          <dd className="wrap-anywhere min-w-0">{ssoValue}</dd>
-        </div>
-        <div className="flex flex-wrap gap-x-2">
-          <dt className={tone.label}>Password Sign-In:</dt>
-          <dd className="wrap-anywhere min-w-0">{passwordValue}</dd>
-        </div>
-        <div className="flex flex-wrap gap-x-2">
-          <dt className={tone.label}>Auto-Redirect:</dt>
-          <dd>{autoRedirectValue}</dd>
-        </div>
+    <div className="space-y-1.5">
+      <dl className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+        {items.map(([label, value]) => (
+          <div key={label} className="flex items-center gap-1.5">
+            <dt className="text-fg-soft">{label}</dt>
+            <dd className="flex">
+              <Badge tone={value.tone}>{value.text}</Badge>
+            </dd>
+          </div>
+        ))}
       </dl>
+      {oidc.problem && (
+        <p className="text-[11px] text-warning-300 wrap-anywhere">{oidc.problem[0].toUpperCase() + oidc.problem.slice(1)}</p>
+      )}
+      {passwordLogin === PENDING && (
+        <p className="text-[11px] text-fg-muted">Stays enabled until an SSO sign-in succeeds with these settings</p>
+      )}
     </div>
   );
 };
