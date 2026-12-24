@@ -31,11 +31,11 @@
 }
 
 /* Pages use the width of the window, for the wide tables. Text keeps a length that is easy to read. */
-:root {
-  --vp-layout-max-width: min(100vw, 2100px);
-}
-
 @media (min-width: 960px) {
+  :root {
+    --vp-layout-max-width: min(100vw, 2100px);
+  }
+
   .VPDoc .container,
   .VPDoc .container > .content,
   .VPDoc .container > .content > .content-container,
@@ -64,4 +64,9 @@
   font-size: 13px;
   line-height: 22px;
   vertical-align: top;
+}
+
+/* The icon has empty space at its left edge, so without this it sits to the right of the text below it */
+.VPNavBarTitle .logo {
+  margin-left: -2px;
 }
