@@ -412,7 +412,7 @@ def test_format_digest_body_lists_what_needs_attention():
     assert sections[1].split("\n")[1] == "- **sshd** (Error): `Failed password for <*> from <*>`"
     # Templates are log text: redacted, and a backtick cannot end the code span
     assert "AKIAIOSFODNN7EXAMPLE" not in body and "`x`" not in body
-    assert sections[1].split("\n")[-1] == "- and 5 more (Console > Patterns, New)"
+    assert sections[1].split("\n")[-1] == "- and 5 more (Console > Patterns, sorted by Newest first)"
     # A long template is cut at a word break, so the message stays short enough to arrive whole
     long_template = "omfwd: [wrkr <*> we had a generic or IO error with the remote server. The actual error message"
     line = format_digest_body(_rollup(new_error_patterns=1, new_patterns=[("rsyslogd", long_template, "", 3)]), []).split("\n\n")[1].split("\n")[1]
@@ -425,8 +425,8 @@ def test_format_digest_body_lists_what_needs_attention():
 
 def test_format_digest_body_stays_within_pushover_on_a_busy_day():
     """
-    Every section lists at most three rows plus a count, and the link comes straight after the summary
-    line, so a service that cuts a long message (Pushover: 1,024 characters) still delivers both whole.
+    Every section lists at most three rows plus a count, and the links come straight after the summary
+    line, so a service that cuts a long message (Pushover: 1,024 characters) still delivers them whole.
     """
     from apprise import NotifyFormat
     from apprise.conversion import convert_between
@@ -448,9 +448,10 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
         ],
     )
     body = format_digest_body(rollup, quiet, app_url="https://logshed.home.example")
-    summary, link, *sections = body.split("\n\n")
+    summary, link, patterns_link, *sections = body.split("\n\n")
     assert summary == "12 quiet sources, 40 new error patterns, 936 alerts fired."
     assert link.startswith("[Link to LogShed (Last 24h, Error+)](https://logshed.home.example/?time=")
+    assert patterns_link.startswith("[Link to Patterns (Last 24h, Error+, newest first)](https://logshed.home.example/?view=patterns&")
     assert [len(s.split("\n")) for s in sections[:4]] == [5, 5, 5, 5]  # heading, three rows, "and N more"
     assert sections[0].split("\n")[-1] == "- and 9 more"
     assert sections[2].split("\n")[-1] == "- and 6 more rules"
@@ -460,6 +461,22 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
     kept = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, body)[:1024]
     assert summary in kept
     assert "Link to LogShed (Last 24h, Error+)</a>" in kept
+    assert "Link to Patterns (Last 24h, Error+, newest first)</a>" in kept
+
+
+def test_the_digest_links_to_the_new_error_patterns_it_reports():
+    """A second link, after the one to the logs, opens Patterns on the same window; without new patterns there is one link."""
+    new = _rollup(new_error_patterns=2, new_patterns=[("sshd", "Failed password for <*>", "2026-12-14T06:00:00Z", 3)])
+    _summary, logs_link, patterns_link, first_list, *_ = format_digest_body(new, [], app_url="http://localhost:8000/").split("\n\n")
+    assert logs_link == "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/?time=2026-09-30T08%3A18%3A32.480Z&severity=3)"
+    assert patterns_link == (
+        "[Link to Patterns (Last 24h, Error+, newest first)]"
+        "(http://localhost:8000/?view=patterns&psort=first_seen%3Adesc&severity=3&time=2026-09-30T08%3A18%3A32.480Z)"
+    )
+    assert first_list.startswith("### New error patterns (2)")
+    assert "Link to Patterns" not in format_digest_body(_rollup(alerts_fired=[{"rule": "a", "count": 1}]), [], app_url="http://localhost:8000")
+    # Without a Public Instance URL (and in the copy kept in History, which is made without one) there are no links
+    assert "](" not in format_digest_body(new, [])
 
 
 def test_digest_headline_counts_what_needs_attention():

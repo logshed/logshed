@@ -28,7 +28,7 @@ A section appears only when it has something to show. Each lists up to 3 entries
 
 The last line gives the totals, for example `Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB.`
 
-To get a link in the notification that opens the Console on the last day's errors, set **Public Instance URL** under **Settings > Application**.
+To get a link in the notification that opens the Console on the last day's errors, set **Public Instance URL** under **Settings > Application**. When there are new error patterns, a second link opens **Patterns** with the newest first.
 
 ## When nothing is wrong
 

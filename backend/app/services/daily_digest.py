@@ -278,8 +278,8 @@ def format_digest_body(
 
     # The summary line first: it is all a phone's notification shows before it is opened
     body_parts: list[str] = [digest_headline(rollup, quiet)]
-    # The link next: a service that cuts a long message (Pushover, 1,024 characters of HTML) cuts the
-    # end of the lists and the totals, never the link
+    # The links next: a service that cuts a long message (Pushover, 1,024 characters of HTML) cuts the
+    # end of the lists and the totals, never a link
     if app_url and app_url.strip():
         clean_url = app_url.strip().rstrip("/")
         link_target = f"{clean_url}/"
@@ -287,6 +287,11 @@ def format_digest_body(
             encoded_time = urllib.parse.quote(rollup["since_iso"])
             link_target = f"{clean_url}/?time={encoded_time}&severity=3"
         body_parts.append(f"[Link to LogShed (Last 24h, Error+)]({link_target})")
+        if rollup["new_error_patterns"] and rollup.get("since_iso"):
+            query = urllib.parse.urlencode({
+                "view": "patterns", "psort": "first_seen:desc", "severity": 3, "time": rollup["since_iso"],
+            })
+            body_parts.append(f"[Link to Patterns (Last 24h, Error+, newest first)]({clean_url}/?{query})")
 
     # On an all-clear day, which sources make up the change from the day before (with something to
     # look at, the quiet-source rules' list says which sources matter)
@@ -318,7 +323,7 @@ def format_digest_body(
             lines.append(f"- **{shown(app) if app else '(no app)'}** ({name}): `{template_shown}`")
         more = rollup["new_error_patterns"] - len(rollup["new_patterns"])
         if more > 0:
-            lines.append(f"- and {more:,} more (Console > Patterns, New)")
+            lines.append(f"- and {more:,} more (Console > Patterns, sorted by Newest first)")
         body_parts.append("\n".join(lines))
 
     if rollup["alerts_fired"]:

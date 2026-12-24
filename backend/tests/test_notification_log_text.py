@@ -83,7 +83,9 @@ def test_the_digest_notification_shows_log_derived_names_with_no_link():
     quiet = [SimpleNamespace(name="[q](https://evil.example/q)", app="[qa](https://evil.example/qa)", last_seen=None)]
     body = format_digest_body(rollup, quiet, app_url=APP_URL, escape_log_text=True)
     links = _links(body)
-    assert len(links) == 1 and links[0].startswith('href="https://logshed.lan/?time=')
+    # LogShed's own two, to the logs and to the new patterns
+    assert len(links) == 2 and links[0].startswith('href="https://logshed.lan/?time=')
+    assert links[1].startswith('href="https://logshed.lan/?view=patterns&amp;')
     # Not all clear (a quiet source), so the stopped list is left out; check it on a quiet-free day
     body = format_digest_body({**rollup, "new_error_patterns": 0, "new_patterns": []}, [], escape_log_text=True)
     assert _links(body) == []

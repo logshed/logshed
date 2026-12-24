@@ -142,6 +142,29 @@ describe('Console with a pattern filter', () => {
     await waitFor(() => expect(window.location.search).toBe('?view=patterns'));
   });
 
+  it('opens Patterns on the last day\'s errors, newest first, from the daily digest\'s link', async () => {
+    const fetchPatterns = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [],
+      total: 0,
+      total_logs: 0,
+      limit: 100,
+      offset: 0,
+      sparkline_buckets: 24,
+      sparkline_start: null,
+      sparkline_end: null,
+    });
+    // As format_digest_body (daily_digest.py) writes it
+    window.history.replaceState(
+      null, '', '/?view=patterns&psort=first_seen%3Adesc&severity=3&time=2026-12-13T08%3A00%3A00.123456%2B00%3A00',
+    );
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    expect(await screen.findByTestId('patterns-view')).toBeInTheDocument();
+    await waitFor(() => expect(fetchPatterns).toHaveBeenCalled());
+    expect(fetchPatterns.mock.calls[0][0]).toMatchObject({
+      sort: 'first_seen', order: 'desc', severity_max: 3, from: '2026-12-13T08:00:00.123456+00:00',
+    });
+  });
+
   it('preserves Patterns sort order across clicking a pattern and returning with browser Back', async () => {
     const fetchPatterns = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
       patterns: [
