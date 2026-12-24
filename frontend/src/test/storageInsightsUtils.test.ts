@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { bandCounts, byteTicks, compactCount, consoleDayUrl, dayLabel, dayTick, heatShade, nextDay } from '../utils/storageInsights.ts';
+import { bandCounts, byteTicks, compactCount, consoleDayUrl, countTicks, dayLabel, dayTick, heatShade, nextDay, stackedCounts } from '../utils/storageInsights.ts';
 
 describe('storage insights helpers', () => {
   it('labels and steps days', () => {
@@ -38,6 +38,28 @@ describe('storage insights helpers', () => {
     expect(byteTicks(9.6 * MB)).toEqual([0, 2.5 * MB, 5 * MB, 7.5 * MB, 10 * MB]);
     expect(byteTicks(3 * 1024 ** 3)).toEqual([0, 1024 ** 3, 2 * 1024 ** 3, 3 * 1024 ** 3]);
     expect(byteTicks(0)).toEqual([0]);
+  });
+
+  it('puts count ticks at round whole steps up to the largest bar', () => {
+    expect(countTicks(0)).toEqual([0, 1]);
+    expect(countTicks(3)).toEqual([0, 1, 2, 3]);
+    expect(countTicks(9)).toEqual([0, 5, 10]);
+    expect(countTicks(10_000)).toEqual([0, 2500, 5000, 7500, 10_000]);
+    expect(countTicks(41_625)).toEqual([0, 20_000, 40_000, 60_000]);
+  });
+
+  it('raises small parts of a stacked bar to 5 px and keeps every bar inside the axis', () => {
+    // Raising three parts takes this bar past 10,000, so the axis goes up a step
+    const { shown, ticks } = stackedCounts([[1, 1, 9998, 0], [0, 0, 0, 0]], 186);
+    const top = ticks[ticks.length - 1];
+    expect(top).toBeGreaterThan(10_000);
+    expect((shown[0][0] / top) * 186).toBeCloseTo(5, 5);
+    expect(shown[0][2]).toBe(9998);
+    expect(shown[0][3]).toBe(0);
+    expect(shown[0].reduce((a, v) => a + v, 0)).toBeLessThanOrEqual(top);
+    expect(shown[1]).toEqual([0, 0, 0, 0]);
+    // Parts tall enough already are drawn as they are
+    expect(stackedCounts([[30, 40, 50]], 186).shown).toEqual([[30, 40, 50]]);
   });
 
   it('labels a day by its date alone, with the month on the first day and on each 1st', () => {

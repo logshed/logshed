@@ -1,5 +1,6 @@
 import { MONTH_NAMES, fromLocalDatetimeInputString } from './formatters.ts';
 import { SEVERITY_BANDS, SeverityBandKey } from './severityBands.ts';
+import { raiseSmallParts } from './stackedBars.ts';
 
 /** The colours of a top-five series (most first) and of the rest, from the colour roles. */
 export const SERIES_COLORS = [
@@ -81,6 +82,33 @@ export function compactCount(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
   return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)}M`;
+}
+
+/** Y axis ticks for a chart of counts, up to max or just above it, at steps of 1, 2, 2.5 or 5 x a power of ten (whole numbers only). */
+export function countTicks(max: number): number[] {
+  if (!Number.isFinite(max) || max <= 0) return [0, 1];
+  const rough = Math.max(1, max / 4);
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= rough && Number.isInteger(s)) ?? 10 * power;
+  const ticks = [0];
+  while (ticks[ticks.length - 1] < max) ticks.push(ticks.length * step);
+  return ticks;
+}
+
+/**
+ * A stacked chart of counts with its small parts raised to a visible height: what each part is drawn
+ * as, and the axis's ticks, whose last one is the axis's top. Raising can make a bar taller than its
+ * total, so the axis grows until every raised bar fits.
+ */
+export function stackedCounts(bars: number[][], plotHeightPx: number): { shown: number[][]; ticks: number[] } {
+  const tallest = (all: number[][]) => Math.max(0, ...all.map((parts) => parts.reduce((a, v) => a + v, 0)));
+  let ticks = countTicks(tallest(bars));
+  for (;;) {
+    const top = ticks[ticks.length - 1];
+    const shown = raiseSmallParts(bars, top, plotHeightPx);
+    if (tallest(shown) <= top) return { shown, ticks };
+    ticks = countTicks(tallest(shown));
+  }
 }
 
 /** Y axis ticks for a byte chart at round binary steps (1, 2, 2.5 or 5 x a power of ten, in the

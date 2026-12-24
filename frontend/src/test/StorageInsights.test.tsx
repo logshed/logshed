@@ -1,3 +1,4 @@
+import type React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { StorageInsights } from '../components/storage/StorageInsights.tsx';
@@ -5,6 +6,22 @@ import * as systemApi from '../api/system.ts';
 import * as settingsApi from '../api/settings.ts';
 import { makeStorageInsights, makeSystemSettings } from './apiFixtures.ts';
 import { NO_APP_NAME, parseFiltersFromUrl } from '../utils/filters.ts';
+
+// ResponsiveContainer measures nothing in jsdom: give each chart its real height so its bars render
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>();
+  const { cloneElement } = await import('react');
+  const mocked = {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactElement<any> }) => cloneElement(children, { width: 800, height: 224 }),
+  };
+  return { ...mocked, default: mocked };
+});
+
+/** Each drawn part's height in px, per series (worst severity, or first rule, first); a part of 0 is not drawn. */
+const partHeights = (card: HTMLElement) =>
+  [...card.querySelectorAll('.recharts-bar')].map((bar) =>
+    [...bar.querySelectorAll('.recharts-bar-rectangle path')].map((p) => Number(p.getAttribute('height'))).filter((h) => h > 0));
 
 const D1 = '2026-03-27';
 const D2 = '2026-03-28';
@@ -174,6 +191,41 @@ describe('StorageInsights', () => {
 
     expect(await screen.findByText('Create Ingestion Drop Rule')).toBeInTheDocument();
     expect(await screen.findByDisplayValue('Drop pve')).toBeInTheDocument();
+  });
+
+  it('draws a severity with any logs at least 5 px tall, and one with none not at all', async () => {
+    vi.spyOn(systemApi, 'fetchStorageInsights').mockResolvedValue({
+      ...FIGURES,
+      days: [{ day: D1, by_severity: [0, 0, 0, 1, 0, 0, 25000, 0] }, { day: D2, by_severity: [0, 0, 0, 0, 0, 0, 20000, 0] }],
+    });
+    render(<StorageInsights />);
+    const card = await screen.findByTestId('insights-logs-per-day');
+    const [error, warning, info, debug] = partHeights(card);
+    expect(error).toHaveLength(1);
+    expect(error[0]).toBeGreaterThanOrEqual(4.99);
+    expect([warning, debug]).toEqual([[], []]);
+    expect(info[0] / info[1]).toBeCloseTo(25000 / 20000, 2);
+
+    expect(card).toHaveTextContent('45,001 logs over 2 days');
+    fireEvent.click(within(card).getByRole('button', { name: 'Show the figures' }));
+    const row = within(card).getByRole('row', { name: /27 Mar/ });
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '0', '25,000', '0', '25,001', 'Open 27 Mar']);
+
+    // A press on the small part opens its day
+    fireEvent.click(card.querySelector('.recharts-bar .recharts-bar-rectangle')!);
+    expect(new URLSearchParams(window.location.search).get('time')).toBe('2026-03-27T00:00:00.000Z');
+  });
+
+  it('draws a drop rule that dropped a few logs beside one that dropped many', async () => {
+    vi.spyOn(systemApi, 'fetchStorageInsights').mockResolvedValue({
+      ...FIGURES,
+      drops: { rules: [{ id: 4, name: 'Busy' }, { id: 5, name: 'Quiet' }], days: [{ day: D1, counts: [90000, 2], other: 1 }, { day: D2, counts: [30, 0], other: 0 }] },
+    });
+    render(<StorageInsights />);
+    const [busy, quiet, other] = partHeights(await screen.findByTestId('insights-drops'));
+    expect(busy).toHaveLength(2);
+    for (const part of [...busy, ...quiet, ...other]) expect(part).toBeGreaterThanOrEqual(4.99);
+    expect([quiet.length, other.length]).toEqual([1, 1]);
   });
 
   it('says when nothing is stored, nothing was dropped or the figures failed', async () => {

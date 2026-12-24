@@ -31,6 +31,7 @@ import {
   goToConsole,
   heatShade,
   openInConsole,
+  stackedCounts,
 } from '../../utils/storageInsights.ts';
 import { useServerTimezone } from '../../utils/hooks.ts';
 import { Card, CardHeader } from '../common/Card.tsx';
@@ -56,15 +57,35 @@ const dayAxis = (firstDay: string | number | undefined, edge = false) => ({
   // An area or line starts at the axis's edge, where its first label would not fit beside the counts
   ...(edge ? { padding: { left: 16, right: 8 } } : {}),
   dataKey: 'day',
+  height: X_HEIGHT,
   // The first label names the month: where labels crowd, one after it goes instead
   interval: 'preserveStartEnd' as const,
   tickFormatter: (day: string) => dayTick(String(day), firstDay === undefined ? undefined : String(firstDay)),
   ...AXIS,
 });
 const MARGIN = { top: 8, right: 8, left: 0, bottom: 0 };
+const X_HEIGHT = 30;
+// The height the bars have in ChartBox (h-56, 224 px), for the smallest part a stacked bar draws
+const PLOT_HEIGHT = 224 - MARGIN.top - MARGIN.bottom - X_HEIGHT;
 // A few days' bars would otherwise each take a whole slice of the width
 const MAX_BAR = 56;
 const count = (n: number) => n.toLocaleString();
+/** The key a stacked bar's part is drawn from: its count under `key`, raised when too small to see. */
+const drawn = (key: string) => `${key}_drawn`;
+
+/** Rows with each key's drawn height beside its count, and the y axis that fits them. */
+function stackedRows<T extends Record<string, number | string>>(rows: T[], keys: string[]) {
+  const { shown, ticks } = stackedCounts(rows.map((r) => keys.map((k) => Number(r[k]))), PLOT_HEIGHT);
+  return {
+    rows: rows.map((r, i) => ({ ...r, ...Object.fromEntries(keys.map((k, n) => [drawn(k), shown[i][n]])) })),
+    yAxis: { ticks, domain: [0, ticks[ticks.length - 1]] as [number, number], tickFormatter: compactCount, width: Y_WIDTH, ...AXIS },
+    // The tooltip shows the count, not the drawn height
+    formatter: (_drawn: any, name: any, item: any) => [
+      count(Number(item.payload[keys.find((k) => drawn(k) === item.dataKey) ?? ''])),
+      name,
+    ] as [string, any],
+  };
+}
 
 /** A chart drawn for sighted users; its figures are in the table under it. */
 const ChartBox: React.FC<{ testId: string; children: React.ReactElement }> = ({ testId, children }) => (
@@ -134,6 +155,7 @@ const right = (label: string): TableColumn => ({ label, align: 'right' });
 const LogsPerDayCard: React.FC<{ data: Insights; timeZone?: string }> = ({ data, timeZone }) => {
   const rows = data.days.map((d) => ({ day: d.day, ...bandCounts(d.by_severity), total: d.by_severity.reduce((a, b) => a + b, 0) }));
   const total = rows.reduce((sum, r) => sum + r.total, 0);
+  const stack = stackedRows(rows, SEVERITY_BANDS.map((b) => b.key));
   return (
     <Card data-testid="insights-logs-per-day">
       <CardHeader
@@ -149,21 +171,21 @@ const LogsPerDayCard: React.FC<{ data: Insights; timeZone?: string }> = ({ data,
         </p>
       )}
       <ChartBox testId="insights-logs-chart">
-        <BarChart data={rows} margin={MARGIN} maxBarSize={MAX_BAR} accessibilityLayer={false}>
+        <BarChart data={stack.rows} margin={MARGIN} maxBarSize={MAX_BAR} accessibilityLayer={false}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
           <XAxis {...dayAxis(rows[0]?.day)} />
-          <YAxis tickFormatter={compactCount} width={Y_WIDTH} {...AXIS} />
+          <YAxis {...stack.yAxis} />
           <ChartTooltip
             cursor={{ fill: 'var(--color-raised)', stroke: 'none' }}
             contentStyle={TOOLTIP_STYLE}
             labelFormatter={(day: any) => `${dayLabel(String(day))} (click to open in the Console)`}
-            formatter={(value: any, name: any) => [count(Number(value)), name]}
+            formatter={stack.formatter}
             isAnimationActive={false}
           />
           {SEVERITY_BANDS.map((band) => (
             <Bar
               key={band.key}
-              dataKey={band.key}
+              dataKey={drawn(band.key)}
               name={band.label}
               stackId="logs"
               fill={band.color}
@@ -482,6 +504,7 @@ const DropsCard: React.FC<{ data: Insights }> = ({ data }) => {
   const rows = seriesRows({ names, days: drops.days });
   const total = drops.days.reduce((sum, d) => sum + d.other + d.counts.reduce((a, b) => a + b, 0), 0);
   const hasOther = drops.days.some((d) => d.other > 0);
+  const stack = stackedRows(rows, [...names.map((_, i) => `s${i}`), 'other']);
   return (
     <Card data-testid="insights-drops">
       <CardHeader
@@ -498,22 +521,22 @@ const DropsCard: React.FC<{ data: Insights }> = ({ data }) => {
       ) : (
         <>
           <ChartBox testId="insights-drops-chart">
-            <BarChart data={rows} margin={MARGIN} maxBarSize={MAX_BAR} accessibilityLayer={false}>
+            <BarChart data={stack.rows} margin={MARGIN} maxBarSize={MAX_BAR} accessibilityLayer={false}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
               <XAxis {...dayAxis(rows[0]?.day)} />
-              <YAxis tickFormatter={compactCount} width={Y_WIDTH} {...AXIS} />
+              <YAxis {...stack.yAxis} />
               <ChartTooltip
                 cursor={{ fill: 'var(--color-raised)', stroke: 'none' }}
                 contentStyle={TOOLTIP_STYLE}
                 labelFormatter={(day: any) => `${dayLabel(String(day))} (UTC)`}
-                formatter={(value: any, name: any) => [count(Number(value)), name]}
+                formatter={stack.formatter}
                 isAnimationActive={false}
               />
               {names.map((name, i) => (
-                <Bar key={drops.rules[i].id} dataKey={`s${i}`} name={name} stackId="drops" fill={SERIES_COLORS[i]} stroke="var(--color-surface)" strokeWidth={1} isAnimationActive={false} />
+                <Bar key={drops.rules[i].id} dataKey={drawn(`s${i}`)} name={name} stackId="drops" fill={SERIES_COLORS[i]} stroke="var(--color-surface)" strokeWidth={1} isAnimationActive={false} />
               ))}
               {hasOther && (
-                <Bar dataKey="other" name="Other rules" stackId="drops" fill={OTHER_COLOR} stroke="var(--color-surface)" strokeWidth={1} isAnimationActive={false} />
+                <Bar dataKey={drawn('other')} name="Other rules" stackId="drops" fill={OTHER_COLOR} stroke="var(--color-surface)" strokeWidth={1} isAnimationActive={false} />
               )}
             </BarChart>
           </ChartBox>

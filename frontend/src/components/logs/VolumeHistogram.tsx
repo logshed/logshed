@@ -10,6 +10,9 @@ import { readBrowserPref, writeBrowserPref } from '../../utils/browserPrefs.ts';
 import { openDialogCount } from '../../utils/dialogStack.ts';
 import { ToolbarToggle } from '../common/ToolbarToggle.tsx';
 import { SEVERITY_BANDS } from '../../utils/severityBands.ts';
+import { raiseSmallParts } from '../../utils/stackedBars.ts';
+
+export { MIN_SEGMENT_PX } from '../../utils/stackedBars.ts';
 
 // Filter edits wait as long as the list's search does, so typing sends one request (the first
 // request, when the chart opens, does not wait)
@@ -114,9 +117,6 @@ const AXIS_HEIGHT = 16;
 
 // The bars' plot height in px (the chart's 80 or 56 px less the top margin and the time axis)
 const PLOT_HEIGHT = { desktop: 80 - CHART_MARGIN.top - AXIS_HEIGHT, mobile: 56 - CHART_MARGIN.top - AXIS_HEIGHT };
-// A severity with any logs is drawn at least this tall (about 3 px of colour inside the 1 px lines between
-// stacked parts), so one error next to 50,000 logs still shows
-export const MIN_SEGMENT_PX = 5;
 
 export type VolumeScale = 'linear' | 'log';
 // The chart's scale, remembered by this browser
@@ -147,11 +147,11 @@ export function displayBars(bars: VolumeBar[], scale: VolumeScale, plotHeightPx:
     });
   });
   const tallest = Math.max(0, ...raw.map((parts) => parts.reduce((a, v) => a + v, 0)));
-  const floor = tallest > 0 && plotHeightPx > 0 ? (MIN_SEGMENT_PX * tallest) / plotHeightPx : 0;
+  const heights = raiseSmallParts(raw, tallest, plotHeightPx);
   return bars.map((b, i) => {
     const shown = { ...b } as DisplayBar;
     order.forEach((k, n) => {
-      shown[`${k}_v`] = b[k] > 0 ? Math.max(raw[i][n], floor) : 0;
+      shown[`${k}_v`] = heights[i][n];
     });
     return shown;
   });
