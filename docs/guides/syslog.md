@@ -4,7 +4,7 @@ Most network devices, NAS boxes and servers can send their logs to another machi
 
 ## Point a device at LogShed
 
-1. In the device's settings, look for "remote logging" or "syslog server". There are step-by-step pages for [OPNsense](opnsense.md), [pfSense](pfsense.md), [UniFi](unifi.md), [Proxmox VE](proxmox.md), [Synology](synology.md), [Home Assistant](home-assistant.md) and [Linux](linux.md).
+1. In the device's settings, look for "remote logging" or "syslog server". There are step-by-step pages for [OPNsense](opnsense.md), [pfSense](pfsense.md), [UniFi](unifi.md), [Proxmox VE](proxmox.md), [Synology](synology.md), [TrueNAS](truenas.md), [Home Assistant](home-assistant.md) and [Linux](linux.md).
 2. Enter LogShed's IP address and port `1514`. LogShed listens there for both UDP and TCP. If the device can only send to port 514, see [Use port 514](#use-port-514).
 3. Choose UDP or TCP. If you are not sure, [TCP is safer](#udp-or-tcp-syslog).
 4. Open the **Console** in LogShed. New logs appear under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.

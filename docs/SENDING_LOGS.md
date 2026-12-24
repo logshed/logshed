@@ -9,6 +9,7 @@ How to send logs to LogShed from network appliances, hypervisors, NAS devices, L
 - [UniFi Network](guides/unifi.md)
 - [Proxmox VE](guides/proxmox.md)
 - [Synology DSM](guides/synology.md)
+- [TrueNAS](guides/truenas.md)
 - [Home Assistant](guides/home-assistant.md)
 - [Linux with rsyslog or syslog-ng](guides/linux.md)
 - [Docker containers](guides/docker.md)
