@@ -53,6 +53,28 @@ jobs:
           test -s backend/app/static/docs-assets/swagger-ui-bundle.js
           test -s backend/app/static/docs-assets/swagger-ui.css
 
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Install the site generator
+        working-directory: docs-site
+        run: npm ci
+
+      - name: Build the site (fails on a dead link or a page missing from the sidebar)
+        working-directory: docs-site
+        run: npm run build
+
   backend:
     name: Backend
     runs-on: ubuntu-latest

@@ -11,6 +11,7 @@ These are the project rules for any AI coding agent working in this repository (
 - `frontend/src/components`, `frontend/src/api` (typed API client), `frontend/src/utils`; tests in `frontend/src/test`.
 - `backend/tools/api_types.py` writes `frontend/src/api/generated.ts`, the API's request and response types, from the Pydantic models; `frontend/src/types.ts` gives them the names the frontend uses.
 - `docs/spec/`: the technical specification, one folder of short pages per module, indexed by `docs/SPEC.md`. Read only the pages your task touches. The files beside the folders (`docs/spec/api.md` and so on) only say where their old sections went: put new text in the pages. `test_docs_links.py` checks that every link and `#anchor` in the docs exists and that no page in `docs/` passes 20 KB.
+- `docs-site/`: the VitePress project that builds `docs/` into https://docs.logshed.dev (`npm ci && npm run build` there). A new page in `docs/` also goes into the sidebar in `docs-site/.vitepress/pages.ts`, or the build fails. Write links as for GitHub: the build turns them into site addresses.
 
 ## Commands
 - Python: always the project venv (`.venv/bin/python`, `.venv/bin/pytest`), never the system Python.

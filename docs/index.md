@@ -1,0 +1,30 @@
+# LogShed documentation
+
+LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search and alerts.
+
+## Get started
+
+1. [Install LogShed](../README.md#quick-start) with Docker Compose, `docker run` or Unraid's Apps tab.
+2. Point your devices at it. Most send [syslog](guides/syslog.md), and containers on the same machine [show up by themselves](guides/docker.md).
+3. Set up [alert rules](rules/alert-rules.md) for the problems you want to hear about.
+
+To look around first, open the [live demo](https://demo.logshed.dev). It runs in your browser with made-up data.
+
+## Send logs from
+
+[OPNsense](guides/opnsense.md), [pfSense](guides/pfsense.md), [UniFi](guides/unifi.md), [Proxmox VE](guides/proxmox.md), [Synology DSM](guides/synology.md), [TrueNAS](guides/truenas.md), [Home Assistant](guides/home-assistant.md), [Linux](guides/linux.md), [Docker](guides/docker.md) or [your own scripts](guides/http-ingest.md).
+
+## Common tasks
+
+- [Discard noisy logs](rules/drop-rules.md)
+- [Hold back alerts while you work on a machine](rules/maintenance-windows.md)
+- [Get a daily summary](rules/daily-digest.md)
+- [Back up LogShed](configuration/backups.md)
+- [Upgrade, or go back to an older version](configuration/upgrading.md)
+- [Run LogShed behind a reverse proxy](configuration/security.md)
+- [Sign in through Authelia, Authentik or another provider](single-sign-on/setup.md)
+- [Connect an AI assistant](mcp/setup.md)
+
+## Help
+
+Ask in [Discussions](https://github.com/logshed/logshed/discussions), or report a bug in [Issues](https://github.com/logshed/logshed/issues). What changed in each version is in the [changelog](../CHANGELOG.md).

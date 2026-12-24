@@ -8,6 +8,7 @@ Dockerfile
 # Documentation & non-runtime root files
 *.md
 docs/
+docs-site/
 assets/
 LICENSE
 pytest.ini
