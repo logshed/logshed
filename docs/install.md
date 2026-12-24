@@ -1,0 +1,112 @@
+# Install LogShed
+
+LogShed runs as one Docker container and keeps everything in one folder. This page covers Docker Compose, `docker run` and Unraid, then the first sign-in, updating and a forgotten password.
+
+## What you need
+
+- **Docker Engine 24.0 or later**, on `linux/amd64` or `linux/arm64`.
+- **A local disk for `/data`** (ext4, btrfs, zfs or an SSD cache pool).
+
+> [!WARNING]
+> Do not put `/data` on a network share (NFS, SMB) or an Unraid user share (`/mnt/user/`). The database can be corrupted there. See [The data folder](configuration/data-folder.md).
+
+## Docker Compose
+
+1. Save this as `docker-compose.yml`:
+
+   ```yaml
+   services:
+     logshed:
+       image: ghcr.io/logshed/logshed:latest
+       container_name: logshed
+       restart: unless-stopped
+       ports:
+         - "8080:8080"        # Web interface and REST API
+         - "1514:1514/udp"    # Syslog over UDP
+         - "1514:1514/tcp"    # Syslog over TCP
+       environment:
+         - PUID=1000
+         - PGID=1000
+         # Your time zone, for example Europe/London or America/New_York
+         - TZ=UTC
+       volumes:
+         - ./data:/data
+         - /var/run/docker.sock:/var/run/docker.sock:ro
+   ```
+
+2. Set `TZ` to your time zone, and `PUID` and `PGID` to the user that should own the files in `./data`. They cannot be `0` (root).
+3. Start the container:
+
+   ```bash
+   docker compose up -d
+   ```
+
+Then go to [First sign-in](#first-sign-in).
+
+The Docker socket is there so that LogShed can read your containers' logs. To use a socket proxy instead, see [Docker log tailing settings](configuration/docker.md). For the other variables, see [Configuring LogShed](configuration/overview.md).
+
+## Docker run
+
+Change `/path/to/appdata` to a folder on a local disk, and `TZ`, `PUID` and `PGID` as above:
+
+```bash
+docker run -d \
+  --name logshed \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -p 1514:1514/udp \
+  -p 1514:1514/tcp \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  -e TZ=UTC \
+  -v /path/to/appdata:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  ghcr.io/logshed/logshed:latest
+```
+
+## Unraid
+
+LogShed is in Community Applications:
+
+1. In the **Apps** tab, search for **LogShed** and select **Install**.
+2. Keep **Application Data** (`/data`) on a pool path such as `/mnt/cache/appdata/logshed`, not `/mnt/user/`. If your pool is not called `cache`, change the path to match.
+3. Leave **Docker Socket** mapped (read-only) to collect the logs of your Unraid containers, then select **Apply**.
+
+To install without Community Applications, copy [`unraid-template.xml`](../unraid-template.xml) to `/boot/config/plugins/dockerMan/templates-user/my-LogShed.xml` on your Unraid flash drive. Then choose **LogShed** under **Docker > Add Container > Template**.
+
+## First sign-in
+
+1. Open `http://<YOUR_SERVER_IP>:8080` in your browser.
+2. Choose an administrator password of 8 to 128 characters. There is no username.
+3. Open the **Console**. The logs of your local containers appear as they are written.
+
+What to do next:
+
+- Send logs from your router, NAS or other machines to `<YOUR_SERVER_IP>:1514`. See [Syslog over UDP or TCP](guides/syslog.md).
+- Add other Docker hosts, and give your devices friendly names, in **Settings > Sources**.
+- Set up [alert rules](rules/alert-rules.md).
+
+## Updating
+
+Read the [upgrade notes](../CHANGELOG.md#upgrade-notes) first, and [Upgrading and going back](configuration/upgrading.md) if you might want to undo the update. If you come from 1.3.x or older, also read the [upgrade notes for 1.4.0](changelog/1.4.md#upgrade-notes).
+
+With Docker Compose:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+On Unraid, select **Check for Updates** in the **Docker** tab, then **apply update** beside LogShed.
+
+The tag `latest` follows every release. To stay on one release, use its version as the tag, for example `ghcr.io/logshed/logshed:1.5.2`. The same images are on Docker Hub as `logshed/logshed`.
+
+## Forgotten password
+
+Run this on the machine LogShed runs on, and enter a new password when it asks:
+
+```bash
+docker exec -it logshed python -m app.cli reset-admin
+```
+
+Use your container's name in place of `logshed`. The Unraid template names it `LogShed`.

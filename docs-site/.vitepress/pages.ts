@@ -4,7 +4,14 @@ import type { DefaultTheme } from 'vitepress'
 type Page = [file: string, text: string]
 
 const guides: [string, Page[]][] = [
-  ['Start here', [['index.md', 'Getting Started']]],
+  [
+    'Start here',
+    [
+      ['index.md', 'Getting Started'],
+      ['install.md', 'Install LogShed'],
+      ['performance.md', 'Performance'],
+    ],
+  ],
   [
     'Configuration',
     [

@@ -6,7 +6,7 @@ LogShed reads your containers' logs straight from Docker. You do not need an age
 
 LogShed needs access to Docker on the host, in one of two ways:
 
-- **The Docker socket**, mounted read-only. The Compose file, `docker run` command and Unraid template in the [README](../../README.md#quick-start) already do this:
+- **The Docker socket**, mounted read-only. The Compose file, `docker run` command and Unraid template in the [install guide](../install.md) already do this:
   ```yaml
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock:ro
