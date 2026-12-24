@@ -17,7 +17,7 @@ DOCS = REPO_ROOT / "docs"
 MAX_PAGE_BYTES = 20 * 1024
 
 PAGES = sorted(DOCS.rglob("*.md"))
-CHECKED = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", REPO_ROOT / "CHANGELOG.md", *PAGES]
+CHECKED = [*(REPO_ROOT / name for name in ("README.md", "AGENTS.md", "CHANGELOG.md", "SECURITY.md")), *PAGES]
 
 # Headings of the old single files, which older links point at: every index keeps all of them
 OLD_ANCHORS = {

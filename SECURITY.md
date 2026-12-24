@@ -6,8 +6,8 @@ Security fixes are applied to the latest stable minor release series.
 
 | Version | Supported |
 | :--- | :--- |
-| 1.5.x | Yes |
-| < 1.5.0 | No (please upgrade to 1.5.0+) |
+| 2.0.x | Yes |
+| < 2.0.0 | No (please upgrade to 2.0.0+) |
 
 ## Reporting a Vulnerability
 
@@ -22,10 +22,28 @@ When submitting a report, please include:
 
 We will acknowledge receipt of your report within 7 days and work with you to validate and remediate the issue before public disclosure.
 
-## Deployment & Scope Notes
+## Security Model
 
-LogShed is built for personal servers and home networks, not multi-tenant enterprise environments. Keep the following design boundaries in mind when evaluating security:
+LogShed is built for home networks and personal servers with one administrator. It trusts that administrator and the machine it runs on. It does not trust the logs it receives, because anyone who can reach a log source can write to them.
 
-- **Network Exposure:** Do not expose port `8080` or syslog port `1514` directly to the public internet without a reverse proxy, TLS termination, or a VPN (such as Tailscale or WireGuard).
-- **Docker Socket Access:** Mounting `/var/run/docker.sock`, even with `:ro`, gives the container full control of the Docker daemon, which is equivalent to root on the host. For stricter isolation, connect LogShed through `tecnativa/docker-socket-proxy` with `CONTAINERS=1` and `POST=0`, or to a remote Docker host over mutual TLS.
-- **AI Secret Redaction:** Built-in secret masking before AI prompt dispatch and MCP output is a best-effort safety net for common token and password formats. It cannot guarantee detection of every custom or unstructured secret.
+### What LogShed does
+
+- **Sign-in:** the web interface needs the administrator password (stored as an Argon2id hash) or [single sign-on](docs/single-sign-on/setup.md). Failed passwords are limited for each address. Sessions last 7 days, and signing out or changing the password ends them in every browser.
+- **API and AI assistants (MCP):** each client has its own token, limited to the [scopes](docs/API_SCOPES.md) you choose. Only a hash of the token is stored, and you can revoke it at any time.
+- **Stored secrets:** AI keys, notification URLs, Docker client keys and the single sign-on secret are encrypted with AES-256-GCM. LogShed's own backups never contain [the key](docs/configuration/data-folder.md#the-encryption-key).
+- **Outgoing connections:** LogShed sends no telemetry. It connects to the AI providers, notification services, Docker hosts and identity provider you set up, and to `ghcr.io` to check for new versions, which you can turn off. Cloud metadata addresses entered in the web interface are refused.
+- **AI:** off until you add a provider. Common passwords, tokens and keys are masked before logs are sent. The model has no tools, so it can only write text, and links it makes up are not clickable.
+- **The container:** LogShed runs as a user that is not root, and refuses to start as root.
+
+### What it does not protect against
+
+- **Fake or intercepted syslog.** Plain syslog has no sign-in and no encryption: anyone who can reach port `1514` can send logs under any name, and anyone on the path can read them. Syslog over TLS encrypts them, but checks the sender only if you [require client certificates](docs/guides/syslog-tls.md#who-can-send).
+- **Direct exposure to the internet.** Reach the web interface (port `8080`) through a VPN such as Tailscale or WireGuard, or a [reverse proxy with HTTPS](docs/configuration/security.md#behind-a-reverse-proxy). LogShed's web port does not use HTTPS itself. A web proxy does not protect syslog: keep port `1514` on your own network or a VPN.
+- **A new install that others can reach.** The first person to open it chooses the administrator password, so do that straight after you start it.
+- **Different levels of access.** There is one administrator account, with no other users or roles. Everyone who signs in can see and change everything.
+- **Someone who can read `/data`.** The logs themselves are not encrypted. The encryption key is in the same folder unless you [set your own](docs/configuration/security.md#setting-your-own-secret-key), so a copy of the whole folder also gives access to the stored secrets.
+- **Control of Docker through the socket.** Access to `/var/run/docker.sock`, even mounted with `:ro`, is equivalent to root on the host. If someone took over LogShed, they would have it too. For stricter isolation, use a socket proxy such as `tecnativa/docker-socket-proxy` with `CONTAINERS=1` and `POST=0` ([Docker settings](docs/configuration/docker.md)).
+- **Every secret in your logs.** Masking recognizes common formats and can miss others. It does not hide host names, IP addresses or user names. The web interface shows logs unmasked.
+- **Logs written to mislead an AI.** LogShed marks log text as untrusted and checks the links in answers, but a planted line can still lead to a wrong answer. Read a suggested command before you run it, and be careful about giving an AI assistant a token that can [change things](docs/mcp/setup.md).
+
+The details are in the technical reference: [sign-in](docs/spec/security/sign-in.md), [secrets and connections](docs/spec/security/secrets.md), [API tokens](docs/spec/security/api-tokens.md) and [web protections](docs/spec/security/web.md).
