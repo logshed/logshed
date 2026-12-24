@@ -28,6 +28,8 @@ In the pattern, `<*>` stands for one value that changes and `<**>` for several w
 
 **View regex** shows the regular expression behind the pattern, and **Edit expression** lets you change it. Saving a changed expression turns the rule into an ordinary one. Until you save, **Revert to log pattern** puts the pattern back. In the rules list, these rules have a **LOG PATTERN** badge.
 
+Back in the **Patterns** view, the pattern now has a **Drop rule** badge (**Drop rule off** if you turn the rule off), and its button reads **Edit rule** and opens that rule. The badge shows even when the rule covers only some hosts or severities, so other logs with that pattern may still be stored: click **Edit rule** to widen it. Only rules made from the pattern show there: a rule you wrote yourself, installed from a preset, or whose expression you changed does not. If LogShed later widens the pattern to cover more lines, the older rule no longer shows on it either.
+
 ## Rule fields
 
 | Field | What it does |

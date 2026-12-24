@@ -3,9 +3,10 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LiveLogStream } from '../components/logs/LiveLogStream.tsx';
 import * as logsApi from '../api/logs.ts';
+import * as dropRulesApi from '../api/dropRules.ts';
 import * as patternsApi from '../api/patterns.ts';
 import { renderWithContext, sampleLogs, setupConsoleMocks } from './liveLogStreamSetup.tsx';
-import { makeLogListResult, makePatternSummary } from './apiFixtures.ts';
+import { makeDropRule, makeLogListResult, makePatternSummary } from './apiFixtures.ts';
 import { ApiError } from '../api/client.ts';
 
 vi.mock('@tanstack/react-virtual', async () => (await import('./liveLogStreamVirtualizer.ts')).virtualizerMock);
@@ -20,6 +21,7 @@ describe('Console with a pattern filter', () => {
   setupConsoleMocks();
   beforeEach(() => {
     vi.spyOn(patternsApi, 'fetchPatternDetail').mockResolvedValue(detail);
+    vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([]);
     window.localStorage.clear();
   });
 
@@ -204,5 +206,39 @@ describe('Console with a pattern filter', () => {
       ),
     );
     pushSpy.mockRestore();
+  });
+
+  it('a rule saved from a pattern\'s Drop rule button turns it into Edit rule, which edits that rule', async () => {
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [makePatternSummary({ id: 7, app_name: 'nginx', template: 'GET <*> 200', sample_message: 'GET /a 200', count: 3, hosts: ['nas'], host_count: 1 })],
+      total: 1, total_logs: 3, limit: 100, offset: 0, sparkline_buckets: 24, sparkline_start: null, sparkline_end: null,
+    });
+    const rule = makeDropRule({ id: 5, name: 'Drop noisy nginx pattern', app_pattern: 'nginx', message_pattern: '^GET', is_regex: true, pattern_template: 'GET <*> 200' });
+    const list = vi.mocked(dropRulesApi.fetchDropRules);
+    const create = vi.spyOn(dropRulesApi, 'createDropRule').mockImplementation(async () => {
+      list.mockResolvedValue([rule]);
+      return rule;
+    });
+    const update = vi.spyOn(dropRulesApi, 'updateDropRule').mockImplementation(async () => {
+      list.mockResolvedValue([{ ...rule, is_enabled: false }]);
+      return { ...rule, is_enabled: false };
+    });
+    window.history.replaceState(null, '', '/?view=patterns');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    const [row] = await screen.findAllByTestId('pattern-row');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Drop rule for nginx: GET <*> 200' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Rule' }));
+    fireEvent.click(await within(row).findByRole('button', { name: 'Edit rule for nginx: GET <*> 200' }));
+    expect(create).toHaveBeenCalledTimes(1);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Ingestion Drop Rule' });
+    expect(within(dialog).getByDisplayValue('Drop noisy nginx pattern')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Rule active' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    expect(await within(row).findByText('Drop rule off')).toBeInTheDocument();
+    // Turning it off keeps the pattern on the rule
+    expect(update).toHaveBeenCalledWith(5, expect.objectContaining({ is_enabled: false, pattern_template: 'GET <*> 200' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

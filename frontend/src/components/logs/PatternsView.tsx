@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, FilterX, Layers, RefreshCw } from 'lucide-react';
-import { LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
+import { DropRule, LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
 import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
+import { fetchDropRules } from '../../api/dropRules.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
 import { DEFAULT_PATTERN_SORT, PatternSortChoice } from '../../utils/filters.ts';
+import { patternListMatches } from '../../utils/patternList.ts';
+import { Badge } from '../common/Badge.tsx';
 import { SeverityBadge } from '../common/SeverityBadge.tsx';
 import { Button, IconButton, RowButton } from '../common/Button.tsx';
 import { SelectDropdown, SelectOption } from '../common/SelectDropdown.tsx';
@@ -59,11 +62,48 @@ const PatternSparkline: React.FC<{ values: number[]; width?: number; height?: nu
   );
 };
 
-/** A Drop rule button's name: the visible words, then the app and the start of the template it is for. */
-function dropRuleLabel(pat: PatternSummary): string {
-  const start = pat.template.length > 60 ? `${pat.template.slice(0, 60)}...` : pat.template;
-  return `Drop rule for ${pat.app_name || 'no app'}: ${start}`;
+/**
+ * The drop rule made from this pattern: one that keeps its template, for every app or a list holding
+ * its app. Of several, an enabled one, then the first in the rules' order.
+ */
+function dropRuleOf(pat: PatternSummary, rules: DropRule[]): DropRule | undefined {
+  if (pat.is_overflow) return undefined;
+  const matching = rules.filter((r) => r.pattern_template === pat.template && patternListMatches(r.app_pattern, pat.app_name));
+  return matching.find((r) => r.is_enabled) ?? matching[0];
 }
+
+const DropRuleBadge: React.FC<{ rule: DropRule | undefined }> = ({ rule }) =>
+  rule ? <Badge tone={rule.is_enabled ? 'accent' : 'neutral'}>{rule.is_enabled ? 'Drop rule' : 'Drop rule off'}</Badge> : null;
+
+/** Makes a drop rule from a pattern, or edits the one it has. Its name adds the app and the start of the template. */
+const DropRuleButton: React.FC<{
+  pat: PatternSummary;
+  rule: DropRule | undefined;
+  onCreate: (pattern: PatternSummary) => void;
+  onEdit: (rule: DropRule) => void;
+  title?: string;
+  className?: string;
+}> = ({ pat, rule, onCreate, onEdit, title, className }) => {
+  const words = rule ? 'Edit rule' : 'Drop rule';
+  const start = pat.template.length > 60 ? `${pat.template.slice(0, 60)}...` : pat.template;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={className}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (rule) onEdit(rule);
+        else onCreate(pat);
+      }}
+      title={title}
+      aria-label={`${words} for ${pat.app_name || 'no app'}: ${start}`}
+    >
+      <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
+      <span>{words}</span>
+    </Button>
+  );
+};
 
 function formatShare(count: number, totalLogs: number): string {
   if (totalLogs <= 0) return '';
@@ -92,6 +132,10 @@ export interface PatternsViewProps {
   showRewriteMarkers?: boolean;
   onSelectPattern: (pattern: PatternSummary) => void;
   onCreateDropRule: (pattern: PatternSummary) => void;
+  /** Called with the rule already made from a pattern, in place of onCreateDropRule. */
+  onEditDropRule: (rule: DropRule) => void;
+  /** Changes each time a drop rule is saved, so the badges and buttons follow it. */
+  dropRulesVersion?: number;
 }
 
 const PAGE_SIZE = 100;
@@ -104,6 +148,8 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
   showRewriteMarkers = true,
   onSelectPattern,
   onCreateDropRule,
+  onEditDropRule,
+  dropRulesVersion = 0,
 }) => {
   const [internalSortChoice, setInternalSortChoice] = useState<PatternSortChoice>(DEFAULT_PATTERN_SORT);
   const sortChoice = controlledSortChoice ?? internalSortChoice;
@@ -165,6 +211,36 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
       sortOrder,
       reloadTick,
     ],
+  );
+
+  const [dropRules, setDropRules] = useState<DropRule[]>([]);
+  useEffect(() => {
+    let active = true;
+    fetchDropRules()
+      .then((rules) => active && setDropRules(rules))
+      .catch(() => {
+        // The patterns still work without them: the rows keep the rules they last had
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadTick, dropRulesVersion]);
+
+  // The rule as it is now, not as it was when the view read it: its count has grown since, and saving
+  // an old copy would undo a change made elsewhere. A rule deleted meanwhile gives the Drop rule button back.
+  const handleEditDropRule = useCallback(
+    async (held: DropRule) => {
+      let rule: DropRule | undefined = held;
+      try {
+        const rules = await fetchDropRules();
+        setDropRules(rules);
+        rule = rules.find((r) => r.id === held.id);
+      } catch {
+        // Not reachable just now: the copy the view has
+      }
+      if (rule) onEditDropRule(rule);
+    },
+    [onEditDropRule],
   );
 
   // A Load more still running when the filters change would add the old filters' rows
@@ -394,6 +470,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                 {patterns.map((pat) => {
                   const share = formatShare(pat.count, totalLogs);
                   const host = formatPatternHost(pat.hosts, pat.host_count);
+                  const rule = dropRuleOf(pat, dropRules);
                   return (
                     <div
                       key={pat.id}
@@ -410,8 +487,9 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       <div className="font-mono text-[11px] text-fg-soft truncate pr-2" title={pat.app_name || '(no app)'}>
                         {pat.app_name || <span className="text-fg-muted italic font-sans">(no app)</span>}
                       </div>
-                      <div className="min-w-0 pr-3">
+                      <div className="min-w-0 pr-3 flex items-center gap-2">
                         <RowButton
+                          className="min-w-0"
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectPattern(pat);
@@ -421,6 +499,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                             <TemplateText template={pat.template} isOverflow={pat.is_overflow} />
                           </div>
                         </RowButton>
+                        <DropRuleBadge rule={rule} />
                       </div>
                       <div className="flex items-center pl-3 pr-2">
                         <PatternSparkline values={pat.sparkline} />
@@ -441,19 +520,13 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                       </div>
                       <div className="flex items-center justify-start">
                         {!pat.is_overflow && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onCreateDropRule(pat);
-                            }}
-                            title="Create a drop rule from this pattern"
-                            aria-label={dropRuleLabel(pat)}
-                          >
-                            <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Drop rule</span>
-                          </Button>
+                          <DropRuleButton
+                            pat={pat}
+                            rule={rule}
+                            onCreate={onCreateDropRule}
+                            onEdit={handleEditDropRule}
+                            title={rule ? 'Edit the drop rule made from this pattern' : 'Create a drop rule from this pattern'}
+                          />
                         )}
                       </div>
                     </div>
@@ -467,6 +540,7 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
               {patterns.map((pat) => {
                 const share = formatShare(pat.count, totalLogs);
                 const host = formatPatternHost(pat.hosts, pat.host_count);
+                const rule = dropRuleOf(pat, dropRules);
                 const fullLastSeen = formatLocalTimestamp(pat.last_seen, true, tz);
                 const relativeLastSeen = formatAgo(pat.last_seen, now);
                 return (
@@ -509,19 +583,16 @@ export const PatternsView: React.FC<PatternsViewProps> = ({
                         </span>
                       </Tooltip>
                       {!pat.is_overflow && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="max-md:-my-2 md:-my-1"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCreateDropRule(pat);
-                          }}
-                          aria-label={dropRuleLabel(pat)}
-                        >
-                          <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Drop rule</span>
-                        </Button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <DropRuleBadge rule={rule} />
+                          <DropRuleButton
+                            pat={pat}
+                            rule={rule}
+                            onCreate={onCreateDropRule}
+                            onEdit={handleEditDropRule}
+                            className="max-md:-my-2 md:-my-1"
+                          />
+                        </div>
                       )}
                     </div>
                   </div>

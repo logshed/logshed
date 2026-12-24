@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { PatternsView } from '../components/logs/PatternsView.tsx';
 import { TemplateText } from '../components/logs/TemplateText.tsx';
+import * as dropRulesApi from '../api/dropRules.ts';
 import * as patternsApi from '../api/patterns.ts';
 import { templateToDropRule } from '../api/patterns.ts';
-import type { PatternListResponse, PatternSummary } from '../types.ts';
-import { makePatternSummary } from './apiFixtures.ts';
+import type { DropRule, PatternListResponse, PatternSummary } from '../types.ts';
+import { makeDropRule, makePatternSummary } from './apiFixtures.ts';
 
 const samplePattern: PatternSummary = makePatternSummary({
   id: 42,
@@ -160,6 +161,7 @@ describe('TemplateText', () => {
 describe('PatternsView', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([]);
   });
 
   it('renders fetched patterns, selects a pattern on click, and opens drop rule action', async () => {
@@ -171,7 +173,7 @@ describe('PatternsView', () => {
       <PatternsView
         filters={{ sources: ['nas'] }}
         onSelectPattern={onSelectPattern}
-        onCreateDropRule={onCreateDropRule}
+        onCreateDropRule={onCreateDropRule} onEditDropRule={vi.fn()}
       />,
     );
 
@@ -258,7 +260,7 @@ describe('PatternsView', () => {
       <PatternsView
         filters={{}}
         onSelectPattern={vi.fn()}
-        onCreateDropRule={vi.fn()}
+        onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
       />,
     );
 
@@ -269,7 +271,7 @@ describe('PatternsView', () => {
 
   it('fetches again when the Not chip changes, as for the other filters', async () => {
     const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue(mockResponse);
-    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn(), onEditDropRule: vi.fn() };
     const { rerender } = render(<PatternsView filters={{ exclude_apps: ['a', 'b'] }} {...props} />);
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(fetchSpy.mock.calls[0][0]).toMatchObject({ exclude_apps: ['a', 'b'] });
@@ -286,14 +288,14 @@ describe('PatternsView', () => {
   it('marks a badge whose worst logs a severity rule changed, naming what they were sent as, unless markers are off', async () => {
     const rewritten = makePatternSummary({ id: 5, app_name: 'nginx', template: 'Upstream timed out', min_severity: 6, rewritten_from: [3, 4] });
     vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({ ...mockResponse, patterns: [rewritten, samplePattern] });
-    const { rerender } = render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    const { rerender } = render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()} />);
     const rows = await screen.findAllByTestId('pattern-row');
     expect(within(rows[0]).getByTestId('severity-rewrite-marker')).toBeInTheDocument();
     expect(within(rows[0]).getByTestId('severity-badge')).toHaveAttribute(
       'title', 'Info (Level 6) - Set by a severity rule for some of these logs (sent as Error or Warning)',
     );
     expect(within(rows[1]).queryByTestId('severity-rewrite-marker')).toBeNull();
-    rerender(<PatternsView filters={{}} showRewriteMarkers={false} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    rerender(<PatternsView filters={{}} showRewriteMarkers={false} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()} />);
     expect(within(screen.getAllByTestId('pattern-row')[0]).queryByTestId('severity-rewrite-marker')).toBeNull();
   });
 
@@ -305,7 +307,7 @@ describe('PatternsView', () => {
     const fetchSpy = vi.spyOn(patternsApi, 'fetchPatterns')
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(second);
-    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn(), onEditDropRule: vi.fn() };
     const { rerender } = render(<PatternsView filters={{}} {...props} />);
     await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: /load more/i }));
@@ -336,7 +338,7 @@ describe('PatternsView', () => {
       .mockResolvedValueOnce(first)
       .mockImplementationOnce(() => new Promise((resolve) => { finishReload = resolve; }))
       .mockResolvedValue({ ...mockResponse, patterns: [pattern(9)], total: 4, offset: 2 });
-    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn() };
+    const props = { onSelectPattern: vi.fn(), onCreateDropRule: vi.fn(), onEditDropRule: vi.fn() };
     const { rerender } = render(<PatternsView filters={{}} {...props} />);
     await waitFor(() => expect(screen.getAllByTestId('pattern-row')).toHaveLength(2));
 
@@ -361,7 +363,7 @@ describe('PatternsView', () => {
       <PatternsView
         filters={{}}
         onSelectPattern={vi.fn()}
-        onCreateDropRule={vi.fn()}
+        onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
       />,
     );
     const header = await screen.findByTestId('patterns-table-header');
@@ -421,7 +423,7 @@ describe('PatternsView', () => {
       total_logs: 1000,
       patterns: [makeRow(1, 56), makeRow(2, 5), makeRow(3, 10)],
     });
-    render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} />);
+    render(<PatternsView filters={{}} onSelectPattern={vi.fn()} onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()} />);
     const rows = await screen.findAllByTestId('pattern-row');
     expect(rows[0]).toHaveTextContent('6%');
     expect(rows[0]).not.toHaveTextContent('5.6%');
@@ -440,7 +442,7 @@ describe('PatternsView', () => {
         filters={{}}
         timeZone="UTC"
         onSelectPattern={vi.fn()}
-        onCreateDropRule={vi.fn()}
+        onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
       />,
     );
 
@@ -473,7 +475,7 @@ describe('PatternsView', () => {
       <PatternsView
         filters={{}}
         onSelectPattern={vi.fn()}
-        onCreateDropRule={vi.fn()}
+        onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
       />,
     );
 
@@ -499,7 +501,7 @@ describe('PatternsView', () => {
       <PatternsView
         filters={{}}
         onSelectPattern={vi.fn()}
-        onCreateDropRule={vi.fn()}
+        onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
       />,
     );
 
@@ -530,7 +532,7 @@ describe('PatternsView', () => {
           filters={{}}
           timeZone="UTC"
           onSelectPattern={vi.fn()}
-          onCreateDropRule={vi.fn()}
+          onCreateDropRule={vi.fn()} onEditDropRule={vi.fn()}
         />,
       );
 
@@ -554,5 +556,113 @@ describe('PatternsView', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('a pattern with a drop rule', () => {
+    const TEMPLATE = samplePattern.template;
+    const fromPattern = (fields: Partial<DropRule>) =>
+      makeDropRule({ name: 'Drop nginx', app_pattern: 'nginx', message_pattern: '^GET', is_regex: true, pattern_template: TEMPLATE, ...fields });
+    const show = async (rules: DropRule[], patterns = [samplePattern, overflowPattern]) => {
+      vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({ ...mockResponse, patterns });
+      vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue(rules);
+      const onCreateDropRule = vi.fn();
+      const onEditDropRule = vi.fn();
+      const props = { filters: {}, onSelectPattern: vi.fn(), onCreateDropRule, onEditDropRule };
+      const { rerender } = render(<PatternsView {...props} />);
+      const [row] = await screen.findAllByTestId('pattern-row');
+      await act(async () => {});
+      return { row, card: screen.getAllByTestId('pattern-card')[0], onCreateDropRule, onEditDropRule, rerender, props };
+    };
+
+    it('has a badge and an Edit rule button that opens the rule, on rows and cards', async () => {
+      const rule = fromPattern({ id: 5 });
+      const { row, card, onCreateDropRule, onEditDropRule } = await show([rule]);
+      for (const box of [row, card]) {
+        expect(within(box).getByText('Drop rule')).toBeInTheDocument();
+        const button = within(box).getByRole('button', { name: `Edit rule for nginx: ${TEMPLATE}` });
+        expect(button).toHaveTextContent(/^Edit rule$/);
+        onEditDropRule.mockClear();
+        fireEvent.click(button);
+        await waitFor(() => expect(onEditDropRule).toHaveBeenCalledExactlyOnceWith(rule));
+      }
+      expect(onCreateDropRule).not.toHaveBeenCalled();
+      // The overflow row has neither
+      expect(within(screen.getAllByTestId('pattern-row')[1]).queryByText(/rule/i)).toBeNull();
+    });
+
+    it('says when the rule is turned off, and still edits it', async () => {
+      const { row, card } = await show([fromPattern({ is_enabled: false })]);
+      for (const box of [row, card]) {
+        expect(within(box).getByText('Drop rule off')).toBeInTheDocument();
+        expect(within(box).getByRole('button', { name: /^Edit rule for nginx/ })).toBeInTheDocument();
+      }
+    });
+
+    it('picks an enabled rule first, then the first in the rules\' order', async () => {
+      const off = fromPattern({ id: 1, is_enabled: false });
+      const on = fromPattern({ id: 2 });
+      const { row, onEditDropRule } = await show([off, on, fromPattern({ id: 3 })]);
+      fireEvent.click(within(row).getByRole('button', { name: /^Edit rule/ }));
+      await waitFor(() => expect(onEditDropRule).toHaveBeenCalledWith(on));
+    });
+
+    it('picks the first of several rules that are all off', async () => {
+      const first = fromPattern({ id: 8, is_enabled: false });
+      const { row, onEditDropRule } = await show([first, fromPattern({ id: 2, is_enabled: false })]);
+      fireEvent.click(within(row).getByRole('button', { name: /^Edit rule/ }));
+      await waitFor(() => expect(onEditDropRule).toHaveBeenCalledWith(first));
+    });
+
+    it('opens the rule as it is now, the held copy when that cannot be read, and nothing once it is deleted', async () => {
+      const held = fromPattern({ id: 5, dropped_count: 0 });
+      const { row, onCreateDropRule, onEditDropRule } = await show([held]);
+      const press = () => fireEvent.click(within(row).getByRole('button', { name: /^Edit rule/ }));
+
+      vi.mocked(dropRulesApi.fetchDropRules).mockRejectedValue(new Error('offline'));
+      press();
+      await waitFor(() => expect(onEditDropRule).toHaveBeenLastCalledWith(held));
+
+      const now = { ...held, dropped_count: 812, is_enabled: false };
+      vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([now]);
+      press();
+      await waitFor(() => expect(onEditDropRule).toHaveBeenLastCalledWith(now));
+      expect(within(row).getByText('Drop rule off')).toBeInTheDocument();
+
+      onEditDropRule.mockClear();
+      vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([]);
+      press();
+      expect(await within(row).findByRole('button', { name: /^Drop rule for/ })).toBeInTheDocument();
+      expect(onEditDropRule).not.toHaveBeenCalled();
+      expect(onCreateDropRule).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no app list', { app_pattern: null }, true],
+      ['its app in a list, in another case', { app_pattern: 'cron, NGINX' }, true],
+      ['a wildcard that holds its app', { app_pattern: 'ngin*' }, true],
+      ['another app', { app_pattern: 'nginx-proxy' }, false],
+      ['another template', { pattern_template: 'GET <*>' }, false],
+      ['no template (written by hand, or its expression edited)', { pattern_template: null }, false],
+    ])('matches a rule with %s: %s -> %s', async (_name, fields, matches) => {
+      const { row, onCreateDropRule } = await show([fromPattern(fields)]);
+      const button = within(row).getByRole('button', { name: matches ? /^Edit rule for/ : /^Drop rule for/ });
+      if (matches) return;
+      expect(within(row).getAllByText('Drop rule')).toHaveLength(1);
+      fireEvent.click(button);
+      expect(onCreateDropRule).toHaveBeenCalledWith(samplePattern);
+    });
+
+    it('reads the rules again when one is saved and on Refresh, and keeps the last ones when that fails', async () => {
+      const { row, rerender, props } = await show([]);
+      expect(within(row).getByRole('button', { name: /^Drop rule for/ })).toBeInTheDocument();
+      vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([fromPattern({})]);
+      rerender(<PatternsView {...props} dropRulesVersion={1} />);
+      expect(await within(row).findByRole('button', { name: /^Edit rule for/ })).toBeInTheDocument();
+      vi.mocked(dropRulesApi.fetchDropRules).mockRejectedValue(new Error('offline'));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh patterns' }));
+      await waitFor(() => expect(dropRulesApi.fetchDropRules).toHaveBeenCalledTimes(3));
+      await act(async () => {});
+      expect(within(screen.getAllByTestId('pattern-row')[0]).getByRole('button', { name: /^Edit rule for/ })).toBeInTheDocument();
+    });
   });
 });

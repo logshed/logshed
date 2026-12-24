@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CheckSquare, Square, ArrowUp, RefreshCw, AlertCircle, Layers, X } from 'lucide-react';
-import { DockerEndpoint, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary, SeverityRule } from '../../types.ts';
+import { DockerEndpoint, DropRule, LogEntry, LogFacetsResponse, LogFilterParams, NotificationChannel, PatternDetailResponse, PatternSummary, SeverityRule } from '../../types.ts';
 import { fetchPatternDetail, templateToDropRule } from '../../api/patterns.ts';
 import { ApiError } from '../../api/client.ts';
 import { LogSearchBar } from './LogSearchBar.tsx';
@@ -152,6 +152,9 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const [activeLogDetail, setActiveLogDetail] = useState<LogEntry | null>(null);
   const [dropRuleTargetLog, setDropRuleTargetLog] = useState<LogEntry | null>(null);
   const [dropRuleTargetPattern, setDropRuleTargetPattern] = useState<PatternSummary | null>(null);
+  // The rule a pattern already has, opened from its Edit rule button
+  const [dropRuleToEdit, setDropRuleToEdit] = useState<DropRule | null>(null);
+  const [dropRulesVersion, setDropRulesVersion] = useState(0);
   // The 24-hour count of the pattern a drop rule is being made from, beside the dialog's stored-log check
   const [dropPatternCount, setDropPatternCount] = useState<{ id: number; count: number } | null>(null);
   const dropPatternRule = useMemo(
@@ -1245,6 +1248,8 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             showRewriteMarkers={showSeverityRewriteMarkers}
             onSelectPattern={handleSelectPattern}
             onCreateDropRule={setDropRuleTargetPattern}
+            onEditDropRule={setDropRuleToEdit}
+            dropRulesVersion={dropRulesVersion}
           />
         </React.Suspense>
       ) : (
@@ -1630,14 +1635,17 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
         </React.Suspense>
       )}
 
-      {/* Create Drop Rule Modal (from a log row or a pattern) */}
-      {(dropRuleTargetLog || dropRuleTargetPattern) && (
+      {/* Drop Rule Modal: a new rule from a log row or a pattern, or the rule a pattern already has */}
+      {(dropRuleTargetLog || dropRuleTargetPattern || dropRuleToEdit) && (
         <React.Suspense fallback={null}>
           <CreateDropRuleModal
-            isOpen={Boolean(dropRuleTargetLog || dropRuleTargetPattern)}
+            isOpen
+            ruleToEdit={dropRuleToEdit}
+            onSuccess={() => setDropRulesVersion((v) => v + 1)}
             onClose={() => {
               setDropRuleTargetLog(null);
               setDropRuleTargetPattern(null);
+              setDropRuleToEdit(null);
             }}
             initialSource={
               dropRuleTargetLog

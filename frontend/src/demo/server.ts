@@ -6,6 +6,7 @@ import type {
 } from '../types.ts';
 import type * as G from '../api/generated.ts';
 import { NO_APP_NAME } from '../utils/filters.ts';
+import { globSource, patternListMatches } from '../utils/patternList.ts';
 import { matchesSearchQuery } from '../utils/searchQuery.ts';
 import { makeHistory, makeLog } from './generator.ts';
 import * as store from './store.ts';
@@ -16,21 +17,6 @@ const MAX_LOGS = 20000;
 
 const logs: LogEntry[] = makeHistory();
 const listeners = new Set<(log: LogEntry) => void>();
-
-/** A wildcard pattern (* and ?) as regular expression source, every other character literal. */
-function globSource(pattern: string): string {
-  return pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-}
-
-/** A host or app pattern list as rules read it: comma-separated, * and ? wildcards, any letter case; empty matches all. */
-function patternListMatches(list: unknown, ...values: (string | null | undefined)[]): boolean {
-  const patterns = String(list || '').split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
-  if (!patterns.length) return true;
-  return patterns.some((p) => {
-    const re = new RegExp(`^${globSource(p)}$`);
-    return values.some((v) => v && re.test(v.trim().toLowerCase()));
-  });
-}
 
 /** "Check last 24h" over the demo's logs (they are few, so every one is checked). */
 function previewRule(matches: (log: LogEntry) => boolean) {
@@ -601,8 +587,8 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     if (typeof message === 'string') return { ...previewRule(() => false), checked: 0, error: message };
     const severity = b?.filter_severity as number | null | undefined;
     return previewRule((l) =>
-      patternListMatches(b?.filter_app, l.app_name) &&
-      patternListMatches(b?.filter_host, l.source_alias, l.source_ip) &&
+      patternListMatches(b?.filter_app as string, l.app_name) &&
+      patternListMatches(b?.filter_host as string, l.source_alias, l.source_ip) &&
       (severity === null || severity === undefined || l.severity <= severity) &&
       message(l.message));
   }],
@@ -691,8 +677,8 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     if (typeof message === 'string') return { ...previewRule(() => false), checked: 0, error: message };
     const threshold = b?.severity_threshold as number | null | undefined;
     return previewRule((l) =>
-      patternListMatches(b?.source_pattern, l.source_alias, l.source_ip) &&
-      patternListMatches(b?.app_pattern, l.app_name) &&
+      patternListMatches(b?.source_pattern as string, l.source_alias, l.source_ip) &&
+      patternListMatches(b?.app_pattern as string, l.app_name) &&
       (threshold === null || threshold === undefined || l.severity >= threshold) &&
       message(l.message));
   }],
@@ -729,8 +715,8 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     if (typeof message === 'string') return { ...previewRule(() => false), checked: 0, error: message };
     const sent = b?.sent_severity as number | null | undefined;
     return previewRule((l) =>
-      patternListMatches(b?.source_pattern, l.source_alias, l.source_ip) &&
-      patternListMatches(b?.app_pattern, l.app_name) &&
+      patternListMatches(b?.source_pattern as string, l.source_alias, l.source_ip) &&
+      patternListMatches(b?.app_pattern as string, l.app_name) &&
       (sent === null || sent === undefined || l.severity === sent) &&
       message(l.message));
   }],
