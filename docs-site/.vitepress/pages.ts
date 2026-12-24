@@ -6,6 +6,16 @@ type Page = [file: string, text: string]
 const guides: [string, Page[]][] = [
   ['Start here', [['index.md', 'Getting Started']]],
   [
+    'Configuration',
+    [
+      ['configuration/overview.md', 'Configuring LogShed'],
+      ['configuration/core.md', 'Core, storage, MCP and advanced'],
+      ['configuration/syslog.md', 'Syslog and ingest'],
+      ['configuration/docker.md', 'Docker log tailing'],
+      ['configuration/security.md', 'Security and sign-in'],
+    ],
+  ],
+  [
     'Send logs to LogShed',
     [
       ['guides/syslog.md', 'Syslog over UDP or TCP'],
@@ -33,16 +43,6 @@ const guides: [string, Page[]][] = [
       ['rules/presets.md', 'Rule presets'],
       ['rules/maintenance-windows.md', 'Maintenance windows'],
       ['rules/daily-digest.md', 'Daily digest'],
-    ],
-  ],
-  [
-    'Configuration',
-    [
-      ['configuration/overview.md', 'Configuring LogShed'],
-      ['configuration/core.md', 'Core, storage, MCP and advanced'],
-      ['configuration/syslog.md', 'Syslog and ingest'],
-      ['configuration/docker.md', 'Docker log tailing'],
-      ['configuration/security.md', 'Security and sign-in'],
     ],
   ],
   [

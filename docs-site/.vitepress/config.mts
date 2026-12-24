@@ -108,6 +108,7 @@ export default defineConfig({
   async transformPageData(pageData) {
     if (pageData.relativePath === '404.md') return
     const source = await readFile(resolve(docsDir, pageData.filePath), 'utf8')
+    if (pageData.filePath.startsWith('spec/api/endpoints-')) pageData.frontmatter.pageClass = 'endpoint-tables'
     pageData.description = introduction(source) || `${pageData.title}, in LogShed's technical reference.`
   },
   transformHead({ pageData, title, description }) {
