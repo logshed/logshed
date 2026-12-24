@@ -7,8 +7,8 @@ To let an assistant such as Claude Desktop or Cursor search your logs instead, [
 ## Set up a provider
 
 1. In **Settings > Application**, tick **Enable AI Features**.
-2. Choose an **AI Provider**: Google Gemini, OpenAI, Anthropic Claude, [OpenRouter](#openrouter) or [OpenAI-Compatible](#openai-compatible-providers).
-3. Enter its API key. The key is stored encrypted.
+2. Choose an **AI Provider**: [Google Gemini](#google-gemini), [OpenAI](#openai), [Anthropic Claude](#anthropic-claude), [OpenRouter](#openrouter) or [OpenAI-Compatible](#openai-compatible-providers).
+3. Enter its API key. The sections below say where to get one. The key is stored encrypted.
 4. Click **Look Up Models** and choose one, or type a model name.
 5. Click **Save**.
 
@@ -28,6 +28,28 @@ Prompts contain your log text. LogShed masks passwords, tokens and keys it finds
 | `LOGSHED_AI_THINKING_BUDGET` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up. Remove it. | 1.1.0 |
 
 **If analyses time out**, raise `AI_TIMEOUT`. Models that think first, such as Gemini, can send nothing for up to a minute when the provider is busy, and the timeout covers that time too. While you wait, the dialog says "Waiting for \<model>: thinking models can take a minute before they write".
+
+## Google Gemini
+
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey), choose **Google Gemini** and enter it.
+
+- **Default model:** `gemini-3.7-flash`.
+- **Free use:** Google offers some models free within limits. Under its [terms](https://ai.google.dev/gemini-api/terms), it can use what you send for free to improve its products, and people may read it. This does not apply to paid use, or in the EEA, Switzerland and the UK. Elsewhere, [turn on billing](https://ai.google.dev/gemini-api/docs/billing) before you send logs that should stay private.
+
+## OpenAI
+
+Create a key on the [OpenAI platform](https://platform.openai.com/api-keys), choose **OpenAI** and enter it.
+
+- **Default model:** `gpt-6.1-sol`.
+- **Billing:** the API is billed separately from ChatGPT, so a ChatGPT subscription does not cover it.
+- **Privacy:** OpenAI does not train its models on API data unless you opt in. See its [data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+## Anthropic Claude
+
+Create a key in the [Claude Console](https://platform.claude.com/settings/keys), choose **Anthropic Claude** and enter it.
+
+- **Default model:** `claude-sonnet-5-5`.
+- **Billing:** the API is billed separately from a Claude subscription. You buy credit in the Console before you use it.
 
 ## OpenRouter
 
