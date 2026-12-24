@@ -391,32 +391,87 @@ class TestGitHubWorkflow:
 
     def test_docker_hub_copy_cannot_hold_back_a_release(self):
         jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
-        assert jobs["mirror-to-docker-hub"]["needs"] == "build-and-push"
-        assert jobs["create-release"]["needs"] == "build-and-push"
+        assert jobs["mirror-to-docker-hub"]["needs"] == "tag-image"
+        assert jobs["create-release"]["needs"] == "tag-image"
         copy = jobs["mirror-to-docker-hub"]["steps"][-1]
         assert copy["env"]["TARGET"] == "docker.io/logshed/logshed"
-        assert "outputs.digest" in copy["env"]["SOURCE"]
+        assert "needs.tag-image.outputs.digest" in copy["env"]["SOURCE"]
 
     def test_no_tag_moves_before_the_scan_passes(self):
-        """The build is pushed by digest only, that digest is scanned, and then it gets its tags."""
-        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
+        """Each platform is pushed by digest only and that digest is scanned. The tags wait for them all."""
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        steps = jobs["build-and-scan"]["steps"]
         build = next(i for i, s in enumerate(steps) if s.get("id") == "build")
         scan = next(i for i, s in enumerate(steps) if "scan-image.sh" in s.get("run", ""))
-        tag = next(i for i, s in enumerate(steps) if "imagetools create" in s.get("run", ""))
-        assert build < scan < tag
+        assert build < scan
+        assert not any("imagetools" in s.get("run", "") for s in steps)
         assert "tags" not in steps[build]["with"] and "push" not in steps[build]["with"]
         assert "push-by-digest=true" in steps[build]["with"]["outputs"]
-        assert steps[scan]["env"]["IMAGE"] == steps[tag]["env"]["SOURCE"]
+        assert steps[build]["with"]["platforms"] == steps[scan]["env"]["PLATFORM"] == "${{ matrix.platform }}"
         assert "steps.build.outputs.digest" in steps[scan]["env"]["IMAGE"]
-        assert '"registry:$IMAGE"' in steps[scan]["run"]
-        assert re.search(r'^SCANNER="[^"]+@sha256:[0-9a-f]{64}"$', SCAN_SCRIPT_PATH.read_text(), re.M)
-        for step in (steps[scan], steps[tag]):
-            assert "if" not in step and "continue-on-error" not in step
-        for platform in steps[build]["with"]["platforms"].split(","):
-            assert platform in steps[scan]["run"]
+        for script in (SCAN_SCRIPT_PATH, SCOUT_SCRIPT_PATH):
+            assert f'{script.name} "registry:$IMAGE" "$PLATFORM"' in steps[scan]["run"]
+            assert re.search(r'^SCANNER="[^"]+@sha256:[0-9a-f]{64}"$', script.read_text(), re.M)
+        assert jobs["tag-image"]["needs"] == "build-and-scan"
+        tag = next(s for s in jobs["tag-image"]["steps"] if "imagetools create" in s.get("run", ""))
+        for part in (jobs["build-and-scan"], steps[scan], jobs["tag-image"], tag):
+            assert "if" not in part and "continue-on-error" not in part
+
+    def test_every_platform_is_built_on_its_own_kind_of_machine_and_tagged(self):
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        build = jobs["build-and-scan"]
+        tag = next(s for s in jobs["tag-image"]["steps"] if "imagetools create" in s.get("run", ""))
+        assert "setup-qemu-action" not in WORKFLOW_PATH.read_text()
+        for entry in build["strategy"]["matrix"]["include"]:
+            arch = entry["arch"]
+            assert entry["platform"] == f"linux/{arch}"
+            assert entry["runner"].endswith("-arm") == (arch == "arm64")
+            assert build["outputs"][f"digest-{arch}"] == f"${{{{ steps.digest.outputs.{arch} }}}}"
+            assert f"outputs.digest-{arch} " in tag["env"][arch.upper()]
+            assert f'"$REPOSITORY@${arch.upper()}"' in tag["run"]
+
+    @pytest.mark.parametrize(
+        "grype,scout,repository,passes",
+        [
+            (0, 0, "logshed/logshed", True),
+            (1, 0, "logshed/logshed", False),
+            (0, 1, "logshed/logshed", False),
+            (0, 2, "logshed/logshed", False),
+            (0, 3, "logshed/logshed", True),
+            (1, 3, "logshed/logshed", False),
+            (0, 1, "someone/fork", True),
+            (1, 0, "someone/fork", False),
+        ],
+    )
+    def test_a_finding_of_either_scanner_stops_the_release(self, tmp_path, grype, scout, repository, passes):
+        """Only a Docker Scout that could not scan (status 3) lets the run go on. A fork has no Scout."""
+        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-scan"]["steps"]
+        step = next(s for s in steps if "scan-image.sh" in s.get("run", ""))
+        scripts = tmp_path / ".github" / "scripts"
+        scripts.mkdir(parents=True)
+        for name, status in (("scan-image.sh", grype), ("scout-image.sh", scout)):
+            (scripts / name).write_text(f"#!/bin/sh\necho {name} ran\nexit {status}\n")
+            (scripts / name).chmod(0o755)
+        res = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "IMAGE": "example/image",
+                "PLATFORM": "linux/arm64",
+                "GITHUB_REPOSITORY": repository,
+                "RUNNER_TEMP": str(tmp_path),
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert (res.returncode == 0) == passes, res.stdout + res.stderr
+        assert "scan-image.sh ran" in res.stdout
+        assert ("scout-image.sh ran" in res.stdout) == (repository == "logshed/logshed")
 
     def test_a_build_takes_current_debian_packages(self):
-        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
+        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-scan"]["steps"]
         build = next(s for s in steps if s.get("id") == "build")["with"]
         assert build["pull"] is True
         dockerfile = DOCKERFILE_PATH.read_text()
@@ -428,16 +483,6 @@ class TestGitHubWorkflow:
         assert settings["fail-on-severity"] == "high"
         assert settings["only-fixed"] is True
         assert all(entry.get("reason") for entry in settings["ignore"])
-
-    def test_docker_scout_scans_the_same_digest_before_the_tags(self):
-        steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["build-and-push"]["steps"]
-        scout = next(i for i, s in enumerate(steps) if "scout-image.sh" in s.get("run", ""))
-        tag = next(i for i, s in enumerate(steps) if "imagetools create" in s.get("run", ""))
-        assert scout < tag
-        assert steps[scout]["env"]["IMAGE"] == steps[tag]["env"]["SOURCE"]
-        assert steps[scout]["run"].endswith("linux/amd64 linux/arm64 || [ $? -eq 3 ]")
-        assert "continue-on-error" not in steps[scout]
-        assert re.search(r'^SCANNER="[^"]+@sha256:[0-9a-f]{64}"$', SCOUT_SCRIPT_PATH.read_text(), re.M)
 
     @pytest.mark.skipif(shutil.which("jq") is None, reason="scout-image.sh needs jq")
     @pytest.mark.parametrize(
