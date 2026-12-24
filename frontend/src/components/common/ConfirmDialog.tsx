@@ -4,9 +4,9 @@ import { Modal } from './Modal.tsx';
 import { Button } from './Button.tsx';
 
 // Two looks: a question in plain text with a divider above the buttons, or the question and its details
-// inside a red warning box.
+// inside a red warning box. Both break a long word (an expression, a name) rather than let it pass the dialog's edge.
 const LOOKS = {
-  plain: { body: 'space-y-4 text-xs text-fg-soft', footer: 'pt-3 border-t border-line flex justify-end gap-2' },
+  plain: { body: 'space-y-4 text-xs text-fg-soft wrap-anywhere', footer: 'pt-3 border-t border-line flex justify-end gap-2' },
   notice: { body: 'space-y-4 text-xs font-sans', footer: 'flex items-center justify-end gap-2 pt-2' },
 } as const;
 
@@ -59,7 +59,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         {look === 'notice' ? (
           <div className="flex items-start gap-3 p-3 bg-danger-950/30 border border-danger-800/60 rounded-lg text-fg">
             <AlertTriangle className="w-5 h-5 text-danger-400 shrink-0 mt-0.5" />
-            <div className={noticeClassName}>{children}</div>
+            <div className={`min-w-0 wrap-anywhere ${noticeClassName}`}>{children}</div>
           </div>
         ) : (
           children
