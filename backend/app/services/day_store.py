@@ -617,10 +617,11 @@ def write_rows(conn: sqlite3.Connection, entries: list[dict]) -> None:
     next_id = first
     for day in sorted(by_day):
         rows = by_day[day]
+        # Before the ids: an entry with an id counts as stored, so a retry after a failure here would skip it
+        day_conn = _open_day(conn, db_path, day)
         for entry, _ts, _received in rows:
             entry["id"] = next_id
             next_id += 1
-        day_conn = _open_day(conn, db_path, day)
         try:
             _insert(day_conn, rows)
             day_conn.commit()

@@ -328,6 +328,34 @@ def test_only_the_connection_a_thread_stores_logs_through_has_a_large_page_cache
     day_store.close_thread_connections()
 
 
+def test_a_batch_is_stored_by_the_retry_after_a_day_file_could_not_be_opened(tmp_path, monkeypatch):
+    """An entry with an id counts as stored, so none may keep one from an attempt that never reached its file."""
+    path = tmp_path / "logs.db"
+    run_migrations(path)
+    entries = [
+        {"timestamp": stamp, "received_at": stamp, "source_ip": "10.0.0.1", "message": stamp, "raw": stamp}
+        for stamp in ("2026-11-12T23:59:59+00:00", "2026-11-13T00:00:01+00:00")
+    ]
+    real_open = day_store._open_day
+    failures = ["2026-11-13"]
+
+    def locked_once(conn, db_path, day):
+        if day in failures:
+            failures.remove(day)
+            raise sqlite3.OperationalError("database is locked")
+        return real_open(conn, db_path, day)
+
+    monkeypatch.setattr(day_store, "_open_day", locked_once)
+    with open_db(path) as conn:
+        with pytest.raises(sqlite3.OperationalError):
+            day_store.write_rows(conn, entries)
+        assert [e.get("id") is None for e in entries] == [False, True]
+        day_store.write_rows(conn, entries)
+        stored = [r[0] for _day, d in day_store.open_day_connections(conn) for r in d.execute("SELECT message FROM logs")]
+        assert sorted(stored) == [e["message"] for e in entries]
+    day_store.close_thread_connections()
+
+
 def test_batches_of_every_size_are_stored_with_the_same_few_statements(tmp_path):
     """
     sqlite3 keeps the last 128 statements of each connection prepared. A statement per batch size, with
