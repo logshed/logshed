@@ -30,21 +30,29 @@
   display: none;
 }
 
-/* Pages use the width of the window, for the wide tables. Text keeps a length that is easy to read. */
+/* A page is one block in the middle of its space, at a width that is still easy to read */
 @media (min-width: 960px) {
   :root {
     --vp-layout-max-width: min(100vw, 2100px);
   }
 
   .VPDoc .container,
-  .VPDoc .container > .content,
-  .VPDoc .container > .content > .content-container,
-  .VPDoc.has-aside .container > .content > .content-container {
+  .VPDoc .container > .content {
     max-width: none;
   }
 
-  .vp-doc > div > :is(p, ul, ol, blockquote, .custom-block, div[class*='language-']) {
-    max-width: 800px;
+  .VPDoc .container > .content > .content-container,
+  .VPDoc.has-aside .container > .content > .content-container {
+    max-width: 1200px;
+  }
+
+  /* The endpoint tables use all of it, and only the text keeps to a width */
+  .endpoint-tables .VPDoc .container > .content > .content-container {
+    max-width: none;
+  }
+
+  .endpoint-tables .vp-doc > div > :is(p, ul, ol, blockquote, .custom-block, div[class*='language-']) {
+    max-width: 1200px;
   }
 }
 
