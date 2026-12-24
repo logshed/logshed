@@ -1297,7 +1297,7 @@ class QueueConsumer:
 
     @_takes_ingest_turn
     def _insert_batch(self, batch: list[dict]) -> None:
-        """Synchronous: insert batch into SQLite using chunked multi-row queries and assign generated row IDs."""
+        """Synchronous: store the batch through the log store, which gives each entry its id."""
         if not batch:
             return
 

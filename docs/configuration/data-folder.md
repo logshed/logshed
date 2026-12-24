@@ -63,4 +63,4 @@ To see the real figure, run:
 docker exec <container> grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat
 ```
 
-`anon` is LogShed's own memory and `file` is the cache, both in bytes.
+`anon` is LogShed's own memory and `file` is the cache, both in bytes. `anon` rises over the first searches and then levels off, because LogShed keeps the daily log files open between searches. It is higher with more CPU cores and more days of logs.

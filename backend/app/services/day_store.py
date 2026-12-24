@@ -34,7 +34,7 @@ _INTERRUPT_CHECK_INSTRUCTIONS = 10_000
 # Log ids a process reserves from logs.db at a time
 ID_BLOCK = 100_000
 
-# Rows per multi-row INSERT (13 parameters each)
+# The most rows per multi-row INSERT (13 parameters each)
 INSERT_CHUNK_ROWS = 500
 # The most (address, app, host) a seal lists per day file. The Console's lists use a stored list only
 # when it is shorter than their walk's limit (21,004), so more would only grow logs.db (a day of
@@ -53,6 +53,13 @@ IDLE_CLOSE_SECONDS = 600.0
 # Connections set aside by forget_connections() are closed this long after, not at once: a call
 # that began before (a search, a context) may still hold one (longer than the 2-minute search limit)
 RETIRED_CLOSE_SECONDS = 180.0
+
+# SQLite's page cache per day-file connection, in KB. Every thread that searches keeps a connection
+# to every day file, so with SQLite's own 2,000 KB the caches of 20 threads and 22 days held about
+# 900 MB. Searches are no slower with the small one: the system caches the files. Storing logs is
+# (by about a third), so the connection a thread stores logs through has SQLite's size.
+READ_CACHE_KB = 200
+WRITE_CACHE_KB = 2000
 
 
 def forget_connections() -> None:
@@ -155,6 +162,7 @@ def _open(path: Path, create: bool) -> sqlite3.Connection:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute(f"PRAGMA cache_size=-{READ_CACHE_KB};")
         day_files.check_layout(conn, path)
     except BaseException:
         conn.close()
@@ -195,6 +203,19 @@ def connection(path: Path, create: bool = False) -> Optional[sqlite3.Connection]
     else:
         conn.set_progress_handler(None, 0)
     return conn
+
+
+def _use_write_cache(path: Path, conn: sqlite3.Connection) -> None:
+    """
+    Give the connection this thread stores logs through the larger page cache, and the one it stored
+    through before (the day before's, after midnight) the small one again: one large cache per thread.
+    """
+    key = str(path)
+    previous = getattr(_local, "writing", None)
+    if previous is not None and previous != key and previous in _local.connections:
+        _local.connections[previous].execute(f"PRAGMA cache_size=-{READ_CACHE_KB};")
+    _local.writing = key
+    conn.execute(f"PRAGMA cache_size=-{WRITE_CACHE_KB};")
 
 
 def main_path(conn: sqlite3.Connection) -> Optional[Path]:
@@ -440,6 +461,7 @@ def _open_day(conn: sqlite3.Connection, db_path: Path, day: str) -> sqlite3.Conn
     is_new = not path.exists()
     day_conn = connection(path, create=True)
     assert day_conn is not None
+    _use_write_cache(path, day_conn)
     if is_new:
         _give_to_database_owner(db_path, path)
     return day_conn
@@ -675,6 +697,17 @@ def _reported_id(entry: dict, hosts: dict[str, int]) -> Optional[int]:
     return -hosts[name] if entry.get(day_files.REPORTED_HIDDEN_KEY) else hosts[name]
 
 
+def _insert_size(rows: int) -> int:
+    """
+    Rows for the next INSERT when this many are left: INSERT_CHUNK_ROWS, then powers of two, so batches
+    of every size use the same ten statements. sqlite3 keeps the last 128 statements of each connection
+    prepared, and one per batch size held over 30 MB for every thread that stores logs. Not one row per
+    statement (executemany): sqlite3 gives up the GIL at each, so while another thread is busy in Python
+    storing was over ten times slower.
+    """
+    return INSERT_CHUNK_ROWS if rows >= INSERT_CHUNK_ROWS else 1 << (rows.bit_length() - 1)
+
+
 def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]], or_ignore: bool = False) -> list[int]:
     """Insert the rows; with or_ignore, an id already stored is skipped. Returns the ids inserted when or_ignore."""
     added: list[int] = []
@@ -684,29 +717,32 @@ def _insert(day_conn: sqlite3.Connection, rows: list[tuple[dict, int, int]], or_
     host_names.update(e["reported_host"] for e, _t, _r in rows if e.get("reported_host"))
     hosts = _name_ids(day_conn, "hosts", host_names)
     apps = _name_ids(day_conn, "apps", {e.get("app_name") or "" for e, _t, _r in rows})
-    for i in range(0, len(rows), INSERT_CHUNK_ROWS):
-        chunk = rows[i:i + INSERT_CHUNK_ROWS]
-        params: list = []
-        for entry, ts, received_us in chunk:
-            # As in the legacy table: a field left out takes its default, an explicit None fails NOT NULL
-            message = entry.get("message", "")
-            raw, raw_kind = day_files.split_raw(message or "", entry.get("raw", ""))
-            params.extend((
-                entry["id"],
-                ts,
-                received_us,
-                entry.get("source_ip", ""),
-                hosts[entry.get("source_alias") or ""],
-                apps[entry.get("app_name") or ""],
-                entry.get("source_kind", 0),
-                _reported_id(entry, hosts),
-                entry.get("facility", 1),
-                entry.get("severity", 6),
-                message,
-                raw,
-                raw_kind,
-            ))
-        placeholders = ", ".join([_ROW_PLACEHOLDER] * len(chunk))
+    values = []
+    for entry, ts, received_us in rows:
+        # As in the legacy table: a field left out takes its default, an explicit None fails NOT NULL
+        message = entry.get("message", "")
+        raw, raw_kind = day_files.split_raw(message or "", entry.get("raw", ""))
+        values.append((
+            entry["id"],
+            ts,
+            received_us,
+            entry.get("source_ip", ""),
+            hosts[entry.get("source_alias") or ""],
+            apps[entry.get("app_name") or ""],
+            entry.get("source_kind", 0),
+            _reported_id(entry, hosts),
+            entry.get("facility", 1),
+            entry.get("severity", 6),
+            message,
+            raw,
+            raw_kind,
+        ))
+    at = 0
+    while at < len(values):
+        size = _insert_size(len(values) - at)
+        params = [value for row in values[at:at + size] for value in row]
+        at += size
+        placeholders = ", ".join([_ROW_PLACEHOLDER] * size)
         if or_ignore:
             added.extend(
                 r[0] for r in day_conn.execute(

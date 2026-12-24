@@ -295,6 +295,72 @@ def test_a_new_day_file_appears_whole_in_wal_mode(tmp_path):
     day_store.close_thread_connections()
 
 
+def test_only_the_connection_a_thread_stores_logs_through_has_a_large_page_cache(tmp_path):
+    """
+    Every thread that searches keeps a connection to every day file, so those have a small page cache:
+    with SQLite's 2,000 KB each, they held several hundred MB. Storing logs keeps SQLite's size, for one
+    file per thread.
+    """
+    day_store.forget_id_blocks()
+    path = tmp_path / "logs.db"
+    run_migrations(path)
+
+    def store(day: str) -> None:
+        stamp = f"{day}T01:00:00+00:00"
+        day_store.write_rows(conn, [{"timestamp": stamp, "received_at": stamp, "source_ip": "10.0.0.1", "message": "x", "raw": "x"}])
+
+    def cache_kb(day: str) -> int:
+        return -day_store.connection(day_files.day_path(path, day)).execute("PRAGMA cache_size").fetchone()[0]
+
+    with open_db(path) as conn:
+        store("2026-11-12")
+        day_store.close_thread_connections()
+        assert cache_kb("2026-11-12") == day_store.READ_CACHE_KB == 200
+        store("2026-11-12")
+        assert cache_kb("2026-11-12") == day_store.WRITE_CACHE_KB == 2000
+        # After midnight the new day's file has the large cache, and the day before's gives its up
+        store("2026-11-13")
+        assert (cache_kb("2026-11-12"), cache_kb("2026-11-13")) == (200, 2000)
+        # The day before's connection may be gone by then
+        day_store.close_thread_connections()
+        store("2026-11-14")
+        assert cache_kb("2026-11-14") == 2000
+    day_store.close_thread_connections()
+
+
+def test_batches_of_every_size_are_stored_with_the_same_few_statements(tmp_path):
+    """
+    sqlite3 keeps the last 128 statements of each connection prepared. A statement per batch size, with
+    up to 500 rows of parameters, held over 30 MB for every thread that stored logs.
+    """
+    path = tmp_path / "logs.db"
+    run_migrations(path)
+    inserts: list[str] = []
+    statements: set[str] = set()
+
+    class Recorder:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            inserts.append(sql)
+            return self._conn.execute(sql, *args)
+
+    day_conn = day_store.connection(day_files.day_path(path, "2026-11-12"), create=True)
+    first = 1
+    for size in (*range(1, 130), 499, 500, 501, 1203):
+        inserts.clear()
+        day_store._insert(Recorder(day_conn), [({"id": first + i, "message": "x"}, first + i, first + i) for i in range(size)])
+        statements.update(sql for sql in inserts if sql.startswith("INSERT INTO logs "))
+        # Few statements per batch as well: each one gives up the GIL, which costs time while Python is busy
+        assert sum(sql.startswith("INSERT INTO logs ") for sql in inserts) <= size // 500 + 8
+        first += size
+    day_conn.commit()
+    assert day_conn.execute("SELECT COUNT(*), MAX(id) FROM logs").fetchone()[:] == (first - 1, first - 1)
+    assert len(statements) <= 10
+    day_store.close_thread_connections()
+
+
 def test_the_facet_walk_seeks_each_distinct_source_once(tmp_path):
     """
     The facet walk reads one index entry per distinct (address, app, host), not every row of an
