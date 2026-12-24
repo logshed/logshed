@@ -1,5 +1,17 @@
 # External REST API v1 endpoints
 
+The endpoints that scripts, dashboards and other programs can call with an API token: send logs, search and count them, read alerts and system figures, and start and end maintenance.
+
+Create a token in **Settings > API & MCP Access**, and choose only the [scopes](../../API_SCOPES.md) it needs. Send it in the `Authorization` header:
+
+```bash
+curl -H "Authorization: Bearer ls_live_your_token" "http://<YOUR_SERVER_IP>:8080/api/v1/logs?limit=10"
+```
+
+- **Limits:** 120 requests a minute for each token, and 6,000 a minute for `POST /api/v1/ingest`. Over the limit, LogShed answers `429` with a `Retry-After` header.
+- **Try it in the browser:** your own LogShed has an interactive version of this page at `/docs`, once you are signed in.
+- **More:** [sending logs over HTTP](../../guides/http-ingest.md), and the [time filters and search terms](conventions.md#time-filters) that `from`, `to` and `query` accept.
+
 ## External Programmatic API v1 (`Authorization: Bearer ls_live_...`)
 
 | Method | Endpoint | Purpose | Payload / Parameters | Response Model | Status Codes |

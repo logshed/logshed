@@ -10,8 +10,12 @@ const docsDir = resolve(siteDir, '../docs')
 const siteUrl = 'https://docs.logshed.dev'
 const repoUrl = 'https://github.com/logshed/logshed'
 
-// The changelog of old versions stays on GitHub, so that a search finds only what is true now.
-const isPublished = (file: string) => file.endsWith('.md') && !file.startsWith('changelog/') && !(file in movedPages)
+// Left on GitHub: the technical specification, which is written for work on the code, except the public API, and the
+// changelog of old versions, so that a search finds only what is true now.
+const isSpecification = (file: string) =>
+  file === 'SPEC.md' || (file.startsWith('spec/') && file !== 'spec/api/endpoints-v1.md')
+const isPublished = (file: string) =>
+  file.endsWith('.md') && !file.startsWith('changelog/') && !isSpecification(file) && !(file in movedPages)
 
 const published = (readdirSync(docsDir, { recursive: true }) as string[])
   .map((file) => file.replaceAll('\\', '/'))
@@ -71,7 +75,7 @@ export default defineConfig({
   // Dark until the reader picks light, as in LogShed itself
   appearance: 'dark',
   srcDir: '../docs',
-  srcExclude: ['changelog/**', ...Object.keys(movedPages)],
+  srcExclude: ['changelog/**', 'SPEC.md', 'spec/!(api)/**', 'spec/*.md', 'spec/api/!(endpoints-v1).md', ...Object.keys(movedPages)],
   rewrites,
   cleanUrls: true,
   sitemap: { hostname: siteUrl },
@@ -108,8 +112,8 @@ export default defineConfig({
   async transformPageData(pageData) {
     if (pageData.relativePath === '404.md') return
     const source = await readFile(resolve(docsDir, pageData.filePath), 'utf8')
-    if (pageData.filePath.startsWith('spec/api/endpoints-')) pageData.frontmatter.pageClass = 'endpoint-tables'
-    pageData.description = introduction(source) || `${pageData.title}, in LogShed's technical reference.`
+    if (pageData.filePath === 'spec/api/endpoints-v1.md') pageData.frontmatter.pageClass = 'endpoint-tables'
+    pageData.description = introduction(source)
   },
   transformHead({ pageData, title, description }) {
     if (pageData.relativePath === '404.md') return
@@ -125,8 +129,8 @@ export default defineConfig({
     logo: '/favicon.svg',
     siteTitle: 'LogShed Docs',
     nav: [
-      { text: 'Guides', link: address('index.md'), activeMatch: '^/(?!spec/)' },
-      { text: 'Reference', link: address('SPEC.md'), activeMatch: '^/spec/' },
+      { text: 'Guides', link: address('index.md'), activeMatch: '^/(?!api$)' },
+      { text: 'API', link: address('spec/api/endpoints-v1.md'), activeMatch: '^/api$' },
       { text: 'Demo', link: 'https://demo.logshed.dev' },
       { text: 'Website', link: 'https://logshed.dev' },
     ],

@@ -76,87 +76,8 @@ const guides: [string, Page[]][] = [
       ['mcp/setup.md', 'Connect an AI assistant (MCP)'],
       ['mcp/clients.md', 'MCP clients'],
       ['mcp/tools.md', 'MCP tools, resources and prompts'],
+      ['spec/api/endpoints-v1.md', 'REST API'],
       ['API_SCOPES.md', 'API token scopes'],
-    ],
-  ],
-]
-
-const reference: [string, Page[]][] = [
-  ['Technical reference', [['SPEC.md', 'Overview'], ['spec/deployment.md', 'Deployment']]],
-  [
-    'Architecture',
-    [
-      ['spec/architecture/processes.md', 'Processes and workers'],
-      ['spec/architecture/startup.md', 'Start-up'],
-      ['spec/architecture/configuration.md', 'Configuration'],
-    ],
-  ],
-  [
-    'Database',
-    [
-      ['spec/database/overview.md', 'Overview'],
-      ['spec/database/log-store.md', 'The log store'],
-      ['spec/database/day-files.md', 'Day files'],
-      ['spec/database/indexing.md', 'Indexing and connections'],
-      ['spec/database/retention.md', 'Retention and metrics'],
-      ['spec/database/backups.md', 'Backups'],
-      ['spec/database/migrations-v1-v2.md', 'Migrations v1 and v2'],
-      ['spec/database/migrations-v3.md', 'Migration v3'],
-      ['spec/database/migrations-v4-v6.md', 'Migrations v4 to v6'],
-    ],
-  ],
-  [
-    'Ingestion pipeline',
-    [
-      ['spec/pipeline/syslog.md', 'Syslog and HTTP ingest'],
-      ['spec/pipeline/docker.md', 'Docker ingestion'],
-      ['spec/pipeline/queue.md', 'Queue, rules and storing'],
-    ],
-  ],
-  [
-    'AI analysis',
-    [
-      ['spec/ai-engine/analysis.md', 'Analysis'],
-      ['spec/ai-engine/providers.md', 'Providers and redaction'],
-    ],
-  ],
-  [
-    'Security',
-    [
-      ['spec/security/sign-in.md', 'Sign-in and sessions'],
-      ['spec/security/secrets.md', 'Secrets and connections'],
-      ['spec/security/api-tokens.md', 'API tokens and permissions'],
-      ['spec/security/web.md', 'Web protections'],
-    ],
-  ],
-  [
-    'API',
-    [
-      ['spec/api/conventions.md', 'Conventions'],
-      ['spec/api/endpoints-v1.md', 'External REST API v1'],
-      ['spec/api/endpoints-logs.md', 'Logs, patterns and views'],
-      ['spec/api/endpoints-alerts.md', 'Alerts and notifications'],
-      ['spec/api/endpoints-rules.md', 'Severity and drop rules'],
-      ['spec/api/endpoints-settings.md', 'Sign-in, tokens and settings'],
-      ['spec/api/endpoints-system.md', 'System'],
-      ['spec/api/mcp.md', 'MCP server'],
-      ['spec/api/ai.md', 'AI and stream events'],
-    ],
-  ],
-  [
-    'Frontend',
-    [
-      ['spec/frontend/overview.md', 'Overview'],
-      ['spec/frontend/console-stream.md', 'Console: live stream'],
-      ['spec/frontend/console-search.md', 'Console: search and filters'],
-      ['spec/frontend/console-patterns.md', 'Console: patterns and histogram'],
-      ['spec/frontend/log-details.md', 'Console: log details'],
-      ['spec/frontend/operations.md', 'Operations'],
-      ['spec/frontend/ai-analysis.md', 'AI analysis dialog'],
-      ['spec/frontend/storage.md', 'Storage'],
-      ['spec/frontend/settings.md', 'Settings'],
-      ['spec/frontend/components.md', 'Shared components'],
-      ['spec/frontend/theme.md', 'Theme and layout'],
     ],
   ],
 ]
@@ -164,7 +85,7 @@ const reference: [string, Page[]][] = [
 /** Files whose address on the site is not their path in docs/. */
 export const rewrites: Record<string, string> = {
   'API_SCOPES.md': 'api-scopes.md',
-  'SPEC.md': 'spec/index.md',
+  'spec/api/endpoints-v1.md': 'api.md',
 }
 
 /** Pages that only point old links to where their text went. On the site, links to them go to the page named here. */
@@ -174,13 +95,7 @@ export const movedPages: Record<string, string> = {
   'RULES_GUIDE.md': 'rules/alert-rules.md',
   'SENDING_LOGS.md': 'guides/syslog.md',
   'SINGLE_SIGN_ON.md': 'single-sign-on/setup.md',
-  'spec/ai-engine.md': 'SPEC.md',
-  'spec/api.md': 'spec/api/conventions.md',
-  'spec/architecture.md': 'SPEC.md',
-  'spec/database.md': 'SPEC.md',
-  'spec/frontend.md': 'SPEC.md',
-  'spec/pipeline.md': 'SPEC.md',
-  'spec/security.md': 'SPEC.md',
+  'spec/api.md': 'spec/api/endpoints-v1.md',
 }
 
 /** The address of a file in docs/, such as /guides/syslog. */
@@ -195,13 +110,6 @@ function groups(sections: [string, Page[]][]): DefaultTheme.SidebarItem[] {
   }))
 }
 
-export const sidebar: DefaultTheme.SidebarMulti = {
-  // On a phone this menu is all a reader sees, so it needs its own way back
-  '/spec/': [{ text: '← Back to the guides', link: address('index.md') }, ...groups(reference)],
-  '/': [
-    ...groups(guides),
-    { text: 'For developers', items: [{ text: 'Technical reference', link: address('SPEC.md') }] },
-  ],
-}
+export const sidebar: DefaultTheme.SidebarItem[] = groups(guides)
 
-export const pagesInSidebar = [...guides, ...reference].flatMap(([, pages]) => pages.map(([file]) => file))
+export const pagesInSidebar = guides.flatMap(([, pages]) => pages.map(([file]) => file))
