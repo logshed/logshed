@@ -33,14 +33,14 @@ LogShed is built for home networks and personal servers with one administrator. 
 - **Stored secrets:** AI keys, notification URLs, Docker client keys and the single sign-on secret are encrypted with AES-256-GCM. LogShed's own backups never contain [the key](docs/configuration/data-folder.md#the-encryption-key).
 - **Outgoing connections:** LogShed sends no telemetry. It connects to the AI providers, notification services, Docker hosts and identity provider you set up, and to `ghcr.io` to check for new versions, which you can turn off. Cloud metadata addresses entered in the web interface are refused.
 - **AI:** off until you add a provider. Common passwords, tokens and keys are masked before logs are sent. The model has no tools, so it can only write text, and links it makes up are not clickable.
-- **The container:** LogShed runs as a user that is not root, and refuses to start as root.
+- **The container:** its start script runs as root to set file permissions, then LogShed itself runs as the user you set with `PUID` and `PGID`. It refuses to start if either is `0` (root).
 
 ### What it does not protect against
 
 - **Fake or intercepted syslog.** Plain syslog has no sign-in and no encryption: anyone who can reach port `1514` can send logs under any name, and anyone on the path can read them. Syslog over TLS encrypts them, but checks the sender only if you [require client certificates](docs/guides/syslog-tls.md#who-can-send).
 - **Direct exposure to the internet.** Reach the web interface (port `8080`) through a VPN such as Tailscale or WireGuard, or a [reverse proxy with HTTPS](docs/configuration/security.md#behind-a-reverse-proxy). LogShed's web port does not use HTTPS itself. A web proxy does not protect syslog: keep port `1514` on your own network or a VPN.
 - **A new install that others can reach.** The first person to open it chooses the administrator password, so do that straight after you start it.
-- **Different levels of access.** There is one administrator account, with no other users or roles. Everyone who signs in can see and change everything.
+- **Different levels of access.** There is one administrator account, with no other users or roles. Everyone who signs in can read every log and change the settings.
 - **Someone who can read `/data`.** The logs themselves are not encrypted. The encryption key is in the same folder unless you [set your own](docs/configuration/security.md#setting-your-own-secret-key), so a copy of the whole folder also gives access to the stored secrets.
 - **Control of Docker through the socket.** Access to `/var/run/docker.sock`, even mounted with `:ro`, is equivalent to root on the host. If someone took over LogShed, they would have it too. For stricter isolation, use a socket proxy such as `tecnativa/docker-socket-proxy` with `CONTAINERS=1` and `POST=0` ([Docker settings](docs/configuration/docker.md)).
 - **Every secret in your logs.** Masking recognizes common formats and can miss others. It does not hide host names, IP addresses or user names. The web interface shows logs unmasked.
