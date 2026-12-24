@@ -68,6 +68,8 @@ export default defineConfig({
   titleTemplate: ':title | LogShed docs',
   description: 'How to install, configure and use LogShed, the single-container log server for home labs.',
   lang: 'en',
+  // Dark until the reader picks light, as in LogShed itself
+  appearance: 'dark',
   srcDir: '../docs',
   srcExclude: ['changelog/**', ...Object.keys(movedPages)],
   rewrites,
