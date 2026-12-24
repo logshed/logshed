@@ -24,6 +24,7 @@ from app.core.config import get_cors_origins, reset_settings_cache
 from app.api.deps import reset_all_db_connections
 from app.api.ingest import clear_ingest_token_cache
 import app.services.drop_filter as drop_filter_mod
+import app.services.severity_rules as severity_rules_mod
 
 # Building the FastAPI app costs ~0.12s (route schema generation) and ~330 tests build one, so
 # share instances. Swapped in before test modules run `from app.main import create_app`.
@@ -227,19 +228,20 @@ def reset_source_activity():
 
 
 @pytest.fixture(autouse=True)
-def reset_drop_filter_counts():
-    """Clear drops counted in memory by the process-wide drop filter, so a test that drops logs without a
-    flush cannot add them to a later test's rule with the same id (the drop rules list adds pending counts)."""
-    def clear():
-        drop_filter = drop_filter_mod._drop_filter
-        # Some tests swap in a fake filter
-        if isinstance(drop_filter, drop_filter_mod.DropFilter):
-            for rule_id in drop_filter.get_all_pending_counts():
-                drop_filter.reset_rule_count(rule_id)
+def reset_rule_filters():
+    """
+    Forget the drop and severity rules, and the drops counted, that the process keeps in memory. A rule
+    that a test creates through the API would otherwise discard or change the logs of every later test in
+    the same worker, and its counts would show on a later test's rule with the same id, so tests would
+    fail depending on which tests ran before them.
+    """
+    def forget():
+        drop_filter_mod._drop_filter = None
+        severity_rules_mod._severity_filter = None
 
-    clear()
+    forget()
     yield
-    clear()
+    forget()
 
 
 @pytest.fixture(autouse=True)
