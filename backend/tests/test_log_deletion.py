@@ -24,6 +24,7 @@ from app.core.security import (
 from app.core.sse import sse_manager
 from app.main import create_app
 from app.models import LogDeleteRequest
+from tests.db_helpers import store_logs
 from app.services import log_deletion
 from app.services.fts_indexer import FTSIndexWorker, index_pending_logs, set_fts_worker
 from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, stored_logs, count_logs, fts_matches
@@ -940,3 +941,23 @@ def test_a_filtered_delete_across_the_indexed_boundary_keeps_the_index_exact(db_
     index_pending_logs(db_path)
     assert fts_matches(db_path, "nginx") == 0
     assert fts_matches(db_path, "zebra") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["/api/logs/delete", "/api/logs/delete/preview", "/api/logs/delete/preview/logs"])
+@pytest.mark.parametrize("unknown", ["exclude_sources", "app"])
+async def test_a_delete_refuses_criteria_it_does_not_know(client, auth_cookie, route, unknown):
+    """Ignoring one would select, and delete, more logs than were asked for."""
+    client.cookies.update(auth_cookie)
+    db_path = get_db_path()
+    row = {
+        "timestamp": "2026-07-23T10:00:00+00:00", "source_ip": "10.0.0.1", "app_name": "nginx",
+        "facility": 1, "severity": 6, "message": "m", "raw": "m",
+    }
+    store_logs(db_path, {**row, "source_alias": "nas"}, {**row, "source_alias": "pve"})
+
+    res = await client.post(route, json={"apps": ["nginx"], unknown: ["nas"]})
+
+    assert res.status_code == 422
+    assert unknown in res.text
+    assert (await client.post("/api/logs/delete/preview", json={"apps": ["nginx"]})).json()["matched_count"] == 2

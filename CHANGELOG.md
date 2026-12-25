@@ -73,6 +73,7 @@ Read these before updating from 1.5.x. The first start backs up your settings, r
 - **Shorter documentation pages.** The guides for sending logs, configuration, rules, MCP and single sign-on are split into one page per topic. The old addresses still work: each old file now lists where its sections went.
 
 ### Fixed
+- **A log delete no longer ignores criteria it does not know.** A script that sent `POST /api/logs/delete` a misspelled field, or one that only other routes take (such as `exclude_sources`), got `200` and lost more logs than it asked to delete. The delete and its previews now answer `422` naming the field, and delete nothing. The web interface was not affected.
 - **The Console no longer misses logs when you come back to its tab.** Logs that arrived in the moment between fetching what a hidden tab had missed and reopening the live stream did not appear until you reloaded the page.
 - **An open Console catches up after LogShed restarts.** Logs stored while its live stream was broken, such as during a restart or an update, now appear when it reconnects; before, they were missing until you reloaded the page.
 - **The daily digest's storage change is right again.** Since 1.4.0 it compared logs.db alone with snapshots that include the per-day log files, so every digest reported the change as about minus the whole log store (such as "storage -21.7 GB"); it now counts the day files too.

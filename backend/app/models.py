@@ -200,7 +200,8 @@ class LogDeleteRequest(BaseModel):
     query: Optional[str] = Field(None, description="FTS5 search query to filter deletions")
     delete_all: bool = Field(False, description="Explicit confirmation flag required if deleting without filters")
 
-    model_config = ConfigDict(populate_by_name=True)
+    # An unknown criterion is refused: ignoring it would delete more logs than were asked for
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
 
 class LogExportRequest(BaseModel):
