@@ -73,7 +73,7 @@ function dropRuleOf(pat: PatternSummary, rules: DropRule[]): DropRule | undefine
 }
 
 const DropRuleBadge: React.FC<{ rule: DropRule | undefined }> = ({ rule }) =>
-  rule ? <Badge tone={rule.is_enabled ? 'accent' : 'neutral'}>{rule.is_enabled ? 'Drop rule' : 'Drop rule off'}</Badge> : null;
+  rule ? <Badge tone={rule.is_enabled ? 'accent' : 'neutral'}>{rule.is_enabled ? 'Drop enabled' : 'Drop disabled'}</Badge> : null;
 
 /** Makes a drop rule from a pattern, or edits the one it has. Its name adds the app and the start of the template. */
 const DropRuleButton: React.FC<{

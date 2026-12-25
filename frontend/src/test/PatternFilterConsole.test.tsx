@@ -259,7 +259,7 @@ describe('Console with a pattern filter', () => {
     expect(within(dialog).getByDisplayValue('Drop noisy nginx pattern')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Rule active' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
-    expect(await within(row).findByText('Drop rule off')).toBeInTheDocument();
+    expect(await within(row).findByText('Drop disabled')).toBeInTheDocument();
     // Turning it off keeps the pattern on the rule
     expect(update).toHaveBeenCalledWith(5, expect.objectContaining({ is_enabled: false, pattern_template: 'GET <*> 200' }));
     expect(screen.queryByRole('dialog')).toBeNull();
