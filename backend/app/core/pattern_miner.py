@@ -33,6 +33,8 @@ MAX_CHILDREN = 100
 MAX_TOKENS = 80
 MAX_LINE_CHARS = 2000
 MAX_SAMPLE_CHARS = 500
+# How a word up to this long is masked is remembered (longer ones are mostly identifiers, seen once)
+MAX_REMEMBERED_WORD = 64
 # The cap counts only an app's patterns seen in this many seconds before the line being mined, so
 # a burst of one-off lines does not leave the app on its overflow pattern for the whole retention
 CAP_RECENT_SECONDS = 7 * 86400
@@ -281,6 +283,12 @@ def _mask_token(tok: str) -> str:
     return tok
 
 
+@lru_cache(maxsize=8192)
+def _mask_short_token(tok: str) -> str:
+    """_mask_token, remembered: most words of a log line are ones its app logged before."""
+    return _mask_token(tok)
+
+
 def _is_status(tok: str) -> bool:
     """A bare HTTP status code (100 to 599); in a template, only a kept status code looks like this."""
     return len(tok) == 3 and tok.isascii() and tok.isdigit() and "1" <= tok[0] <= "5"
@@ -324,7 +332,7 @@ def tokenize_message(message: str) -> list[str]:
         return []
     text = _premask(text)
     words = text.split()[:MAX_TOKENS]
-    out = [_mask_token(raw) for raw in words]
+    out = [_mask_short_token(raw) if len(raw) <= MAX_REMEMBERED_WORD else _mask_token(raw) for raw in words]
     if _RE_STATUS_WORD.search(text):
         for i, raw in enumerate(words):
             if len(raw) == 3 and _keeps_status(words, i):
