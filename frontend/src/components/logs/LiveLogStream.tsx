@@ -377,18 +377,25 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
     const seen = readBrowserPref(HISTOGRAM_HINT_SEEN_PREF, (v) => (typeof v === 'boolean' ? v : null));
     return savedShown === null && seen !== true;
   });
+  const chartButtonRef = useRef<HTMLButtonElement>(null);
+  // The notice goes away with the button just pressed in it, which would drop the focus to the page
+  const keepFocusFromHistogramCallout = useCallback(() => {
+    if (document.activeElement?.closest('[data-testid="histogram-callout"]')) chartButtonRef.current?.focus();
+  }, []);
   const dismissHistogramCallout = useCallback(() => {
+    keepFocusFromHistogramCallout();
     setShowHistogramCallout(false);
     writeBrowserPref(HISTOGRAM_HINT_SEEN_PREF, true);
-  }, []);
+  }, [keepFocusFromHistogramCallout]);
   const toggleHistogram = useCallback(() => {
+    keepFocusFromHistogramCallout();
     setShowHistogramCallout(false);
     writeBrowserPref(HISTOGRAM_HINT_SEEN_PREF, true);
     setHistogramShown((shown) => {
       writeBrowserPref(HISTOGRAM_PREF, !shown);
       return !shown;
     });
-  }, []);
+  }, [keepFocusFromHistogramCallout]);
   // A click on a bar zooms to its span as a new browser history entry (the filters otherwise
   // replace the current one), so Back and Zoom out both return to the range before the zoom
   const zoomToRange = useCallback(
@@ -1099,6 +1106,7 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
       onDownload={() => openDownloadDialog('search')}
       histogramShown={histogramShown}
       onToggleHistogram={toggleHistogram}
+      chartButtonRef={chartButtonRef}
       showHistogramCallout={showHistogramCallout}
       onDismissHistogramCallout={dismissHistogramCallout}
       viewMode={viewMode}
