@@ -22,6 +22,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.db_helpers import insert_logs_sql_many
+
 pytestmark = pytest.mark.benchmark
 
 SYSLOG_LINES = [
@@ -363,13 +365,12 @@ def test_facets_alias_less_hosts(tmp_path: Path):
         (now, now, rng.choice(ips), "", rng.choice(apps), 1, 6, "m", "m")
         for _ in range(300_000)
     ]
-    conn.executemany(
+    insert_logs_sql_many(
+        conn,
         "INSERT INTO logs (timestamp, received_at, source_ip, source_alias, app_name, facility, severity, message, raw) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )
-    conn.commit()
-    conn.execute("ANALYZE")
     conn.close()
 
     import app.api.deps as deps
