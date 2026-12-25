@@ -935,8 +935,9 @@ class KeyedMultilineAssembler:
         fires, so on a full queue its entry is held for up to INGEST_ROOM_WAIT, and it leaves
         INGEST_ROOM places for the syslog parse worker, which may have just waited for them.
         While entries are held, later ones queue behind them, so each stream keeps its order.
+        With the most entries held, the oldest take those places too, before this one is lost.
         """
-        leave = INGEST_ROOM if by_timer else 0
+        leave = INGEST_ROOM if by_timer and len(self._held) < self.max_total_streams else 0
         # Held entries sent first may take the room this one had
         may_hold = by_timer or bool(self._held)
         if self._held:

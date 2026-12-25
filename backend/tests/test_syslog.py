@@ -2440,6 +2440,78 @@ class TestFlushTimerOnAFullIngestQueue:
         await assembler.flush_all()
 
     @pytest.mark.asyncio
+    async def test_order_is_kept_when_no_more_entries_can_be_held(self, ingest):
+        """With the most entries held, the last free places go to the oldest of them, not to the newest entry."""
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01, max_total_streams=2)
+        self._fill(ingest)
+        ingest.get_nowait()
+        ingest.get_nowait()
+        before = pipeline_mod.get_dropped_count()
+        for name in ("one", "two", "three", "four", "five"):
+            assembler._send({"message": name}, by_timer=True)
+        assert self._take_all(ingest)[-2:] == ["one", "two"]
+        assert [e["message"] for _, e in assembler._held] == ["three", "four"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_each_held_entry_has_its_own_deadline(self, ingest, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 0.05)
+        assembler._send({"message": "one"}, by_timer=True)
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 60.0)
+        assembler._send({"message": "two"}, by_timer=True)
+        await wait_until(lambda: pipeline_mod.get_dropped_count() == before + 1)
+        assert [e["message"] for _, e in assembler._held] == ["two"]
+        self._take_all(ingest)
+        await wait_until(lambda: ingest.qsize() == 1)
+        assert self._take_all(ingest) == ["two"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+
+    @pytest.mark.asyncio
+    async def test_entry_ended_by_its_next_line_queues_behind_held_ones(self, ingest):
+        """A Docker line ends its container's entry without waiting; while entries are held, that entry is held too."""
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=60.0)
+        await assembler.feed("c1", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        assembler._flush_stream_internal("c1", by_timer=True)
+        await assembler.feed("c1", {"message": "two", "raw": "two", "severity": 6})
+        await assembler.feed("c1", {"message": "three", "raw": "three", "severity": 6})
+        assembler.flush_stream("c1")
+        assert [e["message"] for _, e in assembler._held] == ["one", "two", "three"]
+        self._take_all(ingest)
+        await wait_until(lambda: len(assembler._held) == 1)
+        sent = self._take_all(ingest)
+        await wait_until(lambda: not assembler._held)
+        assert sent + self._take_all(ingest) == ["one", "two", "three"]
+        assert pipeline_mod.get_dropped_count() == before
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_room_taken_by_another_producer_is_waited_for_again(self, ingest):
+        from app.core.pipeline import wait_for_ingest_room
+
+        self._fill(ingest)
+        waiting = asyncio.create_task(wait_for_ingest_room(1, 60.0))
+        await wait_until(lambda: bool(ingest._room_waiters))
+        first = ingest._room_waiters[0]
+        ingest.get_nowait()
+        self._fill(ingest)
+        await wait_until(lambda: bool(ingest._room_waiters) and ingest._room_waiters[0] is not first)
+        assert not waiting.done()
+        ingest.get_nowait()
+        assert await asyncio.wait_for(waiting, 5.0)
+
+    @pytest.mark.asyncio
     async def test_shutdown_sends_held_entries_without_waiting(self, ingest):
         import app.core.pipeline as pipeline_mod
 
