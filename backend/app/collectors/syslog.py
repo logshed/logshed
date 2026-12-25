@@ -44,6 +44,8 @@ from app.core.migrations import get_connection
 from app.core.rate_limiter import ip_bucket_key
 from app.core.sockets import IPV4_ANY, IPV6_ANY, ipv6_unavailable, make_ipv6_only_socket  # noqa: F401
 from app.core.pipeline import (
+    INGEST_ROOM,
+    INGEST_ROOM_WAIT,
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
     MAX_MESSAGE_BYTES,
     KeyedMultilineAssembler,
@@ -820,12 +822,6 @@ PARSE_SLICE_SECONDS = 0.005
 # A full parse queue logs its first dropped datagram, then at most one line per this many seconds
 # with the count since: a line per datagram would add a log storm of LogShed's own to the flood
 UDP_DROP_WARNING_INTERVAL = 10.0
-# When the ingest queue is full, the worker waits this long for room (TCP senders are paused
-# meanwhile). If none comes, entries that do not fit are lost as before, and the worker waits
-# again only once the ingest queue is below half full, so a long stall blocks senders once.
-INGEST_ROOM_WAIT = 2.0
-# Free ingest places the worker waits for: one message can complete up to two entries
-INGEST_ROOM = 2
 
 
 class SyslogParseQueue:
@@ -959,6 +955,11 @@ class SyslogParseQueue:
                 break
 
     async def _wait_for_ingest_room(self) -> None:
+        """
+        On a full ingest queue, wait up to INGEST_ROOM_WAIT for room (TCP senders are paused
+        meanwhile). If none comes, entries that do not fit are lost, and the worker waits again
+        only once the ingest queue is below half full, so a long stall blocks senders once.
+        """
         if ingest_room(INGEST_ROOM):
             if self._ingest_overflowing and ingest_room(get_queue().maxsize // 2):
                 self._ingest_overflowing = False

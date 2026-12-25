@@ -1133,7 +1133,7 @@ class TestDockerTimestampAndAccurateResume:
         queued_entries = []
 
         with patch("app.core.pipeline.get_queue") as mock_get_q:
-            class DummyQ:
+            class DummyQ(asyncio.Queue):
                 def put_nowait(self, item):
                     queued_entries.append(item)
             mock_get_q.return_value = DummyQ()

@@ -2319,6 +2319,153 @@ class TestSyslogSharedParseQueue:
             await shared.close()
 
 
+class TestFlushTimerOnAFullIngestQueue:
+    """An entry whose flush timer fires while the ingest queue is full waits for room, as the parse worker does."""
+
+    @pytest.fixture
+    def ingest(self, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        queue = pipeline_mod._IngestQueue(maxsize=4)
+        monkeypatch.setattr(pipeline_mod, "_log_queue", queue)
+        return queue
+
+    @staticmethod
+    def _shared(db_path):
+        from app.collectors.syslog import SyslogParseQueue
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.02)
+        return SyslogParseQueue(assembler, AliasCache(db_path, preload=False)), assembler
+
+    @staticmethod
+    def _frame(app: str, text: str) -> bytes:
+        return f"<14>1 2026-01-01T00:00:00Z host {app} - - - {text}".encode()
+
+    @staticmethod
+    def _fill(ingest) -> None:
+        for i in range(ingest.maxsize - ingest.qsize()):
+            ingest.put_nowait({"message": f"filler {i}"})
+
+    @staticmethod
+    def _take_all(ingest) -> list[str]:
+        return [ingest.get_nowait()["message"] for _ in range(ingest.qsize())]
+
+    @pytest.mark.asyncio
+    async def test_entry_is_stored_once_there_is_room(self, db_path: Path, ingest):
+        from app.core.pipeline import get_dropped_count
+
+        shared, assembler = self._shared(db_path)
+        before = get_dropped_count()
+        try:
+            shared.put_tcp(self._frame("a", "one"), "10.0.0.1")
+            await wait_until(lambda: bool(assembler._buffers))
+            self._fill(ingest)
+            await wait_until(lambda: not assembler._buffers)
+            assert "one" not in self._take_all(ingest)
+            await wait_until(lambda: ingest.qsize() == 1)
+            assert self._take_all(ingest) == ["one"]
+            assert get_dropped_count() == before
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_timers_leave_the_room_the_parse_worker_waited_for(self, db_path: Path, ingest, monkeypatch):
+        """The worker wakes with room for its message; timers that fire before it runs do not take that room."""
+        import app.core.pipeline as pipeline_mod
+
+        shared, assembler = self._shared(db_path)
+        before = pipeline_mod.get_dropped_count()
+        try:
+            for app in "abc":
+                shared.put_tcp(self._frame(app, "first"), "10.0.0.1")
+            await wait_until(lambda: len(assembler._buffers) == 3)
+            for handle in assembler._timers.values():
+                handle.cancel()
+            self._fill(ingest)
+            # This line ends stream a's entry, so the worker waits for room before it parses it
+            shared.put_tcp(self._frame("a", "second"), "10.0.0.1")
+            await wait_until(lambda: bool(ingest._room_waiters))
+            loop = asyncio.get_running_loop()
+            for key in [k for k in assembler._buffers if not k.endswith(":a")]:
+                assembler._flush_deadlines[key] = loop.time()
+                loop.call_soon(assembler._on_flush_timer, key)
+            ingest.get_nowait()
+            ingest.get_nowait()
+            await wait_until(lambda: assembler.get_buffered_text("10.0.0.1:a") == "second")
+            assert pipeline_mod.get_dropped_count() == before
+        finally:
+            self._take_all(ingest)
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_later_line_of_the_stream_starts_its_own_entry_and_stays_behind(self, db_path: Path, ingest):
+        shared, assembler = self._shared(db_path)
+        try:
+            await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+            self._fill(ingest)
+            await wait_until(lambda: not assembler._buffers)
+            # Would continue "one" if that entry were still open
+            await assembler.feed("s", {"message": "  at two", "raw": "  at two", "severity": 6})
+            await assembler.feed("s", {"message": "three", "raw": "three", "severity": 6})
+            self._take_all(ingest)
+            await wait_until(lambda: ingest.qsize() == 3)
+            assert self._take_all(ingest) == ["one", "  at two", "three"]
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_entry_is_lost_and_counted_when_no_room_comes(self, ingest, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 0.05)
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        before = pipeline_mod.get_dropped_count()
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        await wait_until(lambda: pipeline_mod.get_dropped_count() == before + 1)
+        assert not assembler._held
+        await wait_until(lambda: assembler._held_task is None)
+
+    @pytest.mark.asyncio
+    async def test_held_entries_are_bounded(self, ingest):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01, max_total_streams=2)
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        for name in ("one", "two", "three"):
+            assembler._send({"message": name}, by_timer=True)
+        assert [e["message"] for _, e in assembler._held] == ["one", "two"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_shutdown_sends_held_entries_without_waiting(self, ingest):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        await wait_until(lambda: bool(assembler._held))
+        ingest.get_nowait()
+        before = pipeline_mod.get_dropped_count()
+        await assembler.feed("t", {"message": "two", "raw": "two", "severity": 6})
+        await assembler.flush_all()
+        # The one free place goes to the oldest entry; the other is lost and counted at once
+        assert self._take_all(ingest)[-1] == "one"
+        assert pipeline_mod.get_dropped_count() == before + 1
+
+    @pytest.mark.asyncio
+    async def test_waiting_for_open_streams_waits_for_held_entries(self, ingest):
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        assert not await assembler.wait_for_open_streams(0.05)
+        self._take_all(ingest)
+        assert await assembler.wait_for_open_streams(2.0)
+        assert self._take_all(ingest) == ["one"]
+
+
 class TestSyslogFutureTimestampWindow:
     """Syslog keeps timestamps up to 5 minutes ahead, like HTTP ingest and the queue consumer."""
 
