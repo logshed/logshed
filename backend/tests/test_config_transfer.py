@@ -629,6 +629,26 @@ def _store_schedules(db_file: Path, schedules: list) -> None:
 
 class TestImportEdges:
     @pytest.mark.asyncio
+    async def test_a_blank_alias_is_skipped_and_the_rest_of_the_file_imports(self, client, auth_headers):
+        doc = _file({
+            "host_aliases": [
+                {"ip": "10.0.0.1", "alias": " "},
+                "not an object",
+                {"certificate_name": "nas.lan", "alias": ""},
+                {"ip": "10.0.0.2", "alias": "nas", "notes": "attic"},
+            ],
+            "drop_rules": [{"name": "ticks", "message_pattern": "tick"}],
+        })
+        res = await client.post("/api/config/import/preview", json={"file": doc}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        aliases = next(s for s in res.json()["sections"] if s["name"] == "host_aliases")
+        assert (aliases["add"], aliases["skip"]) == (1, 3)
+        res = await client.post(
+            "/api/config/import", json={"file": doc, "sections": ["host_aliases", "drop_rules"]}, headers=auth_headers
+        )
+        assert [(s["added"], s["skipped"], s["failed"]) for s in res.json()["sections"]] == [(1, 3, []), (1, 0, [])]
+
+    @pytest.mark.asyncio
     async def test_a_drop_rules_log_pattern_moves_with_it_where_the_rule_can_keep_it(self, client, auth_headers, tmp_path):
         template = "Poster for <*> [<**>]"
         doc = _file({"drop_rules": [
