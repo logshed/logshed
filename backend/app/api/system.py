@@ -132,11 +132,10 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
 
 
 def operation_conflict(active: Optional[str] = None) -> HTTPException:
-    detail = (
-        "A database backup is in progress; try again when it has finished."
-        if active == "backup"
-        else "A prune or compaction operation is already in progress."
-    )
+    detail = {
+        "backup": "A database backup is in progress; try again when it has finished.",
+        "clean-day-files": "LogShed is removing the text of deleted logs from its files; try again in a minute.",
+    }.get(active or "", "A prune or compaction operation is already in progress.")
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 

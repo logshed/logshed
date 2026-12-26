@@ -685,6 +685,16 @@ class TestSealedPartialDeleteCompaction:
         assert log_deletion._waiting_clean is None
 
     @pytest.mark.asyncio
+    async def test_a_delete_that_fails_part_way_still_starts_the_clean_up(self, db):
+        with (
+            mock.patch.object(log_deletion, "execute_delete_logs", side_effect=sqlite3.OperationalError("database is locked")),
+            mock.patch.object(log_deletion, "start_day_file_cleaning") as start,
+            pytest.raises(sqlite3.OperationalError),
+        ):
+            await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(query="x"))
+        start.assert_called_once_with(db)
+
+    @pytest.mark.asyncio
     async def test_delete_that_removes_nothing_starts_no_compaction(self, db):
         self._seed_day(db, D1)
         with mock.patch.object(log_deletion, "start_day_file_cleaning") as start:
@@ -772,6 +782,27 @@ class TestDeletedTextLeavesTheFiles:
         self._delete(db, log_ids=(last,))
         self._clean(db)
         assert _files_holding(db, "otherzqxsecret") == []
+
+    @pytest.mark.parametrize("by_id", [True, False])
+    def test_the_indexer_cannot_index_a_log_while_it_is_deleted(self, db, monkeypatch, by_id):
+        """Its words would stay in the index with nothing marking them deleted."""
+        self._seed(db, TODAY, seal=False)
+        with open_db(db) as conn:
+            # _seed puts the secret in the middle one of its 600 rows
+            log_id = log_store.max_id(conn) - 299
+        real, tried = day_store._unindex, []
+
+        def unindex(day_conn, ids):
+            with open_db(day_files.day_path(db, TODAY)) as indexer:
+                indexer.execute("PRAGMA busy_timeout=0;")
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    indexer.execute("BEGIN IMMEDIATE")
+            tried.append(ids)
+            real(day_conn, ids)
+
+        monkeypatch.setattr(day_store, "_unindex", unindex)
+        self._delete(db, **({"log_ids": (log_id,)} if by_id else {"query": SECRET}))
+        assert len(tried) == 1
 
     def test_small_steps_let_new_logs_in_between(self, db, monkeypatch):
         monkeypatch.setattr(day_store, "MERGE_STEP_PAGES", 1)

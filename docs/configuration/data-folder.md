@@ -43,9 +43,9 @@ To shrink `logs.db` itself, call `POST /api/v1/system/vacuum` with an API token 
 
 ## Deleting a log that holds a secret
 
-If a password or token ends up in a log, delete the log on the **Storage** page or in the Console. A moment later its text is gone from the files in `/data` too, not only from searches. If a backup or the nightly cleanup is running, this happens once it has finished; if a long search is still reading the file, at the nightly cleanup at the latest.
+If a password or token ends up in a log, delete the log on the **Storage** page or in the Console. Usually within a minute or two its text is gone from the files in `/data` too, not only from searches. If a backup or the nightly cleanup is running, this happens once it has finished; if a long search is still reading the file, at the nightly cleanup at the latest.
 
-The delete does not reach copies made before it:
+The delete does not reach copies made before its text was gone:
 
 - backups in `/data/backups/`, or anywhere else you copied them: delete those made since the log arrived
 - alert history, which keeps a sample of the logs that fired an alert, and AI summaries: delete those entries under **Operations > History**

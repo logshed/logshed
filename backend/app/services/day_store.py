@@ -1508,7 +1508,11 @@ def _reindex(day_conn: sqlite3.Connection, ids: list[int]) -> None:
 
 
 def _unindex(day_conn: sqlite3.Connection, ids: list[int]) -> None:
-    """Remove the full-text rows of these ids (those already indexed)."""
+    """
+    Remove the full-text rows of these ids (those already indexed). The caller holds the write lock
+    already (BEGIN IMMEDIATE): the indexer could otherwise index some between the check and the
+    delete, and their words would stay with nothing marking them deleted.
+    """
     last = day_conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
     indexed = [i for i in ids if i <= last]
     if indexed:
@@ -1607,6 +1611,7 @@ def delete_rows(
             return deleted
         around = around_batch(_message_starts(day_conn, ids)) if around_batch else contextlib.nullcontext()
         with around, day_conn:
+            day_conn.execute("BEGIN IMMEDIATE")
             _unindex(day_conn, ids)
             placeholders = ",".join("?" * len(ids))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", ids).rowcount
@@ -1626,6 +1631,7 @@ def delete_ids(
         chunk = log_ids[i:i + chunk_size]
         around = around_batch(_message_starts(day_conn, chunk)) if around_batch else contextlib.nullcontext()
         with around, day_conn:
+            day_conn.execute("BEGIN IMMEDIATE")
             _unindex(day_conn, chunk)
             placeholders = ",".join("?" * len(chunk))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", chunk).rowcount

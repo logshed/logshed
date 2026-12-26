@@ -189,6 +189,10 @@ async def execute_delete_logs_async(
             batch_size=batch_size,
             index_pending=index_pending,
         )
+    except (OSError, sqlite3.Error):
+        # The batches deleted before the failure need the clean-up all the same
+        start_day_file_cleaning(db_path)
+        raise
     finally:
         if pattern_worker is not None:
             pattern_worker.resume_mining()
