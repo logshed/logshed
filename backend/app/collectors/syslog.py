@@ -95,6 +95,9 @@ _RE_UTC_SUFFIX = re.compile(r"(?<!\s)\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
 _RE_ZONE_ABBREVIATION = re.compile(r"(?<!\s)\s+[A-Z]{2,5}(?=$|[+-])")
 # Matched at an offset with .match(buffer, pos), so no "^" anchor
 _RE_OCTET_COUNTED_FRAME = re.compile(rb"(\d+) <\d+>")
+# The start of one that a closed connection cut off, perhaps inside its priority
+_RE_CUT_COUNTED_FRAME = re.compile(rb"(\d{1,20}) <\d*(?:>|$)")
+_RE_PRIORITY = re.compile(rb"<\d{1,3}>")
 
 def _correct_future_timestamp(dt_utc: datetime.datetime, now: datetime.datetime) -> datetime.datetime:
     """
@@ -1242,6 +1245,10 @@ class SyslogTCPProtocol(asyncio.Protocol):
         self.assembler = assembler
         self.alias_cache = alias_cache
         self.buffer = b""
+        # Set by the first message that starts with a priority: from then on a NUL ends a message
+        # too, as Python's SysLogHandler sends it. Before that it does not, so binary data (a TLS
+        # hello sent to the plain port) is not cut into dozens of junk messages at its NULs
+        self._nul_ends = False
         self.peername = None
         self._source_ip = "unknown"
         # The name in the verified client certificate of a mutual-TLS connection, else None
@@ -1361,9 +1368,12 @@ class SyslogTCPProtocol(asyncio.Protocol):
         # many frames costs linear time instead of a copy of the rest per frame
         size = len(buffer)
         pos = 0
+        # The next newline, looked up again only once framing has passed it, so a chunk of many
+        # NUL-ended messages is not searched to its end for each of them
+        newline = buffer.find(b"\n")
         while pos < size:
-            # Skip carriage returns or newlines between frames
-            if buffer[pos] in (13, 10):
+            # Skip carriage returns, newlines and NULs between frames
+            if buffer[pos] in (13, 10, 0):
                 pos += 1
                 continue
 
@@ -1396,13 +1406,21 @@ class SyslogTCPProtocol(asyncio.Protocol):
                     full = True
                     break
             else:
-                # Non-transparent framing: trailer/newline delimitation (\n)
-                newline = buffer.find(b"\n", pos)
-                if newline < 0:
-                    # No newline found and does not match octet framing; wait for more data
+                # Non-transparent framing: a newline ends the message, or a NUL (see _nul_ends)
+                if 0 <= newline < pos:
+                    newline = buffer.find(b"\n", pos)
+                end = newline
+                if not self._nul_ends and _RE_PRIORITY.match(buffer, pos):
+                    self._nul_ends = True
+                if self._nul_ends:
+                    nul = buffer.find(b"\0", pos, newline if newline >= 0 else size)
+                    if nul >= 0:
+                        end = nul
+                if end < 0:
+                    # No end found and does not match octet framing; wait for more data
                     break
-                line = buffer[pos:newline].rstrip(b"\r")
-                pos = newline + 1
+                line = buffer[pos:end].rstrip(b"\r")
+                pos = end + 1
                 if line and put(line, source_ip, cert_name) and until_full:
                     full = True
                     break
@@ -1421,9 +1439,27 @@ class SyslogTCPProtocol(asyncio.Protocol):
                 self.transport.close()
 
     def _queue_rest(self) -> None:
-        """On close: queue the whole frames still waiting in the buffer of a paused connection."""
-        if self.paused and self.buffer:
-            self._frame(self.buffer, until_full=False)
+        """
+        On close: queue the whole frames still waiting in the buffer of a paused connection, then a
+        last message sent without a newline. A length-counted frame that the close cut off is
+        dropped with a warning, and binary data (NULs and no priority) without one.
+        """
+        if not self.buffer:
+            return
+        self._frame(self.buffer, until_full=False)
+        rest, self.buffer = self.buffer.rstrip(b"\r"), b""
+        if not rest:
+            return
+        cut = _RE_CUT_COUNTED_FRAME.match(rest)
+        if cut:
+            logger.warning(
+                f"Syslog TCP connection from {self.peername} closed in the middle of a message: "
+                f"received {len(rest) - len(cut.group(1)) - 1} of {cut.group(1).decode()} bytes. The message is dropped."
+            )
+        elif b"\0" in rest:
+            logger.debug(f"Dropped {len(rest)} bytes of binary data left by {self.peername}")
+        else:
+            self.queue.put_tcp(rest, self._source_ip, self.cert_name)
 
     async def process_message(self, data: bytes, source_ip: str):
         await dispatch_syslog_message(data, source_ip, self.alias_cache, self.assembler, self.cert_name)

@@ -1947,6 +1947,172 @@ class TestSyslogListenerSupervision:
             await server.stop()
 
 
+class _FrameList:
+    """Stands in for the protocol's parse queue: keeps the frames without parsing them."""
+
+    def __init__(self) -> None:
+        self.frames: list[bytes] = []
+
+    def put_tcp(self, frame, source_ip, cert_name=None) -> bool:
+        self.frames.append(frame)
+        return False
+
+    def pause(self, proto) -> None:
+        proto.pause_reading()
+
+    def forget(self, proto) -> None:
+        pass
+
+
+def _tcp_frames(*reads: bytes, close: bool = True) -> list[bytes]:
+    """The messages a TCP connection queues from these reads, then from its close."""
+    proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+    for data in reads:
+        proto.data_received(data)
+    if close:
+        proto.connection_lost(None)
+        assert proto.buffer == b""
+    return proto.queue.frames
+
+
+# The start of a TLS 1.3 hello: binary, many NULs, no newline
+TLS_HELLO = b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03" + b"\x8a\x00\x00\x17" * 20
+
+
+class TestTCPMessageEnds:
+    """Where a TCP message without a length ends: at a newline, a NUL (Python's SysLogHandler) or the close."""
+
+    def test_nul_ends_a_message_that_starts_with_a_priority(self):
+        assert _tcp_frames(b"<14>one\0<14>two\0", close=False) == [b"<14>one", b"<14>two"]
+        assert _tcp_frames(b"<14>one\0\n<14>two\r\n\0\0<14>three\r\0") == [b"<14>one", b"<14>two", b"<14>three"]
+
+    def test_nul_ends_a_message_split_over_reads(self):
+        stream = b"<14>one\0<14>two\nmore\0" + b"10 <14>a: one" + b"<14>last\0"
+        expected = [b"<14>one", b"<14>two", b"more", b"<14>a: one", b"<14>last"]
+        assert _tcp_frames(stream) == expected
+        assert _tcp_frames(*(stream[i:i + 1] for i in range(len(stream)))) == expected
+
+    def test_a_traceback_from_python_ends_at_its_nul(self):
+        """Its last line has no priority of its own, and must not run on into the next message."""
+        assert _tcp_frames(
+            b"<11>failed\nTraceback (most recent call last):\nValueError: x\0<14>next\0", close=False
+        ) == [b"<11>failed", b"Traceback (most recent call last):", b"ValueError: x", b"<14>next"]
+
+    def test_nul_without_a_priority_ends_nothing(self):
+        assert _tcp_frames(b"a\0b\nplain\n") == [b"a\0b", b"plain"]
+        assert _tcp_frames(TLS_HELLO) == []
+
+    def test_nul_inside_a_counted_frame_is_kept(self):
+        assert _tcp_frames(b"<14>one\0" + b"9 <14>a\0b\0c<14>two\0") == [b"<14>one", b"<14>a\0b\0c", b"<14>two"]
+
+    def test_a_last_message_without_a_newline_is_stored_on_close(self):
+        assert _tcp_frames(b"<14>one\n<14>last") == [b"<14>one", b"<14>last"]
+        assert _tcp_frames(b"plain text\r") == [b"plain text"]
+        assert _tcp_frames(b"<14>one\n\r\n\0") == [b"<14>one"]
+
+    @pytest.mark.parametrize("cut, received", [(b"50 <14>a: cut", 10), (b"50 <1", 2)])
+    def test_a_counted_frame_cut_off_by_the_close_is_dropped_with_a_warning(self, caplog, cut, received):
+        with caplog.at_level("WARNING"):
+            assert _tcp_frames(b"10 <14>a: one" + cut) == [b"<14>a: one"]
+        assert f"received {received} of 50 bytes" in caplog.text
+
+    def test_an_overlong_message_or_an_abort_stores_nothing_more_on_close(self):
+        assert _tcp_frames(b"<14>one\n<14>" + b"x" * 70_000) == [b"<14>one"]
+        assert _tcp_frames(b"99999 <14>message") == []
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"<14>rest")
+        proto.abort()
+        proto.connection_lost(None)
+        assert proto.queue.frames == []
+
+    def test_a_paused_connection_stores_its_whole_buffer_on_close(self):
+        class FullQueue(_FrameList):
+            def put_tcp(self, frame, source_ip, cert_name=None) -> bool:
+                super().put_tcp(frame, source_ip, cert_name)
+                return True
+
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=FullQueue())
+        proto.data_received(b"<14>1\n<14>2\0<14>3\n<14>4")
+        assert proto.paused and proto.queue.frames == [b"<14>1"]
+        proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>1", b"<14>2", b"<14>3", b"<14>4"]
+
+    @pytest.mark.asyncio
+    async def test_stop_stores_the_last_message_once(self):
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"<14>one\n<14>last")
+        await proto.stop()
+        proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>one", b"<14>last"]
+
+    @pytest.mark.asyncio
+    async def test_stop_drops_a_counted_frame_cut_off(self, caplog):
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"10 <14>a: one50 <14>a: cut")
+        with caplog.at_level("WARNING"):
+            await proto.stop()
+            proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>a: one"]
+        assert caplog.text.count("received 10 of 50 bytes") == 1
+
+    def test_a_tls_hello_to_the_plain_port_is_not_cut_at_its_nuls(self):
+        """A NUL ends nothing in it: at most the pieces between its newlines, as before."""
+        import ssl
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        for _ in range(50):
+            outgoing = ssl.MemoryBIO()
+            client = context.wrap_bio(ssl.MemoryBIO(), outgoing, server_hostname="logshed.example")
+            with pytest.raises(ssl.SSLWantReadError):
+                client.do_handshake()
+            hello = outgoing.read()
+            assert len(_tcp_frames(hello)) <= hello.count(b"\n") + 1
+
+    @pytest.mark.asyncio
+    async def test_python_syslog_handler_and_the_idle_timeout(self, db_path: Path, monkeypatch):
+        """Over a real socket: every line of Python's own handler, then a message ended only by the idle timeout."""
+        import logging
+        import logging.handlers
+        import socket
+        import app.collectors.syslog as syslog_mod
+
+        dispatched = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            dispatched.append(data)
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        server = SyslogServer(
+            KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0, tcp_inactivity_timeout=0.2
+        )
+        task = asyncio.create_task(server.start())
+        try:
+            await wait_until(lambda: _listening(server))
+            address = server.tcp_server.sockets[0].getsockname()[:2]
+
+            def send():
+                handler = logging.handlers.SysLogHandler(address, socktype=socket.SOCK_STREAM)
+                try:
+                    for i in range(5):
+                        handler.handle(logging.LogRecord("app", logging.INFO, "", 0, f"line {i}", None, None))
+                finally:
+                    handler.close()
+
+            await asyncio.to_thread(send)
+            await wait_until(lambda: len(dispatched) == 5)
+            assert dispatched == [b"<14>line %d" % i for i in range(5)]
+
+            _, writer = await asyncio.open_connection(*address)
+            writer.write(b"<14>no newline")
+            await writer.drain()
+            await wait_until(lambda: len(dispatched) == 6)
+            assert dispatched[-1] == b"<14>no newline"
+            writer.close()
+        finally:
+            await server.stop()
+            await task
+
+
 class TestSyslogMessageCaps:
     """Oversize messages are truncated, and one IP cannot hold every TCP slot."""
 

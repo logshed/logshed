@@ -219,6 +219,19 @@ class TestSyslogTLSListener:
         assert dispatched == [(frame, "127.0.0.1"), (b"<14>newline framed", "127.0.0.1")]
 
     @on_both_loops
+    async def test_a_last_message_without_a_newline_is_stored_on_close(self, db_path, pki, dispatched):
+        async with _Running(_server(db_path, pki)) as server:
+            await wait_until(lambda: server.tls_listening)
+            _, writer = await asyncio.open_connection(
+                "127.0.0.1", _tls_port(server), ssl=_client_context(pki), server_hostname="localhost"
+            )
+            writer.write(b"<14>ended by nul\0<14>last")
+            await writer.drain()
+            writer.close()
+            await wait_until(lambda: len(dispatched) == 2)
+        assert dispatched == [(b"<14>ended by nul", "127.0.0.1"), (b"<14>last", "127.0.0.1")]
+
+    @on_both_loops
     @pytest.mark.parametrize("failure", ["overlong frame length", "error while resuming"])
     async def test_bad_data_closes_its_own_connection_and_frees_the_slot(
         self, db_path, pki, dispatched, monkeypatch, failure
