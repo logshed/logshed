@@ -15,6 +15,7 @@ searches newest first, and ``fts_indexer`` keeps the full-text index up to date.
 
 import bisect
 import collections
+import contextlib
 import dataclasses
 import datetime
 import functools
@@ -424,6 +425,11 @@ def _delete_in_parts(
 ) -> int:
     """delete() over several parts (or a day file), each part in its own batches."""
     by_ids = bool(log_filter.log_ids) and log_filter == LogFilter(log_ids=log_filter.log_ids)
+    from app.services.pattern_worker import forgetting_samples
+
+    def around(messages: Collection[str]) -> contextlib.AbstractContextManager:
+        return forgetting_samples(conn, messages)
+
     query = _PartQuery.prepare(conn, log_filter)
     deleted = 0
     changed_days: list[str] = []
@@ -436,11 +442,11 @@ def _delete_in_parts(
             try:
                 if by_ids:
                     ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
-                    deleted += day_store.delete_ids(part.conn, ids, between_batches)
+                    deleted += day_store.delete_ids(part.conn, ids, between_batches, around_batch=around)
                 else:
                     where_sql, params = query.where(part)
                     deleted += execute_with_fts_fallback(
-                        lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches),
+                        lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches, around),
                         params,
                         log_filter.query,
                         empty=0,
@@ -485,7 +491,19 @@ def remove_deleted_text(conn: sqlite3.Connection, between_steps: Callable[[], No
                 )
         except (OSError, sqlite3.Error) as e:
             logger.warning("Could not remove the text of deleted logs from the day file of %s yet: %s", day, e)
+    # logs.db held the deleted messages that were a pattern's sample
+    empty_main_wal(conn)
     return merged
+
+
+def empty_main_wal(conn: sqlite3.Connection, tries: Optional[int] = None) -> bool:
+    """Empty the WAL of logs.db (day_store.empty_wal), as far as its readers allow; never raises a database error."""
+    db_path = day_store.main_path(conn)
+    try:
+        return db_path is not None and day_store.empty_wal(conn, db_path, tries)
+    except (OSError, sqlite3.Error) as e:
+        logger.warning("Could not empty the WAL of logs.db: %s", e)
+        return False
 
 
 def compact_sparse_sealed_files(conn: sqlite3.Connection) -> list[str]:

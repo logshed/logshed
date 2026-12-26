@@ -242,7 +242,7 @@ def mine_pending_chunk(
             from app.services.severity_rules import get_severity_filter, rewritten_from
 
             severity_filter = get_severity_filter()
-            # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count]
+            # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count, sample]
             pat_updates: dict[int, list] = {}
             # (pattern_id, slot, source_id, severity) -> delta_count
             bucket_deltas: dict[tuple[int, int, int, int], int] = {}
@@ -286,7 +286,7 @@ def mine_pending_chunk(
 
                 upd = pat_updates.get(pid)
                 if upd is None:
-                    pat_updates[pid] = [node.template if tpl_changed else None, ts_iso, ts_iso, sev, 1]
+                    pat_updates[pid] = [node.template if tpl_changed else None, ts_iso, ts_iso, sev, 1, sample]
                 else:
                     if tpl_changed:
                         upd[0] = node.template
@@ -321,10 +321,12 @@ def mine_pending_chunk(
                     first_seen = CASE WHEN ? < first_seen THEN ? ELSE first_seen END,
                     last_seen = CASE WHEN ? > last_seen THEN ? ELSE last_seen END,
                     min_severity = MIN(min_severity, ?),
-                    total_count = total_count + ?
+                    total_count = total_count + ?,
+                    -- Empty once its log was deleted (forgetting_samples): this log takes its place
+                    sample_message = CASE WHEN sample_message = '' THEN ? ELSE sample_message END
                 WHERE id = ?
                 """,
-                [(tpl, fs, fs, ls, ls, ms, cnt, pid) for pid, (tpl, fs, ls, ms, cnt) in pat_updates.items()],
+                [(tpl, fs, fs, ls, ls, ms, cnt, smp, pid) for pid, (tpl, fs, ls, ms, cnt, smp) in pat_updates.items()],
             )
             conn.executemany(
                 """
@@ -373,9 +375,52 @@ def mine_pending_chunk(
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
     if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
-        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
-        conn.commit()
+        # A pattern whose every log was deleted goes now: its template can hold words of the last one
+        with _write_step(conn):
+            conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
+            dropped = _drop_unused_patterns(conn)
+        if dropped:
+            hydrate_miner(conn, miner)
+            _bump_pattern_generation()
+            # One try: the caller holds _pattern_write_lock, and the nightly prune empties it anyway
+            log_store.empty_main_wal(conn, tries=1)
     return 0
+
+
+def _drop_unused_patterns(conn: sqlite3.Connection) -> int:
+    """Delete the patterns with no bucket left (inside the caller's transaction); returns how many."""
+    return conn.execute(
+        "DELETE FROM log_patterns WHERE NOT EXISTS"
+        " (SELECT 1 FROM log_pattern_buckets b WHERE b.pattern_id = log_patterns.id)"
+    ).rowcount
+
+
+@contextlib.contextmanager
+def forgetting_samples(conn: sqlite3.Connection, messages: Collection[str]) -> Iterator[None]:
+    """
+    Around the delete of logs whose messages start with these texts (their first MAX_SAMPLE_CHARS,
+    as SQLite's substr gives them): first clear the sample of every pattern that shows one, so
+    logs.db keeps no deleted message. The next log mined into the pattern becomes its sample.
+
+    The lock the worker holds for a whole chunk is kept until the logs are deleted, so a chunk
+    cannot store one of them as a sample in between; the samples are cleared first, so a stop in
+    between loses a sample rather than keeping a deleted message.
+    """
+    if not _has_pattern_tables(conn):
+        yield
+        return
+    with _pattern_write_lock:
+        held = [
+            (r[0],)
+            for r in conn.execute(
+                "SELECT id, substr(sample_message, 1, ?) FROM log_patterns WHERE sample_message != ''", (MAX_SAMPLE_CHARS,)
+            )
+            if r[1] in messages
+        ]
+        if held:
+            with _write_step(conn):
+                conn.executemany("UPDATE log_patterns SET sample_message = '' WHERE id = ?", held)
+        yield
 
 
 def mine_pending_logs(
@@ -453,10 +498,7 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
                 "SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)
             ).fetchone()
             if remine_pending is None:
-                conn.execute(
-                    "DELETE FROM log_patterns WHERE NOT EXISTS"
-                    " (SELECT 1 FROM log_pattern_buckets b WHERE b.pattern_id = log_patterns.id)"
-                )
+                _drop_unused_patterns(conn)
         reset_active_miner()
         _bump_pattern_generation()
 

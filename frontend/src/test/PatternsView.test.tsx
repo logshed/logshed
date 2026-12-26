@@ -53,7 +53,7 @@ const mockResponse: PatternListResponse = {
 
 describe('templateToDropRule', () => {
   // Drop rules' regular expressions are matched case-insensitively against the whole message
-  const drops = (template: string, message: string, sample = '') => {
+  const drops = (template: string, message: string, sample?: string) => {
     const rule = templateToDropRule(template, sample);
     expect(rule.isRegex).toBe(true);
     return new RegExp(rule.pattern, 'i').test(message);
@@ -66,6 +66,14 @@ describe('templateToDropRule', () => {
     expect(templateToDropRule('[homeassistant.mqtt] Publish <*>').pattern).toBe(
       '^\\s*\\[homeassistant\\.mqtt\\]\\s+Publish\\s+\\S+[^\\S\\n]*(?:\\n|$)',
     );
+  });
+
+  it('matches a plain line and a JSON line when the sample is empty, as its log was deleted', () => {
+    const template = 'login by <*> failed';
+    expect(drops(template, 'login by ann failed', '')).toBe(true);
+    expect(drops(template, '{"level":"warn","msg":"login by ann failed"}', '')).toBe(true);
+    expect(drops(template, 'the login by ann failed', '')).toBe(false);
+    expect(drops(template, 'login by ann failed twice', '')).toBe(false);
   });
 
   it('matches a [<**>] bracketed span and a bare <**> across spaces, while <*> stays one word', () => {

@@ -157,8 +157,9 @@ def pattern_prompt_lines(infos: list[PatternInfo]) -> str:
         lines.append(
             f"[pattern {i.id}] app={i.app_name or '-'} worst={severity_name(i.min_severity)} count={i.total_count} "
             f"first_seen={i.first_seen} last_seen={i.last_seen} hosts={', '.join(i.host_names()) or '-'}\n"
-            f"  template: {i.template}\n"
-            f"  sample: {i.sample_message.splitlines()[0] if i.sample_message else ''}"
+            f"  template: {i.template}"
+            # No sample while the log it came from is deleted and no other has been mined since
+            + (f"\n  sample: {i.sample_message.splitlines()[0]}" if i.sample_message.strip() else "")
         )
     redacted = redact(lines)
     text = "\n".join(redacted) if isinstance(redacted, list) else str(redacted)

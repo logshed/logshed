@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, Optional
 
 from app.core import day_files
+from app.core.pattern_miner import MAX_SAMPLE_CHARS
 from app.core.thread_end import close_at_thread_end
 from app.core.day_files import RAW_SQL, iso_sql, iso_to_us
 
@@ -1576,32 +1577,55 @@ def update_in_batches(
     return changed
 
 
+# Entered around each batch a delete commits, with the start of each deleted message
+# (MAX_SAMPLE_CHARS): pattern_worker.forgetting_samples
+AroundBatch = Callable[[Collection[str]], contextlib.AbstractContextManager]
+
+
+def _message_starts(day_conn: sqlite3.Connection, ids: list[int]) -> set[str]:
+    return {
+        r[0]
+        for r in day_conn.execute(
+            f"SELECT substr(message, 1, {MAX_SAMPLE_CHARS}) FROM logs WHERE id IN ({','.join('?' * len(ids))})", ids
+        )
+    }
+
+
 def delete_rows(
     day_conn: sqlite3.Connection,
     where_sql: str,
     params: dict[str, Any],
     batch_size: int,
     between_batches: Callable[[], None],
+    around_batch: Optional[AroundBatch] = None,
 ) -> int:
     """Delete the rows where_sql selects (and their full-text rows), batch_size per commit; returns how many."""
     deleted = 0
     while True:
-        with day_conn:
-            ids = [r[0] for r in day_conn.execute(f"SELECT logs.id FROM logs {where_sql} LIMIT {int(batch_size)}", params)]
-            if not ids:
-                return deleted
+        ids = [r[0] for r in day_conn.execute(f"SELECT logs.id FROM logs {where_sql} LIMIT {int(batch_size)}", params)]
+        if not ids:
+            return deleted
+        around = around_batch(_message_starts(day_conn, ids)) if around_batch else contextlib.nullcontext()
+        with around, day_conn:
             _unindex(day_conn, ids)
             placeholders = ",".join("?" * len(ids))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", ids).rowcount
         between_batches()
 
 
-def delete_ids(day_conn: sqlite3.Connection, log_ids: list[int], between_batches: Callable[[], None], chunk_size: int = 500) -> int:
+def delete_ids(
+    day_conn: sqlite3.Connection,
+    log_ids: list[int],
+    between_batches: Callable[[], None],
+    chunk_size: int = 500,
+    around_batch: Optional[AroundBatch] = None,
+) -> int:
     """Delete the rows with these ids (and their full-text rows), a chunk per commit; returns how many."""
     deleted = 0
     for i in range(0, len(log_ids), chunk_size):
         chunk = log_ids[i:i + chunk_size]
-        with day_conn:
+        around = around_batch(_message_starts(day_conn, chunk)) if around_batch else contextlib.nullcontext()
+        with around, day_conn:
             _unindex(day_conn, chunk)
             placeholders = ",".join("?" * len(chunk))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", chunk).rowcount

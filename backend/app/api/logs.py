@@ -253,7 +253,10 @@ def _prefilter_words(membership: PatternMembership) -> list[str]:
     not read as operators. A JSON line's template comes from its decoded message field, while the
     index holds the raw JSON: only ASCII words that stand alone in the raw sample are used, since
     one written after an escape (\\t) or next to an escaped letter (\\u00e9) is indexed glued to it.
+    With no sample (its log was deleted), the lines may be JSON: no words are used.
     """
+    if not membership.sample_message:
+        return []
     words = constant_tokens(membership.template, limit=16)
     sample = membership.sample_message
     if sample.lstrip().startswith("{"):

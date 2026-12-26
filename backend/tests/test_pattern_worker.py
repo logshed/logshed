@@ -785,3 +785,145 @@ def test_a_cross_length_merge_updates_the_stored_pattern_in_place(env: Path):
         rows = conn.execute("SELECT id, template, total_count FROM log_patterns WHERE app_name = 'radarr'").fetchall()
         assert rows == [(pid, template, 3)]
         assert _bucket_sums(conn) == {("radarr", template, "nas"): 3}
+
+
+SECRET = "zqxleaktoken"
+
+
+def _delete_log(db: Path, log_id: int) -> None:
+    with open_db(db) as conn:
+        assert log_store.delete(conn, LogFilter(log_ids=(log_id,)), 1000, lambda: None) == 1
+
+
+def _samples(db: Path) -> dict[str, str]:
+    with open_db(db) as conn:
+        return {r[0]: r[1] for r in conn.execute("SELECT template, sample_message FROM log_patterns")}
+
+
+def _main_files_holding(db: Path, text: str) -> list[str]:
+    """logs.db and its WAL, those whose raw bytes hold this text."""
+    return [p.name for p in (db, Path(f"{db}-wal")) if p.exists() and text.encode() in p.read_bytes()]
+
+
+def _clean(db: Path) -> None:
+    with open_db(db) as conn:
+        log_store.remove_deleted_text(conn, lambda: None)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_log_is_no_longer_its_patterns_sample(env: Path, client: AsyncClient):
+    ts = _ago(hours=1)
+    ids = store_logs(
+        env, _row(f"login by {SECRET}1 accepted", ts), *[_row(f"login by user{i} accepted", ts) for i in range(50)]
+    )
+    mine_pending_logs(env)
+    assert _samples(env) == {"login by <*> accepted": f"login by {SECRET}1 accepted"}
+    _delete_log(env, ids[0])
+    # Cleared with the delete, before the day is mined again
+    assert _samples(env) == {"login by <*> accepted": ""}
+    assert (await client.get("/api/patterns")).status_code == 200
+    _clean(env)
+    assert _main_files_holding(env, SECRET) == []
+    mine_pending_logs(env)
+    assert _samples(env) == {"login by <*> accepted": "login by user0 accepted"}
+    assert SECRET not in (await client.get("/api/patterns")).text
+
+
+def test_a_pattern_whose_only_log_is_deleted_goes_with_its_template(env: Path):
+    """The template of a single log is its text, so clearing the sample would not be enough."""
+    ts = _ago(hours=1)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", ts, app="kernel"), *[_row(f"Request {i} ok", ts) for i in range(5)])
+    mine_pending_logs(env)
+    assert f"rare {SECRET} broke" in _samples(env)
+    _delete_log(env, ids[0])
+    _clean(env)
+    mine_pending_logs(env)
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+    assert _main_files_holding(env, SECRET) == []
+
+
+def test_a_worker_goes_on_mining_after_a_deleted_pattern_went(env: Path):
+    """Its in-memory tree must forget the pattern too, or the next such line is counted for a missing row."""
+    ts = _ago(hours=1)
+    ids = store_logs(env, _row("rare thing broke", ts, app="kernel"), _row("Request 1 ok", ts))
+    worker = PatternWorker(env)
+    try:
+        while worker._mine_once_sync():
+            pass
+        _delete_log(env, ids[0])
+        while worker._mine_once_sync():
+            pass
+        assert "rare thing broke" not in _samples(env)
+        store_logs(env, _row("rare thing broke", ts, app="kernel"))
+        while worker._mine_once_sync():
+            pass
+        with open_db(env) as conn:
+            assert _totals(conn) == {("nginx", "Request <*> ok"): 1, ("kernel", "rare thing broke"): 1}
+    finally:
+        worker.close()
+
+
+def test_deleting_another_log_keeps_the_sample(env: Path):
+    ts = _ago(hours=1)
+    ids = store_logs(env, *[_row(f"Request {i} ok", ts) for i in range(5)])
+    mine_pending_logs(env)
+    _delete_log(env, ids[3])
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+    mine_pending_logs(env)
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+
+
+@pytest.mark.parametrize("message", ["x" * 700 + SECRET, "caf\u00e9 \U0001f600 " * 60, "before\x00after " + SECRET])
+def test_a_long_or_odd_sample_is_recognized(env: Path, message: str):
+    ids = store_logs(env, _row(message, _ago(hours=1)))
+    mine_pending_logs(env)
+    assert list(_samples(env).values()) != [""]
+    _delete_log(env, ids[0])
+    assert list(_samples(env).values()) == [""]
+
+
+def test_a_chunk_being_mined_cannot_bring_a_deleted_sample_back(env: Path, monkeypatch):
+    """The delete waits for the chunk that read the log, then clears the sample that chunk stored."""
+    ids = store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1)))
+    reading, go_on = threading.Event(), threading.Event()
+    real_read = log_store.read_unmined_batch
+
+    def slow_read(*args):
+        rows = real_read(*args)
+        reading.set()
+        go_on.wait(10)
+        return rows
+
+    worker = PatternWorker(env)
+    monkeypatch.setattr(log_store, "read_unmined_batch", slow_read)
+    mining = threading.Thread(target=worker._mine_once_sync)
+    deleting = threading.Thread(target=_delete_log, args=(env, ids[0]))
+    try:
+        mining.start()
+        assert reading.wait(10)
+        deleting.start()
+        deleting.join(0.2)
+        assert deleting.is_alive()
+        go_on.set()
+        mining.join(10)
+        deleting.join(10)
+    finally:
+        go_on.set()
+        worker.close()
+    assert list(_samples(env).values()) in ([], [""])
+
+
+def test_an_empty_sample_is_left_out_of_a_prompt_and_narrows_no_search(env: Path):
+    from app.api.logs import _prefilter_words
+    from app.services.new_pattern_alerts import load_pattern_infos, pattern_prompt_lines
+    from app.services.pattern_membership import PatternMembership
+
+    line = '{"level":"warn","msg":"caf\\u00e9 door opened"}'
+    ids = store_logs(env, _row(line, _ago(hours=1)))
+    mine_pending_logs(env)
+    _delete_log(env, ids[0])
+    with open_db(env) as conn:
+        (pattern_id,) = conn.execute("SELECT id FROM log_patterns").fetchone()
+        assert "sample:" not in pattern_prompt_lines(load_pattern_infos(conn, [pattern_id]))
+        # The lines may be JSON, whose words the index can hold glued to an escape
+        assert _prefilter_words(PatternMembership.load(conn, pattern_id)) == []
