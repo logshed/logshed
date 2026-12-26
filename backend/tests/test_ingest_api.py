@@ -1071,6 +1071,30 @@ class TestIngestMalformedPayloads:
         assert [(e["message"], e["app_name"]) for e in _queued_entries()] == [("pretty printed", "shipper")]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
+    async def test_an_unusual_line_break_stays_in_its_message(self, client, write_token, char):
+        """JSON allows these characters inside a string, so they do not end an NDJSON line."""
+        messages = ["one", f"be{char}fore", "three"]
+        body = "\n".join(json.dumps({"message": m}, ensure_ascii=False) for m in messages)
+        resp = await client.post(
+            "/api/v1/ingest", content=body.encode(), headers={"Authorization": f"Bearer {write_token}"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert [e["message"] for e in _queued_entries()] == messages
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("end", ["\n", "\r\n", "\r", "\n\x1e"])
+    async def test_ndjson_line_ends(self, client, write_token, end):
+        auth = {"Authorization": f"Bearer {write_token}"}
+        lines = ['{"message": "one"}', '{"message": "a\u2028b"}', '{"message": "three"}']
+        resp = await client.post("/api/v1/ingest", content=end.join(lines).encode(), headers=auth)
+        assert resp.json() == {"status": "ok", "accepted": 3, "dropped": 0}
+        # The error names the line as the sender counts them
+        resp = await client.post("/api/v1/ingest", content=end.join([*lines, "{bad"]).encode(), headers=auth)
+        assert resp.status_code == 400
+        assert "on line 4:" in resp.json()["detail"]
+
+    @pytest.mark.asyncio
     async def test_ndjson_lines_may_hold_arrays_and_skip_non_objects(self, client, write_token):
         body = '{"message": "one"}\n[{"message": "two"}, {"message": "three"}, 7]\n\n{"message": "four"}'
         resp = await self._post(client, write_token, body)

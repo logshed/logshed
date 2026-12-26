@@ -315,7 +315,9 @@ async def ingest_logs(
         raw_entries = [single]
     else:
         # Parse newline-delimited JSON (NDJSON) or mixed split lines
-        for idx, line in enumerate(body_str.splitlines()):
+        # Not str.splitlines(), which also splits at characters that JSON allows inside a string
+        # (U+2028, U+2029, U+0085)
+        for idx, line in enumerate(body_str.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
             line = line.strip()
             if not line:
                 continue
