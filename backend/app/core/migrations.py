@@ -58,6 +58,8 @@ def get_connection(db_path: Union[str, Path], check_same_thread: bool = False) -
     conn.execute("PRAGMA busy_timeout=5000;")
     # Ensure foreign keys are enforced
     conn.execute("PRAGMA foreign_keys=ON;")
+    # Overwrite deleted text with zeros: SQLite's own default depends on how it was built
+    conn.execute("PRAGMA secure_delete=ON;")
     return conn
 
 def get_user_version(conn: sqlite3.Connection) -> int:

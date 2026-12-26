@@ -10,7 +10,7 @@ Day files go whole: every day file whose whole UTC day is older than the cutoff 
    - The `ai_audit_log` row linked by `ai_audit_id` is deleted with its history row unless a kept history row still references it. Unreferenced `ai_audit_log` rows older than the cutoff are deleted as well. Follow-up conversation threads in `ai_conversation_messages` are removed with their `ai_audit_log` row by cascade.
    - The prune result reports `deleted_logs` (logs only), `deleted_history` and `deleted_ai_audit` separately.
    - `drop_rule_daily_counts` rows for UTC days before the cutoff's day are deleted.
-4. Compact the sealed day files a delete left sparse (`log_store.compact_sparse_sealed_files`; [Sealing, Retention of Day Files and the Checks at Start-up](day-files.md#sealing-retention-of-day-files-and-the-checks-at-start-up)). The full-text index of a file is compacted when the file is sealed, so nothing merges the index of a file in use.
+4. Remove the text deleted logs left in the day files (`log_store.remove_deleted_text`), where the clean-up after the delete did not, then compact the sealed day files a delete left sparse (`log_store.compact_sparse_sealed_files`; [Sealing, Retention of Day Files and the Checks at Start-up](day-files.md#sealing-retention-of-day-files-and-the-checks-at-start-up)). The full-text index of a file is compacted when the file is sealed, so only a file with deleted rows is merged here.
 5. Checkpoint and truncate the WAL:
    `PRAGMA wal_checkpoint(TRUNCATE);`
 6. Delete database backups older than 30 days and stale temporary backup files ([Database Backups](backups.md)).

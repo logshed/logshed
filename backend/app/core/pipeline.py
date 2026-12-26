@@ -1128,6 +1128,7 @@ class QueueConsumer:
                 conn.execute("PRAGMA synchronous=NORMAL;")
                 conn.execute("PRAGMA busy_timeout=5000;")
                 conn.execute("PRAGMA foreign_keys=ON;")
+                conn.execute("PRAGMA secure_delete=ON;")
                 self._conn = conn
             return self._conn
 

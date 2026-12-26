@@ -646,7 +646,7 @@ class TestSealedPartialDeleteCompaction:
     async def test_delete_request_compacts_in_the_background_under_the_operation_lock(self, db):
         path = self._seed_day(db, D1)
         started: list = []
-        real_start = log_deletion.start_day_file_compaction
+        real_start = log_deletion.start_day_file_cleaning
 
         def _spy(db_path):
             task = real_start(db_path)
@@ -657,7 +657,7 @@ class TestSealedPartialDeleteCompaction:
                     pass
             return task
 
-        with mock.patch.object(log_deletion, "start_day_file_compaction", side_effect=_spy):
+        with mock.patch.object(log_deletion, "start_day_file_cleaning", side_effect=_spy):
             result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["noisy-host"]), batch_size=500)
         assert result["deleted_count"] == 1000
         assert len(started) == 1 and started[0] is not None
@@ -667,18 +667,166 @@ class TestSealedPartialDeleteCompaction:
             pass
 
     @pytest.mark.asyncio
-    async def test_delete_while_another_operation_runs_leaves_compaction_to_the_prune(self, db, caplog):
+    async def test_deletes_while_another_operation_runs_are_cleaned_once_it_has_finished(self, db, monkeypatch):
+        monkeypatch.setattr(log_deletion, "CLEAN_RETRY_SECONDS", 0.01)
         path = self._seed_day(db, D1)
-        with caplog.at_level("INFO"), operation_guard.operation_guard("backup"):
-            result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["noisy-host"]), batch_size=500)
-        assert result["deleted_count"] == 1000
-        assert "the nightly prune compacts the day files" in caplog.text
-        assert self._freelist(path) > 0
+        with operation_guard.operation_guard("backup"):
+            for app in ("noisy-app", "quiet-app"):
+                result = await log_deletion.execute_delete_logs_async(
+                    db, LogDeleteRequest(query="svc7", apps=[app]), batch_size=500
+                )
+                assert result["deleted_count"] > 0
+            waiting = log_deletion._waiting_clean
+            # One clean-up waits for both deletes
+            assert log_deletion.start_day_file_cleaning(db) is waiting
+            assert day_store.has_deleted_words(day_store.connection(path))
+        assert await waiting == [D1]
+        assert not day_store.has_deleted_words(day_store.connection(path))
+        assert log_deletion._waiting_clean is None
 
     @pytest.mark.asyncio
     async def test_delete_that_removes_nothing_starts_no_compaction(self, db):
         self._seed_day(db, D1)
-        with mock.patch.object(log_deletion, "start_day_file_compaction") as start:
+        with mock.patch.object(log_deletion, "start_day_file_cleaning") as start:
             result = await log_deletion.execute_delete_logs_async(db, LogDeleteRequest(sources=["no-such-host"]), batch_size=500)
         assert result["deleted_count"] == 0
         start.assert_not_called()
+
+
+SECRET = "zqxleaktoken"
+TODAY = datetime.datetime.now(_UTC).date().isoformat()
+
+
+def _files_holding(db: Path, text: str) -> list[str]:
+    """The files beside the database whose raw bytes hold this text."""
+    return sorted(p.name for p in db.parent.iterdir() if p.is_file() and text.encode() in p.read_bytes())
+
+
+class TestDeletedTextLeavesTheFiles:
+    """A deleted log's text is in no file, read as raw bytes, once the step after the delete has run."""
+
+    @pytest.fixture(autouse=True)
+    def _short_waits(self, monkeypatch):
+        monkeypatch.setattr(day_store, "WAL_RETRY_SECONDS", 0.01)
+        monkeypatch.setattr(day_store, "WAL_TRIES", 3)
+
+    def _seed(self, db: Path, day: str, seal: bool, count: int = 600) -> None:
+        rows = [_row(day, 0, message=f"req {i} GET /api/items/{i * 7} user=svc{i % 17}") for i in range(count)]
+        rows[count // 2]["message"] = rows[count // 2]["raw"] = f"login password={SECRET} accepted"
+        for start in range(0, count, 100):
+            # Several batches, so the index of an open day has several segments
+            _write(db, rows[start:start + 100])
+            index_pending_logs(db)
+        if seal:
+            with open_db(db) as conn:
+                assert day_store.seal(conn, day) is True
+
+    def _delete(self, db: Path, **criteria) -> None:
+        with open_db(db) as conn:
+            assert log_store.delete(conn, LogFilter(**criteria), 100, lambda: None) == 1
+
+    def _clean(self, db: Path) -> list[str]:
+        with open_db(db) as conn:
+            return log_store.remove_deleted_text(conn, lambda: None)
+
+    def test_every_connection_that_writes_overwrites_deleted_text(self, db):
+        from app.api.deps import get_thread_connection
+        from app.core.migrations import get_connection
+        from app.core.pipeline import QueueConsumer
+
+        self._seed(db, D1, seal=False, count=100)
+        consumer = QueueConsumer(db)
+        opened = get_connection(db)
+        try:
+            for conn in (
+                opened, get_thread_connection(db), consumer._get_connection(), day_store._main_write_conn(db),
+                day_store.connection(day_files.day_path(db, D1)),
+            ):
+                assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+        finally:
+            opened.close()
+            consumer._close_conn()
+
+    @pytest.mark.parametrize("day, seal", [(D1, True), (D1, False), (TODAY, False)])
+    def test_words_leave_the_day_file_and_its_wal(self, db, day, seal):
+        self._seed(db, day, seal)
+        assert _files_holding(db, SECRET)
+        self._delete(db, query=SECRET)
+        # The index still holds the word: the step has something to do
+        assert _files_holding(db, SECRET)
+        assert self._clean(db) == [day]
+        assert _files_holding(db, SECRET) == []
+        with open_db(db, sqlite3.Row) as conn:
+            assert log_store.count_matching(conn, LogFilter(query="req")) == 599
+            assert log_store.count_matching(conn, LogFilter(query=SECRET)) == 0
+            assert log_store.count_matching(conn, LogFilter(query="svc3")) == len([i for i in range(600) if i % 17 == 3])
+        day_conn = day_store.connection(day_files.day_path(db, day))
+        day_conn.execute("INSERT INTO logs_fts(logs_fts, rank) VALUES('integrity-check', 0)")
+        day_conn.rollback()
+
+    def test_a_deleted_log_not_yet_indexed_leaves_too(self, db):
+        self._seed(db, TODAY, seal=False)
+        _write(db, [_row(TODAY, 0, message="login password=otherzqxsecret accepted")])
+        with open_db(db) as conn:
+            last = log_store.max_id(conn)
+        self._delete(db, log_ids=(last,))
+        self._clean(db)
+        assert _files_holding(db, "otherzqxsecret") == []
+
+    def test_small_steps_let_new_logs_in_between(self, db, monkeypatch):
+        monkeypatch.setattr(day_store, "MERGE_STEP_PAGES", 1)
+        self._seed(db, TODAY, seal=False)
+        self._delete(db, query=SECRET)
+        steps = 0
+
+        def store_more() -> None:
+            nonlocal steps
+            steps += 1
+            if steps <= 10:
+                _write(db, [_row(TODAY, 0, message=f"late {steps}")])
+                index_pending_logs(db)
+
+        with open_db(db) as conn:
+            assert log_store.remove_deleted_text(conn, store_more) == [TODAY]
+        assert steps > 1
+        assert _files_holding(db, SECRET) == []
+        with open_db(db) as conn:
+            assert log_store.count_matching(conn, LogFilter(query="late")) == min(steps, 10)
+
+    def test_a_day_with_nothing_deleted_is_not_rewritten(self, db):
+        self._seed(db, D1, seal=True)
+        path = day_files.day_path(db, D1)
+        before = path.read_bytes()
+        assert self._clean(db) == []
+        assert path.read_bytes() == before
+
+    def test_an_interrupted_merge_is_finished_by_the_nightly_prune(self, db, monkeypatch, caplog):
+        self._seed(db, D1, seal=True)
+        self._delete(db, query=SECRET)
+
+        def fail(*_args) -> None:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with monkeypatch.context() as patch, caplog.at_level("WARNING"):
+            patch.setattr(day_store, "merge_deleted_words", fail)
+            assert self._clean(db) == []
+        assert "Could not remove the text of deleted logs" in caplog.text
+        assert _files_holding(db, SECRET)
+        retention.execute_prune(db, retention_days=3650, index_pending=False)
+        assert _files_holding(db, SECRET) == []
+
+    def test_a_wal_a_reader_holds_is_emptied_by_a_later_run(self, db, caplog):
+        self._seed(db, D1, seal=True)
+        reader = sqlite3.connect(day_files.day_path(db, D1))
+        try:
+            self._delete(db, query=SECRET)
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM logs").fetchone()
+            with caplog.at_level("WARNING"):
+                assert self._clean(db) == [D1]
+            assert "could not be emptied" in caplog.text
+        finally:
+            reader.close()
+        # Nothing is left to merge, but the WAL is still emptied
+        assert self._clean(db) == []
+        assert _files_holding(db, SECRET) == []

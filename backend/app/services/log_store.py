@@ -457,6 +457,37 @@ def _delete_in_parts(
     return deleted
 
 
+def remove_deleted_text(conn: sqlite3.Connection, between_steps: Callable[[], None]) -> list[str]:
+    """
+    Remove what deleted logs left in the day files, open ones too: their words in the full-text
+    index (day_store.merge_deleted_words) and their text in the WAL. Run after a delete (in the
+    background) and by the nightly prune, both under the shared operation lock; a file with
+    nothing deleted is not rewritten. Returns the days whose index was merged. A failure is only
+    logged: the file still shows that it needs the merge, so the next run does it.
+    """
+    if not _writes_day_files(conn):
+        return []
+
+    def rest() -> None:
+        between_steps()
+        _pause()
+
+    merged: list[str] = []
+    db_path = day_store.main_path(conn)
+    for day, day_conn in day_store.open_day_connections(conn):
+        try:
+            if day_store.merge_deleted_words(day_conn, rest):
+                merged.append(day)
+            if not day_store.empty_wal(day_conn, day_files.day_path(db_path, day)):
+                logger.warning(
+                    "The WAL of the day file of %s could not be emptied, as a search still reads it: text of "
+                    "deleted logs may stay in it until the nightly prune.", day,
+                )
+        except (OSError, sqlite3.Error) as e:
+            logger.warning("Could not remove the text of deleted logs from the day file of %s yet: %s", day, e)
+    return merged
+
+
 def compact_sparse_sealed_files(conn: sqlite3.Connection) -> list[str]:
     """
     Compact, one at a time, each sealed day file before yesterday (UTC) whose deletes have left at

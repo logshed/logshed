@@ -248,7 +248,7 @@ def execute_prune(
     db_path: str | Path, retention_days: int = 14, index_pending: bool = True
 ) -> dict:
     """
-    Executes iterative batch pruning, FTS5 index compaction, compaction of sparse sealed day
+    Executes iterative batch pruning, removal of deleted logs' text, compaction of sparse sealed day
     files, WAL checkpointing,
     expiry of database backups older than 30 days, and updates storage metrics.
 
@@ -290,8 +290,10 @@ def execute_prune(
         deleted_history, deleted_ai_audit = _prune_history(conn, cutoff_iso)
         _prune_drop_rule_daily_counts(conn, cutoff_dt.date().isoformat())
 
-        # 3. Compact the sealed day files that deletes left sparse and that were not compacted
-        # straight after the delete (yesterday's, or skipped while another operation ran)
+        # 3. Remove what deleted logs left in the day files, where the step after the delete did not
+        # (it failed or was interrupted) and after host renames, then compact the sealed files that
+        # deletes left sparse and that were not compacted straight away (yesterday's)
+        log_store.remove_deleted_text(conn, wait_for_ingest_write)
         log_store.compact_sparse_sealed_files(conn)
 
         # 4. Checkpoint and truncate WAL

@@ -141,6 +141,7 @@ def _build(path: Path) -> None:
     conn = sqlite3.connect(str(tmp))
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA secure_delete=ON;")
         day_files.create_layout(conn)
     finally:
         conn.close()
@@ -162,6 +163,8 @@ def _open(path: Path, create: bool) -> sqlite3.Connection:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
+        # Overwrite deleted text with zeros: SQLite's own default depends on how it was built
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.execute(f"PRAGMA cache_size=-{READ_CACHE_KB};")
         day_files.check_layout(conn, path)
     except BaseException:
@@ -369,6 +372,7 @@ def _main_write_conn(db_path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA secure_delete=ON;")
         cache[key] = conn
     return conn
 
@@ -1089,6 +1093,80 @@ def stored_count(conn: sqlite3.Connection, day: str, state: str) -> int:
     db_path = main_path(conn)
     day_conn = connection(day_files.day_path(db_path, day)) if db_path is not None else None
     return day_conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0] if day_conn is not None else 0
+
+
+# The full-text index keeps a deleted row's words until its segments are merged, and marks the row
+# deleted on "tombstone" pages of logs_fts_data meanwhile. Those pages have ids from here up (FTS5
+# keeps no other pages there) and go with the merged segments, so a file shows by itself whether
+# deleted words are left in it, also after a merge that failed or was interrupted.
+_FIRST_TOMBSTONE_ID = 1 << 53
+# Index pages one merge step writes: small, since each step holds the file's write lock
+MERGE_STEP_PAGES = 500
+
+# How often, and how long apart, emptying a WAL is tried while a reader (a long search) holds it
+WAL_TRIES = 30
+WAL_RETRY_SECONDS = 1.0
+
+
+def has_deleted_words(day_conn: sqlite3.Connection) -> bool:
+    """Whether the full-text index still holds the words of deleted (or re-indexed) rows."""
+    return bool(
+        day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs_fts_data WHERE id >= ?)", (_FIRST_TOMBSTONE_ID,)).fetchone()[0]
+    )
+
+
+def merge_deleted_words(day_conn: sqlite3.Connection, between_steps: Callable[[], None]) -> bool:
+    """
+    Merge a day file's full-text index until the words of its deleted rows are gone, in steps
+    committed separately, calling between_steps after each so new logs can be stored in between.
+    An index with no deleted rows is not touched. Returns whether it merged anything.
+    """
+    merged = False
+    # A negative count starts a merge of the whole index, a positive one carries it on
+    pages = -MERGE_STEP_PAGES
+    while has_deleted_words(day_conn):
+        before = day_conn.total_changes
+        with day_conn:
+            day_conn.execute("INSERT INTO logs_fts(logs_fts, rank) VALUES('merge', ?)", (pages,))
+        # The INSERT itself counts as one change: fewer than two means the step merged nothing
+        if day_conn.total_changes - before >= 2:
+            merged = True
+            pages = MERGE_STEP_PAGES
+        elif pages > 0:
+            # FTS5 does not carry on a merge of few segments by itself: ask for the whole index again
+            pages = -MERGE_STEP_PAGES
+        else:
+            break
+        between_steps()
+    return merged
+
+
+def empty_wal(conn: sqlite3.Connection, path: Path, tries: Optional[int] = None) -> bool:
+    """
+    Fold a database's WAL into it and empty the WAL, which otherwise keeps the text of deleted
+    rows until it is overwritten. While a reader still uses the WAL, try again for a while, each
+    try short because it holds up writers. Returns whether the WAL is empty.
+    """
+    wal = Path(f"{path}-wal")
+    if conn.in_transaction:
+        conn.commit()
+    for attempt in range(WAL_TRIES if tries is None else tries):
+        if attempt:
+            time.sleep(WAL_RETRY_SECONDS)
+        try:
+            if wal.stat().st_size == 0:
+                return True
+        except FileNotFoundError:
+            return True
+        conn.execute("PRAGMA busy_timeout=100;")
+        try:
+            if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0:
+                return True
+        except sqlite3.OperationalError as e:
+            logger.debug("Could not empty the WAL of %s yet: %s", path.name, e)
+        finally:
+            conn.execute("PRAGMA busy_timeout=5000;")
+    return False
 
 
 # A sealed day file is compacted (VACUUM) after a partial delete once at least this share of its

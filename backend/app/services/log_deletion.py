@@ -8,6 +8,7 @@ and storage metrics updates.
 """
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 from pathlib import Path
@@ -194,35 +195,69 @@ async def execute_delete_logs_async(
         if fts_worker is not None:
             fts_worker.resume_indexing()
     if result["deleted_count"] > 0:
-        start_day_file_compaction(db_path)
+        start_day_file_cleaning(db_path)
     return result
 
 
-def compact_sparse_day_files(db_path: Union[str, Path]) -> list[str]:
-    """Compact the sealed day files that deletes left sparse (log_store.compact_sparse_sealed_files)."""
+def clean_day_files(db_path: Union[str, Path]) -> list[str]:
+    """
+    After a delete: remove the deleted logs' text from the day files (log_store.remove_deleted_text),
+    then compact the sealed ones it left sparse (log_store.compact_sparse_sealed_files). Returns the
+    days changed.
+    """
     db_path_obj = Path(db_path)
     conn = get_connection(db_path_obj)
     try:
-        compacted = log_store.compact_sparse_sealed_files(conn)
+        changed = set(log_store.remove_deleted_text(conn, wait_for_ingest_write))
+        changed.update(log_store.compact_sparse_sealed_files(conn))
     finally:
         conn.close()
-    if compacted:
+    if changed:
         try:
             from app.services.storage_metrics import record_metrics
             record_metrics(db_path_obj)
         except Exception as e:
-            logger.warning(f"Failed to record storage metrics after compacting day files: {e}")
-    return compacted
+            logger.warning(f"Failed to record storage metrics after cleaning day files: {e}")
+    return sorted(changed)
 
 
-def start_day_file_compaction(db_path: Union[str, Path]) -> Optional["asyncio.Future[list[str]]"]:
-    """
-    After a delete, compact the sealed day files it left sparse in the background, under the
-    shared operation lock, so the delete's request does not wait for it and no prune, compaction
-    or backup runs meanwhile. When one already runs, the nightly prune compacts them instead.
-    """
+# How often a clean-up waiting for another operation tries again
+CLEAN_RETRY_SECONDS = 2.0
+# The clean-up waiting for another operation to finish, if any
+_waiting_clean: Optional["asyncio.Task[list[str]]"] = None
+
+
+def _start_clean(db_path: Union[str, Path]) -> "asyncio.Future[list[str]]":
+    return start_exclusive("clean-day-files", lambda: asyncio.to_thread(clean_day_files, db_path))
+
+
+async def _clean_when_free(db_path: Union[str, Path]) -> list[str]:
+    global _waiting_clean
     try:
-        return start_exclusive("compact-day-files", lambda: asyncio.to_thread(compact_sparse_day_files, db_path))
+        while True:
+            await asyncio.sleep(CLEAN_RETRY_SECONDS)
+            with contextlib.suppress(OperationInProgressError):
+                running = _start_clean(db_path)
+                break
+    finally:
+        # Before the work: a delete that arrives while it runs needs a clean-up of its own
+        _waiting_clean = None
+    return await running
+
+
+def start_day_file_cleaning(db_path: Union[str, Path]) -> "asyncio.Future[list[str]]":
+    """
+    After a delete, clean the day files (clean_day_files) in the background, under the shared
+    operation lock, so the delete's request does not wait for it and no prune, compaction or
+    backup runs meanwhile. When one already runs (or the clean-up of an earlier delete, which may
+    be past this delete's files), it starts once that has finished; one waiting clean-up serves
+    every delete before it.
+    """
+    global _waiting_clean
+    try:
+        return _start_clean(db_path)
     except OperationInProgressError:
-        logger.info("A prune, compaction or backup is running, so the nightly prune compacts the day files this delete left sparse.")
-        return None
+        if _waiting_clean is None or _waiting_clean.done():
+            _waiting_clean = asyncio.ensure_future(_clean_when_free(db_path))
+            _waiting_clean.add_done_callback(lambda t: t.cancelled() or t.exception())
+        return _waiting_clean

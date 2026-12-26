@@ -41,6 +41,18 @@ Deleting every log of a day before yesterday removes that day's file too. If you
 
 To shrink `logs.db` itself, call `POST /api/v1/system/vacuum` with an API token that has the `system:write` scope. Shrinking a file temporarily needs free space of about **twice the size of the data in it**. LogShed checks this first. If there is too little room, the API call is refused with the figures, and automatic shrinking is skipped with a warning in the log.
 
+## Deleting a log that holds a secret
+
+If a password or token ends up in a log, delete the log on the **Storage** page or in the Console. A moment later its text is gone from the files in `/data` too, not only from searches. If a backup or the nightly cleanup is running, this happens once it has finished; if a long search is still reading the file, at the nightly cleanup at the latest.
+
+The delete does not reach copies made before it:
+
+- backups in `/data/backups/`, or anywhere else you copied them: delete those made since the log arrived
+- alert history, which keeps a sample of the logs that fired an alert, and AI summaries: delete those entries under **Operations > History**
+- notifications already sent, and snapshots of the disk
+
+Change the password or token as well: a delete cannot undo that someone may have read it.
+
 ## Saving disk space with Btrfs or ZFS compression
 
 Btrfs and ZFS can compress LogShed's files on the fly. In tests with real homelab logs, zstd stored a daily log file at about a fifth of its size, and `lz4` at about a quarter. It costs some CPU time on each write; its effect on LogShed's speed has not been measured.

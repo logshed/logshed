@@ -122,6 +122,7 @@ def get_thread_connection(db_path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA secure_delete=ON;")
         _thread_local.connections[resolved_key] = (conn, generation)
 
     return conn
