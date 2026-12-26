@@ -99,6 +99,8 @@ The token list shows such tokens as "Custom".
 | A script that pushes its own logs and then checks for errors | `logs:read`, `logs:write` (Custom) |
 | Scheduled database housekeeping | `system:write` (Custom) |
 
+Give `logs:read` only to an app or person you would let read the logs themselves. LogShed masks passwords, tokens and keys in what the API and MCP return, which hides them from view, but a search still matches the stored text, so someone with the token can work out a masked secret by searching for it piece by piece.
+
 Give each app or assistant its own token with the fewest scopes it needs. If a token leaks, you can revoke it without affecting anything else.
 
 ---
