@@ -427,44 +427,49 @@ def _delete_in_parts(
 ) -> int:
     """delete() over several parts (or a day file), each part in its own batches."""
     by_ids = bool(log_filter.log_ids) and log_filter == LogFilter(log_ids=log_filter.log_ids)
-    from app.services.pattern_worker import forgetting_samples
-
-    def around(messages: Collection[str]) -> contextlib.AbstractContextManager:
-        return forgetting_samples(conn, messages)
+    from app.services.pattern_worker import forgetting_samples, noting_changed_days
 
     query = _PartQuery.prepare(conn, log_filter)
     deleted = 0
     changed_days: list[str] = []
-    try:
-        for part in found:
-            # A sealed file's figures are rewritten even when the delete stops part way, and also when
-            # the file was sealed after this delete began (refresh_figures checks its state itself)
-            before = deleted
-            failed = True
-            try:
-                if by_ids:
-                    ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
-                    deleted += day_store.delete_ids(part.conn, ids, between_batches, around_batch=around)
-                else:
-                    where_sql, params = query.where(part)
-                    # Ids only go up, so logs stored since the parts were read are above max_id. The + keeps
-                    # SQLite from walking the whole id range instead of the index the filter uses.
-                    where_sql += " AND +logs.id <= :last_id"
-                    params["last_id"] = part.max_id
-                    deleted += execute_with_fts_fallback(
-                        lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches, around),
-                        params,
-                        log_filter.query,
-                        empty=0,
-                    )
-                failed = False
-            finally:
-                day_store.refresh_figures(conn, part.day)
-                # A delete that failed part way may have committed some batches
-                if failed or deleted != before:
-                    changed_days.append(part.day)
-    finally:
-        _remine(conn, sorted(set(changed_days)))
+    with noting_changed_days(conn) as note_day:
+        try:
+            for part in found:
+
+                def around(messages: Collection[str], day: str = part.day) -> contextlib.AbstractContextManager:
+                    note_day(day)
+                    return forgetting_samples(conn, messages)
+
+                # A sealed file's figures are rewritten even when the delete stops part way, and also when
+                # the file was sealed after this delete began (refresh_figures checks its state itself)
+                before = deleted
+                failed = True
+                try:
+                    if by_ids:
+                        ids = [i for i in log_filter.log_ids if part.min_id <= i <= part.max_id]  # type: ignore[operator]
+                        deleted += day_store.delete_ids(part.conn, ids, between_batches, around_batch=around)
+                    else:
+                        where_sql, params = query.where(part)
+                        # Ids only go up, so logs stored since the parts were read are above max_id. The + keeps
+                        # SQLite from walking the whole id range instead of the index the filter uses.
+                        where_sql += " AND +logs.id <= :last_id"
+                        params["last_id"] = part.max_id
+                        deleted += execute_with_fts_fallback(
+                            lambda p, c=part.conn, w=where_sql, a=around: day_store.delete_rows(
+                                c, w, p, batch_size, between_batches, a
+                            ),
+                            params,
+                            log_filter.query,
+                            empty=0,
+                        )
+                    failed = False
+                finally:
+                    day_store.refresh_figures(conn, part.day)
+                    # A delete that failed part way may have committed some batches
+                    if failed or deleted != before:
+                        changed_days.append(part.day)
+        finally:
+            _remine(conn, sorted(set(changed_days)))
     _delete_emptied_files(conn, [part.day for part in found])
     return deleted
 

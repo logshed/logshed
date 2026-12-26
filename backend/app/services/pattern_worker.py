@@ -15,6 +15,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Awaitable, Callable, Collection, Iterator, Optional, Union
 
@@ -108,6 +109,11 @@ WAL_RETRY_SECONDS = 1.0
 # The days (JSON list) remine_days has still to reset: kept in the database, so the worker finishes
 # them when LogShed stopped, or a write failed, part way
 RESET_DAYS_KEY = "remine_reset_days"
+# The days (JSON list) a delete is taking logs from (noting_changed_days). One that no running delete
+# holds was left by a stop part way: the worker mines it again
+CHANGING_DAYS_KEY = "changing_days"
+# How many running deletes hold each of those days (guarded by _pattern_write_lock)
+_changing_days: Counter[str] = Counter()
 
 
 def day_number(day: str) -> int:
@@ -449,6 +455,7 @@ def mine_pending_logs(
     """
     conn = get_connection(db_path)
     try:
+        _take_up_changed_days(conn)
         while _reset_next_day(conn):
             pass
         miner = DrainMiner()
@@ -640,20 +647,81 @@ def _merge_sources(conn: sqlite3.Connection, old_ids: list[int], new_name: str) 
         conn.execute("DELETE FROM log_pattern_sources WHERE source_id = ?", (old_id,))
 
 
-def days_to_reset(conn: sqlite3.Connection) -> list[str]:
-    """The days remine_days has still to reset, oldest first."""
-    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,)).fetchone()
+def _load_days(conn: sqlite3.Connection, key: str) -> list[str]:
+    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (key,)).fetchone()
     return sorted(json.loads(row[0])) if row else []
 
 
-def _save_reset_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
+def _save_days(conn: sqlite3.Connection, key: str, days: Collection[str]) -> None:
     if days:
         conn.execute(
-            "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)",
-            (RESET_DAYS_KEY, json.dumps(sorted(days))),
+            "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (key, json.dumps(sorted(days)))
         )
     else:
-        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,))
+        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (key,))
+
+
+def days_to_reset(conn: sqlite3.Connection) -> list[str]:
+    """The days remine_days has still to reset, oldest first."""
+    return _load_days(conn, RESET_DAYS_KEY)
+
+
+def _add_days_to_reset(conn: sqlite3.Connection, days: Collection[str]) -> None:
+    """Have these mined days reset and mined again (inside the caller's transaction)."""
+    conn.execute("INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso()))
+    _save_days(conn, RESET_DAYS_KEY, {*days, *days_to_reset(conn)})
+
+
+@contextlib.contextmanager
+def noting_changed_days(conn: sqlite3.Connection) -> Iterator[Callable[[str], None]]:
+    """
+    Around a delete and its remine_days: gives a function to call with a day before its first log
+    goes. The day is stored, so when LogShed is killed before remine_days the worker still mines it
+    again after the restart, instead of counting the deleted logs until the day expires. Not put
+    among the days to reset at once: the worker would mine it again in the middle of the delete.
+    """
+    noted: list[str] = []
+
+    def note(day: str) -> None:
+        if day in noted or not _has_pattern_tables(conn):
+            return
+        with _pattern_write_lock:
+            with _write_step(conn):
+                _save_days(conn, CHANGING_DAYS_KEY, {day, *_load_days(conn, CHANGING_DAYS_KEY)})
+            _changing_days[day] += 1
+            noted.append(day)
+
+    done = False
+    try:
+        yield note
+        done = True
+    finally:
+        if noted:
+            with _pattern_write_lock:
+                _changing_days.subtract(noted)
+                # After a failure the days stay noted, for the worker
+                finished = {d for d in noted if done and _changing_days[d] <= 0}
+                if finished:
+                    try:
+                        with _write_step(conn):
+                            _save_days(conn, CHANGING_DAYS_KEY, set(_load_days(conn, CHANGING_DAYS_KEY)) - finished)
+                    except sqlite3.OperationalError as exc:
+                        logger.warning(f"The pattern worker counts the days of a finished delete once more: {exc}")
+
+
+def _take_up_changed_days(conn: sqlite3.Connection) -> None:
+    """Have the days a delete noted and did not finish mined again (noting_changed_days)."""
+    if not _has_pattern_tables(conn):
+        return
+    noted = set(_load_days(conn, CHANGING_DAYS_KEY))
+    left = {d for d in noted if _changing_days[d] <= 0}
+    if not left:
+        return
+    with _write_step(conn):
+        mined = left & {str(r[0]) for r in conn.execute("SELECT day FROM pattern_miner_state")}
+        if mined:
+            _add_days_to_reset(conn, mined)
+        _save_days(conn, CHANGING_DAYS_KEY, noted - left)
 
 
 def _reset_next_day(conn: sqlite3.Connection) -> bool:
@@ -681,7 +749,7 @@ def _reset_next_day(conn: sqlite3.Connection) -> bool:
         )
         _delete_day_buckets(conn, day_num)
         conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
-        _save_reset_days(conn, left)
+        _save_days(conn, RESET_DAYS_KEY, left)
     return bool(left)
 
 
@@ -723,10 +791,7 @@ def remine_days(
             if d in state and (mined_past_id is None or state[d] > mined_past_id)
         }
         if redo:
-            conn.execute(
-                "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso())
-            )
-            _save_reset_days(conn, redo.union(days_to_reset(conn)))
+            _add_days_to_reset(conn, redo)
         if renamed_host is not None:
             old_names, address, new_name = renamed_host
             if old_names is not None:
@@ -902,6 +967,7 @@ class PatternWorker:
     def _mine_chunk_sync(self) -> int:
         with _pattern_write_lock:
             conn = self._get_connection()
+            _take_up_changed_days(conn)
             # A day a rename or delete listed: one still running resets them too, and what it left
             # when LogShed stopped or logs.db stayed locked is finished here
             self._resets_left = _reset_next_day(conn)

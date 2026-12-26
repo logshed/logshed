@@ -683,6 +683,72 @@ def test_scoped_delete_counts_again(env: Path):
         assert sum(_bucket_sums(conn).values()) == 2
 
 
+def _noted_days(conn) -> list[str]:
+    return pattern_worker._load_days(conn, pattern_worker.CHANGING_DAYS_KEY)
+
+
+def test_a_delete_killed_part_way_is_counted_again_after_a_restart(env: Path, monkeypatch):
+    _store_four_days(env)
+    batches: list[int] = []
+
+    def killed_after_five_batches() -> None:
+        batches.append(1)
+        if len(batches) == 5:
+            raise _Stopped
+
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            # A killed process does not get to have the days mined again
+            patch.setattr(log_store, "_remine", lambda *args, **kwargs: None)
+            with pytest.raises(_Stopped):
+                log_store.delete(conn, LogFilter.parse(apps=["nginx"]), 1, killed_after_five_batches)
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 14, ("kernel", "Disk sda full"): 4}
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 9, ("kernel", "Disk sda full"): 4}
+        assert sum(_bucket_sums(conn).values()) == 13
+        assert _noted_days(conn) == []
+
+
+def test_the_worker_leaves_the_days_of_a_running_delete_until_it_ends(env: Path):
+    _store_four_days(env)
+    noted: list[list[str]] = []
+
+    def worker_passes() -> None:
+        _count_with_worker(env)
+        with open_db(env) as other:
+            assert pattern_worker.days_to_reset(other) == []
+            noted.append(_noted_days(other))
+
+    with open_db(env) as conn:
+        days = [r[0] for r in conn.execute("SELECT day FROM pattern_miner_state ORDER BY day")]
+        log_store.delete(conn, LogFilter.parse(apps=["nginx"]), 100, worker_passes)
+        # Each day is noted when its first log goes, newest first
+        assert noted == [days[-1:], days[-2:], days[-3:], days]
+        assert _noted_days(conn) == []
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("kernel", "Disk sda full"): 4}
+
+
+def test_a_day_stays_noted_while_another_delete_still_changes_it(env: Path):
+    _store_four_days(env)
+    with open_db(env) as conn, open_db(env) as other:
+        today = max(r[0] for r in conn.execute("SELECT day FROM pattern_miner_state"))
+        with pattern_worker.noting_changed_days(conn) as note:
+            note(today)
+            log_store.delete(other, LogFilter.parse(apps=["kernel"]), 100, lambda: None)
+            assert _noted_days(conn) == [today]
+        assert _noted_days(conn) == []
+
+
+def test_a_delete_that_matches_nothing_notes_no_day(env: Path, monkeypatch):
+    _store_four_days(env)
+    monkeypatch.setattr(pattern_worker, "_save_days", lambda *args: pytest.fail("a day was noted"))
+    with open_db(env) as conn:
+        assert log_store.delete(conn, LogFilter.parse(apps=["none"]), 100, lambda: None) == 0
+
+
 def test_buckets_are_pruned_with_their_day_file_not_by_event_time(env: Path):
     """A line whose own time is old (a clock in 1970) keeps its counts while its day file is kept."""
     now = _ago(hours=1)
