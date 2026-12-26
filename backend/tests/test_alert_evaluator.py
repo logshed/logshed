@@ -3173,7 +3173,8 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
         conn = get_connection(test_db)
         row = conn.execute("SELECT sample_log, sample_log_id FROM alert_history").fetchone()
         conn.close()
-        assert row[0] == entries[-1]["message"][:1000]
+        # Cut at 1,000 characters, inside its long last word, which goes
+        assert row[0] == "failure 119 from 10.0.119.9"
         assert row[1] == 120
 
 

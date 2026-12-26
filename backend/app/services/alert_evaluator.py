@@ -20,7 +20,7 @@ from typing import Any, Callable, NamedTuple, Optional, Union
 import regex
 
 from app.core.pipeline import MAX_FUTURE_TIMESTAMP_SKEW_SECONDS, SKIP_ALERT_RULES_KEY
-from app.core.redactor import redact
+from app.core.redactor import drop_cut_end, redact
 from app.core.regex_validator import (
     RuleTimeoutTracker,
     alert_pattern_looks_like_regex,
@@ -40,6 +40,9 @@ from app.services.alert_incident import (
     collect_alert_facts,
     format_alert_notification,
     plain_incident_summary,
+    HISTORY_SAMPLE_CHARS,
+    RATE_MESSAGE_CHARS,
+    entry_text,
     short_error_note,
 )
 from app.services.rate_window import RateSnapshot, RateWindow
@@ -107,13 +110,16 @@ class _GroupedThresholdWindows:
 
 def _rate_payload(entry: dict[str, Any]) -> dict[str, Any]:
     """The light record a rate rule (and a threshold rule, past its newest matches) keeps of a match."""
+    message = str(entry.get("message") or entry.get("raw") or "").strip()
     return {
         "id": entry.get("id"),
         "timestamp": entry.get("timestamp"),
         "app_name": entry.get("app_name"),
         "source_alias": entry.get("source_alias"),
         "source_ip": entry.get("source_ip"),
-        "message": str(entry.get("message") or entry.get("raw") or "")[:200],
+        "message": message[:RATE_MESSAGE_CHARS],
+        # Read by entry_text: the message may end in half a secret
+        "message_cut": len(message) > RATE_MESSAGE_CHARS,
     }
 
 
@@ -1235,7 +1241,7 @@ class AlertEvaluator:
                 timestamp=entry.get("timestamp"),
                 source=entry.get("source_alias") or entry.get("source_ip"),
                 app_name=entry.get("app_name"),
-                message=entry.get("message", ""),
+                message=entry_text(entry) if entry.get("message_cut") else entry.get("message", ""),
                 severity=entry.get("severity"),
                 raw=entry.get("raw"),
                 tz_name=zone_name,
@@ -1307,7 +1313,7 @@ class AlertEvaluator:
                     rule.name,
                     rule.channel_id,
                     facts.log_count,
-                    facts.sample_log[:1000],
+                    drop_cut_end(facts.sample_log[:HISTORY_SAMPLE_CHARS], HISTORY_SAMPLE_CHARS),
                     facts.sample_log_id,
                     ai.incident_summary,
                     int(rule.ai_enrichment and ai.enabled),

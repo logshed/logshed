@@ -12,9 +12,10 @@ from typing import Any, Callable, Optional
 from fastapi import HTTPException, status
 
 from app.api.deps import run_db_query
-from app.core.redactor import redact
+from app.core.redactor import drop_cut_end, redact
 from app.core.utils import parse_iso_to_utc_datetime
 from app.models import AlertHistoryItem, AlertHistoryListResponse, AlertHistoryRetryResponse
+from app.services.alert_incident import HISTORY_SAMPLE_CHARS, RATE_MESSAGE_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,9 @@ _ALERT_TEXT_FIELDS = (
 
 def redact_alert_item(item: AlertHistoryItem) -> AlertHistoryItem:
     """Return a copy of an alert history item with free-text fields passed through the redactor."""
+    # Samples stored before 2.0.0 may end in half a secret: cut at 200 characters (rate rules) or 1,000
+    if item.sample_log and len(item.sample_log) in (RATE_MESSAGE_CHARS, HISTORY_SAMPLE_CHARS):
+        item = item.model_copy(update={"sample_log": drop_cut_end(item.sample_log, len(item.sample_log))})
     updates = {
         name: redact(getattr(item, name))
         for name in _ALERT_TEXT_FIELDS

@@ -687,7 +687,7 @@ def _openai_error(e: Exception, label: str) -> Exception:
     if isinstance(e, APIConnectionError) and e.__cause__ is not None:
         # "Connection error." alone hides why, for example a refused or blocked address
         raw_err = f"{raw_err} {e.__cause__}"
-    clean_err = str(redact(raw_err[:500]))
+    clean_err = str(redact(raw_err))[:500]
     err_msg = with_hybrid_only_hint(f"{label} error: {clean_err}", e) or ""
     _log_provider_failure(clean_err)
     err_code = getattr(e, "code", None) or getattr(e, "status_code", None)
@@ -824,7 +824,7 @@ def _anthropic_request_kwargs(model: str, system_prompt: str, messages: list[dic
 
 def _anthropic_error(e: Exception) -> Exception:
     """Translate an anthropic SDK failure into a redacted AiServiceUnavailableError or RuntimeError."""
-    clean_err = str(redact(str(e)[:500]))
+    clean_err = str(redact(str(e)))[:500]
     err_msg = with_hybrid_only_hint(f"Anthropic endpoint error: {clean_err}", e) or ""
     _log_provider_failure(clean_err)
     err_code = getattr(e, "code", None) or getattr(e, "status_code", None)

@@ -11,7 +11,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
-from app.core.redactor import redact
+from app.core.pattern_miner import MAX_SAMPLE_CHARS
+from app.core.redactor import drop_cut_end, redact
 from app.core.utils import wildcard_text_key
 from app.services.ai_engine import escape_code_fences
 from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
@@ -161,7 +162,7 @@ def pattern_prompt_lines(infos: list[PatternInfo]) -> str:
             f"first_seen={i.first_seen} last_seen={i.last_seen} hosts={', '.join(i.host_names()) or '-'}\n"
             f"  template: {i.template}"
             # No sample while the log it came from is deleted and no other has been mined since
-            + (f"\n  sample: {i.sample_message.splitlines()[0]}" if i.sample_message.strip() else "")
+            + (f"\n  sample: {drop_cut_end(i.sample_message, MAX_SAMPLE_CHARS).splitlines()[0]}" if i.sample_message.strip() else "")
         )
     redacted = redact(lines)
     text = "\n".join(redacted) if isinstance(redacted, list) else str(redacted)
