@@ -2311,9 +2311,9 @@ class TestDockerDemuxFrameResync:
         msg2 = b"part 2 completed\nLine 2 complete\nLine 3 starts"
         frame2 = bytes([1, 0, 0, 0]) + len(msg2).to_bytes(4, "big") + msg2
 
-        # Frame 3: stderr with remainder of line 3
+        # Frame 3: stdout with remainder of line 3
         msg3 = b" and finished\n"
-        frame3 = bytes([2, 0, 0, 0]) + len(msg3).to_bytes(4, "big") + msg3
+        frame3 = bytes([1, 0, 0, 0]) + len(msg3).to_bytes(4, "big") + msg3
 
         class MockMultiplexedResp:
             def raise_for_status(self):

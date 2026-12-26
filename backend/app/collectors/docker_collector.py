@@ -308,6 +308,30 @@ _DOCKER_TIMESTAMP_RE = re.compile(
 )
 
 
+# Docker splits a line longer than 16 KiB into parts of this size and stamps each one. Its stamp
+# always has nanoseconds, so it is always this long, with the space after it.
+_DOCKER_PART_BYTES = 16384
+_DOCKER_PART_STAMP_RE = re.compile(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z ")
+_STAMPED_PART_BYTES = 31 + _DOCKER_PART_BYTES
+
+
+def _strip_part_stamp(part: bytes) -> bytes:
+    """A continued part of a long line without the timestamp Docker put before it."""
+    stamp = _DOCKER_PART_STAMP_RE.match(part)
+    return part[stamp.end():] if stamp else part
+
+
+def _join_tty_parts(line: bytes) -> bytes:
+    """
+    A TTY line without the timestamps Docker put inside it. Raw text has no frames to show where
+    a part starts, so a timestamp is removed only where a full part ends.
+    """
+    if len(line) <= _STAMPED_PART_BYTES or not _DOCKER_PART_STAMP_RE.match(line):
+        return line
+    parts = [line[i:i + _STAMPED_PART_BYTES] for i in range(0, len(line), _STAMPED_PART_BYTES)]
+    return parts[0] + b"".join(_strip_part_stamp(part) for part in parts[1:])
+
+
 def _extract_docker_timestamp(line: str) -> tuple[Optional[str], str]:
     """
     Extract and strip Docker RFC3339 timestamp prefix if present.
@@ -675,8 +699,8 @@ class ContainerLogStream:
         self.is_tty = False
         # Bytes not yet split into lines (TTY) or into frames (multiplexed)
         self.buffer = b""
-        # Multiplexed mode: text of a line whose newline has not arrived yet
-        self.line_buffer = ""
+        # Multiplexed mode: for stdout and stderr each, a line whose newline has not arrived yet
+        self.line_buffers: dict[int, bytes] = {}
 
     async def run(self) -> None:
         """Stream until the container is gone or the cancel event is set, reconnecting with backoff."""
@@ -760,7 +784,7 @@ class ContainerLogStream:
         it; raises the keepalive's timeout when the daemon stopped answering pings.
         """
         self.buffer = b""
-        self.line_buffer = ""
+        self.line_buffers = {}
         keepalive = _StreamKeepalive(
             self.client,
             self.heartbeat_interval,
@@ -800,64 +824,63 @@ class ContainerLogStream:
         await self._flush()
 
     async def _feed_tty_lines(self) -> None:
-        """TTY mode: raw text, split by newline; a line longer than the cap is cut into pieces."""
-        while b"\n" in self.buffer:
-            line_bytes, self.buffer = self.buffer.split(b"\n", 1)
-            if not line_bytes:
-                continue
-            await self._emit(line_bytes.decode("utf-8", errors="replace").rstrip("\r"))
-
-        while len(self.buffer) > MAX_TTY_BUFFER:
-            logger.warning(
-                f"Docker TTY buffer exceeded {MAX_TTY_BUFFER} bytes without newline for container {self.container_name}. Truncating chunk."
-            )
-            chunk_bytes = self.buffer[:MAX_TTY_BUFFER]
-            self.buffer = self.buffer[MAX_TTY_BUFFER:]
-            await self._emit(chunk_bytes.decode("utf-8", errors="replace").rstrip("\r"))
+        """TTY mode: raw text, split by newline."""
+        *lines, self.buffer = self.buffer.split(b"\n")
+        for line in lines:
+            await self._emit_line(line)
+        self.buffer = await self._cut(self.buffer)
 
     async def _feed_frames(self) -> None:
-        """Multiplexed mode: demux frames with automatic header resynchronization, then split lines."""
+        """
+        Multiplexed mode: demux frames with automatic header resynchronization, then split lines.
+        Stdout and stderr each have their own pending line, so a long line on one is not mixed
+        with what arrives on the other between its parts.
+        """
         frames, self.buffer = _demux_stream(self.buffer)
-        for _stream_type, payload in frames:
-            text = self.line_buffer + payload.decode("utf-8", errors="replace")
-            lines = text.split("\n")
-            self.line_buffer = lines.pop()
+        for stream_type, payload in frames:
+            pending = self.line_buffers.get(stream_type)
+            if pending:
+                payload = pending + _strip_part_stamp(payload)
+            *lines, pending = payload.split(b"\n")
             for line in lines:
-                line = line.rstrip("\r")
-                if line:
-                    await self._emit(line)
-
-            # Same cap as TTY mode: a container writing without "\n" must not
-            # grow the pending line (and the per-frame copy of it) without limit.
-            while len(self.line_buffer) > MAX_TTY_BUFFER:
-                logger.warning(
-                    f"Docker log line buffer exceeded {MAX_TTY_BUFFER} bytes without newline for container {self.container_name}. Truncating chunk."
-                )
-                line = self.line_buffer[:MAX_TTY_BUFFER].rstrip("\r")
-                self.line_buffer = self.line_buffer[MAX_TTY_BUFFER:]
-                if line:
-                    await self._emit(line)
+                await self._emit_line(line)
+            self.line_buffers[stream_type] = await self._cut(pending)
 
     async def _flush(self) -> None:
-        if self.is_tty and self.buffer:
-            while len(self.buffer) > MAX_TTY_BUFFER:
-                logger.warning(
-                    f"Docker TTY trailing buffer exceeded {MAX_TTY_BUFFER} bytes for container {self.container_name}. Truncating chunk."
-                )
-                chunk_bytes = self.buffer[:MAX_TTY_BUFFER]
-                self.buffer = self.buffer[MAX_TTY_BUFFER:]
-                line = chunk_bytes.decode("utf-8", errors="replace").rstrip("\r")
-                if line:
-                    await self._emit(line)
-            line = self.buffer.decode("utf-8", errors="replace").rstrip("\r")
-            self.buffer = b""
-            if line:
-                await self._emit(line)
-        elif not self.is_tty and self.line_buffer:
-            line = self.line_buffer.rstrip("\r")
-            self.line_buffer = ""
-            if line:
-                await self._emit(line)
+        pending = [self.buffer] if self.is_tty else list(self.line_buffers.values())
+        self.buffer = b""
+        self.line_buffers = {}
+        for line in pending:
+            await self._emit_line(line)
+
+    async def _cut(self, line: bytes) -> bytes:
+        """
+        Emit a line over the cap in pieces and return the rest, so a container writing without
+        "\\n" cannot grow the pending line (and the copy made of it per chunk) without limit.
+        """
+        while len(line) > MAX_TTY_BUFFER:
+            logger.warning(
+                f"Docker log line exceeded {MAX_TTY_BUFFER} bytes without newline for container {self.container_name}. Truncating chunk."
+            )
+            cut = MAX_TTY_BUFFER
+            if self.is_tty and _DOCKER_PART_STAMP_RE.match(line):
+                # After a whole part, so the rest starts with a timestamp of its own
+                cut = MAX_TTY_BUFFER // _STAMPED_PART_BYTES * _STAMPED_PART_BYTES
+            piece, line = line[:cut], line[cut:]
+            await self._emit_piece(piece)
+        return line
+
+    async def _emit_line(self, line: bytes) -> None:
+        if len(line) > MAX_TTY_BUFFER:
+            line = await self._cut(line)
+        await self._emit_piece(line)
+
+    async def _emit_piece(self, piece: bytes) -> None:
+        if self.is_tty:
+            piece = _join_tty_parts(piece)
+        text = piece.decode("utf-8", errors="replace").rstrip("\r")
+        if text:
+            await self._emit(text)
 
     async def _emit(self, line: str) -> None:
         entry, allow_continuation = self._parse_line(line)
