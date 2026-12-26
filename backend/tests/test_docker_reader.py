@@ -174,6 +174,32 @@ class TestLongLines:
         docker = FakeDocker([frame(line[:PART]), frame(line[PART:])])
         assert await read(docker) == ["x" * (PART - 1) + "é end"]
 
+    async def test_a_line_over_the_cap_is_not_cut_inside_a_character(self):
+        text = "x" + "é" * 45_000
+        data = text.encode()
+        chunks = [frame(data[i:i + PART]) for i in range(0, len(data), PART)]
+        assert "".join(await read(FakeDocker([*chunks, frame("\n")]))) == text
+
+    async def test_output_without_a_newline_takes_no_growing_memory(self):
+        """Progress output with only carriage returns: later pieces get their time of arrival."""
+        assembler = KeyedMultilineAssembler()
+        entries = []
+
+        async def feed(key, entry):
+            entries.append(entry)
+
+        assembler.feed = feed
+        points = {}
+        docker = FakeDocker([frame(f"{i}".ljust(PART, "x")) for i in range(100)])
+        reader = ContainerLogStream(docker, CID, "app", assembler, asyncio.Event(), resume_points=points, heartbeat_interval=0)
+        await asyncio.wait_for(reader.run(), timeout=10)
+        assert sum(len(e["message"]) for e in entries) == 100 * PART
+        _ts, seen = points[CID].streams[1]
+        assert all(isinstance(line, int) for line in seen)
+        first = datetime.datetime.fromisoformat(entries[0]["timestamp"])
+        assert first.timestamp() == unix(1)
+        assert all(e["timestamp"] != entries[0]["timestamp"] for e in entries[1:])
+
 
 class TestMixedStreamsAndReconnects:
     """Docker keeps stdout and stderr each in order, but mixes them slightly out of order."""
@@ -222,6 +248,57 @@ class TestMixedStreamsAndReconnects:
         )
         assert await read(docker) == ["before", "after"]
         assert unix(8) <= int(docker.requests[2]["since"]) <= unix(10)
+
+    async def test_a_clock_set_back_by_less_than_the_time_disconnected_loses_nothing(self, monkeypatch):
+        """The clock is past the newest line again, but behind where it should be by now."""
+        docker = FakeDocker(
+            [frame("before\n", 20), httpx.ReadError("connection lost")],
+            [],
+            [frame("after\n", 15), frame("later\n", 25)],
+            headers={"date": email.utils.formatdate(unix(26), usegmt=True)},
+        )
+        assembler, stored = recording_assembler()
+        reader = ContainerLogStream(docker, CID, "app", assembler, asyncio.Event(), heartbeat_interval=0)
+        check = reader._clock_was_set_back
+
+        def after_half_a_minute(resp):
+            if len(docker.requests) == 2:
+                reader.resume.read_at -= 30
+            return check(resp)
+
+        monkeypatch.setattr(reader, "_clock_was_set_back", after_half_a_minute)
+        await asyncio.wait_for(reader.run(), timeout=10)
+        assert stored == ["before", "after", "later"]
+
+    async def test_after_a_clock_set_back_a_reconnect_drops_nothing_of_the_stream_silent_since(self):
+        docker = FakeDocker(
+            [frame("out 1\n", 50), frame("err 1\n", 10, stream=2), httpx.ReadError("connection lost")],
+            [frame("err 1\n", 10, stream=2), frame("out 2\n", 11), frame("err 2\n", 12, stream=2)],
+        )
+        assert await read(docker) == ["out 1", "err 1", "out 2", "err 2"]
+
+    async def test_a_rejected_since_after_a_restart_falls_back_to_the_end_of_the_log(self):
+        docker = FakeDocker([frame("a\n", 1)])
+        assembler, stored = recording_assembler()
+        reader = ContainerLogStream(docker, CID, "app", assembler, asyncio.Event(), heartbeat_interval=0)
+        reader.life.start("1790000000")
+        reader._forget_resume_point()
+        assert reader._request_params()["tail"] == "0"
+
+    async def test_reading_waits_while_the_ingest_queue_is_half_full(self, monkeypatch):
+        queue = asyncio.Queue(maxsize=10)
+        monkeypatch.setattr("app.core.pipeline._log_queue", queue)
+        for _ in range(6):
+            queue.put_nowait({})
+        docker = FakeDocker([frame("a\n", 1)])
+        assembler, stored = recording_assembler()
+        reading = asyncio.create_task(
+            ContainerLogStream(docker, CID, "app", assembler, asyncio.Event(), heartbeat_interval=0).run()
+        )
+        await stays_true(lambda: not stored, 0.05)
+        queue.get_nowait()
+        await asyncio.wait_for(reading, timeout=5)
+        assert stored == ["a"]
 
     async def test_a_right_clock_does_not_restart_the_reading(self):
         """The Date header has whole seconds, so it can be just behind the newest line."""

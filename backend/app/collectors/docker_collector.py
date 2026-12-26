@@ -32,9 +32,13 @@ from app.core.log_formats import parse_message_content
 from app.core.migrations import get_connection
 from app.core.pipeline import (
     MAX_MESSAGE_BYTES,
+    INGEST_ROOM_WAIT,
     KeyedMultilineAssembler,
     detect_severity,
     clean_log_text,
+    get_queue,
+    ingest_room,
+    wait_for_ingest_room,
 )
 from app.services import log_store
 
@@ -67,7 +71,8 @@ _RESTART_GRACE = 5.0
 _MULTIPLEXED_TYPE = "application/vnd.docker.multiplexed-stream"
 _RAW_TYPE = "application/vnd.docker.raw-stream"
 
-# How far (seconds) the newest line may be ahead of the Docker host's clock, whose Date header has whole seconds
+# A Docker host's clock, or a line's timestamp, this far (seconds) behind what is expected was set
+# back. The Date header has whole seconds.
 _CLOCK_TOLERANCE = 2.0
 
 # Internal tuning constants (with optional environment fallbacks preserved for custom builds)
@@ -666,6 +671,12 @@ async def _cancel_and_wait(*tasks: asyncio.Task) -> None:
             pass
 
 
+def _set_back(newest: str, ts: str) -> bool:
+    """Whether ts is earlier than newest by more than the mixing of stdout and stderr explains."""
+    before, after = _unix_seconds(newest), _unix_seconds(ts)
+    return before is not None and after is not None and before - after > _CLOCK_TOLERANCE
+
+
 class _ContainerLife:
     """What the supervisor tells a container's log reader about its starts and its end."""
 
@@ -690,7 +701,7 @@ class _ContainerLife:
 class _ResumePoint:
     """
     Where reading one container's log goes on after a reconnect: the time of the newest line, and
-    for stdout and stderr each, the last timestamp and the lines seen at it. Docker keeps each of
+    for stdout and stderr each, the last timestamp and the hashes of the lines seen at it. Docker keeps each of
     the two in order but mixes them slightly out of order (by up to about 10 ms measured).
     """
 
@@ -700,14 +711,17 @@ class _ResumePoint:
         self.newest: Optional[str] = None
         # When the newest line was read, on the event loop's clock, which nobody sets back
         self.read_at = 0.0
-        self.streams: dict[int, tuple[str, set[str]]] = {}
+        self.streams: dict[int, tuple[str, set[int]]] = {}
 
     def add(self, stream_type: int, ts: str, message: str) -> None:
         if ts == self.newest and stream_type in self.streams and self.streams[stream_type][0] == ts:
-            self.streams[stream_type][1].add(message)
+            self.streams[stream_type][1].add(hash(message))
         else:
+            if self.newest and ts < self.newest and _set_back(self.newest, ts):
+                # The other stream's last timestamp is from before the change
+                self.streams.clear()
             self.newest = ts
-            self.streams[stream_type] = (ts, {message})
+            self.streams[stream_type] = (ts, {hash(message)})
 
 
 class ContainerLogStream:
@@ -769,6 +783,8 @@ class ContainerLogStream:
         self.buffer = b""
         # Multiplexed mode: for stdout and stderr each, a line whose newline has not arrived yet
         self.line_buffers: dict[int, bytes] = {}
+        # Streams whose current line was over the cap, so a piece of it is already stored
+        self.cut_lines: set[int] = set()
 
     async def run(self) -> None:
         """
@@ -820,7 +836,7 @@ class ContainerLogStream:
                     logger.debug(f"Container {self.label} returned 404; stopping tailer task.")
                     return
                 if self.life.ended_at is not None and self._silence_since(self.life.ended_at) >= _END_SILENCE_LIMIT:
-                    self._log_given_up()
+                    logger.debug(f"Could not read the rest of the log of ended container {self.label}: {e}")
                     return
                 logger.debug(f"Log stream disconnected for {self.label}: {e}. Reconnecting in {backoff:.1f}s...")
 
@@ -896,20 +912,22 @@ class ContainerLogStream:
     def _forget_resume_point(self) -> None:
         self.resume = _ResumePoint()
         self.initial_since = None
+        self.life.since = None
         self.resume_points.pop(self.container_id, None)
 
     def _clock_was_set_back(self, resp: httpx.Response) -> bool:
         """
-        True when the newest line is later than the Docker host's clock, set back while no stream
-        was open. Docker would send nothing until the clock is past that line, so the next request
+        True when the Docker host's clock is behind the newest line's time plus the time since it
+        was read: it was set back while no stream was open. Docker would leave out the lines
+        written since, until the clock is past the newest line, so the next request
         asks from when the line was read, by the new clock. Lines from before the change may then
         be stored twice; nothing tells them from new ones.
         """
         newest = _unix_seconds(self.resume.newest) if self.resume.newest else None
         now = _daemon_clock(resp)
-        if newest is None or now is None or newest <= now + _CLOCK_TOLERANCE:
-            return False
         since_read = asyncio.get_running_loop().time() - self.resume.read_at
+        if newest is None or now is None or newest + since_read <= now + _CLOCK_TOLERANCE:
+            return False
         self._forget_resume_point()
         self.initial_since = str(max(1, int(now - since_read) - 1))
         logger.info(f"The Docker host's clock was set back; reading {self.label} again from the change.")
@@ -922,6 +940,7 @@ class ContainerLogStream:
         """
         self.buffer = b""
         self.line_buffers = {}
+        self.cut_lines.clear()
         self.catching_up = set(self.resume.streams)
         self.passing_on = False
         keepalive = _StreamKeepalive(
@@ -1018,13 +1037,22 @@ class ContainerLogStream:
                 piece, line = line[:cut], line[cut:]
             else:
                 # The rest keeps the line's timestamp, so a reconnect knows it again
-                piece, line = line[:MAX_TTY_BUFFER], (stamp.group() if stamp else b"") + line[MAX_TTY_BUFFER:]
-            await self._emit_line(piece, stream_type)
+                cut = MAX_TTY_BUFFER
+                while cut > MAX_TTY_BUFFER - 3 and line[cut] & 0xC0 == 0x80:
+                    cut -= 1  # Not inside a character
+                piece, line = line[:cut], (stamp.group() if stamp else b"") + line[cut:]
+            await self._emit_piece(piece, stream_type)
+            self.cut_lines.add(stream_type)
         return line
 
     async def _emit_line(self, line: bytes, stream_type: int = _STDOUT) -> None:
         if len(line) > MAX_TTY_BUFFER:
             line = await self._cut(line, stream_type)
+        await self._emit_piece(line, stream_type)
+        if self.cut_lines:
+            self.cut_lines.discard(stream_type)
+
+    async def _emit_piece(self, line: bytes, stream_type: int) -> None:
         if self.is_tty:
             line = _join_tty_parts(line)
         text = line.decode("utf-8", errors="replace").rstrip("\r")
@@ -1036,6 +1064,9 @@ class ContainerLogStream:
         if entry:
             if not allow_continuation:
                 self.assembler.flush_stream(self.stream_key)
+            while not ingest_room(room := get_queue().maxsize // 2):
+                # Docker keeps the lines meanwhile, and the other half stays free for syslog, which cannot wait
+                await wait_for_ingest_room(room, INGEST_ROOM_WAIT)
             await self.assembler.feed(self.stream_key, entry)
 
     def _process_line(self, line: str) -> Optional[dict]:
@@ -1062,7 +1093,10 @@ class ContainerLogStream:
             allow_continuation = parsed_message is message
             entry = _make_log_entry(
                 self.container_name, self.container_id, parsed_message,
-                severity=parsed_sev, timestamp=ts,
+                severity=parsed_sev,
+                # A line without an end can go on for hours under its first timestamp, so its later
+                # pieces are stored at the time they arrive
+                timestamp=None if stream_type in self.cut_lines else ts,
                 alias_cache=self.alias_cache,
                 source_ip=self.source_ip,
                 source_alias=self.source_alias,
@@ -1073,11 +1107,11 @@ class ContainerLogStream:
 
     def _already_read(self, stream_type: int, ts: str, message: str) -> bool:
         """Whether Docker repeats this line after a reconnect. The first newer line ends the catching up."""
-        last, seen = self.resume.streams[stream_type]
+        last, seen = self.resume.streams.get(stream_type, ("", ()))
         if ts > last:
             self.catching_up.discard(stream_type)
             return False
-        return ts < last or message in seen
+        return ts < last or hash(message) in seen
 
 
 async def _tail_container_logs(

@@ -893,6 +893,8 @@ class TestDockerTimestampAndAccurateResume:
         )
         with patch("app.core.pipeline.get_queue") as mock_get_q:
             class DummyQ:
+                maxsize = 0
+
                 def put_nowait(self, item):
                     entries.append(item)
 
