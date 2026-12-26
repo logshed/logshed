@@ -121,9 +121,11 @@ async def _get_error_stats() -> dict[str, Any]:
     return await asyncio.shield(task)
 
 
-async def get_system_metrics() -> SystemMetricsResponse:
+async def get_system_metrics(include_log_text: bool) -> SystemMetricsResponse:
     """
     Retrieve comprehensive system metrics, throughput, error breakdown, and alert state.
+    include_log_text is whether the caller may read logs (logs:read): without it the new error
+    patterns, whose templates are log text, come as a count alone.
     Serves rolling error stats from an in-memory cache to maintain high polling performance.
     """
     from app.collectors.syslog import get_udp_receive_errors
@@ -173,7 +175,7 @@ async def get_system_metrics() -> SystemMetricsResponse:
 
         return (
             instance_id, server_name, recent_active, recent_count, last_trig, last_rule, maint_status,
-            aliases, docker_hosts, _new_error_patterns(conn),
+            aliases, docker_hosts, _new_error_patterns(conn, include_log_text),
         )
 
     (
@@ -247,8 +249,11 @@ async def get_system_metrics() -> SystemMetricsResponse:
     )
 
 
-def _new_error_patterns(conn) -> Optional[NewErrorPatterns]:
-    """The new error patterns, templates redacted (they reach Home Assistant and MCP clients)."""
+def _new_error_patterns(conn, include_log_text: bool) -> Optional[NewErrorPatterns]:
+    """
+    The new error patterns, templates redacted (they reach Home Assistant and MCP clients), or only
+    their count for a caller that may not read logs.
+    """
     try:
         count, rows = new_error_patterns(conn)
     except sqlite3.OperationalError as exc:
@@ -259,7 +264,7 @@ def _new_error_patterns(conn) -> Optional[NewErrorPatterns]:
         count=count,
         patterns=[
             NewPatternBrief(app_name=app, template=str(redact(template)), first_seen=first_seen, min_severity=sev)
-            for app, template, first_seen, sev in rows
+            for app, template, first_seen, sev in (rows if include_log_text else ())
         ],
     )
 

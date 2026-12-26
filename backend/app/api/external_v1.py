@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import require_api_token, require_auth_or_token, run_db_query
 from app.api.system import run_prune_operation, run_vacuum_operation
+from app.core.api_tokens import has_scope_permission
 from app.models import (
     AlertHistoryItem,
     ApiTokenVerifyResponse,
@@ -175,8 +176,13 @@ async def get_maintenance_status_v1(
 async def get_system_metrics(
     token: dict[str, Any] = Depends(require_api_token(["system:read"])),
 ) -> SystemMetricsResponse:
-    """Retrieve system metrics, throughput, error breakdown, and alert state (cached error stats)."""
-    return await system_metrics.get_system_metrics()
+    """
+    Retrieve system metrics, throughput, error breakdown, and alert state (cached error stats).
+    The new error patterns' text needs logs:read as well; without it only their count is returned.
+    """
+    return await system_metrics.get_system_metrics(
+        include_log_text=has_scope_permission(token["scopes"], ["logs:read"])
+    )
 
 
 @router.get("/system/version", response_model=VersionResponse)

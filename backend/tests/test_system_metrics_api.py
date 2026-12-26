@@ -102,6 +102,29 @@ class TestSystemMetricsApi:
     """Tests for GET /api/v1/system/metrics and system operations."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "scopes, sees_text",
+        [
+            (["system:read"], False),
+            (["system:*", "maintenance:write", "alerts:read"], False),
+            (["system:read", "logs:write"], False),
+            (["system:read", "logs:read"], True),
+            (["system:read", "logs:*"], True),
+            (["*"], True),
+        ],
+    )
+    async def test_new_error_pattern_text_needs_logs_read(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch, scopes: list[str], sees_text: bool
+    ):
+        found = (3, [("nginx", "upstream <*> refused", "2026-12-26T10:00:00Z", 3)])
+        monkeypatch.setattr(metrics_mod, "new_error_patterns", lambda conn: found)
+        raw = (await client.post("/api/tokens", json={"name": "t", "scopes": scopes}, headers=auth_headers)).json()["raw_token"]
+        res = await client.get("/api/v1/system/metrics", headers={"Authorization": f"Bearer {raw}"})
+        assert res.status_code == 200
+        assert res.json()["new_error_patterns"]["count"] == 3
+        assert ("upstream" in res.text) is sees_text
+
+    @pytest.mark.asyncio
     async def test_metrics_payload_structure(
         self, client: AsyncClient, full_token_headers: dict, tmp_path: Path
     ):

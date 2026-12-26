@@ -1459,6 +1459,20 @@ class TestMCPStdio:
         assert isinstance(http_metrics["ingest_rate"], float)
 
     @pytest.mark.asyncio
+    async def test_new_error_pattern_text_needs_logs_read(self, tmp_path: Path, monkeypatch):
+        import app.services.system_metrics as metrics_mod
+
+        found = (3, [("nginx", "upstream <*> refused", "2026-12-26T10:00:00Z", 3)])
+        monkeypatch.setattr(metrics_mod, "new_error_patterns", lambda conn: found)
+        fn = create_mcp_server()._tool_manager._tools["get_system_metrics"].fn
+        for scopes, shown in ((("system:read",), 0), (("system:read", "logs:read"), 1)):
+            with mcp_access_context(McpAccess(scopes=scopes, token_id=1, token_name="t")):
+                patterns = (await fn())["new_error_patterns"]
+            assert patterns["count"] == 3 and len(patterns["patterns"]) == shown
+        local = await create_mcp_server(stdio=True)._tool_manager._tools["get_system_metrics"].fn()
+        assert len(local["new_error_patterns"]["patterns"]) == 1
+
+    @pytest.mark.asyncio
     async def test_stdio_metrics_read_the_saved_last_seen_times(self, tmp_path: Path):
         import sqlite3
 

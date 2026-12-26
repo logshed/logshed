@@ -2196,7 +2196,7 @@ class NewPatternBrief(BaseModel):
 class NewErrorPatterns(BaseModel):
     """Patterns first seen in the last 24 hours (on any host) with an error or worse log."""
     count: int
-    # The newest first, at most 10
+    # The newest first, at most 10; empty for a token without logs:read, since templates are log text
     patterns: list[NewPatternBrief] = Field(default_factory=list)
 
 

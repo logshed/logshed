@@ -32,7 +32,7 @@ Apps send it in the header `Authorization: Bearer ls_live_...`.
 | `logs:read` | Search, count, read and download logs, and list the hosts and apps that send them. Also required to connect an AI assistant over MCP. | Dashboards, scripts that check for errors, AI assistants |
 | `logs:write` | Send logs to LogShed through the HTTP ingest API (`POST /api/v1/ingest`). | Vector, Fluent Bit, scripts that push their own logs |
 | `alerts:read` | Read alert and incident history, including past maintenance windows. | Dashboards, AI assistants investigating an incident |
-| `system:read` | Read system metrics (log rates, error counts, queue and storage figures), the installed version and whether an update is available. | Home Assistant, status pages, AI assistants |
+| `system:read` | Read system metrics (log rates, error counts, queue and storage figures), the installed version and whether an update is available. The text of new error patterns comes from your logs, so it needs `logs:read` as well; without it LogShed sends only how many there are. | Home Assistant, status pages, AI assistants |
 | `system:write` | Delete logs and history older than the retention period, and compact the database (prune and vacuum). | Scheduled housekeeping scripts, Home Assistant automations that run prune and vacuum |
 | `maintenance:read` | Check whether maintenance windows are active and read their details. | Scripts that wait for maintenance to finish |
 | `maintenance:write` | Start and end maintenance windows that silence alerts, for everything or for one app or host. | Backup jobs, update scripts, Proxmox hooks, Home Assistant automations, AI assistants that run upgrades |
@@ -110,10 +110,11 @@ The [LogShed Home Assistant integration](https://github.com/logshed/homeassistan
 | Scope | What it adds in Home Assistant |
 |---|---|
 | `system:read` (required) | All sensors and binary sensors, and the update entity. Maintenance status comes from these sensors, so `maintenance:read` is not needed. |
+| `logs:read` (optional) | The text of new error patterns, in the attributes of the New Error Patterns sensor. Without it the sensor shows how many there are. This scope also lets the token search and read all your logs. |
 | `maintenance:write` | The Quick Maintenance switch and the `logshed.enable_maintenance` and `logshed.disable_maintenance` actions. |
 | `system:write` | The Prune Database and Vacuum Database buttons. |
 
-- **Sensors only:** choose the **Home Assistant (sensors only)** preset (`system:read`). The Read Only preset would also let the token read your logs and alerts, which the integration never uses.
+- **Sensors only:** choose the **Home Assistant (sensors only)** preset (`system:read`). The Read Only preset would also let the token read all your logs and alerts, and the integration uses that only for the text of new error patterns.
 - **Sensors and controls:** choose the **Home Assistant** preset. Leave out `maintenance:write` or `system:write` (with **Custom**) if you do not want the switch or the buttons. These individual scopes are safer than `system:*`, `maintenance:*` or Full Access, which would also grant actions added in later versions.
 
 After you change the token's scopes with **Edit**, reload the integration in Home Assistant (**Settings > Devices & Services > LogShed > Reload**). The token string stays the same, so there is nothing to enter again.
