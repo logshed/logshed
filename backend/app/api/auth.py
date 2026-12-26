@@ -180,9 +180,9 @@ def get_client_ip(request: Request) -> str:
     if not _is_trusted_proxy(peer_ip, trusted_networks):
         return peer_ip
 
-    forwarded = request.headers.get("x-forwarded-for")
-    if not forwarded:
-        return peer_ip
+    # A proxy such as HAProxy adds its own header after the client's instead of extending it: several
+    # headers are one list, in order, so the last address is always the nearest proxy's
+    forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
 
     hops = [_clean_ip(h) for h in forwarded.split(",") if _clean_ip(h)]
     if not hops:

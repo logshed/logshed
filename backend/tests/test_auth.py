@@ -1231,3 +1231,32 @@ def test_the_image_starts_uvicorn_without_its_own_proxy_header_handling():
     assert command.split()[-3:] == ["python3", "-m", "app.serve"]
     assert make_config().proxy_headers is False
 
+
+@pytest.mark.parametrize(
+    "headers, expected",
+    [
+        (["6.6.6.6", "192.168.1.77"], "192.168.1.77"),
+        (["6.6.6.6, 7.7.7.7", "192.168.1.77, 10.0.0.1"], "192.168.1.77"),
+        (["6.6.6.6", ""], "6.6.6.6"),
+        (["6.6.6.6, 192.168.1.77"], "192.168.1.77"),
+        (["6.6.6.6", "192.168.1.77:51234"], "192.168.1.77"),
+        (["6.6.6.6", "[2001:db8::7]:51234"], "2001:db8::7"),
+        (["2001:db8::6", "2001:db8::7", "10.0.0.1"], "2001:db8::7"),
+        ([""], "10.0.0.1"),
+        ([], "10.0.0.1"),
+    ],
+)
+def test_every_x_forwarded_for_header_is_read_in_order(monkeypatch, headers, expected):
+    """HAProxy adds its own header after the client's, so the first one alone is the client's word."""
+    from starlette.requests import Request
+
+    from app.api.auth import get_client_ip
+    from app.core.config import invalidate_settings_cache
+
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
+    invalidate_settings_cache()
+    request = Request({
+        "type": "http", "method": "GET", "path": "/", "query_string": b"", "client": ("10.0.0.1", 1),
+        "headers": [(b"x-forwarded-for", value.encode()) for value in headers],
+    })
+    assert get_client_ip(request) == expected
