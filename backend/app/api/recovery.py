@@ -122,16 +122,20 @@ async def legacy_logs_details(user: dict = Depends(get_current_user)) -> LegacyL
     return await asyncio.to_thread(_legacy_details, get_db_path())
 
 
+def _refuse_without_space(needed: int, free: int) -> None:
+    if free < needed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Needs about {db_backup.format_bytes(needed)} free; {db_backup.format_bytes(free)} is free.",
+        )
+
+
 @legacy_router.post("/convert", response_model=MessageResponse)
 async def keep_legacy_logs(user: dict = Depends(get_current_user)) -> MessageResponse:
     """Keep them: copy them into the daily log files, then shrink the database; LogShed starts when it is done."""
     figures = await asyncio.to_thread(legacy_logs.figures, get_db_path())
-    if figures is not None and figures.free_bytes < figures.keep_needed_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Needs about {db_backup.format_bytes(figures.keep_needed_bytes)} free; "
-            f"{db_backup.format_bytes(figures.free_bytes)} is free.",
-        )
+    if figures is not None:
+        _refuse_without_space(figures.keep_needed_bytes, figures.free_bytes)
     if not await lifecycle.request_legacy("keep"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="LogShed is not waiting for this choice.")
     return MessageResponse(status="converting")
@@ -140,6 +144,11 @@ async def keep_legacy_logs(user: dict = Depends(get_current_user)) -> MessageRes
 @legacy_router.post("/delete", response_model=MessageResponse)
 async def delete_legacy_logs(user: dict = Depends(get_current_user)) -> MessageResponse:
     """Delete them for good, then shrink the database; LogShed starts when it is done."""
+    # Asked only while it waits: the figures read the table a running choice works on
+    if lifecycle.snapshot().get("stage") == legacy_logs.STAGE_CHOOSE:
+        figures = await asyncio.to_thread(legacy_logs.figures, get_db_path())
+        if figures is not None:
+            _refuse_without_space(figures.delete_needed_bytes, figures.free_bytes)
     if not await lifecycle.request_legacy("delete"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="LogShed is not waiting for this choice.")
     return MessageResponse(status="deleting")

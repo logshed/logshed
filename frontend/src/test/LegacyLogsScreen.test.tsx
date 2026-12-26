@@ -83,7 +83,9 @@ describe('LegacyLogsScreen', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Keep them' })).toBeEnabled();
     expect(screen.getByText('Recommended')).toBeInTheDocument();
-    expect(screen.getByText('Removes these logs for good.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Removes these logs for good, then shrinks the database. Needs about 512 MB free; 715 GB is free.')
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument();
     expect(screen.queryByText(/already converted/)).not.toBeInTheDocument();
   });
@@ -100,6 +102,15 @@ describe('LegacyLogsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Keep them' })).toBeEnabled());
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('disables Delete them too when even that has no room', async () => {
+    vi.spyOn(systemApi, 'fetchHealth').mockResolvedValue(WAITING);
+    vi.spyOn(backupsApi, 'fetchLegacyLogs').mockResolvedValue({ ...DETAILS, free_bytes: 0.25 * GiB });
+    renderGate();
+    expect(await screen.findByText('Needs about 512 MB free; 256 MB is free. Free some space, then press Check again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete them' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Check again' })).toHaveLength(1);
   });
 
   it('says how far a stopped conversion got, and why the last attempt stopped', async () => {

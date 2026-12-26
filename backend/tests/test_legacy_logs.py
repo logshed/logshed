@@ -312,19 +312,177 @@ def test_space_figures(tmp_path, monkeypatch):
     found = legacy_logs.figures(db)
     assert found.count == 2000 and found.free_bytes == 90 * GiB
     assert (found.oldest, found.newest) == (_at(OLD_DAY, 0), _at(OLD_DAY, 23, 59))
-    # Keep needs room for the copies on top of the compaction, which is all Delete needs
-    assert found.keep_needed_bytes - found.delete_needed_bytes > 2000 * 400
-    assert found.delete_needed_bytes >= legacy_logs.SAFE_MARGIN_BYTES
+    # Keep needs room for the copies on top of the drop and the compaction, which is all Delete needs
+    assert found.keep_needed_bytes - legacy_logs.SAFE_MARGIN_BYTES > found.delete_needed_bytes - legacy_logs.DELETE_MARGIN_BYTES + 2000 * 400
+    assert legacy_logs.DELETE_MARGIN_BYTES < found.delete_needed_bytes < 2 * legacy_logs.DELETE_MARGIN_BYTES
     legacy_logs.progress_path(db).write_text(json.dumps({"last_id": 0, "done": 1000, "total": 2000, "top_id": found_top(db)}))
     half = legacy_logs.figures(db)
     assert half.converted == 1000
-    assert half.keep_needed_bytes - half.delete_needed_bytes == pytest.approx(
-        (found.keep_needed_bytes - found.delete_needed_bytes) / 2, abs=1
+    margins = legacy_logs.SAFE_MARGIN_BYTES - legacy_logs.DELETE_MARGIN_BYTES
+    assert half.keep_needed_bytes - half.delete_needed_bytes - margins == pytest.approx(
+        (found.keep_needed_bytes - found.delete_needed_bytes - margins) / 2, abs=1
     )
 
 
 def found_top(db: Path) -> int:
     return max(_legacy_ids(db))
+
+
+@pytest.mark.parametrize("choice", ["keep", "delete"])
+def test_the_drop_writes_little_and_leaves_no_old_text(tmp_path, monkeypatch, choice):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *[{**r, "message": f"oldtext {i} " + "x" * 400} for i, r in enumerate(_legacy(4000))])
+    with open_db(db) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    size = db.stat().st_size
+    assert b"oldtext" in db.read_bytes()
+    wal = Path(f"{db}-wal")
+    after_drop = []
+    shrink = legacy_logs._shrink
+
+    def measured(conn, path):
+        after_drop.append(wal.stat().st_size)
+        shrink(conn, path)
+        assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+
+    monkeypatch.setattr(legacy_logs, "_shrink", measured)
+    if choice == "keep":
+        legacy_logs.convert(db, _no_progress, threading.Event())
+    else:
+        legacy_logs.delete(db, _no_progress)
+    assert len(after_drop) == 1 and after_drop[0] < size / 10
+    assert db.stat().st_size < size / 2
+    assert b"oldtext" not in db.read_bytes()
+    assert not wal.exists() or b"oldtext" not in wal.read_bytes()
+
+
+def test_delete_counts_the_copies_it_removes_first_as_room(tmp_path, monkeypatch):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *[{**r, "message": "x" * 400} for r in _legacy(2000)])
+    before = legacy_logs.figures(db)
+    with open_db(db) as conn:
+        log_store.convert_legacy_chunk(conn, 0, 1000)
+    after = legacy_logs.figures(db)
+    copies = day_files.day_path(db, OLD_DAY).stat().st_size
+    assert after.delete_needed_bytes == pytest.approx(before.delete_needed_bytes - copies, abs=65536)
+    # Copies larger than the whole need: a full disk does not stop Delete
+    monkeypatch.setattr(log_store, "legacy_copy_file_bytes", lambda conn, top_id: GiB)
+    assert legacy_logs.figures(db).delete_needed_bytes == 0
+
+
+def test_delete_removes_a_file_of_copies_whole_before_it_deletes_rows(tmp_path, monkeypatch):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(5), *_legacy(5, day="2025-10-15"))
+    _write_new(db, [{**_legacy(1, day="2025-10-15")[0], "received_at": _at("2025-10-15", 12), "message": "new line"}])
+    with open_db(db) as conn:
+        log_store.convert_legacy_chunk(conn, 0, 100)
+    steps = []
+    delete_file, delete_rows = day_store.delete_file, day_store.delete_rows
+    monkeypatch.setattr(day_store, "delete_file", lambda conn, day: (steps.append(day), delete_file(conn, day)))
+
+    def rows(*args):
+        steps.append("rows")
+        return delete_rows(*args)
+
+    monkeypatch.setattr(day_store, "delete_rows", rows)
+    legacy_logs.delete(db, _no_progress)
+    assert steps == [OLD_DAY, "rows"]
+    assert [r["message"] for r in stored_logs(db)] == ["new line"]
+
+
+@pytest.mark.parametrize("choice", ["keep", "delete"])
+def test_a_compaction_that_did_not_run_is_done_at_the_next_start(tmp_path, monkeypatch, choice):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(300))
+    with monkeypatch.context() as m:
+        def killed(conn, path):
+            raise SystemExit
+
+        m.setattr(legacy_logs, "_after_drop", killed)
+        with pytest.raises(SystemExit):
+            if choice == "keep":
+                legacy_logs.convert(db, _no_progress, threading.Event())
+            else:
+                legacy_logs.delete(db, _no_progress)
+    with open_db(db) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    assert not _has_table(db, "logs") and b"legacy line" in db.read_bytes()
+    assert legacy_logs.pending(db) is False
+    assert b"legacy line" not in db.read_bytes()
+    assert not legacy_logs.progress_path(db).exists()
+
+
+def test_a_stop_just_before_the_drop_carries_on_with_every_row_copied(tmp_path, monkeypatch):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(30))
+    with monkeypatch.context() as m:
+        def killed(conn):
+            raise SystemExit
+
+        m.setattr(log_store, "drop_legacy", killed)
+        with pytest.raises(SystemExit):
+            legacy_logs.convert(db, _no_progress, threading.Event())
+    assert legacy_logs.pending(db) is True
+    assert legacy_logs.figures(db).converted == 30
+    legacy_logs.convert(db, _no_progress, threading.Event())
+    assert len(stored_logs(db)) == 30 and not _has_table(db, "logs")
+
+
+def test_an_empty_table_dropped_before_a_stop_is_compacted_at_the_next_start(tmp_path, monkeypatch):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(2))
+    with open_db(db) as conn:
+        conn.execute("DELETE FROM logs")
+    drop = log_store.drop_empty_legacy
+    with monkeypatch.context() as m:
+        def killed(conn):
+            drop(conn)
+            raise SystemExit
+
+        m.setattr(log_store, "drop_empty_legacy", killed)
+        with pytest.raises(SystemExit):
+            legacy_logs.pending(db)
+    assert legacy_logs.read_progress(db).get("shrink") and not _has_table(db, "logs")
+    assert legacy_logs.pending(db) is False and not legacy_logs.progress_path(db).exists()
+
+
+def test_an_empty_table_waits_when_the_compaction_cannot_be_noted(tmp_path, monkeypatch, caplog):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(2))
+    with open_db(db) as conn:
+        conn.execute("DELETE FROM logs")
+
+    def full_disk(path, progress):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(legacy_logs, "_write_progress", full_disk)
+        assert legacy_logs.pending(db) is False
+    assert _has_table(db, "logs") and "No space left" in caplog.text
+    assert legacy_logs.pending(db) is False and not _has_table(db, "logs")
+
+
+def test_a_stopped_keeps_progress_survives_the_next_start(tmp_path):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(4))
+    state = {"last_id": 2, "done": 2, "total": 4, "top_id": found_top(db)}
+    legacy_logs.progress_path(db).write_text(json.dumps(state))
+    assert legacy_logs.pending(db) is True and legacy_logs.read_progress(db) == state
+
+
+def test_a_damaged_day_file_does_not_stop_the_figures(tmp_path, caplog):
+    db = tmp_path / "logs.db"
+    make_upgraded_with_legacy(db, *_legacy(4))
+    with open_db(db) as conn:
+        log_store.convert_legacy_chunk(conn, 0, 2)
+    day_store.forget_connections()
+    path = day_files.day_path(db, OLD_DAY)
+    for extra in ("-wal", "-shm"):
+        Path(f"{path}{extra}").unlink(missing_ok=True)
+    path.write_bytes(b"not a database" * 1000)
+    found = legacy_logs.figures(db)
+    assert found.count == 4 and found.delete_needed_bytes > legacy_logs.DELETE_MARGIN_BYTES
+    assert "could not be measured" in caplog.text
 
 
 def test_the_compaction_is_left_out_when_there_is_no_room(tmp_path, monkeypatch, caplog):
@@ -340,6 +498,10 @@ def test_the_compaction_is_left_out_when_there_is_no_room(tmp_path, monkeypatch,
     legacy_logs.delete(db, _no_progress)
     assert not _has_table(db, "logs")
     assert "not compacted" in caplog.text
+    # Tried again at each start until there is room
+    assert legacy_logs.pending(db) is False and legacy_logs.progress_path(db).exists()
+    monkeypatch.undo()
+    assert legacy_logs.pending(db) is False and not legacy_logs.progress_path(db).exists()
 
 
 # --- Start-up, routes and notification ---
@@ -437,12 +599,19 @@ async def test_delete_from_the_screen_starts_logshed_without_the_logs(env):
     assert not _has_table(env.db, "logs") and stored_logs(env.db) == []
 
 
-async def test_keep_is_refused_without_the_space_and_delete_stays_open(env, monkeypatch):
-    monkeypatch.setattr(legacy_logs.shutil, "disk_usage", lambda p: DiskUsage(100 * GiB, 100 * GiB, 1024))
+async def test_each_choice_is_refused_without_the_space_it_needs(env, monkeypatch):
+    free = [1024]
+    monkeypatch.setattr(legacy_logs.shutil, "disk_usage", lambda p: DiskUsage(100 * GiB, 100 * GiB, free[0]))
     async with _running() as client:
         _signed_in(client)
         details = (await client.get("/api/system/legacy-logs")).json()
-        assert details["free_bytes"] == 1024 and details["keep_needed_bytes"] > 1024
+        assert details["free_bytes"] == 1024 and details["delete_needed_bytes"] > 1024
+        refused = await client.post("/api/system/legacy-logs/delete", headers=CSRF)
+        assert refused.status_code == 409 and "Needs about" in refused.json()["detail"]
+        assert lifecycle.snapshot()["stage"] == "choose"
+        # Room for Delete, which asks for far less than Keep
+        free[0] = details["delete_needed_bytes"]
+        assert free[0] < details["keep_needed_bytes"]
         refused = await client.post("/api/system/legacy-logs/convert", headers=CSRF)
         assert refused.status_code == 409 and "Needs about" in refused.json()["detail"]
         assert lifecycle.snapshot()["stage"] == "choose"

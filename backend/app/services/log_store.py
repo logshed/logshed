@@ -26,6 +26,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, Optional, Sequence
 
 from app.core import day_files
@@ -664,8 +665,8 @@ def drop_empty_legacy(conn: sqlite3.Connection) -> bool:
     """
     Once retention (or a delete) has emptied the legacy logs table, drop it with its full-text
     index, triggers and indexer state, and remove its catalogue entry. Returns True when it
-    dropped them. Only from schema 4, where new logs go to day files; the space comes back with
-    a VACUUM of logs.db, which the caller runs.
+    dropped them. Only from schema 4, where new logs go to day files. The space comes back, and
+    the old text goes, with a VACUUM of logs.db, which the caller must run.
     """
     return _drop_legacy(conn, only_if_empty=True)
 
@@ -679,11 +680,31 @@ def drop_legacy(conn: sqlite3.Connection) -> bool:
 def _drop_legacy(conn: sqlite3.Connection, only_if_empty: bool) -> bool:
     if not _writes_day_files(conn) or not day_store.has_legacy_table(conn):
         return False
-    from app.services.system_settings import delete_settings
-
     former = load_former_docker_aliases(conn)
     if conn.in_transaction:
         conn.commit()
+    # Overwriting the dropped pages would write the whole table to the WAL first, which a nearly full
+    # disk has no room for. The caller's VACUUM leaves those pages out of the file instead.
+    secure_delete = conn.execute("PRAGMA secure_delete").fetchone()[0]
+    conn.execute("PRAGMA secure_delete = OFF")
+    try:
+        dropped = _drop_legacy_tables(conn, only_if_empty)
+    finally:
+        conn.execute(f"PRAGMA secure_delete = {int(secure_delete)}")
+    if not dropped:
+        return False
+    # Those names are free now, unless a configured host uses one: rows that reported them show them
+    taken = load_taken_host_names(conn)
+    for name in former:
+        if name.lower() not in taken:
+            restore_reported_name(conn, name)
+    return True
+
+
+def _drop_legacy_tables(conn: sqlite3.Connection, only_if_empty: bool) -> bool:
+    """The drop itself, in one transaction. False when only_if_empty and the table holds logs."""
+    from app.services.system_settings import delete_settings
+
     conn.execute("BEGIN IMMEDIATE")
     try:
         if only_if_empty and conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]:
@@ -701,11 +722,6 @@ def _drop_legacy(conn: sqlite3.Connection, only_if_empty: bool) -> bool:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-    # Those names are free now, unless a configured host uses one: rows that reported them show them
-    taken = load_taken_host_names(conn)
-    for name in former:
-        if name.lower() not in taken:
-            restore_reported_name(conn, name)
     return True
 
 
@@ -721,6 +737,11 @@ class LegacySummary:
     # The logs' own times, UTC ISO (None when unreadable)
     oldest: Optional[str]
     newest: Optional[str]
+
+
+def legacy_is_empty(conn: sqlite3.Connection) -> bool:
+    """Whether the legacy table, which must exist, holds no logs."""
+    return not conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]
 
 
 def legacy_summary(conn: sqlite3.Connection) -> Optional[LegacySummary]:
@@ -806,8 +827,9 @@ def _stored_iso(value: Any) -> Any:
 def delete_converted_legacy(conn: sqlite3.Connection, top_id: int, between_batches: Callable[[], None]) -> int:
     """
     Delete from the day files the copies of legacy rows (ids up to top_id) that a stopped
-    conversion left there, when the legacy logs are deleted after all. A file left empty goes;
-    a sealed file's figures are written again. Returns how many went.
+    conversion left there, when the legacy logs are deleted after all. A file that holds nothing
+    else goes whole, before any row is deleted: that needs no room on a full disk, and makes some.
+    A sealed file's figures are written again. Returns how many went.
     """
     db_path = day_store.main_path(conn)
     if db_path is None:
@@ -816,6 +838,10 @@ def delete_converted_legacy(conn: sqlite3.Connection, top_id: int, between_batch
     # copy's commit and the catalogue update leaves that figure out of date
     days = [p.day for p in day_store.parts(conn)]
     deleted = 0
+    for day, rows in _copy_only_days(conn, db_path, top_id):
+        day_store.delete_file(conn, day)
+        days.remove(day)
+        deleted += rows
     for day in days:
         # Opened for each day: deleting a file closes every day file connection
         day_conn = day_store.connection(day_files.day_path(db_path, day))
@@ -824,11 +850,29 @@ def delete_converted_legacy(conn: sqlite3.Connection, top_id: int, between_batch
         if not day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs WHERE id <= ?)", (top_id,)).fetchone()[0]:
             continue
         deleted += day_store.delete_rows(day_conn, "WHERE logs.id <= :top", {"top": top_id}, 5000, between_batches)
-        if not day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs)").fetchone()[0]:
-            day_store.delete_file(conn, day)
-        else:
-            day_store.refresh_figures(conn, day)
+        day_store.refresh_figures(conn, day)
     return deleted
+
+
+def _copy_only_days(conn: sqlite3.Connection, db_path: Path, top_id: int) -> list[tuple[str, int]]:
+    """The days whose file holds copies of legacy rows (ids up to top_id) and no other log, with how many."""
+    found = []
+    for p in day_store.parts(conn):
+        day_conn = day_store.connection(day_files.day_path(db_path, p.day))
+        if day_conn is None:
+            continue
+        highest = day_conn.execute("SELECT MAX(id) FROM logs").fetchone()[0]
+        if highest is not None and highest <= top_id:
+            found.append((p.day, day_conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]))
+    return found
+
+
+def legacy_copy_file_bytes(conn: sqlite3.Connection, top_id: int) -> int:
+    """Bytes of the day files that hold only copies of legacy rows, which delete_converted_legacy gives back first."""
+    db_path = day_store.main_path(conn)
+    if db_path is None:
+        return 0
+    return sum(day_files.day_path(db_path, day).stat().st_size for day, _rows in _copy_only_days(conn, db_path, top_id))
 
 
 def legacy_copies_on_disk(conn: sqlite3.Connection, top_id: int) -> int:

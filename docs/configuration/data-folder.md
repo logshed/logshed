@@ -23,7 +23,7 @@ LogShed checks this at each start and every 24 hours, and logs a warning in `doc
 | `/data/.tmp/` | Temporary files. The folder looks empty even while they take up space. |
 | `/data/.logshed.lock` | Stops a restore from running while LogShed is running. Safe to delete while LogShed is stopped. |
 | `/data/.migration_failed` | An upgrade stopped, and LogShed is in [recovery mode](upgrading.md#recovery-mode). Follow the steps there rather than deleting it. |
-| `/data/.legacy_logs_convert` | How far the conversion of [logs from before 1.4.0](upgrading.md#logs-from-before-140) got. Removed when it is done. |
+| `/data/.legacy_logs_convert` | How far the conversion of [logs from before 1.4.0](upgrading.md#logs-from-before-140) got, and whether `logs.db` still has to be compacted afterwards. Removed when both are done. |
 
 If you set `DATA_DIR` or `DB_PATH`, the backups, daily files and temporary files are beside the database, wherever that is.
 

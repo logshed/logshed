@@ -39,15 +39,17 @@ LogShed 1.4.0 changed how logs are stored, and left the older ones where they we
 Open the web interface, sign in and choose:
 
 - **Keep them** (recommended) copies them into the daily log files, then starts LogShed. The old ones are removed only once every log has been copied.
-- **Delete them** removes them for good, after you confirm, then starts LogShed.
+- **Delete them** removes them for good, after you confirm, then starts LogShed. It needs only a little free space, so it also works on a nearly full disk.
+
+The screen shows how much free space each choice needs. If there is too little, its button is disabled: free some space, then select **Check again**.
 
 What to expect with **Keep them**:
 
-- It needs free disk space. The screen shows how much. If there is too little, the button is disabled: free some space, then select **Check again**.
+- It needs about as much free disk space as the old logs take up.
 - Do not restart the container while it runs. If it stops anyway (a restart, a crash, a full disk), no logs are lost. The screen comes back and shows how far it got: select **Keep them** again to carry on from there. It does not carry on by itself.
 - Each log keeps its time, host, app, severity and message. Logs that came in through the HTTP ingest API are shown as syslog afterwards, because the old format did not mark them.
 
-Afterwards LogShed shrinks `logs.db`. If the disk has too little room for that, it starts anyway and logs a warning. You can reclaim the space later with `POST /api/v1/system/vacuum`, using an API token that has the `system:write` scope.
+Afterwards LogShed shrinks `logs.db`. If that fails, it starts anyway, logs a warning and tries again at its next start. You can also reclaim the space with `POST /api/v1/system/vacuum`, using an API token that has the `system:write` scope.
 
 For monitoring: while LogShed waits for your choice, `/api/health` answers `200` with `"status": "legacy_logs"`, and other API requests get `503`.
 

@@ -8,8 +8,13 @@ A conversion records how far it got in a progress file beside the database
 (``.legacy_logs_convert``) after each committed chunk. A stopped conversion (a restart, a crash,
 a full disk) never carries on by itself: the screen comes back, and Keep them carries on from
 there. Rows copied before the stop are skipped by id, so a chunk copied twice is stored once.
+
+Dropping the table leaves its text in the file's unused pages until the compaction, so the progress
+file also says that a compaction is due ("shrink"): one that was cut short, or had no room, runs at
+the next start.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -28,8 +33,14 @@ logger = logging.getLogger(__name__)
 
 PROGRESS_NAME = ".legacy_logs_convert"
 CHUNK_ROWS = 5000
-# Left free beyond the estimate, as compaction asks (retention.check_vacuum_headroom)
+# Left free beyond the estimate by Keep them, whose copies may take more room than the old table
 SAFE_MARGIN_BYTES = 100 * 1024 * 1024
+# The same for Delete them, which writes little: it is how a nearly full disk gets its space back
+DELETE_MARGIN_BYTES = 10 * 1024 * 1024
+# Left free by the compaction itself, once the table is gone
+SHRINK_MARGIN_BYTES = 2 * 1024 * 1024
+# The drop writes a list of the pages it frees to the WAL: about 1/500 of the table, counted double
+DROP_WAL_SHARE = 250
 
 STAGE_CHOOSE = "choose"
 STAGE_CONVERTING = "converting"
@@ -52,7 +63,9 @@ class LegacyFigures:
     newest: Optional[str]
     # Rows a stopped conversion copied already (0 when none ran)
     converted: int
-    # Bytes Keep them needs free (the copies not made yet, and the compaction after), and Delete them
+    # Bytes Keep them needs free (the copies not made yet, the drop and the compaction after), and
+    # Delete them (the drop and the compaction, less the copies it removes first: 0 when those make
+    # all the room, as after a conversion that filled the disk)
     keep_needed_bytes: int
     delete_needed_bytes: int
     free_bytes: int
@@ -103,12 +116,22 @@ def pending(db_path: Union[str, Path]) -> bool:
     """
     with closing(get_connection(db_path)) as conn:
         if not day_store.has_catalogue(conn) or not day_store.has_legacy_table(conn):
-            clear_progress(db_path)
+            if read_progress(db_path).get("shrink"):
+                _after_drop(conn, db_path)
+            else:
+                clear_progress(db_path)
+            return False
+        if not log_store.legacy_is_empty(conn):
+            return True
+        try:
+            _write_progress(db_path, {"shrink": True})
+        except OSError as e:
+            # Nothing reads the empty table, so it can wait
+            logger.warning(f"The empty table of logs from before 1.4.0 is dropped at a later start, not now ({e}).")
             return False
         if log_store.drop_empty_legacy(conn):
             logger.info("The table of logs from before 1.4.0 was empty, so it is dropped.")
-            _shrink(conn, db_path)
-            clear_progress(db_path)
+            _after_drop(conn, db_path)
             return False
     return True
 
@@ -121,22 +144,28 @@ def figures(db_path: Union[str, Path]) -> Optional[LegacyFigures]:
     db_path = Path(db_path)
     with closing(get_connection(db_path)) as conn:
         summary = log_store.legacy_summary(conn)
-    if summary is None or summary.count == 0:
-        return None
+        if summary is None or summary.count == 0:
+            return None
+        try:
+            copy_bytes = log_store.legacy_copy_file_bytes(conn, summary.max_id)
+        except Exception as e:
+            # A day file that cannot be read must not keep the screen from showing
+            logger.warning(f"The copies of logs from before 1.4.0 could not be measured ({e}); Delete them may ask for more space than it needs.")
+            copy_bytes = 0
     converted = min(int(_matching_progress(db_path, summary).get("done") or 0), summary.count)
     live = get_db_live_bytes(db_path)
     rest = db_backup._size_without_logs(db_path, db_backup.LOG_TABLES)
     legacy_bytes = max(live - rest, 0)
     # Compaction copies what stays in logs.db to a temporary file, then writes it again in the WAL
-    shrink = 2 * rest + SAFE_MARGIN_BYTES
+    after = legacy_bytes // DROP_WAL_SHARE + 2 * rest
     copies_left = legacy_bytes * (summary.count - converted) // summary.count
     return LegacyFigures(
         count=summary.count,
         oldest=summary.oldest,
         newest=summary.newest,
         converted=converted,
-        keep_needed_bytes=copies_left + shrink,
-        delete_needed_bytes=shrink,
+        keep_needed_bytes=copies_left + after + SAFE_MARGIN_BYTES,
+        delete_needed_bytes=max(after + DELETE_MARGIN_BYTES - copy_bytes, 0),
         free_bytes=shutil.disk_usage(db_path.parent).free,
     )
 
@@ -189,8 +218,11 @@ def convert(
             last_id, done = 0, 0
             progress(STAGE_CONVERTING, done, total)
         progress(STAGE_SHRINKING, 0, 0)
+        # Still says every row is copied, for a stop before the drop
+        _write_progress(
+            db_path, {"last_id": last_id, "done": total, "total": total, "top_id": summary.max_id, "shrink": True}
+        )
         log_store.drop_legacy(conn)
-        clear_progress(db_path)
         _after_drop(conn, db_path)
         try:
             sealed = day_store.seal_finished_days(conn)
@@ -219,6 +251,7 @@ def delete(db_path: Union[str, Path], progress: Progress) -> None:
         copies = log_store.delete_converted_legacy(conn, summary.max_id, lambda: None)
         if copies:
             logger.info(f"Deleted the {copies:,} copies of them a stopped conversion had made.")
+        _write_progress(db_path, {"shrink": True})
         log_store.drop_legacy(conn)
         progress(STAGE_SHRINKING, 0, 0)
         _after_drop(conn, db_path)
@@ -226,24 +259,34 @@ def delete(db_path: Union[str, Path], progress: Progress) -> None:
 
 
 def _after_drop(conn: sqlite3.Connection, db_path: Path) -> None:
-    """Compact logs.db once the legacy table is gone. A failure only warns: the choice is done, so LogShed starts."""
+    """
+    Compact logs.db once the legacy table is gone, which also takes the old text out of the file.
+    A failure, or too little room, only warns: the choice is done, so LogShed starts, and the
+    progress file stays so the next start compacts it.
+    """
+    from app.services.retention import InsufficientDiskSpaceError
+
     try:
         _shrink(conn, db_path)
+    except InsufficientDiskSpaceError as e:
+        logger.warning(
+            f"logs.db is not compacted after dropping the logs from before 1.4.0: {e} LogShed tries again at its next start."
+        )
+        return
     except Exception as e:
-        logger.warning(f"logs.db is not compacted after dropping the logs from before 1.4.0 ({e}); the space is reused.")
+        logger.warning(
+            f"logs.db is not compacted after dropping the logs from before 1.4.0 ({e}); LogShed tries again at its next start."
+        )
+        return
+    clear_progress(db_path)
 
 
 def _shrink(conn: sqlite3.Connection, db_path: Path) -> None:
-    """Compact logs.db once the legacy table is gone; with too little room it is left for later (the space is reused)."""
-    from app.services.retention import InsufficientDiskSpaceError, check_vacuum_headroom
+    """VACUUM logs.db and empty its WAL. Raises InsufficientDiskSpaceError when there is too little room."""
+    from app.services.retention import check_vacuum_headroom
 
-    try:
-        check_vacuum_headroom(db_path)
-    except InsufficientDiskSpaceError as e:
-        logger.warning(f"logs.db is not compacted after dropping the logs from before 1.4.0: {e}")
-        return
-    except OSError:
-        pass
+    with contextlib.suppress(OSError):
+        check_vacuum_headroom(db_path, SHRINK_MARGIN_BYTES)
     if conn.in_transaction:
         conn.commit()
     conn.execute("VACUUM")
