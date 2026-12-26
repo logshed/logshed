@@ -53,6 +53,20 @@ _CONTAINER_INITIAL_BACKOFF = 1.0
 _CONTAINER_MAX_BACKOFF = 15.0
 _CONTAINER_BACKOFF_FACTOR = 2.0
 
+# A stopped container's log is read to its end; without output for this long (seconds) it is given up
+_END_SILENCE_LIMIT = 30.0
+
+# Docker stamps a container's first lines up to some milliseconds before its start event and its
+# StartedAt, so its log is read from this much earlier (seconds)
+_START_MARGIN = 1
+
+# How long (seconds) after its end a container's resume point is kept, for a quick restart
+_RESTART_GRACE = 5.0
+
+# Content types of a log response. Daemons send the first since API 1.42; the second is a TTY's raw text
+_MULTIPLEXED_TYPE = "application/vnd.docker.multiplexed-stream"
+_RAW_TYPE = "application/vnd.docker.raw-stream"
+
 # How far (seconds) the newest line may be ahead of the Docker host's clock, whose Date header has whole seconds
 _CLOCK_TOLERANCE = 2.0
 
@@ -391,23 +405,22 @@ def _daemon_clock(resp: httpx.Response) -> Optional[float]:
 def _event_since(event: dict) -> Optional[str]:
     """
     Build a /containers/{id}/logs 'since' value from a Docker event's own time.
-    Prefers 'timeNano' as seconds.nanoseconds (the daemon parses fractional Unix timestamps),
-    so a restarted container does not replay the last second of its previous run.
-    Falls back to the integer 'time' in seconds.
+    Prefers 'timeNano' as seconds.nanoseconds (the daemon parses fractional Unix timestamps) and
+    falls back to the integer 'time' in seconds. Either is _START_MARGIN earlier than the event.
     """
     time_nano = event.get("timeNano")
     if isinstance(time_nano, int) and time_nano > 0:
-        return f"{time_nano // 1_000_000_000}.{time_nano % 1_000_000_000:09d}"
+        return f"{time_nano // 1_000_000_000 - _START_MARGIN}.{time_nano % 1_000_000_000:09d}"
     time_s = event.get("time")
     if isinstance(time_s, int) and time_s > 0:
-        return str(time_s)
+        return str(time_s - _START_MARGIN)
     return None
 
 
 def _started_at_since(started_at: Any) -> Optional[str]:
     """
     Build a /containers/{id}/logs 'since' value from a container's State.StartedAt, which Docker
-    reports in UTC with up to nanoseconds (2026-11-04T17:00:05.123456789Z). None when it cannot be
+    reports in UTC with up to nanoseconds (2026-11-04T17:00:05.123456789Z), less _START_MARGIN. None when it cannot be
     read, or for a container that never started (0001-01-01T00:00:00Z).
     """
     if not isinstance(started_at, str) or not started_at.endswith("Z"):
@@ -419,6 +432,7 @@ def _started_at_since(started_at: Any) -> Optional[str]:
         return None
     if seconds <= 0:
         return None
+    seconds -= _START_MARGIN
     if not fraction:
         return str(seconds)
     if not fraction.isdigit():
@@ -652,6 +666,27 @@ async def _cancel_and_wait(*tasks: asyncio.Task) -> None:
             pass
 
 
+class _ContainerLife:
+    """What the supervisor tells a container's log reader about its starts and its end."""
+
+    def __init__(self) -> None:
+        self.starts = 0
+        self.since: Optional[str] = None
+        self.ended_at: Optional[float] = None
+        self.changed = asyncio.Event()
+
+    def start(self, since: Optional[str]) -> None:
+        self.starts += 1
+        self.since = since
+        self.ended_at = None
+        self.changed.set()
+
+    def end(self) -> None:
+        if self.ended_at is None:
+            self.ended_at = asyncio.get_running_loop().time()
+            self.changed.set()
+
+
 class _ResumePoint:
     """
     Where reading one container's log goes on after a reconnect: the time of the newest line, and
@@ -668,11 +703,10 @@ class _ResumePoint:
         self.streams: dict[int, tuple[str, set[str]]] = {}
 
     def add(self, stream_type: int, ts: str, message: str) -> None:
-        self.newest = ts
-        last = self.streams.get(stream_type)
-        if last and last[0] == ts:
-            last[1].add(message)
+        if ts == self.newest and stream_type in self.streams and self.streams[stream_type][0] == ts:
+            self.streams[stream_type][1].add(message)
         else:
+            self.newest = ts
             self.streams[stream_type] = (ts, {message})
 
 
@@ -686,7 +720,9 @@ class ContainerLogStream:
     the two mix out of order or the clock is set back. A
     container that was already running when LogShed attached has no history to resume from, so
     it opens with tail=0. A container started while LogShed is running passes initial_since (its
-    start event time) so the lines it wrote before the stream opened are read too. A container
+    start event time) so the lines it wrote before the stream opened are read too. When the
+    container ends (life), the reader goes on to the end of its log, which Docker closes, and a
+    start before that makes the same reader go on with the new run. A container
     without a TTY sends multiplexed frames with 8-byte headers; one with a TTY sends raw text.
     """
 
@@ -704,6 +740,7 @@ class ContainerLogStream:
         source_ip: str = "docker",
         source_alias: str = "docker",
         initial_since: Optional[str] = None,
+        life: Optional[_ContainerLife] = None,
     ):
         self.client = client
         self.container_id = container_id
@@ -716,6 +753,7 @@ class ContainerLogStream:
         self.source_ip = source_ip
         self.source_alias = source_alias
         self.initial_since = initial_since
+        self.life = life or _ContainerLife()
         self.stream_key = f"docker:{endpoint_id}:{container_id}"
         self.url = f"/containers/{container_id}/logs"
         self.label = f"{container_name} ({container_id[:12]})"
@@ -723,22 +761,30 @@ class ContainerLogStream:
         self.resume = self.resume_points.get(container_id) or _ResumePoint()
         # Streams (stdout, stderr) where Docker may still be repeating lines from before a reconnect
         self.catching_up: set[int] = set()
-        self.is_tty = False
+        self.is_tty: Optional[bool] = None
+        # When the stream last sent something, and whether that is still being passed on
+        self.last_output = 0.0
+        self.passing_on = False
         # Bytes not yet split into lines (TTY) or into frames (multiplexed)
         self.buffer = b""
         # Multiplexed mode: for stdout and stderr each, a line whose newline has not arrived yet
         self.line_buffers: dict[int, bytes] = {}
 
     async def run(self) -> None:
-        """Stream until the container is gone or the cancel event is set, reconnecting with backoff."""
-        await self._detect_tty()
+        """
+        Stream until the log of an ended container is read, the container is gone or the cancel
+        event is set, reconnecting with backoff.
+        """
         backoff = _CONTAINER_INITIAL_BACKOFF
         while not self.cancel_event.is_set():
+            self.life.changed.clear()
+            starts = self.life.starts
             params = self._request_params()
             try:
                 async with self.client.stream("GET", self.url, params=params) as resp:
-                    if getattr(resp, "status_code", None) == 404:
-                        logger.debug(f"Container {self.label} not found (404); stopping tailer.")
+                    # 409: marked for removal
+                    if getattr(resp, "status_code", None) in (404, 409):
+                        logger.debug(f"Container {self.label} not found ({resp.status_code}); stopping tailer.")
                         return
                     if getattr(resp, "status_code", None) == 400 and "since" in params:
                         logger.warning(
@@ -751,11 +797,18 @@ class ContainerLogStream:
                     backoff = _CONTAINER_INITIAL_BACKOFF
                     if self._clock_was_set_back(resp):
                         continue
-                    if await self._follow(resp):
+                    if self.is_tty is None:
+                        self.is_tty = await self._detect_tty(resp)
+                    if await self._follow(resp, starts):
                         return
 
                 # Stream ended normally (EOF)
                 if self.cancel_event.is_set():
+                    return
+                if self.life.starts != starts:
+                    continue
+                if self.life.ended_at is not None:
+                    logger.debug(f"Read the log of ended container {self.label} to its end.")
                     return
                 logger.debug(f"Log stream ended for container {self.label}; reconnecting in {backoff:.1f}s...")
             except asyncio.CancelledError:
@@ -766,25 +819,59 @@ class ContainerLogStream:
                 if isinstance(e, httpx.HTTPStatusError) and getattr(e.response, "status_code", None) == 404:
                     logger.debug(f"Container {self.label} returned 404; stopping tailer task.")
                     return
+                if self.life.ended_at is not None and self._silence_since(self.life.ended_at) >= _END_SILENCE_LIMIT:
+                    self._log_given_up()
+                    return
                 logger.debug(f"Log stream disconnected for {self.label}: {e}. Reconnecting in {backoff:.1f}s...")
 
-            try:
-                await asyncio.wait_for(self.cancel_event.wait(), timeout=backoff)
+            if await self._wait_to_reconnect(backoff):
                 return
-            except asyncio.TimeoutError:
-                pass
-
             backoff = min(backoff * _CONTAINER_BACKOFF_FACTOR, _CONTAINER_MAX_BACKOFF)
 
-    async def _detect_tty(self) -> None:
-        """TTY mode sends raw text; without a TTY the stream is multiplexed. Multiplexed if inspect fails."""
+    async def _wait_to_reconnect(self, backoff: float) -> bool:
+        """Wait out the backoff, or less when the container starts or ends. True when cancelled."""
+        waits = [asyncio.create_task(self.cancel_event.wait()), asyncio.create_task(self.life.changed.wait())]
         try:
-            inspect_resp = await self.client.get(f"/containers/{self.container_id}/json")
+            await asyncio.wait(waits, timeout=backoff, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            await _cancel_and_wait(*waits)
+        return self.cancel_event.is_set()
+
+    async def _detect_tty(self, resp: httpx.Response) -> bool:
+        """
+        Whether the log is a TTY's raw text rather than multiplexed frames. Asked only once the log
+        is open: a container started with --rm can be gone before an inspect request is answered,
+        while an open log is still read to its end.
+        """
+        content_type = (getattr(resp, "headers", None) or {}).get("content-type")
+        if content_type == _MULTIPLEXED_TYPE:
+            return False
+        try:
+            inspect_resp = await self.client.get(f"/containers/{self.container_id}/json", timeout=10.0)
             if inspect_resp.status_code == 200:
-                config = inspect_resp.json().get("Config", {})
-                self.is_tty = bool(config.get("Tty", False))
+                return bool(inspect_resp.json().get("Config", {}).get("Tty", False))
         except Exception:
             pass
+        return content_type == _RAW_TYPE
+
+    def _silence_since(self, moment: float) -> float:
+        """Seconds without output, counted from moment at the earliest; none while output is being passed on."""
+        now = asyncio.get_running_loop().time()
+        return 0.0 if self.passing_on else now - max(moment, self.last_output)
+
+    def _log_given_up(self) -> None:
+        logger.warning(
+            f"Stopped reading the log of {self.label}: the container ended, and Docker sent nothing more "
+            f"for {_END_SILENCE_LIMIT:.0f} s without closing it."
+        )
+
+    async def _silent_after_end(self, starts: int) -> None:
+        """Return once the run being read has ended and its log has been silent for the limit."""
+        while self.life.ended_at is None and self.life.starts == starts:
+            await self.life.changed.wait()
+        noticed = asyncio.get_running_loop().time()
+        while (left := _END_SILENCE_LIMIT - self._silence_since(noticed)) > 0:
+            await asyncio.sleep(min(left, 1.0))
 
     def _request_params(self) -> dict[str, str]:
         params = {
@@ -797,6 +884,9 @@ class ContainerLogStream:
         if newest is not None:
             # A second earlier: a line of the other stream from just before may not have been read
             params["since"] = str(newest - 1)
+        elif self.initial_since is None and self.life.since:
+            # Open at the end of the log until now, and started again before it wrote a line
+            params["since"] = self.life.since
         elif self.initial_since:
             params["since"] = self.initial_since
         else:
@@ -825,14 +915,15 @@ class ContainerLogStream:
         logger.info(f"The Docker host's clock was set back; reading {self.label} again from the change.")
         return True
 
-    async def _follow(self, resp: httpx.Response) -> bool:
+    async def _follow(self, resp: httpx.Response, starts: int) -> bool:
         """
-        Read one open stream with its keepalive until it ends. True when the cancel event stopped
-        it; raises the keepalive's timeout when the daemon stopped answering pings.
+        Read one open stream with its keepalive until it ends, or stays silent after the end of
+        the run it was opened for (starts). True when the cancel event stopped it; raises the keepalive's timeout when the daemon stopped answering pings.
         """
         self.buffer = b""
         self.line_buffers = {}
         self.catching_up = set(self.resume.streams)
+        self.passing_on = False
         keepalive = _StreamKeepalive(
             self.client,
             self.heartbeat_interval,
@@ -843,10 +934,16 @@ class ContainerLogStream:
         stream_task = asyncio.create_task(self._consume(resp, keepalive))
         monitor_task = asyncio.create_task(keepalive.run(stream_task))
         cancel_task = asyncio.create_task(self.cancel_event.wait())
+        silent_task = asyncio.create_task(self._silent_after_end(starts))
         try:
-            done, _pending = await asyncio.wait([stream_task, cancel_task], return_when=asyncio.FIRST_COMPLETED)
+            done, _pending = await asyncio.wait(
+                [stream_task, cancel_task, silent_task], return_when=asyncio.FIRST_COMPLETED
+            )
             if cancel_task in done:
                 return True
+            if stream_task not in done:
+                self._log_given_up()
+                return False
             if keepalive.failed:
                 raise keepalive.timeout_error()
             await stream_task
@@ -856,19 +953,22 @@ class ContainerLogStream:
                 raise keepalive.timeout_error()
             raise
         finally:
-            await _cancel_and_wait(cancel_task, stream_task, monitor_task)
+            await _cancel_and_wait(cancel_task, silent_task, stream_task, monitor_task)
 
     async def _consume(self, resp: httpx.Response, keepalive: _StreamKeepalive) -> None:
         async for chunk in resp.aiter_bytes():
             if self.cancel_event.is_set():
                 return
             keepalive.touch()
-            self.resume.read_at = keepalive.last_activity
+            self.resume.read_at = self.last_output = keepalive.last_activity
             self.buffer += chunk
+            self.passing_on = True
             if self.is_tty:
                 await self._feed_tty_lines()
             else:
                 await self._feed_frames()
+            self.passing_on = False
+            self.last_output = asyncio.get_running_loop().time()
         # Flush any trailing TTY or multiplexed bytes on clean stream completion
         await self._flush()
 
@@ -919,18 +1019,15 @@ class ContainerLogStream:
             else:
                 # The rest keeps the line's timestamp, so a reconnect knows it again
                 piece, line = line[:MAX_TTY_BUFFER], (stamp.group() if stamp else b"") + line[MAX_TTY_BUFFER:]
-            await self._emit_piece(piece, stream_type)
+            await self._emit_line(piece, stream_type)
         return line
 
     async def _emit_line(self, line: bytes, stream_type: int = _STDOUT) -> None:
         if len(line) > MAX_TTY_BUFFER:
             line = await self._cut(line, stream_type)
-        await self._emit_piece(line, stream_type)
-
-    async def _emit_piece(self, piece: bytes, stream_type: int) -> None:
         if self.is_tty:
-            piece = _join_tty_parts(piece)
-        text = piece.decode("utf-8", errors="replace").rstrip("\r")
+            line = _join_tty_parts(line)
+        text = line.decode("utf-8", errors="replace").rstrip("\r")
         if text:
             await self._emit(text, stream_type)
 
@@ -996,8 +1093,9 @@ async def _tail_container_logs(
     source_ip: str = "docker",
     source_alias: str = "docker",
     initial_since: Optional[str] = None,
+    life: Optional[_ContainerLife] = None,
 ) -> None:
-    """Stream logs for a single container until it is gone or cancel_event is set (see ContainerLogStream)."""
+    """Stream logs for a single container until its log is read after its end, it is gone or cancel_event is set (see ContainerLogStream)."""
     await ContainerLogStream(
         client, container_id, container_name, assembler, cancel_event,
         resume_points=resume_points,
@@ -1007,6 +1105,7 @@ async def _tail_container_logs(
         source_ip=source_ip,
         source_alias=source_alias,
         initial_since=initial_since,
+        life=life,
     ).run()
 
 
@@ -1068,7 +1167,8 @@ class DockerTailer:
     Manages lifecycle:
     - On start: enumerate running containers and begin tailing each one.
     - On 'start' event: begin tailing the newly started container.
-    - On 'die' event: cancel the tailer task for that container.
+    - On 'die' event: let the tailer read the container's log to its end; a new start before that
+      goes on with the same tailer.
     - On disconnect: exponential backoff reconnect.
     """
 
@@ -1094,6 +1194,10 @@ class DockerTailer:
         self._settings_event = asyncio.Event()
         # container_id -> (task, cancel_event)
         self._tailers: dict[str, tuple[asyncio.Task, asyncio.Event]] = {}
+        # container_id -> what its tailer is told about its starts and its end
+        self._lives: dict[str, _ContainerLife] = {}
+        # container_id -> when it last ended, on the event loop's clock
+        self._ended_at: dict[str, float] = {}
         # container_id -> where reading its log goes on after a reconnect
         self._resume_points: dict[str, _ResumePoint] = {}
         # container_id -> 'since' value from its latest start event (cleared on die)
@@ -1405,7 +1509,9 @@ class DockerTailer:
                 # Only after a connection that attached: otherwise (Docker unreachable since start-up)
                 # every container would look new and be read from its start
                 if attached and self._tailed_before_drop is None:
-                    self._tailed_before_drop = set(self._tailers)
+                    self._tailed_before_drop = {
+                        cid for cid in self._tailers if self._lives[cid].ended_at is None
+                    }
                 await self._cleanup_tailers()
                 # Wait before reconnecting, but end at once when stop() is called
                 try:
@@ -1431,13 +1537,15 @@ class DockerTailer:
         self, client: Optional[httpx.AsyncClient] = None
     ) -> list[dict]:
         """
-        Enumerate running containers and purge tracking state for containers
-        that are no longer running or discovered.
+        Enumerate running containers. A tailer whose container is not among them reads to the end
+        of its log (its die event was missed), and tracking state is purged for containers that
+        have no tailer and did not end just now.
         """
         target_client = client or self._current_client
         if target_client is None:
             return []
 
+        starts_before = {cid: life.starts for cid, life in self._lives.items()}
         containers = await _get_running_containers(target_client)
         active_ids: set[str] = set()
         for c in containers:
@@ -1447,18 +1555,19 @@ class DockerTailer:
                 if len(cid) >= 12:
                     active_ids.add(cid[:12])
 
+        for cid, starts in starts_before.items():
+            life = self._lives.get(cid)
+            # A container started again since the request was sent is running
+            if cid not in active_ids and life is not None and life.starts == starts:
+                life.end()
+
         # Purge removed container IDs from tracking dictionaries
-        for cid in list(self._resume_points.keys()):
-            if cid not in active_ids:
-                self._resume_points.pop(cid, None)
-
-        for cid in list(self._container_started_since.keys()):
-            if cid not in active_ids:
-                self._container_started_since.pop(cid, None)
-
-        for cid in list(self._tailers.keys()):
-            if cid not in active_ids:
-                await self._stop_tailer(cid)
+        now = asyncio.get_running_loop().time()
+        self._ended_at = {cid: at for cid, at in self._ended_at.items() if now - at < _RESTART_GRACE}
+        kept = active_ids | self._tailers.keys() | self._ended_at.keys()
+        for tracked in (self._resume_points, self._container_started_since):
+            for cid in [cid for cid in tracked if cid not in kept]:
+                del tracked[cid]
 
         return containers
 
@@ -1509,7 +1618,8 @@ class DockerTailer:
         since: Optional[str] = None,
     ) -> None:
         """
-        Start a log tailer task for a container if not already active and not excluded.
+        Start a log tailer task for a container if not excluded. One still active, which may be
+        reading the end of the container's previous run, goes on with the new run instead.
 
         since is the Docker logs 'since' value for a container started while LogShed is running;
         without it the tailer opens at the end of the log (tail=0).
@@ -1520,10 +1630,13 @@ class DockerTailer:
         if container_id in self._tailers:
             task, _ = self._tailers[container_id]
             if not task.done():
+                life = self._lives[container_id]
+                if since or life.ended_at is not None:
+                    life.start(since)
                 return
-            self._tailers.pop(container_id, None)
 
         cancel = asyncio.Event()
+        life = _ContainerLife()
         task = asyncio.create_task(
             _tail_container_logs(
                 client, container_id, container_name,
@@ -1534,19 +1647,28 @@ class DockerTailer:
                 source_ip=self._effective_source_ip(),
                 source_alias=self.source_alias,
                 initial_since=since,
+                life=life,
             ),
             name=f"docker-tail-{container_name}",
         )
         self._tailers[container_id] = (task, cancel)
-        task.add_done_callback(lambda t: self._tailers.pop(container_id, None))
+        self._lives[container_id] = life
+        task.add_done_callback(lambda t: self._forget_tailer(container_id, t))
         logger.info(f"Started tailing container {container_name} ({container_id[:12]}) on {self.name}")
 
+    def _forget_tailer(self, container_id: str, task: asyncio.Task) -> None:
+        """Drop a finished tailer, unless a newer one has taken its place."""
+        if container_id in self._tailers and self._tailers[container_id][0] is task:
+            del self._tailers[container_id]
+            del self._lives[container_id]
+
     async def _stop_tailer(self, container_id: str) -> None:
-        """Stop and clean up a single container tailer."""
+        """Stop a single container tailer at once, with output unread, and clean up."""
         if container_id not in self._tailers:
             return
 
         task, cancel = self._tailers.pop(container_id)
+        del self._lives[container_id]
         cancel.set()
         task.cancel()
         try:
@@ -1608,18 +1730,20 @@ class DockerTailer:
                         self._schedule_app_alias_update(raw_name, display_name, source_ip=self._effective_source_ip())
                         logger.info(f"Container {action}: {display_name} ({cid[:12]}) on {self.name}")
                         since = _event_since(event)
-                        if action == "restart":
-                            await self._stop_tailer(cid)
-                            # Docker emits 'start' just before 'restart'; keep its earlier time so lines
-                            # written between the two events are not skipped
-                            since = self._container_started_since.get(cid, since)
+                        if action == "restart" and cid in self._container_started_since:
+                            # Docker emits 'start' just before 'restart', and that started the tailer
+                            if cid in self._tailers:
+                                continue
+                            since = self._container_started_since[cid]
                         if since:
                             self._container_started_since[cid] = since
                         self._start_tailer(client, cid, display_name, since=since)
                     elif action == "die":
                         logger.info(f"Container died: {display_name} ({cid[:12]})")
                         self._container_started_since.pop(cid, None)
-                        await self._stop_tailer(cid)
+                        self._ended_at[cid] = asyncio.get_running_loop().time()
+                        if cid in self._lives:
+                            self._lives[cid].end()
 
             events_task = asyncio.create_task(_consume_events())
 

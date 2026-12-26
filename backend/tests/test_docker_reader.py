@@ -1,14 +1,17 @@
 """Which lines the Docker reader stores: long lines, mixed stdout and stderr, reconnects and stopped containers."""
 
 import asyncio
+import contextlib
 import datetime
 import email.utils
+import json
 
 import httpx
 import pytest
 
-from app.collectors.docker_collector import ContainerLogStream
+from app.collectors.docker_collector import ContainerLogStream, DockerTailer
 from app.core.pipeline import KeyedMultilineAssembler
+from tests.wait_helpers import stays_true, wait_until
 
 PART = 16384  # Docker cuts a longer line into parts of this many bytes
 CID = "d" * 64
@@ -228,3 +231,123 @@ class TestMixedStreamsAndReconnects:
             headers={"date": email.utils.formatdate(unix(11), usegmt=True)},
         )
         assert await read(docker) == ["a", "b"]
+
+
+class TestEndedContainers:
+    """A container's log is read to its end after the container stops."""
+
+    @contextlib.asynccontextmanager
+    async def supervised(self, docker: FakeDocker, discovery_interval: float = 0):
+        assembler, stored = recording_assembler()
+        tailer = DockerTailer(assembler, discovery_interval=discovery_interval)
+        watching = asyncio.create_task(tailer._watch_events(docker))
+        try:
+            yield tailer, stored
+        finally:
+            await tailer.stop()
+            await asyncio.wait_for(watching, timeout=5)
+
+    @staticmethod
+    def send(docker: FakeDocker, action: str, second: float) -> None:
+        nanos = round(unix(second) * 1000) * 1_000_000
+        docker.events.put_nowait(json.dumps({
+            "Action": action, "Actor": {"ID": CID, "Attributes": {"name": "job"}}, "timeNano": nanos,
+        }))
+
+    async def test_output_that_arrives_after_the_end_is_stored(self):
+        ended = asyncio.Event()
+        docker = FakeDocker([frame("first\n", 1), ended, *(frame(f"{i}\n", 2 + i / 1000) for i in range(500))])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["first"])
+            self.send(docker, "die", 2)
+            await wait_until(lambda: tailer._lives[CID].ended_at is not None)
+            ended.set()
+            await wait_until(lambda: not tailer._tailers)
+        assert stored == ["first", *(str(i) for i in range(500))]
+        assert len(docker.requests) == 1
+
+    async def test_a_restart_while_the_end_is_read_uses_the_same_reader_and_repeats_nothing(self):
+        drained = asyncio.Event()
+        run_1 = [frame("a\n", 1), frame("b\n", 2)]
+        docker = FakeDocker([run_1[0], drained, run_1[1]], [*run_1, frame("c\n", 2.2)])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            reader = tailer._tailers[CID][0]
+            for action in ("die", "start", "restart", "die"):
+                self.send(docker, action, 2.1)
+            await wait_until(docker.events.empty)
+            await wait_until(lambda: tailer._lives[CID].starts == 1 and tailer._lives[CID].ended_at is not None)
+            assert tailer._tailers[CID][0] is reader
+            drained.set()
+            await wait_until(lambda: not tailer._tailers)
+        assert stored == ["a", "b", "c"]
+
+    async def test_a_quick_restart_after_the_end_was_read_repeats_nothing(self):
+        """Discovery in between does not forget where the reading stopped."""
+        docker = FakeDocker([frame("a\n", 2)], [], [frame("a\n", 2), frame("b\n", 2.3)])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            self.send(docker, "die", 2.1)
+            await wait_until(lambda: not tailer._tailers)
+            await tailer._discover_containers(docker)
+            self.send(docker, "start", 2.2)
+            await wait_until(lambda: len(stored) > 1)
+            assert stored == ["a", "b"]
+
+    async def test_a_log_docker_never_closes_is_given_up_after_silence(self, monkeypatch, caplog):
+        monkeypatch.setattr("app.collectors.docker_collector._END_SILENCE_LIMIT", 0.1)
+        docker = FakeDocker([frame("a\n", 1), asyncio.Event()])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            # The limit counts from the end: a quiet container that runs is left alone
+            await stays_true(lambda: CID in tailer._tailers, 0.3)
+            self.send(docker, "die", 2)
+            await wait_until(lambda: not tailer._tailers)
+        assert "Stopped reading the log of job" in caplog.text
+
+    async def test_a_new_run_is_read_when_docker_never_closed_the_old_log(self, monkeypatch):
+        monkeypatch.setattr("app.collectors.docker_collector._END_SILENCE_LIMIT", 0.1)
+        docker = FakeDocker([frame("a\n", 1), asyncio.Event()], [frame("a\n", 1), frame("b\n", 3), asyncio.Event()])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            self.send(docker, "die", 2)
+            self.send(docker, "start", 2.5)
+            await wait_until(lambda: len(stored) > 1)
+        assert stored == ["a", "b"]
+
+    async def test_stopping_logshed_does_not_wait_for_the_end_of_a_log(self):
+        docker = FakeDocker([frame("a\n", 1), asyncio.Event()])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            self.send(docker, "die", 2)
+            await wait_until(lambda: tailer._lives[CID].ended_at is not None)
+            await asyncio.wait_for(tailer.stop(), timeout=2)
+            assert not tailer._tailers
+
+    async def test_discovery_lets_a_container_whose_end_was_missed_finish(self):
+        more = asyncio.Event()
+        docker = FakeDocker([frame("a\n", 1), more, frame("b\n", 2)])
+        async with self.supervised(docker) as (tailer, stored):
+            self.send(docker, "start", 1)
+            await wait_until(lambda: stored == ["a"])
+            await tailer._discover_containers(docker)
+            assert tailer._lives[CID].ended_at is not None
+            more.set()
+            await wait_until(lambda: not tailer._tailers)
+        assert stored == ["a", "b"]
+
+    @pytest.mark.parametrize("content_type, tty", [
+        ("application/vnd.docker.multiplexed-stream", False),
+        ("application/vnd.docker.raw-stream", True),
+    ])
+    async def test_a_container_gone_before_it_was_inspected_is_read(self, content_type, tty):
+        """With --rm the container is removed at once; the log's content type says how to read it."""
+        chunk = f"{stamp(1)} hi\r\n".encode() if tty else frame("hi\n")
+        docker = FakeDocker([chunk], headers={"content-type": content_type}, inspect_status=404)
+        assert await read(docker) == ["hi"]

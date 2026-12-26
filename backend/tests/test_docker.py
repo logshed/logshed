@@ -1272,21 +1272,24 @@ class TestDockerNewContainerFirstLines:
         return tailer, captured
 
     def test_event_since_prefers_nanosecond_precision(self):
-        """timeNano becomes seconds.nanoseconds with zero padding; time is the integer fallback."""
-        assert _event_since({"time": 1790000000, "timeNano": 1790000000123456789}) == "1790000000.123456789"
-        assert _event_since({"timeNano": 1790000000000000042}) == "1790000000.000000042"
-        assert _event_since({"time": 1790000000}) == "1790000000"
+        """timeNano becomes seconds.nanoseconds with zero padding, a second earlier; time is the integer fallback."""
+        assert _event_since({"time": 1790000000, "timeNano": 1790000000123456789}) == "1789999999.123456789"
+        assert _event_since({"timeNano": 1790000000000000042}) == "1789999999.000000042"
+        assert _event_since({"time": 1790000000}) == "1789999999"
         assert _event_since({}) is None
         assert _event_since({"time": 0, "timeNano": 0}) is None
 
     @pytest.mark.asyncio
     async def test_start_event_reads_logs_since_event_time_without_tail(self, monkeypatch):
-        """A tailer started from a start event asks for logs since the event time, with no tail."""
+        """
+        A tailer started from a start event asks for logs since a second before it, with no tail:
+        Docker stamps the first lines some milliseconds before the event.
+        """
         start_ns = 1790000000123456789
         tailer, captured = await self._run_events(monkeypatch, [self._event("start", start_ns)], 1)
 
         assert len(captured) == 1
-        assert captured[0]["since"] == "1790000000.123456789"
+        assert captured[0]["since"] == "1789999999.123456789"
         assert "tail" not in captured[0]
         assert captured[0]["timestamps"] == "true"
         assert captured[0]["follow"] == "true"
@@ -1299,7 +1302,7 @@ class TestDockerNewContainerFirstLines:
             monkeypatch, [self._event("start", start_ns, with_nano=False)], 1
         )
 
-        assert captured[0]["since"] == "1790000005"
+        assert captured[0]["since"] == "1790000004"
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
@@ -1308,22 +1311,23 @@ class TestDockerNewContainerFirstLines:
         restart_ns = 1790000010500000000
         tailer, captured = await self._run_events(monkeypatch, [self._event("restart", restart_ns)], 1)
 
-        assert captured[0]["since"] == "1790000010.500000000"
+        assert captured[0]["since"] == "1790000009.500000000"
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
-    async def test_restart_keeps_start_event_time_of_the_same_restart(self, monkeypatch):
-        """Docker sends start just before restart; the new tailer keeps the earlier time so no line is skipped."""
-        start_ns = 1790000020000000000
-        restart_ns = 1790000020004000000
+    async def test_restart_leaves_the_tailer_of_its_start_event_alone(self, monkeypatch):
+        """Docker sends start just before restart: the tailer opened for start goes on, and no second one opens."""
         tailer, captured = await self._run_events(
             monkeypatch,
-            [(self._event("start", start_ns), 1), (self._event("restart", restart_ns), 2)],
-            2,
+            [
+                (self._event("start", 1790000020000000000), 1),
+                (self._event("restart", 1790000020004000000), 1),
+            ],
+            1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000020.000000000", "1790000020.000000000"]
-        assert all("tail" not in p for p in captured)
+        assert [p["since"] for p in captured] == ["1790000019.000000000"]
+        assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
     async def test_restart_right_after_start_keeps_start_event_time(self, monkeypatch):
@@ -1334,24 +1338,23 @@ class TestDockerNewContainerFirstLines:
             1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000025.000000000"]
+        assert [p["since"] for p in captured] == ["1790000024.000000000"]
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
     async def test_die_clears_remembered_start_time(self, monkeypatch):
         """After a die event a later restart event is not tied to the previous run's start time."""
-        tailer, captured = await self._run_events(
+        tailer, _captured = await self._run_events(
             monkeypatch,
             [
                 (self._event("start", 1790000030000000000), 1),
                 (self._event("die", 1790000031000000000), 1),
-                (self._event("restart", 1790000040000000000), 2),
+                (self._event("restart", 1790000040000000000), 1),
             ],
-            2,
+            1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000030.000000000", "1790000040.000000000"]
-        assert tailer._container_started_since == {self.CID: "1790000040.000000000"}
+        assert tailer._container_started_since == {self.CID: "1790000039.000000000"}
 
     @pytest.mark.asyncio
     async def test_initial_enumeration_still_uses_tail_0(self):
@@ -3323,7 +3326,7 @@ class TestEventsStreamGap:
 
         second = {cid[0]: params for n, cid, params in daemon.log_requests if n == 2}
         # B started while the stream was down: read from its own start time, not from the end of its log
-        assert second["b"].get("since") == "1793811605.123456789"
+        assert second["b"].get("since") == "1793811604.123456789"
         assert "tail" not in second["b"]
         # A was tailed before the drop and wrote nothing, so it opens at the end of its log as before
         assert second["a"].get("tail") == "0"
@@ -3363,9 +3366,9 @@ class TestEventsStreamGap:
     @pytest.mark.parametrize(
         "started_at, expected",
         [
-            ("2026-11-04T17:00:05.123456789Z", "1793811605.123456789"),
-            ("2026-11-04T17:00:05.5Z", "1793811605.500000000"),
-            ("2026-11-04T17:00:05Z", "1793811605"),
+            ("2026-11-04T17:00:05.123456789Z", "1793811604.123456789"),
+            ("2026-11-04T17:00:05.5Z", "1793811604.500000000"),
+            ("2026-11-04T17:00:05Z", "1793811604"),
             ("0001-01-01T00:00:00Z", None),
             ("2026-11-04T17:00:05+01:00", None),
             ("not a time", None),
