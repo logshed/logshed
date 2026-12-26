@@ -778,7 +778,8 @@ def test_a_delete_that_fails_beside_another_is_still_counted_again(env: Path, mo
     with open_db(env) as conn:
         assert _totals(conn) == {("nginx", "Request <*> ok"): 1}
         assert _noted_days(conn) == []
-    assert not pattern_worker._unfinished_days
+    # Only this day: a test of an interrupted delete may have left another in this process
+    assert today not in pattern_worker._unfinished_days
 
 
 def test_a_delete_that_matches_nothing_notes_no_day(env: Path, monkeypatch):
