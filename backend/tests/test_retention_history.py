@@ -443,6 +443,79 @@ class TestPruneWorkerSchedule:
         assert get_prune_schedule()["next_cleanup_at"] is None
 
 
+class TestUnreadableRetentionSetting:
+    """A prune never guesses the retention: the default could delete logs the saved value keeps."""
+
+    @pytest.fixture
+    def pruned_with(self, db_path: Path, monkeypatch) -> list[int]:
+        with open_db(db_path) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('retention_days', '30', ?)",
+                (_ago(0),),
+            )
+            conn.commit()
+        used: list[int] = []
+
+        def prune(path, retention_days=14, index_pending=True):
+            used.append(retention_days)
+            return execute_prune(path, retention_days, index_pending)
+
+        monkeypatch.setattr(retention_mod, "execute_prune", prune)
+        return used
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fails_at", ["connect", "read"])
+    async def test_worker_skips_the_prune_and_tries_again(
+        self, db_path: Path, monkeypatch, caplog, pruned_with: list[int], fails_at: str
+    ):
+        import asyncio
+
+        name = "get_connection" if fails_at == "connect" else "get_effective_retention_days"
+        real = getattr(retention_mod, name)
+        calls: list[int] = []
+
+        def fails_once(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(retention_mod, name, fails_once)
+        monkeypatch.setattr(retention_mod.PruneWorker, "INITIAL_BACKOFF_SECONDS", 0.01, raising=False)
+        worker = retention_mod.PruneWorker(db_path)
+        task = asyncio.create_task(worker.run())
+        try:
+            await wait_until(lambda: get_prune_schedule()["last_cleanup_at"])
+        finally:
+            await worker.stop()
+            await asyncio.wait_for(task, timeout=5)
+        assert pruned_with == [30]
+        assert "the retention setting could not be read, so no logs were deleted: database is locked" in caplog.text
+
+    def test_a_failed_read_is_raised_and_no_stored_value_means_14(self, db_path: Path):
+        with open_db(db_path) as conn:
+            conn.execute("DELETE FROM system_settings WHERE key = 'retention_days'")
+            assert retention_mod.get_effective_retention_days(conn) == 14
+            conn.execute("ALTER TABLE system_settings RENAME TO elsewhere")
+            with pytest.raises(sqlite3.OperationalError):
+                retention_mod.get_effective_retention_days(conn)
+
+    @pytest.mark.asyncio
+    async def test_a_prune_by_hand_fails_and_deletes_nothing(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch, pruned_with: list[int]
+    ):
+        from app.api import system as system_api
+
+        def fails(conn):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(system_api, "get_effective_retention_days", fails)
+        res = await client.post("/api/maintenance/prune", headers=auth_headers)
+        assert res.status_code == 500
+        assert res.json()["detail"] == "Prune failed. See server logs for details."
+        assert pruned_with == []
+
+
 class TestPruneAfterMidnight:
     def test_next_prune_is_five_minutes_after_the_next_utc_midnight(self):
         utc = datetime.timezone.utc

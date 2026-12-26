@@ -363,25 +363,19 @@ async def execute_prune_async(
 def get_effective_retention_days(conn: sqlite3.Connection) -> int:
     """
     Query configured retention_days from system_settings, respecting
-    MAX_RETENTION_DAYS override or clamp.
+    MAX_RETENTION_DAYS override or clamp. 14 when none is stored.
+
+    Raises sqlite3.Error when the setting cannot be read: a prune with a guessed value could
+    delete logs the real one keeps.
     """
     if is_max_retention_days_overridden():
         return get_max_retention_days()
-    try:
-        cursor = conn.cursor()
-        cursor.execute("SELECT value FROM system_settings WHERE key = 'retention_days'")
-        row = cursor.fetchone()
-        if row:
-            raw_val = row["value"] if isinstance(row, sqlite3.Row) else row[0]
-            if raw_val:
-                try:
-                    val = int(raw_val)
-                    max_days = get_max_retention_days()
-                    return max(1, min(val, max_days))
-                except ValueError:
-                    pass
-    except Exception as e:
-        logger.warning(f"Failed to read retention_days from database, defaulting to 14: {e}")
+    row = conn.execute("SELECT value FROM system_settings WHERE key = 'retention_days'").fetchone()
+    if row and row[0]:
+        try:
+            return max(1, min(int(row[0]), get_max_retention_days()))
+        except ValueError:
+            pass
     return min(14, get_max_retention_days())
 
 
@@ -390,16 +384,23 @@ class PruneWorker:
     Background worker that runs automated retention pruning with the configured retention_days:
     once at start-up, then a few minutes after each UTC midnight (seconds_until_next_prune).
     """
+
+    # Wait after a failed run, doubled after each further failure up to an hour
+    INITIAL_BACKOFF_SECONDS = 5.0
+
     def __init__(self, db_path: str | Path):
         self._db_path = Path(db_path)
         self._running = False
         self._stop_event = asyncio.Event()
 
     async def run(self) -> None:
-        """Main loop: run daily retention pruning with exponential backoff on errors."""
+        """
+        Main loop: run daily retention pruning with exponential backoff on errors. A run whose
+        retention setting cannot be read deletes nothing and is tried again the same way.
+        """
         self._running = True
         logger.info("PruneWorker started.")
-        backoff = 5.0
+        backoff = self.INITIAL_BACKOFF_SECONDS
 
         while self._running:
             try:
@@ -421,7 +422,7 @@ class PruneWorker:
                         break
                     except asyncio.TimeoutError:
                         continue
-                backoff = 5.0
+                backoff = self.INITIAL_BACKOFF_SECONDS
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -446,17 +447,12 @@ class PruneWorker:
                 break
 
     def _get_retention_days(self) -> int:
-        """Synchronous query for configured retention_days."""
-        conn = None
+        """Synchronous query for configured retention_days; raises when it cannot be read."""
         try:
-            conn = get_connection(self._db_path)
-            return get_effective_retention_days(conn)
-        except Exception as e:
-            logger.warning(f"Failed to connect to database for retention_days: {e}")
-            return min(14, get_max_retention_days())
-        finally:
-            if conn:
-                conn.close()
+            with closing(get_connection(self._db_path)) as conn:
+                return get_effective_retention_days(conn)
+        except (OSError, sqlite3.Error) as e:
+            raise RuntimeError(f"the retention setting could not be read, so no logs were deleted: {e}") from e
 
     async def stop(self) -> None:
         """Signal graceful shutdown."""

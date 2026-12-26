@@ -169,9 +169,9 @@ async def run_prune_operation(*, cooldown: bool = False) -> PruneResponse:
     async def _work() -> dict:
         if cooldown:
             _enforce_cooldown("prune", "Prune operation")
-        retention_days = await run_db_query(get_effective_retention_days)
         db_path = get_db_path()
         try:
+            retention_days = await run_db_query(get_effective_retention_days)
             result = await execute_prune_async(db_path, retention_days=retention_days)
         except Exception:
             logger.exception("Retention prune failed")
