@@ -15,7 +15,7 @@ Day files go whole: every day file whose whole UTC day is older than the cutoff 
    `PRAGMA wal_checkpoint(TRUNCATE);`
 6. Delete database backups older than 30 days and stale temporary backup files ([Database Backups](backups.md)).
 
-When the retention setting cannot be read, a prune deletes nothing rather than fall back to 14 days (`get_effective_retention_days` raises): `PruneWorker` logs the error and tries again after 5 seconds, doubling up to an hour, and a prune asked for by hand answers `500`. With no value stored, the retention is 14 days.
+When the retention setting cannot be read, a prune deletes nothing rather than fall back to 14 days (`get_effective_retention_days` raises): `PruneWorker` logs the error and tries again after 5 seconds, doubling up to an hour, and a prune asked for by hand answers `500`, as do the prune preview without `retention_days` and the Storage overview. With no value stored, the retention is 14 days.
 
 Saving a lower retention does not prune by itself. Deletion happens at the next `PruneWorker` run (at startup, then 5 minutes after each UTC midnight, so a day file goes on the first run after its whole day passes the cutoff) or when the user chooses to purge immediately. `GET /api/maintenance/prune/preview` returns the counts a prune would delete using the same predicates, so the UI can confirm before anything is removed. The worker publishes its next scheduled run time in memory for the preview.
 

@@ -25,7 +25,7 @@ from app.core.sse import sse_manager
 from app.main import create_app
 from app.models import LogDeleteRequest
 from tests.db_helpers import store_logs
-from app.services import log_deletion
+from app.services import day_store, log_deletion
 from app.services.fts_indexer import FTSIndexWorker, index_pending_logs, set_fts_worker
 from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, stored_logs, count_logs, fts_matches
 
@@ -729,6 +729,23 @@ def test_a_filtered_delete_keeps_matching_logs_that_arrive_while_it_runs(monkeyp
     left = {r["id"] for r in stored_logs(db_path)}
     assert len(left) == 6 and not left & confirmed
     assert log_deletion.count_matching_logs(db_path, request) == 6
+
+
+def test_a_filtered_delete_takes_late_logs_a_sealed_file_does_not_list(monkeypatch):
+    db_path = get_db_path()
+    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=4)).isoformat()
+    row = {"timestamp": old, "received_at": old, "source_ip": "10.0.0.5", "source_alias": "nas", "app_name": "noisy",
+           "severity": 6, "message": "zebra"}
+    store_logs(db_path, row, row)
+    index_pending_logs(db_path)
+    with open_db(db_path) as conn:
+        assert day_store.seal(conn, old[:10])
+    # LogShed stops after storing a late log, before it marks the file as open again
+    with monkeypatch.context() as patch:
+        patch.setattr(day_store, "reopen_if_sealed", lambda *args: None)
+        store_logs(db_path, row)
+    result = log_deletion.execute_delete_logs(db_path, LogDeleteRequest(apps=["noisy"]))
+    assert result["deleted_count"] == 3
 
 
 @pytest.mark.asyncio

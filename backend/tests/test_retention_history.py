@@ -516,6 +516,26 @@ class TestUnreadableRetentionSetting:
         assert pruned_with == []
 
 
+    @pytest.mark.asyncio
+    async def test_a_failed_prune_over_the_api_can_be_tried_again_at_once(self, monkeypatch, pruned_with: list[int]):
+        from fastapi import HTTPException
+
+        from app.api import system as system_api
+
+        real = system_api.get_effective_retention_days
+
+        def fails(conn):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(system_api, "get_effective_retention_days", fails)
+        with pytest.raises(HTTPException) as failed:
+            await system_api.run_prune_operation(cooldown=True)
+        assert failed.value.status_code == 500 and pruned_with == []
+        monkeypatch.setattr(system_api, "get_effective_retention_days", real)
+        await system_api.run_prune_operation(cooldown=True)
+        assert pruned_with == [30]
+
+
 class TestPruneAfterMidnight:
     def test_next_prune_is_five_minutes_after_the_next_utc_midnight(self):
         utc = datetime.timezone.utc

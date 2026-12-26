@@ -114,6 +114,8 @@ RESET_DAYS_KEY = "remine_reset_days"
 CHANGING_DAYS_KEY = "changing_days"
 # How many running deletes hold each of those days (guarded by _pattern_write_lock)
 _changing_days: Counter[str] = Counter()
+# Those of them a delete failed on, so another delete that ends well does not clear their note (same guard)
+_unfinished_days: set[str] = set()
 
 
 def day_number(day: str) -> int:
@@ -686,6 +688,8 @@ def noting_changed_days(conn: sqlite3.Connection) -> Iterator[Callable[[str], No
         if day in noted or not _has_pattern_tables(conn):
             return
         with _pattern_write_lock:
+            # A day an earlier delete left: this one may find nothing to delete in it, and then clears the note
+            _take_up_changed_days(conn)
             with _write_step(conn):
                 _save_days(conn, CHANGING_DAYS_KEY, {day, *_load_days(conn, CHANGING_DAYS_KEY)})
             _changing_days[day] += 1
@@ -700,7 +704,9 @@ def noting_changed_days(conn: sqlite3.Connection) -> Iterator[Callable[[str], No
             with _pattern_write_lock:
                 _changing_days.subtract(noted)
                 # After a failure the days stay noted, for the worker
-                finished = {d for d in noted if done and _changing_days[d] <= 0}
+                if not done:
+                    _unfinished_days.update(noted)
+                finished = {d for d in noted if _changing_days[d] <= 0} - _unfinished_days
                 if finished:
                     try:
                         with _write_step(conn):
@@ -722,6 +728,7 @@ def _take_up_changed_days(conn: sqlite3.Connection) -> None:
         if mined:
             _add_days_to_reset(conn, mined)
         _save_days(conn, CHANGING_DAYS_KEY, noted - left)
+    _unfinished_days.difference_update(left)
 
 
 def _reset_next_day(conn: sqlite3.Connection) -> bool:

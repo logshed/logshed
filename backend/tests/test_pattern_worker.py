@@ -742,6 +742,45 @@ def test_a_day_stays_noted_while_another_delete_still_changes_it(env: Path):
         assert _noted_days(conn) == []
 
 
+def _fail_to_remine(*args, **kwargs) -> None:
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_repeating_a_delete_that_failed_at_the_end_still_corrects_the_counts(env: Path, monkeypatch):
+    ids = store_logs(env, *[_row(f"Request {i} ok", _ago(hours=1)) for i in range(4)])
+    mine_pending_logs(env)
+    # From the middle, so the repeated delete still looks for them in the file
+    gone = LogFilter(log_ids=tuple(ids[1:3]))
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            patch.setattr(log_store, "_remine", _fail_to_remine)
+            with pytest.raises(sqlite3.OperationalError):
+                log_store.delete(conn, gone, 100, lambda: None)
+        assert log_store.delete(conn, gone, 100, lambda: None) == 0
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 2}
+        assert _noted_days(conn) == []
+
+
+def test_a_delete_that_fails_beside_another_is_still_counted_again(env: Path, monkeypatch):
+    ids = store_logs(env, *[_row(f"Request {i} ok", _ago(hours=1)) for i in range(4)])
+    mine_pending_logs(env)
+    with open_db(env) as conn, open_db(env) as other:
+        today = conn.execute("SELECT day FROM pattern_miner_state").fetchone()[0]
+        with pattern_worker.noting_changed_days(other) as note:
+            note(today)
+            with monkeypatch.context() as patch:
+                patch.setattr(log_store, "_remine", _fail_to_remine)
+                with pytest.raises(sqlite3.OperationalError):
+                    log_store.delete(conn, LogFilter(log_ids=tuple(ids[:3])), 100, lambda: None)
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 1}
+        assert _noted_days(conn) == []
+    assert not pattern_worker._unfinished_days
+
+
 def test_a_delete_that_matches_nothing_notes_no_day(env: Path, monkeypatch):
     _store_four_days(env)
     monkeypatch.setattr(pattern_worker, "_save_days", lambda *args: pytest.fail("a day was noted"))

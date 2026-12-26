@@ -430,6 +430,9 @@ def _delete_in_parts(
     from app.services.pattern_worker import forgetting_samples, noting_changed_days
 
     query = _PartQuery.prepare(conn, log_filter)
+    # From the files: a stop between storing late logs in a sealed file and opening it again leaves the
+    # file list's highest id too low
+    last_ids = {} if by_ids else {p.day: p.conn.execute("SELECT MAX(id) FROM logs").fetchone()[0] for p in found}
     deleted = 0
     changed_days: list[str] = []
     with noting_changed_days(conn) as note_day:
@@ -450,10 +453,10 @@ def _delete_in_parts(
                         deleted += day_store.delete_ids(part.conn, ids, between_batches, around_batch=around)
                     else:
                         where_sql, params = query.where(part)
-                        # Ids only go up, so logs stored since the parts were read are above max_id. The + keeps
-                        # SQLite from walking the whole id range instead of the index the filter uses.
+                        # Ids only go up, so logs stored since the delete started are above last_id. The +
+                        # keeps SQLite from walking the whole id range instead of the index the filter uses.
                         where_sql += " AND +logs.id <= :last_id"
-                        params["last_id"] = part.max_id
+                        params["last_id"] = last_ids[part.day]
                         deleted += execute_with_fts_fallback(
                             lambda p, c=part.conn, w=where_sql, a=around: day_store.delete_rows(
                                 c, w, p, batch_size, between_batches, a
