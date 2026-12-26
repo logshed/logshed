@@ -20,7 +20,7 @@ from typing import Any, Optional, Union
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -49,7 +49,7 @@ from app.api import (
     system,
     tokens,
 )
-from app.api.deps import get_optional_user, require_auth_or_token, run_db_query
+from app.api.deps import get_current_user, get_optional_user, require_auth_or_token, run_db_query
 from app.collectors.docker_collector import DockerTailer
 from app.collectors.docker_pool import DockerCollectorPool
 from app.collectors.syslog import SyslogServer
@@ -1068,6 +1068,71 @@ class CSRFMiddleware:
         await self.app(scope, receive, send)
 
 
+# Largest request body. JSON routes read the whole body into memory before they check anything,
+# the sign-in included, so without a limit one request could fill the memory. The largest normal
+# request, deleting 20,000 ticked logs, stays well below it.
+MAX_BODY_BYTES = 1024 * 1024
+# Imported files grow with the number of rules, hosts and channels
+IMPORT_MAX_BODY_BYTES = 10 * 1024 * 1024
+_IMPORT_PATHS = frozenset((
+    "/api/config/import",
+    "/api/config/import/preview",
+    "/api/alerts/import",
+    "/api/alerts/rules/import",
+    "/api/drop-rules/import",
+    "/api/severity-rules/import",
+))
+
+
+def _body_limit(path: str) -> Optional[int]:
+    """Largest body for a path; None for log ingest and MCP, which check the token, then their own limit."""
+    if path == "/api/v1/ingest" or path.startswith(("/mcp", "/api/v1/mcp")):
+        return None
+    return IMPORT_MAX_BODY_BYTES if path in _IMPORT_PATHS else MAX_BODY_BYTES
+
+
+class BodyLimitMiddleware:
+    """
+    Refuses (413) a request body over the limit: by its Content-Length, or while it is read. An
+    import needs the session first (401), as its route does: the route would check it only after
+    reading and parsing the body, and parsing 10 MiB of JSON can take 250 MB and hold the event loop.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        limit = _body_limit(scope["path"]) if scope["type"] == "http" else None
+        if limit is None:
+            await self.app(scope, receive, send)
+            return
+        if limit > MAX_BODY_BYTES:
+            try:
+                await get_current_user(Request(scope))
+            except HTTPException as exc:
+                await JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})(scope, receive, send)
+                return
+        detail = f"The request is larger than the limit of {limit // (1024 * 1024)} MiB."
+        declared = Headers(scope=scope).get("content-length", "")
+        # The server has checked the header; a body longer than it says is still counted below
+        if declared.isdecimal() and (len(declared) > 20 or int(declared) > limit):
+            await JSONResponse(status_code=413, content={"detail": detail})(scope, receive, send)
+            return
+        size = 0
+
+        async def receive_limited() -> Message:
+            nonlocal size
+            message = await receive()
+            if message["type"] == "http.request":
+                size += len(message.get("body", b""))
+                if size > limit:
+                    # FastAPI passes an HTTPException raised while it reads the body on as the answer
+                    raise HTTPException(status_code=413, detail=detail)
+            return message
+
+        await self.app(scope, receive_limited, send)
+
+
 _RECOVERY_ROUTES = frozenset((
     ("GET", "/api/auth/status"),
     ("POST", "/api/auth/login"),
@@ -1354,8 +1419,10 @@ def create_app() -> FastAPI:
     # Full-text searches wake the FTS indexer from the shared query path
     # (app.services.log_query.execute_with_fts_fallback), which MCP calls also pass through.
 
-    # CSRF protection for mutating endpoints (inside CORS and the security headers, outside the lifecycle check)
-    # Innermost: the CSRF check still applies to the routes recovery mode lets through
+    # The body limit is innermost: requests refused by the others are never read
+    app.add_middleware(BodyLimitMiddleware)
+    # CSRF protection for mutating endpoints (inside CORS and the security headers, outside the lifecycle check):
+    # it still applies to the routes recovery mode lets through
     app.add_middleware(LifecycleMiddleware)
     app.add_middleware(CSRFMiddleware)
 

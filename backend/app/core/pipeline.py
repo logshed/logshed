@@ -31,6 +31,10 @@ SKIP_ALERT_RULES_KEY = "_skip_alert_rules"
 # Longest message or raw text (in characters) stored for a single log entry from any source.
 MAX_MESSAGE_BYTES = 65536
 
+# Longest host or app name (in characters) taken from a syslog message or an HTTP ingest entry.
+# Names are kept in memory and in tables of their own, so a longer one costs more than its log.
+MAX_NAME_CHARS = 255
+
 # How far ahead of the received time a log timestamp may be. Later timestamps are replaced with
 # the received time. Shared by HTTP ingest, the syslog parser and the QueueConsumer clamp.
 MAX_FUTURE_TIMESTAMP_SKEW_SECONDS = 300

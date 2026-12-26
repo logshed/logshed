@@ -141,6 +141,25 @@ class TestSyslogParsing:
         assert result["app_name"] == "myapp"
         assert result["message"] == "Started"
 
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "<14>1 2026-01-05T10:30:00Z {host} {app} - - - hello there",
+            "<14>Jan  5 10:30:00 {host} {app}[12]: hello there",
+            "<14>2026-01-05T10:30:00Z {host} {app}: hello there",
+            "[2026-01-05 10:30:00] [{host}] [{app}] hello there",
+        ],
+        ids=["rfc5424", "rfc3164", "iso", "bracketed"],
+    )
+    @pytest.mark.parametrize("length", [255, 256, 30_000])
+    def test_host_and_app_names_are_cut_to_255_characters(self, header: str, length: int):
+        host, app = "h" * length, "a" * length
+        result = parse_syslog_message(header.format(host=host, app=app).encode(), "10.0.0.1")
+        assert result["hostname"] == host[:255]
+        assert result["app_name"] == app[:255]
+        assert result["message"] == "hello there"
+        assert result["raw"].endswith("hello there") and app in result["raw"]
+
     def test_rfc5424_nil_timestamp_keeps_fields(self):
         raw = b"<14>1 - srv01 myapp 123 - - Started"
         result = parse_syslog_message(raw, "10.0.0.1", local_tz=datetime.timezone.utc)
@@ -2216,6 +2235,146 @@ class TestSyslogSharedParseQueue:
         frames_between = [len(run) for run in "".join("f" if o == "frame" else " " for o in order).split()]
         # Two frames pass the 10 ms budget, so no slice holds more than two (one on a slow runner)
         assert max(frames_between) <= 2 and len(frames_between) >= 3, order
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("digits", [4301, 21, 6])
+    async def test_overlong_frame_length_after_a_pause_leaves_the_listener_working(
+        self, db_path: Path, monkeypatch, digits: int
+    ):
+        """A paused connection whose rest starts with an overlong length is closed; others are still parsed."""
+        import app.collectors.syslog as syslog_mod
+
+        seen: list[bytes] = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            seen.append(data)
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        cache = AliasCache(db_path, preload=False)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), cache)
+        loop = asyncio.get_running_loop()
+        server = await loop.create_server(
+            lambda: SyslogTCPProtocol(shared.assembler, cache, parse_queue=shared), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        _, other = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            # Enough lines to pause the connection, so the worker frames the rest when it resumes it
+            writer.write(b"a\n" * syslog_mod.TCP_PAUSE_ITEMS + b"1" * digits + b" <14>x")
+            assert await asyncio.wait_for(reader.read(), 10) == b""
+            assert seen.count(b"a") == syslog_mod.TCP_PAUSE_ITEMS
+
+            other.write(b"<14>normal line\n")
+            await wait_until(lambda: b"<14>normal line" in seen)
+        finally:
+            writer.close()
+            other.close()
+            server.close()
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_parse_worker_outlives_an_error_in_one_connection(self, db_path: Path, monkeypatch):
+        """An unexpected error while a connection resumes closes that connection, not the worker."""
+        import app.collectors.syslog as syslog_mod
+
+        seen: list[bytes] = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            seen.append(data)
+
+        class PausedConnection:
+            peername = ("10.0.0.9", 1)
+            resumed = aborted = False
+
+            def __init__(self, broken: bool):
+                self.broken = broken
+
+            def pause_reading(self):
+                pass
+
+            def resume_reading(self):
+                if self.broken:
+                    raise RuntimeError("broken connection")
+                self.resumed = True
+
+            def abort(self):
+                self.aborted = True
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), AliasCache(db_path, preload=False))
+        broken, healthy = PausedConnection(True), PausedConnection(False)
+        try:
+            shared.pause(broken)
+            shared.pause(healthy)
+            shared.put_udp(b"one", "10.0.0.1")
+            await wait_until(lambda: healthy.resumed)
+            assert broken.aborted and not healthy.aborted
+            shared.put_udp(b"two", "10.0.0.1")
+            await wait_until(lambda: seen == [b"one", b"two"])
+
+            # The same for an error outside a connection: that message is lost, the next is parsed
+            errors = [RuntimeError("no room check")]
+
+            async def fail_once():
+                if errors:
+                    raise errors.pop()
+
+            monkeypatch.setattr(shared, "_wait_for_ingest_room", fail_once)
+            shared.put_udp(b"three", "10.0.0.1")
+            shared.put_udp(b"four", "10.0.0.1")
+            await wait_until(lambda: b"four" in seen)
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_an_error_while_framing_closes_the_socket_and_frees_its_slot(self, db_path: Path, monkeypatch):
+        import app.collectors.syslog as syslog_mod
+
+        async def discard(data, source_ip, alias_cache, assembler, cert_name=None):
+            pass
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", discard)
+        cache = AliasCache(db_path, preload=False)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), cache)
+        closed: list[SyslogTCPProtocol] = []
+
+        class BreaksOnResume(SyslogTCPProtocol):
+            def resume_reading(self):
+                raise RuntimeError("framing failed")
+
+        server = await asyncio.get_running_loop().create_server(
+            lambda: BreaksOnResume(shared.assembler, cache, on_close=closed.append, parse_queue=shared), "127.0.0.1", 0
+        )
+        reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+        try:
+            writer.write(b"a\n" * syslog_mod.TCP_PAUSE_ITEMS + b"rest")
+            try:
+                assert await asyncio.wait_for(reader.read(), 10) == b""
+            except ConnectionResetError:
+                pass
+            await wait_until(lambda: len(closed) == 1)
+            assert shared.paused_connections == 0
+        finally:
+            writer.close()
+            server.close()
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_close_finishes_while_every_message_fails(self, db_path: Path, monkeypatch):
+        import app.collectors.syslog as syslog_mod
+
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), AliasCache(db_path, preload=False))
+
+        async def fail():
+            raise RuntimeError("no room check")
+
+        monkeypatch.setattr(shared, "_wait_for_ingest_room", fail)
+        monkeypatch.setattr(syslog_mod, "WORKER_DRAIN_TIMEOUT", 30.0)
+        for _ in range(100):
+            shared.put_udp(b"x", "10.0.0.1")
+        await asyncio.wait_for(shared.close(), 10)
+        assert shared.qsize() == 0
 
     @pytest.mark.asyncio
     async def test_udp_drops_in_a_flood_log_a_summary_not_a_line_each(self, db_path: Path, monkeypatch, caplog):

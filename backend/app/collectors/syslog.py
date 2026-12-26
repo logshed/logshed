@@ -48,6 +48,7 @@ from app.core.pipeline import (
     INGEST_ROOM_WAIT,
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
     MAX_MESSAGE_BYTES,
+    MAX_NAME_CHARS,
     KeyedMultilineAssembler,
     detect_severity,
     _RE_PYTHON_EXCEPTION,
@@ -534,6 +535,11 @@ def parse_syslog_message(
         result["message"] = content
         explicit_severity = False
 
+    # The message keeps its text, and raw the whole name
+    for field in ("hostname", "app_name"):
+        if len(result.get(field, "")) > MAX_NAME_CHARS:
+            result[field] = result[field][:MAX_NAME_CHARS]
+
     # The application's own timestamp and level inside the message, as the Docker collector strips them
     message = result["message"]
     header_sev = None
@@ -950,7 +956,12 @@ class SyslogParseQueue:
         while paused:
             proto = next(iter(paused))
             del paused[proto]
-            proto.resume_reading()
+            try:
+                proto.resume_reading()
+            except Exception as e:
+                # One connection's bytes must not end the worker, which parses every sender's messages
+                logger.error(f"Error resuming the syslog TCP connection from {proto.peername}: {e}. Closing it.")
+                proto.abort()
             if len(self._items) >= TCP_PAUSE_ITEMS or self._bytes >= TCP_PAUSE_BYTES:
                 break
 
@@ -973,6 +984,16 @@ class SyslogParseQueue:
             )
 
     async def _run(self) -> None:
+        """Parse until closed. Nothing replaces the worker, so an error is logged and it goes on."""
+        while True:
+            try:
+                await self._parse_until_closed()
+                return
+            except Exception as e:
+                logger.error(f"Error in syslog parse worker: {e}")
+                await asyncio.sleep(0)
+
+    async def _parse_until_closed(self) -> None:
         items = self._items
         loop = asyncio.get_running_loop()
         while True:
@@ -1199,6 +1220,8 @@ class SyslogUDPProtocol(asyncio.DatagramProtocol):
 
 
 MAX_TCP_BUFFER = 65536  # 64 KB limit to prevent unbounded memory growth / OOM DoS
+# Far more digits than MAX_TCP_BUFFER has, so a sender that pads its lengths with zeros still works
+MAX_FRAME_LENGTH_DIGITS = 20
 MAX_TCP_CONNECTIONS = 250
 MAX_TCP_CONNECTIONS_PER_IP = 20
 TCP_INACTIVITY_TIMEOUT = 0.0
@@ -1279,10 +1302,17 @@ class SyslogTCPProtocol(asyncio.Protocol):
         # Frame the rest of the last read first; that can fill the queue and pause again
         if self.buffer:
             self._frame(self.buffer)
-            if self.paused:
+            # Framing can also close the connection (an overlong frame)
+            if self.paused or self.transport.is_closing():
                 return
         self.transport.resume_reading()
         self._reset_inactivity_timer()
+
+    def abort(self) -> None:
+        """Close at once and forget the unframed bytes, after an error in this connection."""
+        self.buffer = b""
+        if self.transport is not None:
+            self.transport.abort()
 
     def connection_made(self, transport):
         self.transport = transport
@@ -1339,12 +1369,15 @@ class SyslogTCPProtocol(asyncio.Protocol):
             # RFC 6587 octet counting: <MSG-LEN> SP <MSG> (verifying priority header prefix)
             match = _RE_OCTET_COUNTED_FRAME.match(buffer, pos)
             if match:
-                msg_len = int(match.group(1))
-                header_len = len(match.group(1)) + 1
+                digits = match.group(1)
+                header_len = len(digits) + 1
+                # int() raises on thousands of digits, so a length that long is refused unread
+                msg_len = int(digits) if len(digits) <= MAX_FRAME_LENGTH_DIGITS else None
 
-                if msg_len > MAX_TCP_BUFFER:
+                if msg_len is None or msg_len > MAX_TCP_BUFFER:
+                    shown = f"of {len(digits)} digits" if msg_len is None else str(msg_len)
                     logger.warning(
-                        f"Syslog TCP octet-counted frame length {msg_len} exceeds limit {MAX_TCP_BUFFER} from {self.peername}. Closing connection."
+                        f"Syslog TCP octet-counted frame length {shown} exceeds limit {MAX_TCP_BUFFER} from {self.peername}. Closing connection."
                     )
                     buffer, pos, size = b"", 0, 0
                     if self.transport:

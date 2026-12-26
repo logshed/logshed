@@ -12,7 +12,7 @@ import { makeHistory, makeLog } from './generator.ts';
 import * as store from './store.ts';
 import { FOLLOW_UPS, pickDiagnosis } from './aiAnswers.ts';
 
-export const DEMO_VERSION = '1.5.2';
+export const DEMO_VERSION = '1.5.3';
 const MAX_LOGS = 20000;
 
 const logs: LogEntry[] = makeHistory();

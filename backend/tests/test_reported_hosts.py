@@ -13,7 +13,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.collectors.syslog import AliasCache, name_syslog_host
+from app.collectors.syslog import AliasCache, name_syslog_host, parse_syslog_message
 from app.core import pipeline as pipeline_mod
 from app.core.day_files import KIND_SYSLOG
 from app.core.migrations import run_migrations
@@ -109,6 +109,12 @@ def test_a_free_name_is_shown_and_a_taken_one_is_not(env):
     assert _named(env, "printer-hp", ip=NAS_IP) == {
         "hostname": "printer-hp", "reported_host": "printer-hp", "_reported_hidden": True, "source_alias": "truenas",
     }
+
+
+def test_an_overlong_name_is_cut_before_it_names_the_host(env):
+    parsed = parse_syslog_message(f"<14>1 2026-12-26T10:00:00Z {'h' * 300} app - - - hello".encode(), PRINTER_IP)
+    name_syslog_host(parsed, PRINTER_IP, AliasCache(env, preload=True))
+    assert parsed["reported_host"] == parsed["source_alias"] == "h" * 255
 
 
 @pytest.mark.asyncio

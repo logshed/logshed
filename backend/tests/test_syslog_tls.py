@@ -219,6 +219,43 @@ class TestSyslogTLSListener:
         assert dispatched == [(frame, "127.0.0.1"), (b"<14>newline framed", "127.0.0.1")]
 
     @on_both_loops
+    @pytest.mark.parametrize("failure", ["overlong frame length", "error while resuming"])
+    async def test_bad_data_closes_its_own_connection_and_frees_the_slot(
+        self, db_path, pki, dispatched, monkeypatch, failure
+    ):
+        """A paused TLS connection that fails when it resumes is closed; plain and TLS senders go on."""
+        rest = b"1" * 4301 + b" <14>x"
+        if failure == "error while resuming":
+            rest = b"<14>rest\n"
+
+            def broken(self):
+                raise RuntimeError("broken connection")
+
+            monkeypatch.setattr(syslog_mod.SyslogTCPProtocol, "resume_reading", broken)
+        async with _Running(_server(db_path, pki)) as server:
+            await wait_until(lambda: server.tls_listening)
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", _tls_port(server), ssl=_client_context(pki), server_hostname="localhost"
+            )
+            writer.write(b"a\n" * syslog_mod.TCP_PAUSE_ITEMS + rest)
+            try:
+                assert await asyncio.wait_for(reader.read(), 10) == b""
+            except ConnectionError:
+                pass  # an aborted connection may be reset instead
+            writer.close()
+            await wait_until(lambda: server.active_tcp_connections == 0)
+
+            _, plain = await asyncio.open_connection("127.0.0.1", server.tcp_server.sockets[0].getsockname()[1])
+            _, tls = await asyncio.open_connection(
+                "127.0.0.1", _tls_port(server), ssl=_client_context(pki), server_hostname="localhost"
+            )
+            plain.write(b"<14>plain line\n")
+            tls.write(b"<14>tls line\n")
+            await wait_until(lambda: {b"<14>plain line", b"<14>tls line"} <= {data for data, _ in dispatched})
+            plain.close()
+            tls.close()
+
+    @on_both_loops
     async def test_plain_syslog_keeps_working_beside_it(self, db_path, pki, dispatched):
         async with _Running(_server(db_path, pki)) as server:
             await wait_until(lambda: server.tls_listening)

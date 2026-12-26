@@ -23,6 +23,7 @@ from app.core.config import get_max_retention_days
 from app.core.pipeline import (
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
     MAX_MESSAGE_BYTES,
+    MAX_NAME_CHARS,
     clean_log_text,
     filter_and_enqueue,
     replace_surrogates,
@@ -45,7 +46,7 @@ ingest_rate_limiter = ApiTokenRateLimiter(max_requests=6000, window_seconds=60.0
 DEFAULT_INGEST_MAX_BODY_BYTES = 5 * 1024 * 1024
 INGEST_MAX_ENTRIES = 10_000
 # source_ip, source_alias and app_name longer than this are cut to it (characters).
-INGEST_MAX_FIELD_CHARS = 255
+INGEST_MAX_FIELD_CHARS = MAX_NAME_CHARS
 
 # In-memory token validation cache with 60s TTL: token_hash -> (cached_at, token_dict)
 _TOKEN_CACHE_TTL = 60.0
