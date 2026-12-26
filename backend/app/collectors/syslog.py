@@ -25,6 +25,7 @@ from app.core.migrations import get_connection
 from app.core.pipeline import (
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
     MAX_MESSAGE_BYTES,
+    MAX_NAME_CHARS,
     KeyedMultilineAssembler,
     detect_severity,
     _RE_PYTHON_EXCEPTION,
@@ -545,6 +546,11 @@ def parse_syslog_message(
         # Fallback: unparsed message without recognized timestamp
         result["message"] = content
         explicit_severity = False
+
+    # The message keeps its text, and raw the whole name
+    for field in ("hostname", "app_name"):
+        if len(result.get(field, "")) > MAX_NAME_CHARS:
+            result[field] = result[field][:MAX_NAME_CHARS]
 
     # Content-based severity fallback inspection:
     # If PRI was missing or has a generic default/notice priority (>= 5),

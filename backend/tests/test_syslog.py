@@ -141,6 +141,25 @@ class TestSyslogParsing:
         assert result["app_name"] == "myapp"
         assert result["message"] == "Started"
 
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "<14>1 2026-01-05T10:30:00Z {host} {app} - - - hello there",
+            "<14>Jan  5 10:30:00 {host} {app}[12]: hello there",
+            "<14>2026-01-05T10:30:00Z {host} {app}: hello there",
+            "[2026-01-05 10:30:00] [{host}] [{app}] hello there",
+        ],
+        ids=["rfc5424", "rfc3164", "iso", "bracketed"],
+    )
+    @pytest.mark.parametrize("length", [255, 256, 30_000])
+    def test_host_and_app_names_are_cut_to_255_characters(self, header: str, length: int):
+        host, app = "h" * length, "a" * length
+        result = parse_syslog_message(header.format(host=host, app=app).encode(), "10.0.0.1")
+        assert result["hostname"] == host[:255]
+        assert result["app_name"] == app[:255]
+        assert result["message"] == "hello there"
+        assert result["raw"].endswith("hello there") and app in result["raw"]
+
     def test_rfc5424_nil_timestamp_keeps_fields(self):
         raw = b"<14>1 - srv01 myapp 123 - - Started"
         result = parse_syslog_message(raw, "10.0.0.1", local_tz=datetime.timezone.utc)

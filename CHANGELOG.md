@@ -11,6 +11,7 @@ Security fixes for the syslog listener and the web server. Update soon, above al
 ### Security
 
 - **Syslog keeps working after malformed data.** Bad data on one TCP syslog connection now closes that connection only; before, it could stop syslog collection until a restart.
+- **Syslog host and app names are cut to 255 characters**, as names sent over HTTP already are, so very long names no longer use up memory and disk space. The raw line keeps the full name.
 
 ## [1.5.2] - 2026-12-22
 
