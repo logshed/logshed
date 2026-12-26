@@ -28,7 +28,7 @@ The secrets are AI keys, notification URLs, Docker TLS client keys, the OIDC cli
 1. Update the new server to the same LogShed version as the old one, or a newer one. A file from a newer version is refused.
 2. In the same card, select **Import from File** and choose the file.
 3. If the file holds secrets, enter the file password and select **Open Secrets**, or select **Import Without Secrets**.
-4. Check the preview. It shows what each section would add, replace or leave as it is. An item that has the same name as one already on the server replaces it (severity rules are compared by the lines they match, not by name). Nothing else on the server is removed.
+4. Check the preview. It shows what each section would add, replace or leave as it is. An item that has the same name as one already on the server replaces it (severity rules are compared by the lines they match, not by name). When several items share a name, each is compared with the one most like it, and the ones left over are added. Nothing else on the server is removed.
 5. Untick what you do not want, then select the **Import** button, which shows the number of sections.
 
 Untick **Settings** if people reach the new server in a different way, for example without the HTTPS proxy. Otherwise it takes over the old server's Public Instance URL, trusted proxies and **Force Secure Session Cookies**. With that last one on, you cannot sign in over plain HTTP.
@@ -37,6 +37,7 @@ If an item cannot be imported, the result says why, and the rest are still impor
 
 ### What to check afterwards
 
+- **Notification targets that share a name:** a file from LogShed 1.5 or older holds the URL of only one of them. Add the others by hand, then choose the right target in the alert rules that use them and for the daily digest.
 - **Without secrets:** new notification targets are skipped, because their URL is a secret. New Docker hosts that use a TLS client key are added turned off: enter the key, then turn them on.
 - **Alert rules** whose notification target is not on the new server are imported turned off. Choose a target, then turn them on.
 - **AI keys** already on the new server stay, unless the file changes that provider's base URL. Then the key is cleared, and you need to enter it again.

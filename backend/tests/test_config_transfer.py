@@ -1088,3 +1088,201 @@ class TestEnvironmentShadowedSettings:
         assert not res.json()["sections"][0]["failed"], res.text
         assert _rows(db_b, "SELECT value FROM system_settings WHERE key = 'syslog_max_tcp_connections_per_ip'")[0][0] == "7"
         assert (await client.get("/api/settings", headers=auth_headers)).json()["syslog_max_tcp_connections_per_ip"] == 7
+
+
+def _section(res, name: str) -> dict:
+    assert res.status_code == 200, res.text
+    return next(s for s in res.json()["sections"] if s["name"] == name)
+
+
+NAMED = ["notification_targets", "alert_rules", "drop_rules", "maintenance_schedules", "settings"]
+URL_1, URL_2 = "https://discord.com/api/webhooks/1/one", "https://discord.com/api/webhooks/2/two"
+
+
+async def _seed_same_names(client, h) -> list[int]:
+    """Two of everything under one name, each rule and the digest on the second target; returns the target ids."""
+    ids = []
+    for url in (URL_1, URL_2):
+        res = await client.post("/api/notifications/channels", json={"name": "Discord", "url": url}, headers=h)
+        ids.append(res.json()["id"])
+    for pattern, channel in (("fan", ids[0]), ("disk", ids[1])):
+        res = await client.post("/api/alerts/rules", json={
+            "name": "Hardware", "rule_type": "pattern", "match_pattern": pattern, "channel_id": channel,
+        }, headers=h)
+        assert res.status_code == 201, res.text
+    for pattern in ("GET /health", "GET /metrics"):
+        res = await client.post("/api/drop-rules", json={"name": "nginx", "app_pattern": "nginx", "message_pattern": pattern}, headers=h)
+        assert res.status_code == 201, res.text
+    res = await client.post("/api/alerts/maintenance/schedules", json={"schedules": [
+        {"id": f"sched_{i}", "name": "Backup", "recurrence": "daily", "start_time": start, "duration_minutes": 30,
+         "log_handling": "silence_alerts"} for i, start in enumerate(("02:00", "14:00"))
+    ]}, headers=h)
+    assert res.status_code == 200, res.text
+    res = await client.post("/api/settings", json={"daily_digest_channel_id": ids[1]}, headers=h)
+    assert res.status_code == 200, res.text
+    return ids
+
+
+def _state(db: Path) -> dict:
+    """What the items of one name are, with the URL each rule and the digest send to."""
+    urls = {r["id"]: decrypt_value(r["url"]) for r in _rows(db, "SELECT id, url FROM notification_channels")}
+    settings = {r["key"]: r["value"] for r in _rows(db, "SELECT key, value FROM system_settings")}
+    return {
+        "urls": sorted(urls.values()),
+        "alerts": sorted((r["match_pattern"], urls.get(r["channel_id"]), r["is_enabled"]) for r in _rows(db, "SELECT * FROM alert_rules")),
+        "drops": sorted(r["message_pattern"] for r in _rows(db, "SELECT * FROM drop_rules")),
+        "schedules": sorted(s["start_time"] for s in json.loads(settings["maintenance_schedules"])),
+        "digest": urls.get(int(settings["daily_digest_channel_id"])),
+    }
+
+
+SAME_NAMES = {
+    "urls": [URL_1, URL_2],
+    "alerts": [("disk", URL_2, 1), ("fan", URL_1, 1)],
+    "drops": ["GET /health", "GET /metrics"],
+    "schedules": ["02:00", "14:00"],
+    "digest": URL_2,
+}
+
+
+class TestSameNames:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("with_secrets", [True, False])
+    async def test_into_the_same_server_everything_is_unchanged(self, client, auth_headers, tmp_path, with_secrets):
+        await _seed_same_names(client, auth_headers)
+        secrets = {"include_secrets": True, "password": PASSWORD, "admin_password": ADMIN_PASSWORD} if with_secrets else {}
+        doc = await _export(client, auth_headers, **secrets)
+        body = {"file": doc, "password": PASSWORD if with_secrets else None}
+        res = await client.post("/api/config/import/preview", json=body, headers=auth_headers)
+        for name in NAMED[:-1]:
+            section = _section(res, name)
+            assert (section["unchanged"], section["add"], section["replace"], section["skip"]) == (2, 0, 0, 0), section
+        assert _section(res, "settings")["items"] == [] and not any("digest" in n for n in _section(res, "settings")["notes"])
+        res = await client.post("/api/config/import", json={**body, "sections": NAMED}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        assert _state(tmp_path / "a" / "logs.db") == SAME_NAMES
+
+    @pytest.mark.asyncio
+    async def test_into_an_empty_server_every_item_arrives_with_its_own_target(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers, include_secrets=True, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+        db = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/config/import", json={"file": doc, "password": PASSWORD, "sections": NAMED}, headers=h)
+        for name in NAMED[:-1]:
+            section = _section(res, name)
+            assert (section["added"], section["failed"], section["notes"]) == (2, [], []), section
+        assert _state(db) == SAME_NAMES
+        # And again: nothing to do
+        res = await client.post("/api/config/import/preview", json={"file": doc, "password": PASSWORD}, headers=h)
+        assert all(_section(res, name)["unchanged"] == 2 for name in NAMED[:-1])
+
+    @pytest.mark.asyncio
+    async def test_a_changed_item_replaces_the_one_left_over(self, client, auth_headers, tmp_path):
+        await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers)
+        # The second of each is as it was; the first is another one, and there is a third
+        for name, field, value in (("drop_rules", "message_pattern", "GET /ready"), ("maintenance_schedules", "start_time", "05:00")):
+            items = doc["sections"][name]
+            items.insert(0, {**items[0], field: value})
+            items[1][field] = value[:-1] + "1"
+        res = await client.post(
+            "/api/config/import", json={"file": doc, "sections": ["drop_rules", "maintenance_schedules"]}, headers=auth_headers
+        )
+        for name in ("drop_rules", "maintenance_schedules"):
+            section = _section(res, name)
+            assert (section["replaced"], section["added"], section["unchanged"], section["failed"]) == (1, 1, 1, []), section
+        state = _state(tmp_path / "a" / "logs.db")
+        assert state["drops"] == ["GET /metrics", "GET /read1", "GET /ready"]
+        assert state["schedules"] == ["05:00", "05:01", "14:00"]
+
+    @pytest.mark.asyncio
+    async def test_a_rule_turned_off_in_the_file_changes_that_rule(self, client, auth_headers, tmp_path):
+        await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers)
+        doc["sections"]["drop_rules"][1]["is_enabled"] = False
+        doc["sections"]["alert_rules"][1]["is_enabled"] = False
+        doc["sections"]["drop_rules"].reverse()
+        doc["sections"]["alert_rules"].reverse()
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules", "drop_rules"]}, headers=auth_headers)
+        assert _section(res, "drop_rules")["replaced"] == _section(res, "alert_rules")["replaced"] == 1
+        db = tmp_path / "a" / "logs.db"
+        assert {r["message_pattern"]: r["is_enabled"] for r in _rows(db, "SELECT * FROM drop_rules")} == {"GET /health": 1, "GET /metrics": 0}
+        assert _state(db)["alerts"] == [("disk", URL_2, 0), ("fan", URL_1, 1)]
+
+    @pytest.mark.asyncio
+    async def test_an_older_file_overwrites_no_url_and_moves_no_rule(self, client, auth_headers, tmp_path, monkeypatch):
+        await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers, include_secrets=True, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+        # As exported before: one URL for the name, and no word on which target a rule means
+        doc["secrets"] = config_transfer.encrypt_secrets({"notification_urls": {"Discord": URL_2}}, PASSWORD)
+        for rule in doc["sections"]["alert_rules"]:
+            del rule["target_index"]
+        del doc["sections"]["settings"]["daily_digest_target_index"]
+        doc["sections"]["alert_rules"][0]["is_enabled"] = False
+        res = await client.post("/api/config/import", json={"file": doc, "password": PASSWORD, "sections": NAMED}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        expected = {**SAME_NAMES, "alerts": [("disk", URL_2, 1), ("fan", URL_1, 0)]}
+        assert _state(tmp_path / "a" / "logs.db") == expected
+
+        # On another server only the target whose URL the file has is added, and the preview says why
+        _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/config/import/preview", json={"file": doc, "password": PASSWORD}, headers=h)
+        targets = _section(res, "notification_targets")
+        assert (targets["add"], targets["skip"]) == (1, 1)
+        assert "another target of the same name" in next(i["note"] for i in targets["items"] if i["action"] == "skip")
+
+    @pytest.mark.asyncio
+    async def test_a_rule_whose_own_target_is_left_out_is_not_sent_to_its_namesake(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers)
+        db = _use_server(tmp_path, monkeypatch, "b")
+        h = _sign_in()
+        res = await client.post("/api/notifications/channels", json={"name": "Discord", "url": URL_1}, headers=h)
+        assert res.status_code == 201
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["notification_targets", "alert_rules", "settings"]}, headers=h)
+        assert any("Turned off" in n for n in _section(res, "alert_rules")["notes"])
+        assert any("daily digest" in n for n in _section(res, "settings")["notes"])
+        rules = {r["match_pattern"]: (r["channel_id"], r["is_enabled"]) for r in _rows(db, "SELECT * FROM alert_rules")}
+        assert rules == {"fan": (1, 1), "disk": (None, 0)}
+
+    @pytest.mark.asyncio
+    async def test_a_file_whose_names_do_not_repeat_has_no_new_fields(self, client, auth_headers):
+        await _seed(client, auth_headers)
+        doc = await _export(client, auth_headers, include_secrets=True, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+        assert "target_index" not in doc["sections"]["alert_rules"][0]
+        assert "daily_digest_target_index" not in doc["sections"]["settings"]
+        assert "notification_target_urls" not in config_transfer.decrypt_secrets(doc["secrets"], PASSWORD)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("change", ["deleted", "turned off"])
+    async def test_without_urls_a_rule_stays_on_the_namesake_it_uses(self, client, auth_headers, tmp_path, change):
+        ids = await _seed_same_names(client, auth_headers)
+        doc = await _export(client, auth_headers)
+        if change == "deleted":
+            res = await client.delete(f"/api/notifications/channels/{ids[0]}", headers=auth_headers)
+        else:
+            res = await client.put(f"/api/notifications/channels/{ids[0]}", json={"is_enabled": False}, headers=auth_headers)
+        assert res.status_code in (200, 204), res.text
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules", "settings"]}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        state = _state(tmp_path / "a" / "logs.db")
+        assert ("disk", URL_2, 1) in state["alerts"] and state["digest"] == URL_2
+        if change == "turned off":
+            assert ("fan", URL_1, 1) in state["alerts"]
+
+    @pytest.mark.asyncio
+    async def test_a_file_with_one_target_keeps_a_rule_on_its_namesake_here(self, client, auth_headers, tmp_path):
+        await _seed_same_names(client, auth_headers)
+        doc = _file({
+            "notification_targets": [{"name": "Discord", "is_enabled": True}],
+            "alert_rules": [{"name": "Hardware", "rule_type": "pattern", "match_pattern": "disk", "target": "Discord", "is_enabled": False}],
+        })
+        res = await client.post("/api/config/import", json={"file": doc, "sections": ["alert_rules"]}, headers=auth_headers)
+        assert _section(res, "alert_rules")["replaced"] == 1
+        assert _state(tmp_path / "a" / "logs.db")["alerts"] == [("disk", URL_2, 0), ("fan", URL_1, 1)]

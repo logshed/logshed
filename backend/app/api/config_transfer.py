@@ -296,15 +296,10 @@ async def _apply_aliases(plan: SectionPlan, result: SectionResult, user: dict, b
     await _apply_items(plan, result, one)
 
 
-def _channel_ids(conn) -> dict[str, int]:
-    return {row[1].strip().lower(): row[0] for row in conn.execute("SELECT id, name FROM notification_channels")}
-
-
 async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dict, _bg: BackgroundTasks) -> None:
     from app.api.alerts import create_alert_rule, update_alert_rule
     from app.models import AlertRuleCreate, AlertRuleUpdate
 
-    channels = await run_db_query(_channel_ids)
     names = (
         "rule_type", "filter_app", "filter_host", "filter_severity", "match_pattern", "is_regex",
         "threshold_count", "window_seconds", "cooldown_seconds", "ai_enrichment", "is_enabled", "notify_recovery",
@@ -324,12 +319,11 @@ async def _apply_alert_rules(plan: SectionPlan, result: SectionResult, user: dic
         # A file from before 1.5.0 has no notify: its rules notify
         fields["notify"] = bool(d.get("notify", True))
         target = _blank(d.get("target")) if fields["notify"] else None
-        channel_id = channels.get(target.strip().lower()) if target else None
-        if target and channel_id is None:
+        if target and item.channel_id is None:
             # Not sent to every target instead of the one it named: kept off until one is chosen
             fields["is_enabled"] = False
             item.note = f"Turned off: its target '{target}' is not on this server."
-        fields["channel_id"] = channel_id
+        fields["channel_id"] = item.channel_id
         if item.action == "add":
             await create_alert_rule(AlertRuleCreate(**fields), user=user)
         else:
@@ -408,19 +402,17 @@ async def _apply_schedules(plan: SectionPlan, result: SectionResult, user: dict,
     from app.services.maintenance_service import load_schedules
 
     current: list[MaintenanceSchedule] = await run_db_query(load_schedules)
-    by_name = {s.name.strip().lower(): i for i, s in enumerate(current)}
+    by_id = {s.id: i for i, s in enumerate(current)}
     merged = list(current)
 
     async def one(item: PlanItem) -> None:
         d = {k: v for k, v in item.data.items() if k not in ("id", "is_active", "next_run")}
-        key = d.get("name", "").strip().lower()
-        index = by_name.get(key)
+        index = by_id.get(item.existing_id) if item.action == "replace" else None
         schedule_id = merged[index].id if index is not None else f"sched_{int(time.time() * 1000)}_{pysecrets.token_hex(3)}"
         schedule = MaintenanceSchedule(**d, id=schedule_id)
         # The checks a save applies, one schedule at a time, so a bad one fails alone
         MaintenanceSchedulesUpdateRequest(schedules=[schedule])
         if index is None:
-            by_name[key] = len(merged)
             merged.append(schedule)
         else:
             merged[index] = schedule
@@ -478,7 +470,7 @@ async def _apply_tokens(plan: SectionPlan, result: SectionResult, user: dict, _b
     await _apply_items(plan, result, one)
 
 
-def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: SectionResult) -> Optional[SettingsUpdateRequest]:
+def _settings_request(cfg: ConfigFile, digest_channel_id: Optional[int], result: SectionResult) -> Optional[SettingsUpdateRequest]:
     wanted = cfg.sections.get("settings")
     wanted = wanted if isinstance(wanted, dict) else {}
     fields: dict[str, Any] = {}
@@ -516,10 +508,9 @@ def _settings_request(cfg: ConfigFile, channels: dict[str, int], result: Section
         fields["retention_days"] = days
     if "daily_digest_target" in wanted:
         target = _blank(wanted["daily_digest_target"])
-        channel_id = channels.get(target.strip().lower()) if target else None
-        if target and channel_id is None:
+        if target and digest_channel_id is None:
             result.notes.append(f"The daily digest's target '{target}' is not on this server: it goes to every enabled target.")
-        fields["daily_digest_channel_id"] = channel_id
+        fields["daily_digest_channel_id"] = digest_channel_id
 
     providers: dict[str, dict[str, Any]] = {}
     file_providers = wanted.get("ai_providers") if isinstance(wanted.get("ai_providers"), dict) else {}
@@ -549,8 +540,7 @@ async def _apply_settings(cfg: ConfigFile, plan: SectionPlan, result: SectionRes
     from app.services.system_settings import save_settings
 
     try:
-        channels = await run_db_query(_channel_ids)
-        req = _settings_request(cfg, channels, result)
+        req = _settings_request(cfg, plan.channel_id, result)
         wanted = cfg.sections.get("settings")
         sched_req: Optional[BackupScheduleUpdateRequest] = None
         if isinstance(wanted, dict) and any(k.startswith("backup_schedule_") for k in wanted):

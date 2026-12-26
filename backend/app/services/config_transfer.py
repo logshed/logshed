@@ -25,6 +25,7 @@ import ipaddress
 import json
 import os
 import sqlite3
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -208,6 +209,72 @@ def _typed_setting(kind: type, raw: str) -> Any:
     return raw
 
 
+def _digest_channel_id(stored: dict[str, str]) -> Optional[int]:
+    raw = (stored.get("daily_digest_channel_id") or "").strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def _name_key(name: Any) -> str:
+    """How names are compared: spaces around them and letter case do not count."""
+    return name.strip().lower() if isinstance(name, str) else ""
+
+
+def _target_refs(conn: sqlite3.Connection) -> dict[int, tuple[str, Optional[int]]]:
+    """
+    How the file names each notification target: its name, and its place in the file's
+    notification_targets (from 0) when another target has the same name, otherwise None.
+    """
+    rows = conn.execute("SELECT id, name FROM notification_channels ORDER BY id").fetchall()
+    counts = Counter(_name_key(row[1]) for row in rows)
+    return {row[0]: (row[1], place if counts[_name_key(row[1])] > 1 else None) for place, row in enumerate(rows)}
+
+
+def _alert_rule_item(row: sqlite3.Row) -> dict[str, Any]:
+    """An alert rule as the file holds it, without its target."""
+    return {
+        "name": row["name"],
+        "rule_type": row["rule_type"],
+        "filter_app": row["filter_app"],
+        "filter_host": row["filter_host"],
+        "filter_severity": row["filter_severity"],
+        "match_pattern": row["match_pattern"],
+        "is_regex": bool(row["is_regex"]),
+        "threshold_count": row["threshold_count"],
+        "window_seconds": row["window_seconds"],
+        "cooldown_seconds": row["cooldown_seconds"],
+        "ai_enrichment": bool(row["ai_enrichment"]),
+        "is_enabled": bool(row["is_enabled"]),
+        "notify_recovery": bool(row["notify_recovery"]),
+        "group_by": row["group_by"],
+        "notify": bool(row["notify"]),
+    }
+
+
+def _drop_rule_item(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "name": row["name"],
+        "source_pattern": row["source_pattern"],
+        "app_pattern": row["app_pattern"],
+        "message_pattern": row["message_pattern"],
+        "is_regex": bool(row["is_regex"]),
+        "is_enabled": bool(row["is_enabled"]),
+        "severity_threshold": row["severity_threshold"],
+        "pattern_template": row["pattern_template"],
+    }
+
+
+def _stored_schedules(raw: Optional[str]) -> list[dict[str, Any]]:
+    try:
+        schedules = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return [s for s in schedules if isinstance(s, dict)] if isinstance(schedules, list) else []
+
+
+def _schedule_item(schedule: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in schedule.items() if k not in ("id", "is_active", "next_run")}
+
+
 def _export_settings(conn: sqlite3.Connection, stored: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
     """The settings section, and the AI keys for the secrets block (provider -> key)."""
     out: dict[str, Any] = {}
@@ -220,10 +287,11 @@ def _export_settings(conn: sqlite3.Connection, stored: dict[str, str]) -> tuple[
         except ValueError:
             continue
 
-    channel_raw = (stored.get("daily_digest_channel_id") or "").strip()
-    if channel_raw:
-        row = conn.execute("SELECT name FROM notification_channels WHERE id = ?", (channel_raw,)).fetchone()
-        out["daily_digest_target"] = row[0] if row else None
+    channel_id = _digest_channel_id(stored)
+    if channel_id is not None:
+        out["daily_digest_target"], index = _target_refs(conn).get(channel_id, (None, None))
+        if index is not None:
+            out["daily_digest_target_index"] = index
     elif "daily_digest_channel_id" in stored:
         out["daily_digest_target"] = None
 
@@ -259,9 +327,11 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
 
     targets = []
     target_urls: dict[str, str] = {}
+    urls_in_order: list[Optional[str]] = []
     for row in conn.execute("SELECT name, url, is_enabled FROM notification_channels ORDER BY id"):
         targets.append({"name": row["name"], "is_enabled": bool(row["is_enabled"])})
         url = _decrypt_or_none(row["url"])
+        urls_in_order.append(url)
         if url:
             target_urls[row["name"]] = url
 
@@ -299,41 +369,16 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
         )
     ]
 
-    channel_names = {row[0]: row[1] for row in conn.execute("SELECT id, name FROM notification_channels")}
+    refs = _target_refs(conn)
     alert_rules = []
     for row in conn.execute("SELECT * FROM alert_rules ORDER BY display_order, id"):
-        alert_rules.append({
-            "name": row["name"],
-            "rule_type": row["rule_type"],
-            "target": channel_names.get(row["channel_id"]) if row["channel_id"] is not None else None,
-            "filter_app": row["filter_app"],
-            "filter_host": row["filter_host"],
-            "filter_severity": row["filter_severity"],
-            "match_pattern": row["match_pattern"],
-            "is_regex": bool(row["is_regex"]),
-            "threshold_count": row["threshold_count"],
-            "window_seconds": row["window_seconds"],
-            "cooldown_seconds": row["cooldown_seconds"],
-            "ai_enrichment": bool(row["ai_enrichment"]),
-            "is_enabled": bool(row["is_enabled"]),
-            "notify_recovery": bool(row["notify_recovery"]),
-            "group_by": row["group_by"],
-            "notify": bool(row["notify"]),
-        })
+        rule = _alert_rule_item(row)
+        rule["target"], index = refs.get(row["channel_id"], (None, None))
+        if index is not None:
+            rule["target_index"] = index
+        alert_rules.append(rule)
 
-    drop_rules = [
-        {
-            "name": row["name"],
-            "source_pattern": row["source_pattern"],
-            "app_pattern": row["app_pattern"],
-            "message_pattern": row["message_pattern"],
-            "is_regex": bool(row["is_regex"]),
-            "is_enabled": bool(row["is_enabled"]),
-            "severity_threshold": row["severity_threshold"],
-            "pattern_template": row["pattern_template"],
-        }
-        for row in conn.execute("SELECT * FROM drop_rules ORDER BY display_order, id")
-    ]
+    drop_rules = [_drop_rule_item(row) for row in conn.execute("SELECT * FROM drop_rules ORDER BY display_order, id")]
 
     severity_rules = [
         {
@@ -357,14 +402,7 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
             continue
         saved_views.append({"name": row["name"], "query_params": params, "is_pinned": bool(row["is_pinned"])})
 
-    schedules = []
-    try:
-        stored_schedules = json.loads(stored.get("maintenance_schedules") or "[]")
-    except ValueError:
-        stored_schedules = []
-    for item in stored_schedules if isinstance(stored_schedules, list) else []:
-        if isinstance(item, dict):
-            schedules.append({k: v for k, v in item.items() if k not in ("id", "is_active", "next_run")})
+    schedules = [_schedule_item(s) for s in _stored_schedules(stored.get("maintenance_schedules"))]
 
     sections: dict[str, Any] = {
         "settings": settings,
@@ -398,6 +436,9 @@ def build_export(conn: sqlite3.Connection, include_secrets: bool, app_version: s
             "docker_client_keys": client_keys,
             "api_tokens": tokens,
         }
+        # notification_urls, which older versions read, has room for one URL per name
+        if any(index is not None for _name, index in refs.values()):
+            secrets["notification_target_urls"] = urls_in_order
 
     document = {
         "format": FORMAT,
@@ -477,6 +518,10 @@ class PlanItem:
     data: dict[str, Any] = field(default_factory=dict)
     existing_id: Any = None
     note: Optional[str] = None
+    # What a replace replaces, as this server would export it (sections whose names may repeat)
+    current: Optional[dict[str, Any]] = None
+    # An alert rule's notification target on this server (None: every target, or the one it names is missing)
+    channel_id: Optional[int] = None
 
 
 @dataclass
@@ -484,6 +529,8 @@ class SectionPlan:
     name: str
     items: list[PlanItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # The settings section: the daily digest's target on this server
+    channel_id: Optional[int] = None
 
     def count(self, action: str) -> int:
         return sum(1 for item in self.items if item.action == action)
@@ -509,26 +556,117 @@ def _secret_map(cfg: ConfigFile, key: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _content_key(item: dict[str, Any]) -> str:
+    """Two items with the same key are the same in every field (one left out is the same as null)."""
+    return json.dumps({k: v for k, v in item.items() if v is not None}, sort_keys=True, default=str)
+
+
+def _pair(wanted: list[list[Any]], existing: list[list[Any]]) -> list[Optional[int]]:
+    """
+    Which existing item each wanted one is, as an index into existing (None: a new one). Names may
+    repeat, so each item brings a list of keys, the closest match first: every item is tried by its
+    first key, then those left by their second, and so on. An existing item is used once, in order.
+    A key of None matches nothing.
+    """
+    pairs: list[Optional[int]] = [None] * len(wanted)
+    used: set[int] = set()
+    for level in range(max((len(keys) for keys in wanted), default=0)):
+        free: dict[Any, deque[int]] = {}
+        for j, keys in enumerate(existing):
+            if j not in used and keys[level] is not None:
+                free.setdefault(keys[level], deque()).append(j)
+        for i, keys in enumerate(wanted):
+            if pairs[i] is None and keys[level] is not None and free.get(keys[level]):
+                pairs[i] = free[keys[level]].popleft()
+                used.add(pairs[i])
+    return pairs
+
+
+class _Targets:
+    """Finds the notification target on this server that a file's alert rule or daily digest means."""
+
+    def __init__(self, conn: sqlite3.Connection, cfg: ConfigFile, plan: SectionPlan):
+        self._here: dict[str, list[int]] = {}
+        for row in conn.execute("SELECT id, name FROM notification_channels ORDER BY id"):
+            self._here.setdefault(_name_key(row[1]), []).append(row[0])
+        # The file's own targets: place in its list and what the import does with each
+        self._file: dict[str, dict[int, PlanItem]] = {}
+        planned = iter(item for item in plan.items if item.data)
+        for place, raw in enumerate(cfg.sections.get("notification_targets") or []):
+            if isinstance(raw, dict) and _name_of(raw):
+                self._file.setdefault(_name_key(raw["name"]), {})[place] = next(planned)
+
+    def find(self, name: str, index: Any, now: Optional[int]) -> tuple[Optional[int], bool]:
+        """
+        The target's id here (None when it is not here), and whether importing the file's targets
+        would add it. now is the target in use here, kept when it has that name and the file does
+        not say for certain which one it means: an older version's file with several of that name,
+        or a file read without the target's URL, where namesakes are only matched in order.
+        """
+        key = _name_key(name)
+        here, in_file = self._here.get(key, []), self._file.get(key, {})
+        if not in_file:
+            return (now if now in here else here[-1] if here else None), False
+        if isinstance(index, int) and index in in_file:
+            meant = [in_file[index]]
+        else:
+            meant = list(in_file.values())
+        if now in here and (len(meant) > 1 or not meant[0].data["url"]):
+            return now, False
+        ids = [item.existing_id for item in meant if item.existing_id is not None]
+        return (ids[-1] if ids else None), any(item.action == "add" for item in meant)
+
+
 def _plan_targets(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     plan = SectionPlan("notification_targets")
-    existing = {row[1].strip().lower(): row[0] for row in conn.execute("SELECT id, name FROM notification_channels")}
-    urls = _secret_map(cfg, "notification_urls")
-    for raw in _item_dicts(cfg, "notification_targets", plan):
+    by_name = _secret_map(cfg, "notification_urls")
+    # From a file whose names repeat: each target's URL, in the order of the section
+    in_order = (cfg.secrets or {}).get("notification_target_urls")
+    raws = cfg.sections.get("notification_targets") or []
+    in_order = in_order if isinstance(in_order, list) and len(in_order) == len(raws) else None
+    # An older file has one URL for a name, that of the last target with it
+    last_place = {raw.get("name"): place for place, raw in enumerate(raws)
+                  if isinstance(raw, dict) and isinstance(raw.get("name"), str)}
+
+    wanted: list[dict[str, Any]] = []
+    namesake: list[bool] = []
+    for place, raw in enumerate(raws):
+        if not isinstance(raw, dict):
+            plan.items.append(PlanItem(label=f"Item {place + 1}", action="skip", note="Not an object."))
+            continue
         name = _name_of(raw)
         if not name:
             plan.items.append(PlanItem(label="(no name)", action="skip", note="A target needs a name."))
             continue
-        url = urls.get(raw.get("name")) if isinstance(urls.get(raw.get("name")), str) else None
-        data = {"name": name, "is_enabled": bool(raw.get("is_enabled", True)), "url": url}
-        match = existing.get(name.lower())
+        shared = in_order is None and last_place[raw["name"]] != place
+        url = in_order[place] if in_order is not None else None if shared else by_name.get(raw["name"])
+        wanted.append({"name": name, "is_enabled": bool(raw.get("is_enabled", True)),
+                       "url": url if isinstance(url, str) and url else None})
+        namesake.append(shared and isinstance(by_name.get(raw["name"]), str))
+
+    def keys(item: dict[str, Any]) -> list[Any]:
+        name, enabled, url = _name_key(item["name"]), item["is_enabled"], item["url"]
+        return [(name, enabled, url) if url else None, (name, url) if url else None, (name, enabled), name]
+
+    ids, existing = [], []
+    for row in conn.execute("SELECT id, name, url, is_enabled FROM notification_channels ORDER BY id"):
+        ids.append(row[0])
+        # Its URL is compared only with a file whose secrets were read
+        url = _decrypt_or_none(row[2]) if cfg.secrets is not None else None
+        existing.append({"name": row[1], "is_enabled": bool(row[3]), "url": url})
+    pairs = _pair([keys(w) for w in wanted], [keys(e) for e in existing])
+    for data, match, no_url_of_its_own in zip(wanted, pairs, namesake):
+        item = PlanItem(label=data["name"], action="add", data=data)
         if match is not None:
-            plan.items.append(PlanItem(label=name, action="replace", data=data, existing_id=match,
-                                       note=None if url else "Keeps this server's URL."))
-        elif url:
-            plan.items.append(PlanItem(label=name, action="add", data=data))
-        else:
-            plan.items.append(PlanItem(label=name, action="skip", data=data,
-                                       note="Its URL is a secret: import the file with its password to add it."))
+            item.action, item.existing_id, item.current = "replace", ids[match], existing[match]
+            item.note = None if data["url"] else "Keeps this server's URL."
+        elif not data["url"]:
+            item.action = "skip"
+            item.note = (
+                "The file has only the URL of another target of the same name: add this one by hand."
+                if no_url_of_its_own else "Its URL is a secret: import the file with its password to add it."
+            )
+        plan.items.append(item)
     return plan
 
 
@@ -657,19 +795,62 @@ def _plan_by_name(conn: sqlite3.Connection, cfg: ConfigFile, section: str, table
     return plan
 
 
-def _plan_alert_rules(
-    conn: sqlite3.Connection, cfg: ConfigFile, target_names: set[str], file_targets: set[str]
-) -> SectionPlan:
-    plan = _plan_by_name(conn, cfg, "alert_rules", "alert_rules")
-    for item in plan.items:
-        # A rule that only records to History uses no target
-        target = item.data.get("target") if item.data and item.data.get("notify", True) else None
-        if not isinstance(target, str) or not target.strip() or target.strip().lower() in target_names:
-            continue
-        if target.strip().lower() in file_targets:
-            item.note = f"Its target '{target}' is added by this file: import Notification targets too, or the rule is imported turned off."
+# A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults
+_ALERT_RULE_DEFAULTS: dict[str, Any] = {"notify_recovery": True, "group_by": None, "notify": True}
+
+
+def _alert_rule_content(raw: dict[str, Any]) -> dict[str, Any]:
+    return {**_ALERT_RULE_DEFAULTS, **{k: v for k, v in raw.items() if k not in ("target", "target_index")}}
+
+
+def _plan_alert_rules(conn: sqlite3.Connection, cfg: ConfigFile, targets: _Targets) -> SectionPlan:
+    plan = SectionPlan("alert_rules")
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute("SELECT * FROM alert_rules ORDER BY display_order, id").fetchall()
+    existing = [_alert_rule_item(row) for row in rows]
+    wanted = []
+    for raw in _item_dicts(cfg, "alert_rules", plan):
+        if _name_of(raw):
+            wanted.append(raw)
         else:
-            item.note = f"Its target '{target}' will not be on this server, so it is imported turned off."
+            plan.items.append(PlanItem(label="(no name)", action="skip", note="It needs a name."))
+
+    def named_target(raw: dict[str, Any]) -> Optional[str]:
+        # A rule that only records to History uses no target
+        target = raw.get("target") if raw.get("notify", True) else None
+        return target if isinstance(target, str) and target.strip() else None
+
+    def keys(item: dict[str, Any], channel: Any) -> list[Any]:
+        content, name = _content_key(item), _name_key(item["name"])
+        lines = [item.get(k) for k in ("rule_type", "filter_app", "filter_host", "filter_severity", "match_pattern")]
+        return [(content, channel), content, (name, _content_key(dict(enumerate(lines)))), name]
+
+    wanted_keys = []
+    for raw in wanted:
+        target = named_target(raw)
+        channel = targets.find(target, raw.get("target_index"), None)[0] if target else None
+        wanted_keys.append(keys(_alert_rule_content(raw), channel))
+    pairs = _pair(wanted_keys, [keys(e, row["channel_id"] if e["notify"] else None) for e, row in zip(existing, rows)])
+    for raw, match in zip(wanted, pairs):
+        item = PlanItem(label=_name_of(raw), action="add", data=dict(raw))
+        now = None
+        if match is not None:
+            now = rows[match]["channel_id"]
+            item.action, item.existing_id, item.current = "replace", rows[match]["id"], existing[match]
+        target = named_target(raw)
+        added = False
+        if target:
+            item.channel_id, added = targets.find(target, raw.get("target_index"), now)
+        if target and item.channel_id is None:
+            if added:
+                item.note = f"Its target '{target}' is added by this file: import Notification targets too, or the rule is imported turned off."
+            else:
+                item.note = f"Its target '{target}' will not be on this server, so it is imported turned off."
+        elif match is not None and _same(_alert_rule_content(raw), existing[match]) and (
+            item.channel_id == now or not existing[match]["notify"]
+        ):
+            item.action = "unchanged"
+        plan.items.append(item)
     return plan
 
 
@@ -688,24 +869,20 @@ def _drop_rule_key(raw: dict[str, Any]) -> tuple:
 def _plan_drop_rules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     plan = SectionPlan("drop_rules")
     conn.row_factory = sqlite3.Row
-    by_name: dict[str, int] = {}
-    by_criteria: dict[tuple, int] = {}
-    for row in conn.execute("SELECT * FROM drop_rules"):
-        if row["name"] and row["name"].strip():
-            by_name[row["name"].strip().lower()] = row["id"]
-        else:
-            by_criteria[_drop_rule_key(dict(row))] = row["id"]
-    for raw in _item_dicts(cfg, "drop_rules", plan):
-        name = _name_of(raw)
-        if name:
-            match = by_name.get(name.lower())
-            label = name
-        else:
-            # A drop rule without a name is the same rule when it drops the same logs
-            match = by_criteria.get(_drop_rule_key(raw))
-            label = f"(no name) {raw.get('message_pattern') or '*'}"
-        plan.items.append(PlanItem(label=label, action="replace" if match is not None else "add", data=dict(raw),
-                                   existing_id=match))
+    rows = conn.execute("SELECT * FROM drop_rules ORDER BY display_order, id").fetchall()
+    existing = [_drop_rule_item(row) for row in rows]
+    wanted = _item_dicts(cfg, "drop_rules", plan)
+
+    def keys(raw: dict[str, Any]) -> list[Any]:
+        # A drop rule without a name is the same rule when it drops the same logs
+        name, criteria = _name_key(raw.get("name")), repr(_drop_rule_key(raw))
+        return [_content_key(raw), (name, criteria), name or None]
+
+    for raw, match in zip(wanted, _pair([keys(w) for w in wanted], [keys(e) for e in existing])):
+        item = PlanItem(label=_name_of(raw) or f"(no name) {raw.get('message_pattern') or '*'}", action="add", data=dict(raw))
+        if match is not None:
+            item.action, item.existing_id, item.current = "replace", rows[match]["id"], existing[match]
+        plan.items.append(item)
     return plan
 
 
@@ -747,22 +924,25 @@ def _plan_severity_rules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPl
 def _plan_schedules(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     plan = SectionPlan("maintenance_schedules")
     row = conn.execute("SELECT value FROM system_settings WHERE key = 'maintenance_schedules'").fetchone()
-    try:
-        current = json.loads(row[0]) if row and row[0] else []
-    except ValueError:
-        current = []
-    existing = {
-        s["name"].strip().lower(): s.get("id")
-        for s in current if isinstance(s, dict) and isinstance(s.get("name"), str)
-    }
+    stored = [s for s in _stored_schedules(row[0] if row else None) if isinstance(s.get("name"), str)]
+    existing = [_schedule_item(s) for s in stored]
+    wanted = []
     for raw in _item_dicts(cfg, "maintenance_schedules", plan):
-        name = _name_of(raw)
-        if not name:
+        if _name_of(raw):
+            wanted.append(raw)
+        else:
             plan.items.append(PlanItem(label="(no name)", action="skip", note="A schedule needs a name."))
-            continue
-        key = name.lower()
-        plan.items.append(PlanItem(label=name, action="replace" if key in existing else "add", data=dict(raw),
-                                   existing_id=existing.get(key)))
+
+    def keys(raw: dict[str, Any]) -> list[Any]:
+        name = _name_key(raw["name"])
+        times = [raw.get(k) for k in ("recurrence", "day_of_week", "day_of_month", "start_time", "target_app", "target_host")]
+        return [_content_key(raw), (name, _content_key(dict(enumerate(times)))), name]
+
+    for raw, match in zip(wanted, _pair([keys(w) for w in wanted], [keys(e) for e in existing])):
+        item = PlanItem(label=_name_of(raw), action="add", data=dict(raw))
+        if match is not None:
+            item.action, item.existing_id, item.current = "replace", stored[match].get("id"), existing[match]
+        plan.items.append(item)
     return plan
 
 
@@ -796,7 +976,7 @@ def _plan_tokens(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
     return plan
 
 
-def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
+def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile, targets: _Targets) -> SectionPlan:
     plan = SectionPlan("settings")
     wanted = cfg.sections.get("settings")
     if not isinstance(wanted, dict):
@@ -822,6 +1002,14 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile) -> SectionPlan:
             continue
         if key in RETIRED_SETTING_NOTES:
             plan.notes.append(RETIRED_SETTING_NOTES[key])
+            continue
+        if key == "daily_digest_target_index":
+            continue
+        if key == "daily_digest_target" and isinstance(value, str) and value.strip():
+            now = _digest_channel_id(stored_now)
+            plan.channel_id, _added = targets.find(value, wanted.get("daily_digest_target_index"), now)
+            if plan.channel_id is None or plan.channel_id != now:
+                plan.items.append(PlanItem(label=key, action="replace"))
             continue
         if key not in _SETTING_TYPES and key != "daily_digest_target":
             plan.notes.append(f"Setting '{key}' is not one this version knows, so it is left out.")
@@ -866,13 +1054,16 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
     def by(section: str, key) -> dict[Any, dict[str, Any]]:
         return {key(item): item for item in current.get(section, [])}
 
-    urls = secrets.get("notification_urls", {})
-    targets = by("notification_targets", lambda t: t["name"].strip().lower())
     for item in plans["notification_targets"].items:
-        cur = targets.get(item.data.get("name", "").lower()) if item.action == "replace" else None
-        url = item.data.get("url")
-        if _same(item.data, cur, ("name", "is_enabled")) and (url is None or url == urls.get(cur["name"])):
+        # Without a URL in the file, this server's is kept, so only the rest is compared
+        fields = ("name", "is_enabled", "url") if item.data.get("url") else ("name", "is_enabled")
+        if item.action == "replace" and _same(item.data, item.current, fields):
             item.action, item.note = "unchanged", None
+
+    for section in ("drop_rules", "maintenance_schedules"):
+        for item in plans[section].items:
+            if item.action == "replace" and _same(item.data, item.current):
+                item.action = "unchanged"
 
     client_keys = secrets.get("docker_client_keys", {})
     hosts = by("docker_hosts", lambda d: ("local",) if d["local"] else d["name"])
@@ -894,26 +1085,14 @@ def _mark_unchanged(plans: dict[str, SectionPlan], current: dict[str, Any], secr
         if item.action == "replace" and _same(item.data, aliases.get(alias_key(item.data)), ("alias", "notes")):
             item.action = "unchanged"
 
-    # A file from before 1.5.0 has no notify_recovery, group_by or notify; importing it keeps the defaults
-    file_defaults: dict[str, dict[str, Any]] = {"alert_rules": {"notify_recovery": True, "group_by": None, "notify": True}}
     severities = {_severity_rule_key(r): r for r in reversed(current.get("severity_rules", []))}
     for item in plans["severity_rules"].items:
         if item.action == "replace" and _same(item.data, severities.get(_severity_rule_key(item.data))):
             item.action, item.note = "unchanged", None
 
-    for section in ("alert_rules", "saved_views", "maintenance_schedules"):
-        named = by(section, lambda r: (r.get("name") or "").strip().lower())
-        for item in plans[section].items:
-            wanted = {**file_defaults.get(section, {}), **item.data}
-            if item.action == "replace" and _same(wanted, named.get(_name_of(item.data).lower())):
-                item.action, item.note = "unchanged", None
-
-    drops = {
-        ((d.get("name") or "").strip().lower() or _drop_rule_key(d)): d for d in current.get("drop_rules", [])
-    }
-    for item in plans["drop_rules"].items:
-        key = _name_of(item.data).lower() or _drop_rule_key(item.data)
-        if item.action == "replace" and _same(item.data, drops.get(key)):
+    views = by("saved_views", lambda v: _name_key(v["name"]))
+    for item in plans["saved_views"].items:
+        if item.action == "replace" and _same(item.data, views.get(_name_key(item.data["name"]))):
             item.action = "unchanged"
 
     tokens = {t["token_hash"]: t for t in secrets.get("api_tokens", [])}
@@ -926,20 +1105,19 @@ def plan_import(conn: sqlite3.Connection, cfg: ConfigFile) -> list[SectionPlan]:
     """What an import of every section in the file would do, in the order it is applied."""
     current, current_secrets = build_export(conn, cfg.secrets is not None, "")
     conn.row_factory = sqlite3.Row
-    target_names = {row[0].strip().lower() for row in conn.execute("SELECT name FROM notification_channels")}
-    targets = _plan_targets(conn, cfg)
-    file_targets = {item.data["name"].lower() for item in targets.items if item.action == "add"}
+    target_plan = _plan_targets(conn, cfg)
+    targets = _Targets(conn, cfg, target_plan)
     plans = {
-        "notification_targets": targets,
+        "notification_targets": target_plan,
         "docker_hosts": _plan_docker_hosts(conn, cfg),
         "host_aliases": _plan_aliases(conn, cfg),
-        "alert_rules": _plan_alert_rules(conn, cfg, target_names, file_targets),
+        "alert_rules": _plan_alert_rules(conn, cfg, targets),
         "drop_rules": _plan_drop_rules(conn, cfg),
         "severity_rules": _plan_severity_rules(conn, cfg),
         "saved_views": _plan_by_name(conn, cfg, "saved_views", "saved_views"),
         "maintenance_schedules": _plan_schedules(conn, cfg),
         "api_tokens": _plan_tokens(conn, cfg),
-        "settings": _plan_settings(conn, cfg),
+        "settings": _plan_settings(conn, cfg, targets),
     }
     _mark_unchanged(plans, current["sections"], current_secrets)
     in_file = set(cfg.sections) | ({"api_tokens"} if cfg.secrets and cfg.secrets.get("api_tokens") else set())
