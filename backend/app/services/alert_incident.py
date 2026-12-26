@@ -8,11 +8,12 @@ insert, sending) and calls these to build each piece.
 
 from collections import Counter
 from dataclasses import dataclass
+import html
 import re
 from typing import TYPE_CHECKING, Any, Optional
 
 from app.core.redactor import redact
-from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
+from app.services.ai_output import UNTRUSTED_LOGS_NOTICE, check_ai_links
 from app.services.alert_presets import extract_ip_from_message
 from app.services.rate_window import RateSnapshot, culprit_values
 
@@ -68,6 +69,34 @@ def strip_markdown(text: str) -> str:
     return t.strip()
 
 
+# A Markdown backslash escape or an HTML entity, which a service shows as the character it stands for
+_ESCAPED_CHAR = re.compile(r"\\([.:/@?-])|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]{2,31});")
+_LINK_CHAR = re.compile(r"[A-Za-z0-9.:/@?-]")
+
+
+def _unescaped_link_chars(text: str) -> str:
+    """The text with each escaped character that can be part of a link as itself."""
+    def one(match: re.Match) -> str:
+        char = match.group(1) or html.unescape(match.group(0))
+        return char if _LINK_CHAR.fullmatch(char) else match.group(0)
+
+    return _ESCAPED_CHAR.sub(one, text)
+
+
+def notification_ai_text(summary: str, sent_text: str) -> str:
+    """
+    An AI summary as short plain text for a notification, redacted. Its links are checked again
+    against the text sent to the model: removing Markdown can join the parts of a link that the
+    check on the answer saw as separate words (https:/`/example.com/), and so can the service that
+    shows an escaped character as itself.
+    """
+    text = strip_markdown(summary)
+    unescaped, changed = check_ai_links(_unescaped_link_chars(text), sent_text)
+    text = unescaped if changed else check_ai_links(text, sent_text)[0]
+    text = str(redact(text))
+    return text[:197] + "..." if len(text) > 200 else text
+
+
 @dataclass
 class AlertFacts:
     """What the triggering logs of one firing say."""
@@ -110,6 +139,8 @@ class AiEnrichment:
     success: bool = False
     # The diagnosis summary on its own, for the notification
     summary: Optional[str] = None
+    # What the model was sent (system prompt and prompt): a link in the notification must be in it
+    sent_text: str = ""
     incident_summary: Optional[str] = None
     error_note: Optional[str] = None
     model: Optional[str] = None
@@ -365,10 +396,7 @@ def format_alert_notification(
 
     if rule.ai_enrichment and ai.enabled:
         if ai.success and ai.summary:
-            clean_summary = strip_markdown(str(redact(ai.summary)))
-            if len(clean_summary) > 200:
-                clean_summary = clean_summary[:197] + "..."
-            body_lines.append(f"**AI Analysis:** {clean_summary}")
+            body_lines.append(f"**AI Analysis:** {notification_ai_text(ai.summary, ai.sent_text)}")
         elif ai.error_note:
             body_lines.append(f"**AI Analysis:** Unavailable ({redact(ai.error_note)})")
 

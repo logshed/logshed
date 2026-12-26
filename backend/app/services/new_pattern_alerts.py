@@ -111,10 +111,13 @@ def new_pattern_summary(infos: list[PatternInfo]) -> str:
 
 def new_pattern_notification(
     rule: Any, infos: list[PatternInfo], ai_summary: Optional[str], ai_error: Optional[str],
-    history_id: Optional[int], app_url: str,
+    history_id: Optional[int], app_url: str, ai_sent_text: str = "",
 ) -> tuple[str, str]:
-    """Title and body of a new-pattern notification, redacted."""
-    from app.services.alert_incident import escape_markdown, format_incident_link, strip_markdown
+    """
+    Title and body of a new-pattern notification, redacted. ai_sent_text: what the model was sent,
+    for the check on the links in its summary.
+    """
+    from app.services.alert_incident import escape_markdown, format_incident_link, notification_ai_text
 
     # Each part is redacted on its own and the log text then escaped: a second redaction of the joined
     # body would change an escaped "[REDACTED]" (the redactor is not idempotent)
@@ -137,8 +140,7 @@ def new_pattern_notification(
     body = ["**New patterns:**", *lines]
     if rule.ai_enrichment:
         if ai_summary:
-            clean = strip_markdown(str(redact(ai_summary)))
-            body.append(f"**AI Analysis:** {clean[:197] + '...' if len(clean) > 200 else clean}")
+            body.append(f"**AI Analysis:** {notification_ai_text(ai_summary, ai_sent_text)}")
         elif ai_error:
             body.append(f"**AI Analysis:** Unavailable ({redact(ai_error)})")
     link_line = format_incident_link(app_url, history_id)

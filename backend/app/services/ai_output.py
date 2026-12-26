@@ -24,8 +24,10 @@ UNTRUSTED_LOGS_NOTICE = (
 
 # Characters that end a link written in text
 _URL_BODY = r"[^\s<>\"'`]+"
-_MARKDOWN_IMAGE = r"!\[(?P<image_alt>[^\]\n]*)\]\((?P<image_url>[^)\s]*)(?:\s+\"[^\"\n]*\")?\)"
-_MARKDOWN_LINK = r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_url>[^)\s]+)(?:\s+\"[^\"\n]*\")?\)"
+# Bounded, or a run of "[" or "[](" is scanned to its end from each bracket (20 kB took about 6 s);
+# a longer address is still found as a plain link
+_MARKDOWN_IMAGE = r"!\[(?P<image_alt>[^\]\n]{0,500}+)\]\((?P<image_url>[^)\s]{0,2000}+)(?:\s+\"[^\"\n]*\")?\)"
+_MARKDOWN_LINK = r"\[(?P<link_text>[^\]\n]{0,500}+)\]\((?P<link_url>[^)\s]{1,2000}+)(?:\s+\"[^\"\n]*\")?\)"
 # A scheme link (https://, ftp://, any scheme), a mailto: address, a www. host, or a bare
 # host.tld followed by a path or a query. A bare name with no path (logshed.dev), or one that ends a
 # question (config.yaml?), stays. Schemes, host labels and label counts are bounded (32, 63 and 20
@@ -35,12 +37,16 @@ _MARKDOWN_LINK = r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_url>[^)\s]+)(?:\s+\"[^\
 _PLAIN_URL = (
     r"(?P<url>"
     r"[A-Za-z][A-Za-z0-9+.-]{0,31}://" + _URL_BODY
-    + r"|\b(?i:mailto):" + _URL_BODY
-    + r"|\bwww\." + _URL_BODY
+    + r"|(?<![A-Za-z0-9])(?i:mailto):" + _URL_BODY
+    + r"|(?<![A-Za-z0-9])www\." + _URL_BODY
     + r"|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,20}[A-Za-z]{2,63}(?::\d+)?(?:/|\?(?=[^\s<>\"'`]))" + r"[^\s<>\"'`]*"
     + r")"
 )
 _LINK_PATTERN = re.compile(f"{_MARKDOWN_IMAGE}|{_MARKDOWN_LINK}|{_PLAIN_URL}")
+
+# A Markdown link address with a title: `url "title"`
+_ADDRESS_WITH_TITLE = re.compile(r"(\S+)\s+\"[^\"]*\"")
+_LINK_START = re.compile(r"://|mailto:", re.IGNORECASE)
 
 _TRAILING_PUNCTUATION = ".,;:!?*_~"
 _CLOSERS = {")": "(", "]": "[", "}": "{"}
@@ -64,15 +70,47 @@ def _defang(url: str) -> str:
     """
     A link as plain text no chat service turns back into a link: no scheme anywhere in it (a Markdown
     target such as `<http://3405803781/x>` does not start with one, and a dotless host is not
-    broken by bracketing), no mailto:, and every dot bracketed.
+    broken by bracketing), no mailto:, and every dot bracketed (once, when
+    text that was checked before is checked again).
     """
     text = url
     while True:
-        stripped = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://|mailto:", "", text, flags=re.IGNORECASE)
+        stripped = re.sub(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://|mailto:", "", text, flags=re.IGNORECASE)
         if stripped == text:
             break
         text = stripped
-    return text.replace(".", "[.]")
+    return re.sub(r"(?<!\[)\.|\.(?!\])", "[.]", text)
+
+
+def _plain_spaced_addresses(text: str) -> tuple[str, int]:
+    """
+    Markdown links whose address has white space inside it, written as plain text, and how many. A
+    browser drops a tab or line break inside an address, so `https://nas.lan<tab>.example/` opens
+    another host than the known link it starts with: such an address is never a known link. A
+    title after the address goes, and the address is checked like any other. Each ")" is looked at
+    once, for the first "](" before it, so the scan takes linear time.
+    """
+    out: list[str] = []
+    done = 0
+    changed = 0
+    start = text.find("](")
+    while start != -1:
+        end = text.find(")", start + 2)
+        if end == -1:
+            break
+        address = text[start + 2:end].strip()
+        if _LINK_START.search(address) and re.search(r"\s", address):
+            titled = _ADDRESS_WITH_TITLE.fullmatch(address)
+            out.append(text[done:start])
+            if titled:
+                out.append(f"]({titled.group(1)})")
+            else:
+                changed += 1
+                out.append(f"] ({_defang(' '.join(address.split()))})")
+            done = end + 1
+        start = text.find("](", end + 1)
+    out.append(text[done:])
+    return "".join(out), changed
 
 
 def check_ai_links(text: str, allowed_text: str) -> tuple[str, int]:
@@ -82,7 +120,7 @@ def check_ai_links(text: str, allowed_text: str) -> tuple[str, int]:
     """
     if not text:
         return text, 0
-    changed = 0
+    text, changed = _plain_spaced_addresses(text)
 
     def known(url: str) -> bool:
         return bool(url) and url in allowed_text

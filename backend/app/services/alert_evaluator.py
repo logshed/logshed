@@ -620,7 +620,8 @@ class AlertEvaluator:
             return
         app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
         title, body = new_pattern_notification(
-            rule, infos, ai.summary if ai.success else None, ai.error_note, history_id, app_url
+            rule, infos, ai.summary if ai.success else None, ai.error_note, history_id, app_url,
+            ai_sent_text=ai.sent_text,
         )
         try:
             await get_notifier().send_notification(
@@ -1174,7 +1175,7 @@ class AlertEvaluator:
                 ai.incident_summary = plain_incident_summary(rule, facts)
                 return ai
 
-            from app.services.ai_engine import execute_ai_analysis
+            from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT, execute_ai_analysis
 
             redacted_text, prompt = await build_prompt()
             # The AI System Instructions from Settings, as on-demand analysis uses; None means the default
@@ -1200,6 +1201,7 @@ class AlertEvaluator:
             ai.model = ai_result.model_used
 
             ai.summary = ai_result.summary
+            ai.sent_text = f"{system_prompt or DEFAULT_SYSTEM_PROMPT}\n{ai_result.prompt_sent or prompt}"
             ai.incident_summary = ai_incident_summary(ai_result)
             ai.success = True
             ai.audit_id = await self._save_alert_audit(
