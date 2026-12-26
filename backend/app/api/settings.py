@@ -46,16 +46,17 @@ from app.models import (
 from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT
 from app.services.ai_service import is_ai_enabled
 from app.services.daily_digest import is_daily_digest_enabled
-from app.services.system_settings import save_settings
+from app.services.system_settings import is_new_oidc_issuer, save_settings
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 logger = logging.getLogger(__name__)
 
 
 class SettingsUpdateResponse(MessageResponse):
-    """Result of a settings save, flagging stored AI keys dropped because their endpoint changed."""
+    """Result of a settings save, flagging stored secrets dropped because the address they were for changed."""
     ai_api_key_cleared: bool = False
     ai_api_key_cleared_providers: list[str] = []
+    oidc_client_secret_cleared: bool = False
 
 
 @router.get("", response_model=SettingsResponse)
@@ -220,7 +221,9 @@ async def test_oidc_provider(req: OIDCTestRequest, user: dict = Depends(get_curr
         return OIDCTestResponse(ok=False, message="Enter the issuer URL first.")
     env_secret = bool(env_override_value("oidc_client_secret"))
     if keeps_stored_secret(req.client_secret):
-        has_secret = bool(cached.get(OIDC_SECRET_STAMP_KEY)) or env_secret
+        # Saving a changed issuer clears the stored secret, so a sign-in would not use it
+        kept = not is_new_oidc_issuer(cached.get("oidc_issuer_url"), issuer)
+        has_secret = (kept and bool(cached.get(OIDC_SECRET_STAMP_KEY))) or env_secret
     else:
         has_secret = bool(req.client_secret and req.client_secret.strip()) or env_secret
     try:
@@ -253,4 +256,5 @@ async def update_settings(
         status="ok",
         ai_api_key_cleared=bool(saved.cleared_providers),
         ai_api_key_cleared_providers=saved.cleared_providers,
+        oidc_client_secret_cleared=saved.oidc_secret_cleared,
     )

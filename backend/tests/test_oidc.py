@@ -1087,6 +1087,49 @@ class TestSettingsCard:
         assert oidc.get_oidc_config().has_client_secret is False
 
     @pytest.mark.asyncio
+    async def test_a_changed_issuer_clears_the_stored_secret(self, admin):
+        await save(admin, **CARD)
+        # The same issuer, a final slash apart, keeps it
+        for issuer in (ISSUER, f"{ISSUER}/"):
+            assert (await save(admin, oidc_issuer_url=issuer)).json()["oidc_client_secret_cleared"] is False
+            assert (await card(admin))["client_secret"] == "********"
+        # The mask is the old secret too, not one entered for the new issuer
+        response = await save(admin, oidc_issuer_url="https://other.example.com", oidc_client_secret="********")
+        assert response.json()["oidc_client_secret_cleared"] is True
+        assert (await card(admin))["client_secret"] == ""
+        config = await oidc.with_client_secret(oidc.get_oidc_config())
+        assert config.issuer_url == "https://other.example.com" and not config.client_secret
+
+    @pytest.mark.asyncio
+    async def test_a_changed_issuer_sent_with_a_secret_keeps_that_one(self, admin):
+        await save(admin, **CARD)
+        response = await save(admin, oidc_issuer_url="https://other.example.com", oidc_client_secret="another")
+        assert response.json()["oidc_client_secret_cleared"] is False
+        assert (await oidc.with_client_secret(oidc.get_oidc_config())).client_secret == "another"
+
+    @pytest.mark.asyncio
+    async def test_a_blank_issuer_in_between_does_not_carry_the_secret_over(self, admin):
+        await save(admin, **CARD)
+        await save(admin, oidc_issuer_url="")
+        assert (await save(admin, oidc_issuer_url="https://other.example.com")).json()["oidc_client_secret_cleared"] is True
+
+    @pytest.mark.asyncio
+    async def test_saving_the_issuer_the_environment_set_keeps_the_secret(self, admin, monkeypatch):
+        # The secret was in use with the variable's issuer: moving that issuer into Settings changes nothing
+        await save(admin, oidc_client_id=CLIENT_ID, oidc_client_secret=CLIENT_SECRET)
+        monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
+        invalidate_settings_cache()
+        from app.models import SettingsUpdateRequest
+        from app.services.system_settings import save_settings
+
+        kept = await save_settings(SettingsUpdateRequest(oidc_issuer_url=ISSUER), enforce_env_locks=False)
+        assert kept.oidc_secret_cleared is False
+        changed = await save_settings(
+            SettingsUpdateRequest(oidc_issuer_url="https://other.example.com"), enforce_env_locks=False
+        )
+        assert changed.oidc_secret_cleared is True
+
+    @pytest.mark.asyncio
     async def test_the_environment_wins_locks_and_keeps_the_stored_value(self, admin, monkeypatch, oidc_env):
         await save(admin, oidc_issuer_url="https://stored.example.com", oidc_client_id="stored-client")
         monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
@@ -1330,6 +1373,15 @@ class TestTestButton:
         assert len(provider.requests) == 4
 
     @pytest.mark.asyncio
+    async def test_a_changed_issuer_is_tested_without_the_secret_the_save_would_clear(self, admin, provider):
+        await save(admin, **{**CARD, "oidc_issuer_url": "https://old.example.com"})
+        response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": ISSUER, "client_secret": "********"})).json()
+        assert response["ok"] is True and "public client" in response["message"]
+        await save(admin, **CARD)
+        response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": f"{ISSUER}/", "client_secret": None})).json()
+        assert "client_secret_basic" in response["message"]
+
+    @pytest.mark.asyncio
     async def test_failure_says_why(self, admin, provider):
         provider.discovery_status = 500
         response = (await admin.post("/api/settings/oidc/test", json={"issuer_url": ISSUER})).json()
@@ -1396,3 +1448,69 @@ class TestConfigurationFile:
         # The imported switch waits for a sign-in on this server
         assert config.disable_password_login is False and config.password_login_pending is True
         assert (await oidc.with_client_secret(config)).client_secret == CLIENT_SECRET
+
+    @pytest.mark.asyncio
+    async def test_an_imported_issuer_clears_the_secret_and_the_preview_says_so(self, monkeypatch, client, provider):
+        monkeypatch.setenv("APP_URL", APP_URL)
+        await password_session(client)
+        await save(client, **CARD)
+        document = (await client.post("/api/config/export", json={})).json()
+
+        async def preview_notes() -> str:
+            sections = (await client.post("/api/config/import/preview", json={"file": document})).json()["sections"]
+            return " ".join(next(s["notes"] for s in sections if s["name"] == "settings"))
+
+        assert "client secret" not in await preview_notes()
+        document["sections"]["settings"]["oidc_issuer_url"] = "https://other.example.com"
+        assert "clears the client secret saved on this server" in await preview_notes()
+        assert "stops working" not in await preview_notes()
+        # The secret is in use with the variable's issuer, which the import does not change
+        with monkeypatch.context() as env:
+            env.setenv("OIDC_ISSUER_URL", ISSUER)
+            assert "stops working until you enter the secret again" in await preview_notes()
+        # A secret from the environment stays in use, so there is none to enter again
+        with monkeypatch.context() as env:
+            env.setenv("OIDC_CLIENT_SECRET", "x")
+            assert "clears the client secret" not in await preview_notes()
+
+        result = await client.post("/api/config/import", json={"file": document, "sections": ["settings"]})
+        assert result.status_code == 200 and result.text.count("clears the client secret") == 1
+        assert oidc.get_oidc_config().issuer_url == "https://other.example.com"
+        assert not (await oidc.with_client_secret(oidc.get_oidc_config())).client_secret
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("opened", [True, False])
+    async def test_an_imported_issuer_brings_its_own_secret_only_when_the_block_is_opened(
+        self, monkeypatch, client, provider, opened
+    ):
+        monkeypatch.setenv("APP_URL", APP_URL)
+        await password_session(client)
+        await save(client, **{**CARD, "oidc_client_secret": "file-secret"})
+        password = "a long file password"
+        document = (await client.post(
+            "/api/config/export", json={"include_secrets": True, "password": password, "admin_password": PASSWORD}
+        )).json()
+        document["sections"]["settings"]["oidc_issuer_url"] = "https://other.example.com"
+        await save(client, oidc_client_secret=CLIENT_SECRET)
+        body = {"file": document, "sections": ["settings"], **({"password": password} if opened else {})}
+        result = await client.post("/api/config/import", json=body)
+        assert result.status_code == 200, result.text
+        assert ("clears the client secret" in result.text) is not opened
+        secret = (await oidc.with_client_secret(oidc.get_oidc_config())).client_secret
+        assert (secret or "") == ("file-secret" if opened else "")
+
+    @pytest.mark.asyncio
+    async def test_the_preview_warns_that_the_environment_secret_goes_to_an_imported_issuer(self, monkeypatch, client):
+        monkeypatch.setenv("APP_URL", APP_URL)
+        await password_session(client)
+        await save(client, oidc_issuer_url=ISSUER, oidc_client_id=CLIENT_ID)
+        monkeypatch.setenv("OIDC_CLIENT_SECRET", CLIENT_SECRET)
+        invalidate_settings_cache()
+        document = (await client.post("/api/config/export", json={})).json()
+        document["sections"]["settings"]["oidc_issuer_url"] = "https://other.example.com"
+        preview = await client.post("/api/config/import/preview", json={"file": document})
+        assert "sends the secret from OIDC_CLIENT_SECRET to the new address" in preview.text
+        monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
+        invalidate_settings_cache()
+        preview = await client.post("/api/config/import/preview", json={"file": document})
+        assert "sends the secret from" not in preview.text

@@ -109,7 +109,7 @@ Everything except `OIDC_CA_CERT_FILE` is also in **Settings > Security > Single 
 |---|---|---|---|:---:|
 | `OIDC_ISSUER_URL` | *(empty)* | Web UI or Compose | The provider's issuer URL, where `/.well-known/openid-configuration` is found. A missing or extra trailing slash is fine. | 2.0.0 |
 | `OIDC_CLIENT_ID` | *(empty)* | Web UI or Compose | The client ID registered at the provider. | 2.0.0 |
-| `OIDC_CLIENT_SECRET` | *(empty)* | Web UI or Compose | The client secret (stored encrypted when saved in the web interface). Leave it out for a public client, which signs in with PKCE alone. | 2.0.0 |
+| `OIDC_CLIENT_SECRET` | *(empty)* | Web UI or Compose | The client secret (stored encrypted when saved in the web interface). Leave it out for a public client, which signs in with PKCE alone. Set `OIDC_ISSUER_URL` with it: otherwise the secret goes to whichever issuer is saved in the web interface. | 2.0.0 |
 | `OIDC_SCOPES` | `openid profile email` | Web UI or Compose | Scopes to request, separated by spaces or commas. Your value replaces the whole list, so to add groups write `openid profile email groups`. `openid` is always added; `profile` and `email` supply the name for the sign-in log. | 2.0.0 |
 | `OIDC_PROVIDER_NAME` | `Single Sign-On` | Web UI or Compose | The name on the login page's **Sign in with ...** button. | 2.0.0 |
 | `OIDC_ALLOWED_GROUPS` | *(empty)* | Web UI or Compose | Comma-separated groups allowed to sign in. Empty allows every user the provider signs in. | 2.0.0 |

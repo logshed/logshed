@@ -1658,12 +1658,13 @@ export interface SettingsUpdateRequest {
   daily_digest_schedule_time?: string | null;
 }
 
-/** Result of a settings save, flagging stored AI keys dropped because their endpoint changed. */
+/** Result of a settings save, flagging stored secrets dropped because the address they were for changed. */
 export interface SettingsUpdateResponse {
   status: string;
   detail: string | null;
   ai_api_key_cleared: boolean;
   ai_api_key_cleared_providers: string[];
+  oidc_client_secret_cleared: boolean;
 }
 
 /** Payload for first-run admin account creation. */

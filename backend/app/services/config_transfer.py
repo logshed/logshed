@@ -36,6 +36,7 @@ from app.core.ai_providers import AI_PROVIDERS, normalize_provider_id, stored_pr
 from app.core.config import env_overrides, get_all_system_settings, parse_bool, primary_docker_env
 from app.core.security import decrypt_value
 from app.models import normalize_certificate_name
+from app.services.system_settings import is_new_oidc_issuer
 
 FORMAT = "logshed-config"
 FORMAT_VERSION = 1
@@ -1029,6 +1030,7 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile, targets: _Targets)
     oidc_secret = (cfg.secrets or {}).get("oidc_client_secret")
     if isinstance(oidc_secret, str) and oidc_secret and oidc_secret != stored_now.get("oidc_client_secret", ""):
         plan.items.append(PlanItem(label="OIDC client secret", action="replace"))
+    _note_new_issuer(plan, wanted.get("oidc_issuer_url"), stored_now, locked, bool(oidc_secret))
     # The import stores these, but the environment's values keep applying on this server
     in_file = [key for key in wanted if key in locked]
     if isinstance(oidc_secret, str) and oidc_secret and "oidc_client_secret" in locked:
@@ -1039,6 +1041,29 @@ def _plan_settings(conn: sqlite3.Connection, cfg: ConfigFile, targets: _Targets)
             f"{locked[key]} is removed."
         )
     return plan
+
+
+def _note_new_issuer(
+    plan: SectionPlan, issuer: Any, stored_now: dict[str, str], locked: dict[str, str], secret_in_file: bool
+) -> None:
+    """Says what a file that changes the OIDC issuer does to this server's client secret (the import's result repeats it)."""
+    if not isinstance(issuer, str) or not is_new_oidc_issuer(stored_now.get("oidc_issuer_url"), issuer):
+        return
+    if "oidc_client_secret" not in locked and stored_now.get("oidc_client_secret") and not secret_in_file:
+        note = "The file changes the OIDC issuer URL, which clears the client secret saved on this server. "
+        if "oidc_issuer_url" in locked:
+            note += (
+                f"Single sign-on here uses that secret with {locked['oidc_issuer_url']}, so it stops working until you "
+                "enter the secret again."
+            )
+        else:
+            note += "Enter it again after the import if the new provider needs one."
+        plan.notes.append(note)
+    if "oidc_client_secret" in locked and "oidc_issuer_url" not in locked:
+        plan.notes.append(
+            f"The file changes the OIDC issuer URL: signing in then sends the secret from {locked['oidc_client_secret']} "
+            "to the new address. Set OIDC_ISSUER_URL as well to lock the address."
+        )
 
 
 def _same(wanted: dict[str, Any], current: Optional[dict[str, Any]], keys: Optional[tuple[str, ...]] = None) -> bool:

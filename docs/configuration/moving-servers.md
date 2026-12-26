@@ -40,7 +40,7 @@ If an item cannot be imported, the result says why, and the rest are still impor
 - **Notification targets that share a name:** a file from LogShed 1.5 or older holds the URL of only one of them. Add the others by hand, then choose the right target in the alert rules that use them and for the daily digest.
 - **Without secrets:** new notification targets are skipped, because their URL is a secret. New Docker hosts that use a TLS client key are added turned off: enter the key, then turn them on.
 - **Alert rules** whose notification target is not on the new server are imported turned off. Choose a target, then turn them on.
-- **AI keys** already on the new server stay, unless the file changes that provider's base URL. Then the key is cleared, and you need to enter it again.
+- **AI keys** already on the new server stay, unless the file changes that provider's base URL. Then the key is cleared, and you need to enter it again. The single sign-on client secret is cleared in the same way when the file changes the issuer URL and brings no secret.
 - **Host aliases** match by address or certificate name. If another host on the new server already has that address or name, it moves to the host in the file.
 - **The local Docker host** keeps the new server's own address.
 - **Settings that an environment variable sets on the new server** keep the variable's value. The imported value is saved, and applies once you remove the variable. The preview names each one.

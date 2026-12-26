@@ -42,6 +42,8 @@ Unticking **Enable Single Sign-On** keeps your settings, hides the provider butt
 
 A field with a **Locked by** badge is set by a variable on the container, which wins. Change it there and restart. The client secret is never shown: leave the mask to keep the saved one, or empty the field to remove it.
 
+Changing **Issuer URL** clears the saved client secret, also when the change comes from an imported configuration file, so the old provider's secret is never sent to a new address: enter the new provider's secret with it. A secret set with `OIDC_CLIENT_SECRET` cannot be cleared this way and goes to whichever issuer is saved, so set `OIDC_ISSUER_URL` as well, which locks the address. Adding, changing or removing that variable does not clear a saved secret: if the provider changes with it, replace the secret too.
+
 ## Set it up in Docker Compose
 
 Variables work instead of the card, or mixed with it. This example is for Authelia:

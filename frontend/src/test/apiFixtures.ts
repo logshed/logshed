@@ -16,6 +16,7 @@ import type { ConfigPlanItem } from '../api/config.ts';
 
 export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateResponse> = {}): SettingsUpdateResponse => ({
   status: 'ok', detail: null, ai_api_key_cleared: false, ai_api_key_cleared_providers: [],
+  oidc_client_secret_cleared: false,
   ...fields,
 });
 
