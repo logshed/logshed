@@ -14,7 +14,7 @@ from typing import Any, Iterable, Optional
 from app.core.pattern_miner import MAX_SAMPLE_CHARS
 from app.core.redactor import drop_cut_end, redact
 from app.core.utils import wildcard_text_key
-from app.services.ai_engine import escape_code_fences, truncate_logs_to_budget
+from app.services.ai_engine import MAX_LOG_TEXT_CHARS, escape_code_fences
 from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
 
 SEVERITY_NAMES = ("Emergency", "Alert", "Critical", "Error", "Warning", "Notice", "Info", "Debug")
@@ -153,7 +153,8 @@ def new_pattern_notification(
 def pattern_prompt_lines(infos: list[PatternInfo]) -> str:
     """
     The patterns as AI prompt lines, redacted and fenced-safe: app, template, count, first and last
-    seen, hosts, worst severity and one sample line.
+    seen, hosts, worst severity and one sample line. Whole patterns up to
+    the size limit of on-demand analysis.
     """
     lines = []
     for i in infos:
@@ -165,8 +166,15 @@ def pattern_prompt_lines(infos: list[PatternInfo]) -> str:
             + (f"\n  sample: {drop_cut_end(i.sample_message, MAX_SAMPLE_CHARS).splitlines()[0]}" if i.sample_message.strip() else "")
         )
     redacted = redact(lines)
-    text = "\n".join(redacted) if isinstance(redacted, list) else str(redacted)
-    return escape_code_fences(truncate_logs_to_budget(text))
+    kept: list[str] = []
+    room = MAX_LOG_TEXT_CHARS - 100  # For the last line below
+    for text in redacted:
+        room -= len(text) + 1
+        if room < 0:
+            kept.append(f"[... {len(redacted) - len(kept)} more patterns left out to fit the size limit ...]")
+            break
+        kept.append(text)
+    return escape_code_fences("\n".join(kept))
 
 
 def build_new_pattern_prompt(rule: Any, redacted_lines: str) -> str:

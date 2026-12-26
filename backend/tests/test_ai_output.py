@@ -130,22 +130,37 @@ class TestCheckAiLinks:
     def test_a_known_link_with_a_title_or_outer_spaces_stays_a_link(self):
         url = "https://api.internal.example/v1/health"
         assert check_ai_links(f'[a]({url} "Health")', PROMPT) == (f"[a]({url})", 0)
+        assert check_ai_links(f"[a]({url} 'Health')", PROMPT) == (f"[a]({url})", 0)
+        assert check_ai_links(f'[a]({url} "Health (v1)")', PROMPT) == (f"[a]({url})", 0)
         assert check_ai_links(f"[a]( {url} )", PROMPT) == (f"[a]( {url} )", 0)
 
     def test_a_very_long_address_or_link_text_is_still_bracketed(self):
         for text in (f"[a](https://evil.example/{'x' * 5000})", f"[{'x' * 5000}](https://evil.example/x)"):
             assert "://" not in check(text) and "evil[.]example" in check(text)
 
-    def test_brackets_with_spaces_and_no_link_stay(self):
-        text = "Set items[0](the first one) and see [a](b c)."
+    @pytest.mark.parametrize("text", [
+        "Set items[0](the first one) and see [a](b c).",
+        'handlers[0](url="https://api.internal.example/v1/health", timeout=5)',
+        "values[0](see https://api.internal.example/v1/health for more)",
+    ])
+    def test_brackets_with_spaces_and_no_unknown_link_stay(self, text):
         assert check_ai_links(text, PROMPT) == (text, 0)
+
+    @pytest.mark.parametrize("text", [
+        "[a](https://'@3405803781/?q=" + "x" * 2100 + ")", "[" + "t" * 600 + "](https://'@3405803781/)",
+        "[a\nb](https://`@3405803781/)", "x](see [x](https://\t3405803781/)", "[a](<https://\t3405803781/>)",
+    ])
+    def test_an_address_the_link_pattern_does_not_read_is_checked(self, text):
+        checked, changed = check_ai_links(text, PROMPT)
+        assert changed >= 1 and "://" not in checked
 
     def test_empty_text(self):
         assert check_ai_links("", PROMPT) == ("", 0)
 
     @pytest.mark.parametrize("run", ["ab." * 7000, "a." * 10000, "a-" * 10000, "a." * 5000 + "/",
         "[](" * 7000, "[" * 20000, "![" * 10000, "[a](https://\t" * 1500 + ")", "[a](b c)" * 2500,
-        "https://" + "a" * 20000])
+        "https://" + "a" * 20000, "x://" + "mail" * 1400 + "to:" * 1400, "](https://'" * 2000,
+        "](https://'" * 2000 + ")", "[a](https://'x )" * 1200])
     def test_a_long_run_with_no_spaces_is_checked_in_linear_time(self, run):
         """Unbounded, these took 3 to 9 s each, holding the event loop."""
         started = time.perf_counter()
@@ -170,6 +185,23 @@ class TestNotificationAiText:
     def test_a_link_from_the_logs_stays(self):
         text = "**Upstream** `https://api.internal.example/v1/health` timed out"
         assert notification_ai_text(text, PROMPT) == "Upstream https://api.internal.example/v1/health timed out"
+
+    @pytest.mark.parametrize("url", ["https://nas.lan/my_app_x/health", "docker.io/library/my_app_x:1"])
+    def test_a_known_link_with_underscores_stays(self, url):
+        assert notification_ai_text(f"Look at _this_: {url} and __my_app__", url) == f"Look at this: {url} and my_app"
+
+    @pytest.mark.parametrize("token", [
+        "ls_live_" + "0123456789" * 4, "github_pat_" + "a1B2" * 8, "ghp_" + "aB3dE5" * 6 + " and ghp_" + "aB3dE5" * 6,
+    ])
+    def test_a_token_with_underscores_is_still_masked(self, token):
+        shown = notification_ai_text(f"Found {token} here", PROMPT)
+        assert shown == "Found [REDACTED]" + (" and [REDACTED]" if " and " in token else "") + " here"
+
+    @pytest.mark.parametrize("run", ["_a " * 7000, "*a " * 7000, "_" * 20000, "a_" * 10000, "&#46" * 5000, "\\\\." * 7000])
+    def test_a_long_run_is_read_in_linear_time(self, run):
+        started = time.perf_counter()
+        notification_ai_text(run, PROMPT)
+        assert time.perf_counter() - started < 1
 
     def test_escapes_that_make_no_link_stay_as_written(self):
         text = r"Look in C:\.config for a &amp; b"
@@ -254,7 +286,11 @@ class TestAlertPromptSize:
             id=1, app_name="web", template="long words " * 100, sample_message="", min_severity=3,
             first_seen="2026-12-26", last_seen="2026-12-26", total_count=1,
         )
-        assert len(pattern_prompt_lines([info] * 200)) <= ai_engine.MAX_LOG_TEXT_CHARS
+        text = pattern_prompt_lines([info] * 200)
+        assert len(text) <= ai_engine.MAX_LOG_TEXT_CHARS
+        assert text.startswith("[pattern 1] ")
+        kept = text.count("[pattern 1] ")
+        assert text.endswith(f"[... {200 - kept} more patterns left out to fit the size limit ...]")
 
 
 class TestAnswersAreChecked:

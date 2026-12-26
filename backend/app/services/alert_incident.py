@@ -77,7 +77,9 @@ def strip_markdown(text: str) -> str:
     t = re.sub(r"```[a-zA-Z]*\n?", "", text)
     t = t.replace("```", "").replace("`", "")
     t = re.sub(r"^#{1,6}\s+", "", t, flags=re.MULTILINE)
-    t = re.sub(r"[*_]{1,3}([^*_]+)[*_]{1,3}", r"\1", t)
+    t = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", t)
+    # An underscore inside a word is part of it (my_app_1, a token's prefix), as in the UI
+    t = re.sub(r"(?<![A-Za-z0-9_])_{1,3}(?=\S)([^\n]{1,300}?)(?<=\S)_{1,3}(?![A-Za-z0-9_])", r"\1", t)
     t = re.sub(r"^\s*[-*+]\s+", "", t, flags=re.MULTILINE)
     return t.strip()
 

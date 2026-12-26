@@ -511,11 +511,11 @@ class TestAlertEvaluatorEngine:
         async def mock_execute_ai_analysis(**kwargs):
             captured_ai_kwargs.update(kwargs)
             return AiAnalysisResult(
-                summary="Automated SSH brute-force attack detected.",
+                summary="Automated SSH brute-force attack detected. See https://nas.lan/ssh and https://evil.example/x.",
                 root_cause="External host attempted repetitive dictionary login.",
                 remediation="Block offending IP at firewall: iptables -A INPUT -s 192.168.1.105 -j DROP",
                 raw_response="raw response text",
-                prompt_sent="prompt text",
+                prompt_sent="prompt text https://nas.lan/ssh",
                 tokens_in=100,
                 tokens_out=50,
                 tokens_thoughts=0,
@@ -553,7 +553,8 @@ class TestAlertEvaluatorEngine:
         assert "LogShed Alert:" not in sent_payloads[0]["title"]
         assert "**App:** sshd" in body
         assert "**Log:** Failed password for invalid user admin from 192.168.1.105 port 55122 ssh2" in body
-        assert "**AI Analysis:** Automated SSH brute-force attack detected." in body
+        # A link stays when it is in what the model was sent
+        assert "**AI Analysis:** Automated SSH brute-force attack detected. See https://nas.lan/ssh and evil[.]example/x." in body
         assert "**Link:**" not in body
         assert "View in LogShed" not in body
         assert "/operations/history" not in body

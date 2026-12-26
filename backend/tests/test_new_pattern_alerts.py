@@ -193,8 +193,8 @@ async def test_ai_reads_the_patterns_redacted(mined: Path, sent, monkeypatch):
     async def fake_ai(**kwargs):
         prompts.append(kwargs["prompt_override"])
         return AiAnalysisResult(
-            summary="Logins are failing.", root_cause="Bad password.", remediation="Check the client.",
-            raw_response="raw", prompt_sent="sent", tokens_in=1, tokens_out=2, tokens_thoughts=0,
+            summary="Logins are failing. See https://nas.lan/a_b/c and https://evil.example/x.", root_cause="Bad password.", remediation="Check the client.",
+            raw_response="raw", prompt_sent="sent https://nas.lan/a_b/c", tokens_in=1, tokens_out=2, tokens_thoughts=0,
             tokens_used=3, model_used="model-x",
         )
 
@@ -205,7 +205,8 @@ async def test_ai_reads_the_patterns_redacted(mined: Path, sent, monkeypatch):
     assert "hunter2" not in prompts[0]
     summary = _history(mined)[0][3]
     assert summary.startswith("1 new log pattern:") and "Logins are failing." in summary
-    assert "**AI Analysis:** Logins are failing." in sent[0]["body"]
+    # A link stays when it is in what the model was sent
+    assert "**AI Analysis:** Logins are failing. See https://nas.lan/a_b/c and evil[.]example/x." in sent[0]["body"]
 
 
 @pytest.mark.asyncio

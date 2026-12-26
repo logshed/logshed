@@ -1227,9 +1227,10 @@ class AlertEvaluator:
     async def _redacted_prompt_logs(triggering_logs: list[dict[str, Any]]) -> tuple[str, Optional[str]]:
         """
         The newest whole entries as prompt lines, redacted and within the size limit of on-demand
-        analysis (the oldest go first), so no line can close the prompt's code fence, and the prompt's Timeline Reference line. Each line cites UTC and the server's local
-        time: an alert has no browser to name a zone, so the server zone (TZ) is used, as on-demand
-        analysis does when the browser sends none.
+        analysis (the oldest go first), so no line can close the prompt's code fence, and the
+        prompt's Timeline Reference line. Each line cites UTC and the server's local time: an alert
+        has no browser to name a zone, so the server zone (TZ) is used, as on-demand analysis does
+        when the browser sends none.
         """
         from app.services.ai_engine import (
             escape_code_fences,
