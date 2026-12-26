@@ -255,6 +255,112 @@ def test_a_prune_while_days_are_mined_again_keeps_their_patterns(env: Path):
         assert conn.execute("SELECT COUNT(*) FROM pattern_miner_info WHERE key = 'remine_pending'").fetchone()[0] == 0
 
 
+def _hosts(conn) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM pattern_sources")}
+
+
+def _hosts_by_pattern(conn) -> dict[tuple[str, str], str]:
+    """(app, host) -> when the app's pattern was first seen from the host."""
+    return {
+        (r[0], r[1]): r[2]
+        for r in conn.execute(
+            """
+            SELECT p.app_name, s.name, ps.first_seen FROM log_pattern_sources ps
+            JOIN log_patterns p ON p.id = ps.pattern_id JOIN pattern_sources s ON s.id = ps.source_id
+            """
+        )
+    }
+
+
+def _store_made_up_hosts(env: Path) -> None:
+    """Five made-up hosts four days ago, in a pattern of their own and in one a real host still sends."""
+    old = _ago(days=4)
+    store_logs(
+        env,
+        *[_row(f"Request {i} ok", old, host=f"made-up-{i}") for i in range(5)],
+        *[_row(f"Request {i} ok", old, host=f"made-up-{i}", app="gone") for i in range(5)],
+        _row("Request 7 ok", old),
+        _row("Request 8 ok", _ago(hours=1)),
+        _row("Disk sda full", old, app="kernel"),
+        _row("Disk sda full", _ago(hours=1), host="pve", app="kernel"),
+    )
+    mine_pending_logs(env)
+
+
+def test_the_prune_forgets_hosts_with_no_log_left(env: Path):
+    _store_made_up_hosts(env)
+    with open_db(env) as conn:
+        first_seen = _hosts_by_pattern(conn)
+        source_id = conn.execute("SELECT id FROM pattern_sources WHERE name = 'nas'").fetchone()[0]
+        log_store.prune(conn, _ago(days=2), lambda: None)
+        assert _hosts(conn) == {"nas", "pve"}
+        # nas goes from the pattern whose logs of it expired, and keeps its time where it is still seen
+        assert _hosts_by_pattern(conn) == {k: first_seen[k] for k in [("nginx", "nas"), ("kernel", "pve")]}
+        assert conn.execute("SELECT id FROM pattern_sources WHERE name = 'nas'").fetchone()[0] == source_id
+
+
+def test_the_prune_leaves_no_host_when_every_log_expired(env: Path):
+    _store_made_up_hosts(env)
+    with open_db(env) as conn:
+        log_store.prune(conn, _iso(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)), lambda: None)
+        assert _hosts(conn) == set() and _hosts_by_pattern(conn) == {}
+
+
+def test_a_prune_while_days_are_mined_again_keeps_their_hosts(env: Path):
+    store_logs(env, _row("Request 1 ok", _ago(days=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        first_seen = _hosts_by_pattern(conn)[("nginx", "nas")]
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert _hosts_by_pattern(conn) == {("nginx", "nas-main"): first_seen}
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert _hosts_by_pattern(conn) == {("nginx", "nas-main"): first_seen}
+        assert _hosts(conn) == {"nas-main"}
+
+
+def test_a_host_counted_without_a_first_seen_row_keeps_its_name(env: Path):
+    """The counts are shown by host name, so a name one of them still points at stays."""
+    store_logs(env, _row("Request 1 ok", _ago(hours=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        conn.execute("DELETE FROM log_pattern_sources")
+        conn.commit()
+        _prune(conn)
+        assert _hosts(conn) == {"nas"}
+
+
+def test_other_writers_get_a_turn_while_hosts_are_forgotten(env: Path, monkeypatch):
+    _store_made_up_hosts(env)
+    monkeypatch.setattr(pattern_worker, "FORGET_BATCH", 2)
+    rests = _write_at_each_rest(env, monkeypatch)
+    with open_db(env) as conn:
+        _prune(conn)
+        assert _hosts(conn) == {"nas", "pve"}
+    # The expired day, then 5 hosts off one pattern, 1 off the other and 5 names, at most 2 at a time
+    assert len(rests) == 1 + 3 + 1 + 3
+
+
+def test_a_host_seen_again_while_hosts_are_forgotten_is_kept(env: Path, monkeypatch):
+    _store_made_up_hosts(env)
+    monkeypatch.setattr(pattern_worker, "FORGET_BATCH", 1)
+    rests: list[int] = []
+
+    def mine_all_again(_started: float) -> None:
+        rests.append(1)
+        if len(rests) == 4:
+            store_logs(env, *[_row(f"Request {i} ok", _ago(minutes=1), host=f"made-up-{i}") for i in range(5)])
+            mine_pending_logs(env)
+
+    monkeypatch.setattr(pattern_worker, "_rest_after", mine_all_again)
+    with open_db(env) as conn:
+        _prune(conn)
+        assert _hosts(conn) == {"nas", "pve", *(f"made-up-{i}" for i in range(5))}
+        assert {h for _app, _template, h in _bucket_sums(conn)} == _hosts(conn)
+
+
 class _Stopped(BaseException):
     """LogShed stops here: what was committed before it is all that is left."""
 

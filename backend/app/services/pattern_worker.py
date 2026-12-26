@@ -100,6 +100,8 @@ BASELINE_KEY = "baseline_complete_at"
 # Set while days reset by remine_days are not mined again yet: their patterns have no buckets for
 # a while, and the prune must not take them for patterns whose logs are gone
 REMINE_KEY = "remine_pending"
+# Most rows the prune deletes in one transaction when it forgets hosts
+FORGET_BATCH = 5000
 
 # How long after a try to empty the WAL of logs.db, while a reader holds it, the worker tries again
 WAL_RETRY_SECONDS = 1.0
@@ -385,7 +387,7 @@ def mine_pending_chunk(
         return mined
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
-    if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
+    if _remine_pending(conn):
         # A pattern whose every log was deleted goes now: its template can hold words of the last one
         with _write_step(conn):
             conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
@@ -484,8 +486,8 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
     """
     After the prune: delete the buckets and miner state of the expired day files (and of any day
     whose file is gone), fold the 15-minute slots of days at least HOURLY_AFTER_DAYS old into
-    hours, and drop patterns with no bucket left (not while days are being mined again: theirs
-    come back). kept_days are the day files still stored.
+    hours, and drop patterns with no bucket left and hosts with no log left in any (not while days
+    are being mined again: theirs come back). kept_days are the day files still stored.
 
     Each day is a transaction of its own, with a rest after it, so other writers to logs.db are not
     held up; the next prune does the days a stop left.
@@ -507,13 +509,66 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
         _rest_after(started)
     with _pattern_write_lock:
         with _write_step(conn):
-            remine_pending = conn.execute(
-                "SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)
-            ).fetchone()
-            if remine_pending is None:
+            if not _remine_pending(conn):
                 _drop_unused_patterns(conn)
         reset_active_miner()
         _bump_pattern_generation()
+    _forget_unused_sources(conn)
+
+
+def _remine_pending(conn: sqlite3.Connection) -> bool:
+    """Whether days are being mined again, so patterns and hosts may have no bucket for a while."""
+    return conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None
+
+
+def _forget_unused_sources(conn: sqlite3.Connection) -> None:
+    """
+    Take each host off the patterns that hold no log of it any more, then delete the hosts left
+    with no pattern. Anyone who can send syslog can make up host names, so a name must not outlast
+    its logs, also where a real host keeps the pattern itself alive.
+
+    One pattern at a time and at most FORGET_BATCH rows per transaction, with a rest after each.
+    A host seen again meanwhile keeps its row: mining writes its bucket and its row together,
+    under the lock each step takes. Stops when days are to be mined again; the next prune goes on.
+    """
+    last_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM pattern_sources").fetchone()[0]
+    counted: set[int] = set()
+
+    def forget(find: Callable[[], list[tuple[int, ...]]], delete_sql: str) -> bool:
+        while True:
+            with _pattern_write_lock:
+                if _remine_pending(conn):
+                    return False
+                started = time.monotonic()
+                unused = find()[:FORGET_BATCH]
+                if unused:
+                    with _write_step(conn):
+                        conn.executemany(delete_sql, unused)
+            if not unused:
+                return True
+            _rest_after(started)
+
+    def hosts_without_logs(pattern_id: int) -> list[tuple[int, ...]]:
+        with_logs = {
+            r[0] for r in conn.execute("SELECT DISTINCT source_id FROM log_pattern_buckets WHERE pattern_id = ?", (pattern_id,))
+        }
+        counted.update(with_logs)
+        rows = conn.execute("SELECT source_id FROM log_pattern_sources WHERE pattern_id = ?", (pattern_id,))
+        return [(pattern_id, r[0]) for r in rows if r[0] not in with_logs]
+
+    def hosts_without_patterns() -> list[tuple[int, ...]]:
+        rows = conn.execute(
+            "SELECT id FROM pattern_sources WHERE id <= ? AND id NOT IN (SELECT source_id FROM log_pattern_sources)", (last_id,)
+        )
+        return [(r[0],) for r in rows if r[0] not in counted]
+
+    for (pattern_id,) in conn.execute("SELECT id FROM log_patterns").fetchall():
+        if not forget(
+            lambda p=pattern_id: hosts_without_logs(p),
+            "DELETE FROM log_pattern_sources WHERE pattern_id = ? AND source_id = ?",
+        ):
+            return
+    forget(hosts_without_patterns, "DELETE FROM pattern_sources WHERE id = ?")
 
 
 def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
