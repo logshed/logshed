@@ -134,10 +134,11 @@ _RE_COMPONENT_LEVEL_HEAD = re.compile(r"(\[(?!\d+\])[^\]\[]+\])[ \t]*" + _LEVEL_
 # Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42],
 # nginx's pid#tid:. A word in brackets is a thread only when a [logger] follows it, as in Home
 # Assistant's lines, or when it reads as one (MainThread, SyncWorker_0, Thread-5), so
-# "WARNING (sda) I/O error" keeps its device name
+# "WARNING (sda) I/O error" keeps its device name. The look-ahead finds the word once, so a line
+# repeating it many times does not take quadratic time
 _RE_AFTER_LEVEL_NOISE = re.compile(
     r"(?:\([\w.-]+\)[ \t]+(?=\[)"
-    r"|\((?:[\w.-]*(?:Thread|Worker)[\w.-]*|[\w.]+[_-]\d+)\)[ \t]+"
+    r"|\((?:(?=[\w.-]*?(?:Thread|Worker))[\w.-]+|[\w.]+[_-]\d+)\)[ \t]+"
     r"|\[\d+\][ \t]*|\d+#\d+:[ \t]*)"
 )
 # Spring Boot (UniFi): INFO 1 --- [app] [main] o.s.b.TomcatWebServer      : Tomcat started

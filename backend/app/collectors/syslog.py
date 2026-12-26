@@ -90,8 +90,9 @@ _RE_BRACKETED_ISO_TIMESTAMP = re.compile(r"^\[" + _ISO_TIMESTAMP + r"\]\s*")
 _RE_ISO_TIMESTAMP = re.compile(r"^" + _ISO_TIMESTAMP + r"\s+")
 _RE_HOST_APP_ENVELOPE = re.compile(r"^\[([^\]]+)\]\s+\[([^\]]+)\]\s*(.*)", re.DOTALL)
 _RE_BRACKETED_HOST = re.compile(r"^\[([^\]]+)\]\s*(.*)", re.DOTALL)
-_RE_UTC_SUFFIX = re.compile(r"\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
-_RE_ZONE_ABBREVIATION = re.compile(r"\s+[A-Z]{2,5}(?=$|[+-])")
+# (?<!\s): tried once per run of spaces, not once per space, so a long run does not take quadratic time
+_RE_UTC_SUFFIX = re.compile(r"(?<!\s)\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
+_RE_ZONE_ABBREVIATION = re.compile(r"(?<!\s)\s+[A-Z]{2,5}(?=$|[+-])")
 # Matched at an offset with .match(buffer, pos), so no "^" anchor
 _RE_OCTET_COUNTED_FRAME = re.compile(rb"(\d+) <\d+>")
 

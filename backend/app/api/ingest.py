@@ -369,7 +369,8 @@ async def ingest_logs(
         raw_msg = item.get("message")
         if raw_msg is None:
             raw_msg = item.get("msg", "")
-        msg = clean_log_text(_text(raw_msg))[:MAX_MESSAGE_BYTES]
+        # Cut before cleaning: cleaning a message of several MB would hold up every other request
+        msg = clean_log_text(_text(raw_msg)[:MAX_MESSAGE_BYTES])
 
         ts_str = now_utc_str
         ts_val = item.get("timestamp") or item.get("time") or item.get("ts")
@@ -407,7 +408,7 @@ async def ingest_logs(
             sev = 6
 
         raw_val = item.get("raw")
-        clean_raw = clean_log_text(_text(raw_val))[:MAX_MESSAGE_BYTES] if raw_val is not None else msg
+        clean_raw = clean_log_text(_text(raw_val)[:MAX_MESSAGE_BYTES]) if raw_val is not None else msg
 
         entries.append({
             "timestamp": ts_str,

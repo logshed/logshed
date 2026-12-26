@@ -34,7 +34,7 @@ The LogShed ingestion pipeline ingests high-volume syslog and Docker container l
 ## HTTP Ingest (`POST /api/v1/ingest`)
 
 - **Implementation Reference:** [backend/app/api/ingest.py](../../../backend/app/api/ingest.py)
-- **Limits:** The body may be at most `INGEST_MAX_BODY_BYTES` (default 5 MiB) and hold at most 10,000 entries (`413` otherwise). `message` and `raw` are cut to 64 KB (65,536 characters) each, and `source_ip`, `source_alias` and `app_name` to 255 characters each; the entry is stored, not rejected.
+- **Limits:** The body may be at most `INGEST_MAX_BODY_BYTES` (default 5 MiB) and hold at most 10,000 entries (`413` otherwise). `message` and `raw` are cut to 64 KB (65,536 characters) each, before ANSI and control characters are removed, and `source_ip`, `source_alias` and `app_name` to 255 characters each; the entry is stored, not rejected.
 - **Default source address:** An entry without `source_ip` gets the sender's address, read as the login limiter reads it (`get_client_ip`, `api/auth.py`): the connecting address, or, when that is a proxy listed in `TRUSTED_PROXIES` (or the Docker range with `TRUST_DOCKER_PROXIES`), the rightmost untrusted hop of `X-Forwarded-For`.
 - **Reserved identities:** A request is rejected as a whole (`422`, nothing stored) if any entry uses `source_ip` `docker` or `docker:*`, or `127.0.0.1` with `source_alias` `logshed`.
 - **Timestamps:** An ISO-8601 string, or Unix time in seconds or milliseconds (a number, or a string of exactly 10 or 13 digits; numbers above 1e12 are milliseconds). A timestamp older than `MAX_RETENTION_DAYS` or more than 5 minutes ahead of the received time, or one that cannot be read, is replaced with the received time. The field names `timestamp`, `time` and `ts` are tried in that order.

@@ -489,7 +489,9 @@ def reset_ingest_rate() -> None:
     _rate_tracker.reset()
 
 
-_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\].*?(?:\x07|\x1b\\)|[@-Z\\-_])")
+# A title or link sequence (\x1b]) is read up to the next escape at most, as terminals do, so a line
+# of many unfinished ones does not take quadratic time
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -580,8 +582,9 @@ def detect_severity(raw_line: str) -> int:
     return 6
 
 
+# The text after the colon starts at a non-space, so a long run of spaces is read once
 _RE_PYTHON_EXCEPTION = re.compile(
-    r"^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*(?:Error|Exception|Warning|Interrupt|Exit|Fault|Notice|Iteration)(?::\s*.*)?$"
+    r"^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*(?:Error|Exception|Warning|Interrupt|Exit|Fault|Notice|Iteration)(?::\s*(?:\S.*)?)?$"
 )
 _CHAINED_EXCEPTION_PHRASES = (
     "during handling of the above exception",

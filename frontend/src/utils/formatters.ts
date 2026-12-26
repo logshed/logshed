@@ -4,7 +4,7 @@
 
 // Matches ANSI CSI sequences (e.g. \x1b[32m, \x1b[0m, \x1b[1;31m), OSC sequences, and two-character ESC codes
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
-const ANSI_REGEX = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\].*?(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+const ANSI_REGEX = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 // Matches non-printable ASCII control characters (ASCII 0-8, 11-12, 14-31, 127), preserving \t (9), \n (10), \r (13)
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -72,7 +72,7 @@ const COMPONENT_LEVEL_HEAD_REGEX = new RegExp(`^(\\[(?!\\d+\\])[^\\][]+\\])[ \\t
 // Noise right after the level: Home Assistant's thread (MainThread), Jellyfin's thread id [42], nginx's pid#tid:.
 // A word in brackets is a thread only before a [logger] or when it reads as one, so "(sda) I/O error" stays
 const AFTER_LEVEL_NOISE_REGEX =
-  /^(?:\([\w.-]+\)[ \t]+(?=\[)|\((?:[\w.-]*(?:Thread|Worker)[\w.-]*|[\w.]+[_-]\d+)\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)/;
+  /^(?:\([\w.-]+\)[ \t]+(?=\[)|\((?:(?=[\w.-]*?(?:Thread|Worker))[\w.-]+|[\w.]+[_-]\d+)\)[ \t]+|\[\d+\][ \t]*|\d+#\d+:[ \t]*)/;
 // Spring Boot (UniFi): INFO 1 --- [app] [main] o.s.b.TomcatWebServer      : Tomcat started
 const SPRING_REGEX = /^\d+[ \t]+---[ \t]+(?:\[[^\]]*\][ \t]*)+([\w.$-]+)[ \t]+:[ \t]+/;
 // NestJS (Immich): [Nest] 42  - 11/09/2026, 12:00:00 PM     LOG [RouterExplorer] Mapped {/api, GET}
@@ -90,7 +90,7 @@ function isLevelToken(match: RegExpMatchArray, offset: number, afterTimestamp: b
   // WARNING. Without one, an upper-case word needs a colon or a column gap ("INFO   Started")
   if (match[offset + 3] === ':') return true;
   if (bare !== bare.toUpperCase()) return false;
-  return afterTimestamp || /\s{2,}$/.test(match[0]);
+  return afterTimestamp || /\s\s$/.test(match[0]);
 }
 
 /**

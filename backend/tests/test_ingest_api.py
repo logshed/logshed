@@ -875,6 +875,23 @@ class TestIngestFieldLengths:
     """`source_ip`, `source_alias` and `app_name` are cut to 255 characters, and the entry is stored."""
 
     @pytest.mark.asyncio
+    async def test_a_message_is_cut_before_it_is_cleaned(self, client, write_token, monkeypatch):
+        """Cleaning runs on the event loop, so it never sees more than the 64 KB that are stored."""
+        import app.api.ingest as ingest_mod
+
+        seen = []
+        clean = ingest_mod.clean_log_text
+        monkeypatch.setattr(ingest_mod, "clean_log_text", lambda text: seen.append(len(text)) or clean(text))
+        long = "\x1b[31m" + "x" * 200_000
+        resp = await client.post(
+            "/api/v1/ingest",
+            headers={"Authorization": f"Bearer {write_token}"},
+            json=[{"message": long, "raw": long}],
+        )
+        assert resp.json()["accepted"] == 1
+        assert seen == [65_536, 65_536]
+
+    @pytest.mark.asyncio
     async def test_long_fields_are_cut_to_255_characters(self, client, write_token):
         resp = await client.post(
             "/api/v1/ingest",
