@@ -104,6 +104,10 @@ class TestDropCutEnd:
     def test_only_the_last_word_goes(self):
         assert drop_cut_end("disk full on /dev/sd", 20) == "disk full on"
 
+    def test_a_firewall_line_keeps_its_whole_fields(self):
+        line = "5,,,1000000103,igb0,match,block,in,4,0x0,,64,12345,0,DF,6,tcp,60,192.168.1.5,10.0.0.1," * 3
+        assert drop_cut_end(line[:150], 150) == line[:150].rsplit(",", 1)[0] + ","
+
     def test_a_closed_quoted_secret_and_what_follows_stay(self):
         for text in ('password="a b" user=bob logged i', r'{\"password\":\"a b\",\"user\":\"bob b'):
             kept = drop_cut_end(text, len(text))

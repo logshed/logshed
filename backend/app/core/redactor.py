@@ -414,14 +414,18 @@ _OPEN_SECRET = re.compile(
 
 def drop_cut_end(text: str, limit: int) -> str:
     """
-    Text that was cut at limit characters without what the cut may have split: its last word, and
-    a quoted secret or private key that has no end. Half a token no longer matches its pattern, so
+    Text that was cut at limit characters without what the cut may have split: its last word (or
+    the last field of a word such as a,b,c), and a quoted secret or private key that has no end. Half a token no longer matches its pattern, so
     redact() would let it through; call this first. Shorter text was not cut and is returned as it
     is. The result is not redacted. For short samples only (up to a few thousand characters).
     """
     if len(text) < limit:
         return text
     end = max((m.end() for m in _CUT_WORD_ENDS.finditer(text)), default=0)
+    # A long word of fields (a firewall's CSV line) loses only its last field. Not inside a URL,
+    # whose password may hold these characters
+    fields = text[end:].split("://", 1)[0]
+    end += max(fields.rfind(ch) for ch in ",;|") + 1
     kept = text[:end]
     open_secret = _OPEN_SECRET.search(kept)
     if open_secret:
