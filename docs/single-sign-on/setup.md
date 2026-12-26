@@ -10,7 +10,7 @@ LogShed has one admin and no per-user roles. Everyone the provider lets in gets 
 
    `APP_URL` wins over the saved setting. If you once saved a LAN address there (for alert links, say), change it when you move LogShed behind a reverse proxy, or the sign-in uses the old address.
 2. **Use HTTPS** in front of LogShed when the provider is reached over the Internet or your browser is on another network. Plain `http://` works on a LAN.
-3. **Behind a reverse proxy**, set `TRUSTED_PROXIES` to the proxy's address, such as `172.18.0.5` (see [Behind a reverse proxy](../configuration/security.md#behind-a-reverse-proxy)). Without it, LogShed sees every visitor as the proxy, so everyone shares one limit of 20 sign-in requests a minute, and the session cookie from a password sign-in lacks the `Secure` flag (unless you set `COOKIE_SECURE=true`).
+3. **Behind a reverse proxy**, set `TRUSTED_PROXIES` to the proxy's address, such as `172.18.0.5` (see [Behind a reverse proxy](../configuration/security.md#behind-a-reverse-proxy)). Without it, LogShed sees every visitor as the proxy, so everyone shares one limit of 20 single sign-on starts (and 20 returns from the provider) a minute, and the session cookie from a password sign-in lacks the `Secure` flag (unless you set `COOKIE_SECURE=true`).
 
 ## Register LogShed at your provider
 

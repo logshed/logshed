@@ -16,7 +16,9 @@ If you are locked out, see [Getting back in](setup.md#getting-back-in).
 | The identity provider's sign-in could not be verified | Check that the container's clock is right, that `OIDC_CLIENT_ID` matches the client, and that the provider signs ID tokens with RS256, PS256, ES256, EdDSA or a stronger variant. HS256 and unsigned tokens are refused. |
 | The identity provider did not say which groups you are in | Add `groups` to `OIDC_SCOPES`, or set `OIDC_GROUPS_CLAIM` to the claim your provider uses. |
 | Your account is not in a group allowed to use LogShed | Add the user to one of `OIDC_ALLOWED_GROUPS` at the provider. The names must match exactly, and the log lists both the allowed groups and the ones the provider sent. Pocket ID sends a group's **Name**, not its **Friendly Name**; Keycloak sends `/admins` unless **Full group path** is off. |
-| Too many sign-in attempts from this address | More than 20 sign-in requests in a minute from one address. Wait a minute. Behind a reverse proxy not listed in `TRUSTED_PROXIES`, every visitor counts as the proxy's address. |
+| Too many sign-in attempts from this address | More than 20 sign-ins started, or 20 returns from the provider, in a minute from one address. Wait a minute. Behind a reverse proxy not listed in `TRUSTED_PROXIES`, every visitor counts as the proxy's address. |
+
+An error from the provider, and a sign-in that took too long or started elsewhere, are logged at most once a minute, with a count of those left out. Wait a minute between tries when you read the log for one of these.
 
 ## There is no "Sign in with" button
 

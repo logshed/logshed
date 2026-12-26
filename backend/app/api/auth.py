@@ -26,7 +26,13 @@ from app.api.deps import (
 )
 from app.core import lifecycle, oidc
 from app.core.config import get_cached_setting
-from app.core.rate_limiter import ip_bucket_key, login_rate_limiter, oidc_rate_limiter
+from app.core.rate_limiter import (
+    ip_bucket_key,
+    login_rate_limiter,
+    oidc_callback_limiter,
+    oidc_callback_warnings,
+    oidc_start_limiter,
+)
 from app.core.security import (
     DEFAULT_SESSION_DURATION_SECONDS,
     OIDC_STATE_COOKIE_NAME,
@@ -507,6 +513,21 @@ def _needs_app_url_hop(request: Request, redirect_uri: str) -> bool:
 _OIDC_COOKIE_PATH = "/api/auth/oidc"
 
 
+def _warn_callback_refused(reason: str, message: str, *args: object) -> None:
+    """
+    Log a refusal that the callback's limit does not count, once a minute per reason with a count of
+    the ones left out. Refusals after the limit are logged each time: it already bounds them, and
+    each can have a cause of its own that the admin needs to see.
+    """
+    held = oidc_callback_warnings.admit(reason)
+    if held is None:
+        return
+    if held:
+        message += " (%d more like this since the last such warning)"
+        args = (*args, held)
+    logger.warning(message, *args)
+
+
 @router.get("/oidc/login", include_in_schema=False)
 async def oidc_login(request: Request, hop: Optional[str] = None) -> RedirectResponse:
     """
@@ -516,7 +537,7 @@ async def oidc_login(request: Request, hop: Optional[str] = None) -> RedirectRes
     config = oidc.get_oidc_config()
     if config is None:
         return _oidc_error_redirect(request, "disabled")
-    if not oidc_rate_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
+    if not oidc_start_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
         return _oidc_error_redirect(request, "rate_limited")
     if not await _is_set_up():
         return RedirectResponse("/", status_code=status.HTTP_302_FOUND)
@@ -567,13 +588,15 @@ async def oidc_callback(
     # text in LogShed's log (anyone can call this route).
     state_ok = bool(login_state and state) and secrets.compare_digest(state.encode(), login_state["state"].encode())
     if error and state_ok:
-        logger.warning(
+        _warn_callback_refused(
+            "provider_denied",
             "OIDC sign-in refused by the identity provider: %r%s",
             error[:100], f" ({error_description[:300]!r})" if error_description else "",
         )
         return _oidc_error_redirect(request, "provider_denied")
     if not state_ok:
-        logger.warning(
+        _warn_callback_refused(
+            "state_mismatch" if login_state else "no_sign_in",
             "OIDC sign-in refused: %s.",
             "the state does not match this browser's sign-in" if login_state else
             "no sign-in in progress in this browser (it expired after 10 minutes, or started at another address than the App URL)",
@@ -581,7 +604,7 @@ async def oidc_callback(
         return _oidc_error_redirect(request, "state")
     # Counted after the state check: a call without this browser's sign-in costs nothing, and behind
     # a proxy that is not in TRUSTED_PROXIES every visitor shares one address and one limit.
-    if not oidc_rate_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
+    if not oidc_callback_limiter.check_and_record(ip_bucket_key(get_client_ip(request))):
         return _oidc_error_redirect(request, "rate_limited")
     if not code:
         logger.warning("OIDC sign-in refused: the identity provider sent no authorization code.")

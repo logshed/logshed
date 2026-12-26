@@ -24,7 +24,13 @@ from httpx import ASGITransport, AsyncClient
 from app.core import lifecycle, oidc
 from app.core.config import invalidate_settings_cache
 from app.core.migrations import run_migrations
-from app.core.rate_limiter import login_rate_limiter, oidc_rate_limiter
+from app.core.rate_limiter import (
+    WarningThrottle,
+    login_rate_limiter,
+    oidc_callback_limiter,
+    oidc_callback_warnings,
+    oidc_start_limiter,
+)
 from app.core.security import (
     OIDC_STATE_COOKIE_NAME,
     SESSION_COOKIE_NAME,
@@ -154,7 +160,8 @@ class FakeProvider:
 @pytest.fixture(autouse=True)
 def oidc_env(tmp_path: Path, monkeypatch):
     login_rate_limiter.reset()
-    oidc_rate_limiter.reset()
+    for limiter in (oidc_start_limiter, oidc_callback_limiter, oidc_callback_warnings):
+        limiter.reset()
     reset_crypto_cache()
     oidc.clear_caches()
     monkeypatch.setattr(oidc, "_last_reason", None)
@@ -180,7 +187,8 @@ def oidc_env(tmp_path: Path, monkeypatch):
     invalidate_settings_cache()
     oidc.clear_caches()
     login_rate_limiter.reset()
-    oidc_rate_limiter.reset()
+    for limiter in (oidc_start_limiter, oidc_callback_limiter, oidc_callback_warnings):
+        limiter.reset()
     reset_crypto_cache()
 
 
@@ -554,6 +562,57 @@ class TestSignIn:
         for _ in range(25):
             assert error_code(await client.get("/api/auth/oidc/callback", params={"code": "c", "state": "s"})) == "state"
         await assert_signed_in(client, await sign_in(client, provider))
+
+    @pytest.mark.asyncio
+    async def test_a_sign_in_under_way_completes_after_other_visitors_starts(self, monkeypatch, provider, client):
+        configure(monkeypatch)
+        start = await client.get("/api/auth/oidc/login")
+        code, state = provider.authorize(start.headers["location"])
+        async with AsyncClient(transport=ASGITransport(app=create_app()), base_url=APP_URL) as other:
+            for _ in range(20):
+                last = await other.get("/api/auth/oidc/login")
+            assert error_code(last) == "rate_limited"
+        await assert_signed_in(client, await client.get("/api/auth/oidc/callback", params={"code": code, "state": state}))
+
+    @pytest.mark.asyncio
+    async def test_the_callback_has_a_limit_of_its_own(self, monkeypatch, provider, client):
+        configure(monkeypatch)
+        start = await client.get("/api/auth/oidc/login")
+        _, state = provider.authorize(start.headers["location"])
+        cookie = start.cookies[OIDC_STATE_COOKIE_NAME]
+        codes = []
+        for _ in range(21):
+            client.cookies.set(OIDC_STATE_COOKIE_NAME, cookie, domain=urlsplit(APP_URL).hostname, path="/api/auth/oidc")
+            codes.append(error_code(await client.get("/api/auth/oidc/callback", params={"code": "bad", "state": state})))
+        assert "rate_limited" not in codes[:20] and codes[20] == "rate_limited"
+
+    @pytest.mark.asyncio
+    async def test_anonymous_callbacks_store_one_warning_a_minute_with_a_count(self, monkeypatch, provider, client, caplog):
+        now = [1000.0]
+        monkeypatch.setattr("app.api.auth.oidc_callback_warnings", WarningThrottle(clock=lambda: now[0]))
+        configure(monkeypatch)
+
+        def refusals() -> list[str]:
+            return [r.getMessage() for r in caplog.records if "OIDC sign-in refused" in r.getMessage()]
+
+        for _ in range(500):
+            await client.get("/api/auth/oidc/callback", params={"state": "x"})
+        assert len(refusals()) == 1 and "more like this" not in refusals()[0]
+        # Another reason is not hidden by the flood
+        await sign_in(client, provider, state="forged")
+        assert len(refusals()) == 2 and "does not match" in refusals()[1]
+        client.cookies.clear()
+        now[0] += 60
+        await client.get("/api/auth/oidc/callback", params={"state": "x"})
+        assert len(refusals()) == 3 and refusals()[2].endswith("(499 more like this since the last such warning)")
+
+    @pytest.mark.asyncio
+    async def test_every_refusal_with_a_cause_of_its_own_is_logged(self, monkeypatch, provider, client, caplog):
+        configure(monkeypatch, allowed_groups="admins")
+        for group in ("guests", "visitors"):
+            provider.claims_override = {"groups": [group]}
+            assert error_code(await sign_in(client, provider)) == "group_denied"
+            assert group in caplog.text
 
     @pytest.mark.asyncio
     async def test_provider_text_in_names_stays_on_one_log_line(self, monkeypatch, provider, client, caplog):
