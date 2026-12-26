@@ -12,6 +12,7 @@ Security fixes for the syslog listener and the web server. Update soon, above al
 
 - **Syslog keeps working after malformed data.** Bad data on one TCP syslog connection now closes that connection only; before, it could stop syslog collection until a restart.
 - **Syslog host and app names are cut to 255 characters**, as names sent over HTTP already are, so very long names no longer use up memory and disk space. The raw line keeps the full name.
+- **Requests have a size limit.** The web server refuses a request over 1 MiB with `413` instead of reading it into memory. Importing a configuration file, alert rules or drop rules takes up to 10 MiB, and the limits for log ingest (`INGEST_MAX_BODY_BYTES`, 5 MiB by default) and MCP (1 MiB) do not change.
 
 ## [1.5.2] - 2026-12-22
 
