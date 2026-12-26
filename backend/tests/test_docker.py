@@ -30,6 +30,7 @@ from app.collectors.docker_collector import (
     _make_log_entry,
     _parse_docker_host,
     _parse_docker_message_content,
+    _ResumePoint,
     _should_ignore_container,
     _started_at_since,
     _tail_container_logs,
@@ -37,6 +38,13 @@ from app.collectors.docker_collector import (
 )
 from tests.db_helpers import open_db, insert_logs_sql, stored_logs
 from tests.wait_helpers import stays_true, wait_for_log, wait_until
+
+
+def resume_point(ts: str) -> _ResumePoint:
+    """The resume point of a container whose newest line was stamped ts."""
+    point = _ResumePoint()
+    point.add(1, ts, "last line")
+    return point
 
 
 @pytest.fixture
@@ -1027,7 +1035,7 @@ class TestDockerTimestampAndAccurateResume:
                     return MockResp1()
                 return MockResp2()
 
-        last_seen_map = {}
+        resume_points = {}
         client = MockClient()
         await _tail_container_logs(
             client,
@@ -1035,7 +1043,7 @@ class TestDockerTimestampAndAccurateResume:
             "app_resume",
             assembler,
             cancel_event,
-            container_last_seen=last_seen_map,
+            resume_points=resume_points,
         )
 
         assert call_count == 2
@@ -1043,9 +1051,9 @@ class TestDockerTimestampAndAccurateResume:
         assert captured_params[0]["tail"] == "0"
         assert "since" not in captured_params[0]
 
-        # Second call: reconnected with since as Unix epoch seconds and NO tail=0
+        # Second call: reconnected with since a second before the last line, as Unix seconds, and NO tail=0
         dt1 = datetime.datetime.fromisoformat(ts1.replace("Z", "+00:00"))
-        assert captured_params[1]["since"] == str(int(dt1.timestamp()))
+        assert captured_params[1]["since"] == str(int(dt1.timestamp()) - 1)
         assert "tail" not in captured_params[1]
         assert captured_params[1]["timestamps"] == "true"
 
@@ -1057,7 +1065,7 @@ class TestDockerTimestampAndAccurateResume:
         assert entries[1]["timestamp"] == _canonical_utc_timestamp(ts2)
 
         # Memory tracker updated
-        assert last_seen_map["cid_resume"] == ts2
+        assert resume_points["cid_resume"].newest == ts2
 
     @pytest.mark.asyncio
     async def test_reconnect_since_http_400_resets_and_falls_back_to_tail_0(self, monkeypatch):
@@ -1107,7 +1115,7 @@ class TestDockerTimestampAndAccurateResume:
                     return MockResp400()
                 return MockResp200()
 
-        last_seen_map = {"cid_400": "2026-09-07T10:15:30.100000000Z"}
+        resume_points = {"cid_400": resume_point("2026-09-07T10:15:30.100000000Z")}
         client = MockClient()
         await _tail_container_logs(
             client,
@@ -1115,7 +1123,7 @@ class TestDockerTimestampAndAccurateResume:
             "app_400",
             assembler,
             cancel_event,
-            container_last_seen=last_seen_map,
+            resume_points=resume_points,
         )
 
         assert call_count == 2
@@ -1124,7 +1132,7 @@ class TestDockerTimestampAndAccurateResume:
         # Second call: fell back to tail=0
         assert captured_params[1]["tail"] == "0"
         assert "since" not in captured_params[1]
-        assert "cid_400" not in last_seen_map or last_seen_map["cid_400"] == ts1
+        assert resume_points["cid_400"].newest == ts1
 
     @pytest.mark.asyncio
     async def test_multiline_continuation_with_docker_timestamps(self):
@@ -1491,18 +1499,15 @@ class TestDockerNewContainerFirstLines:
                 captured_params.append(kwargs.get("params", {}))
                 return MockResp1() if len(captured_params) == 1 else MockResp2()
 
-        last_seen = {}
-        last_msgs = {}
         await _tail_container_logs(
             MockClient(), "cid_once", "app_once", assembler, cancel_event,
-            container_last_seen=last_seen, container_last_messages=last_msgs,
             heartbeat_interval=0, initial_since="1757240129.900000000",
         )
 
         assert captured_params[0]["since"] == "1757240129.900000000"
         assert "tail" not in captured_params[0]
         # Reconnect resumes from the last seen line (Unix seconds), not from initial_since
-        assert captured_params[1]["since"] == str(int(datetime.datetime.fromisoformat("2026-09-07T10:15:30+00:00").timestamp()))
+        assert captured_params[1]["since"] == str(int(datetime.datetime.fromisoformat("2026-09-07T10:15:29+00:00").timestamp()))
         assert [e["message"] for e in entries] == ["hello from proxy test 1", "hello from proxy test 2"]
 
 
@@ -1921,19 +1926,17 @@ class TestDockerDemuxFrameResync:
                     return MockTtyResp1()
                 return MockTtyResp2()
 
-        last_seen = {}
         await _tail_container_logs(
             MockTtyClient(),
             "cid_tty",
             "app_tty",
             assembler,
             cancel_event,
-            container_last_seen=last_seen,
         )
 
         assert attempts == 2
         dt1 = datetime.datetime.fromisoformat(ts1.replace("Z", "+00:00"))
-        assert captured_params[1]["since"] == str(int(dt1.timestamp()))
+        assert captured_params[1]["since"] == str(int(dt1.timestamp()) - 1)
         assert "tail" not in captured_params[1]
 
         assert len(entries) == 2
@@ -2167,16 +2170,12 @@ class TestDockerDemuxFrameResync:
                     return MockResp1()
                 return MockResp2()
 
-        last_seen = {}
-        last_msgs = {}
         await _tail_container_logs(
             MockClient(),
             "cid_dedup",
             "app_dedup",
             assembler,
             cancel_event,
-            container_last_seen=last_seen,
-            container_last_messages=last_msgs,
         )
 
         assert attempts == 2
@@ -2957,22 +2956,17 @@ class TestDockerHostAliases:
 class TestDockerContainerMemoryPruning:
     @pytest.mark.asyncio
     async def test_dockertailer_pruning_removes_exited_container_keys(self):
-        """DockerTailer discovery purges exited container IDs from _container_last_seen and _container_last_messages."""
+        """DockerTailer discovery purges exited container IDs from _resume_points."""
         from unittest.mock import AsyncMock, MagicMock
 
         assembler = KeyedMultilineAssembler()
         tailer = DockerTailer(assembler)
 
         # Seed tracking state with running and exited containers
-        tailer._container_last_seen = {
-            "running_container_1": "2026-09-30T12:00:00Z",
-            "exited_container_2": "2026-09-30T11:59:00Z",
-            "stopped_container_3": "2026-09-30T11:58:00Z",
-        }
-        tailer._container_last_messages = {
-            "running_container_1": {"msg1", "msg2"},
-            "exited_container_2": {"old_msg"},
-            "stopped_container_3": {"dead_msg"},
+        tailer._resume_points = {
+            "running_container_1": resume_point("2026-09-30T12:00:00.000000000Z"),
+            "exited_container_2": resume_point("2026-09-30T11:59:00.000000000Z"),
+            "stopped_container_3": resume_point("2026-09-30T11:58:00.000000000Z"),
         }
 
         # Mock client returning only running_container_1
@@ -2989,15 +2983,8 @@ class TestDockerContainerMemoryPruning:
         discovered = await tailer._discover_containers(mock_client)
         assert len(discovered) == 1
 
-        # Verify running container tracking state is retained
-        assert "running_container_1" in tailer._container_last_seen
-        assert "running_container_1" in tailer._container_last_messages
-
-        # Verify exited containers are purged
-        assert "exited_container_2" not in tailer._container_last_seen
-        assert "stopped_container_3" not in tailer._container_last_seen
-        assert "exited_container_2" not in tailer._container_last_messages
-        assert "stopped_container_3" not in tailer._container_last_messages
+        # Only the running container's resume point is kept
+        assert set(tailer._resume_points) == {"running_container_1"}
 
 
 class TestContainerDisplayResolution:

@@ -10,6 +10,7 @@ asyncio.Queue - no separate queue or assembler.
 
 import asyncio
 import datetime
+import email.utils
 import json
 import logging
 import os
@@ -51,6 +52,9 @@ _BACKOFF_FACTOR = 2.0
 _CONTAINER_INITIAL_BACKOFF = 1.0
 _CONTAINER_MAX_BACKOFF = 15.0
 _CONTAINER_BACKOFF_FACTOR = 2.0
+
+# How far (seconds) the newest line may be ahead of the Docker host's clock, whose Date header has whole seconds
+_CLOCK_TOLERANCE = 2.0
 
 # Internal tuning constants (with optional environment fallbacks preserved for custom builds)
 DEFAULT_DOCKER_READ_TIMEOUT: Optional[float] = None
@@ -236,6 +240,9 @@ def _build_client(
         )
 
 
+# Stream type of stdout in a frame header; a TTY log counts as stdout
+_STDOUT = 1
+
 # Largest payload a frame header may announce before it is treated as corrupt (avoids OOM)
 _MAX_DEMUX_PAYLOAD = 16 * 1024 * 1024
 
@@ -365,19 +372,20 @@ def _canonical_utc_timestamp(ts: str) -> str:
     return f"{head}+00:00" if micro == "000000" else f"{head}.{micro}+00:00"
 
 
-def _iso_to_unix_timestamp(ts_str: str) -> str:
-    """
-    Convert an RFC 3339 / ISO 8601 timestamp string to Unix epoch seconds string for Docker API.
-    Docker Engine's /containers/{id}/logs parameter 'since' expects an integer Unix timestamp.
-    """
-    if ts_str.isdigit():
-        return ts_str
+def _unix_seconds(timestamp: str) -> Optional[int]:
+    """An RFC 3339 timestamp as whole Unix seconds; None when it cannot be read."""
     try:
-        clean_ts = ts_str.replace("Z", "+00:00")
-        dt = datetime.datetime.fromisoformat(clean_ts)
-        return str(int(dt.timestamp()))
-    except Exception:
-        return ts_str
+        return int(datetime.datetime.fromisoformat(timestamp).timestamp())
+    except ValueError:
+        return None
+
+
+def _daemon_clock(resp: httpx.Response) -> Optional[float]:
+    """The Docker host's own time from a response's Date header, in Unix seconds."""
+    try:
+        return email.utils.parsedate_to_datetime(resp.headers["date"]).timestamp()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
 
 
 def _event_since(event: dict) -> Optional[str]:
@@ -644,12 +652,38 @@ async def _cancel_and_wait(*tasks: asyncio.Task) -> None:
             pass
 
 
+class _ResumePoint:
+    """
+    Where reading one container's log goes on after a reconnect: the time of the newest line, and
+    for stdout and stderr each, the last timestamp and the lines seen at it. Docker keeps each of
+    the two in order but mixes them slightly out of order (by up to about 10 ms measured).
+    """
+
+    __slots__ = ("newest", "read_at", "streams")
+
+    def __init__(self) -> None:
+        self.newest: Optional[str] = None
+        # When the newest line was read, on the event loop's clock, which nobody sets back
+        self.read_at = 0.0
+        self.streams: dict[int, tuple[str, set[str]]] = {}
+
+    def add(self, stream_type: int, ts: str, message: str) -> None:
+        self.newest = ts
+        last = self.streams.get(stream_type)
+        if last and last[0] == ts:
+            last[1].add(message)
+        else:
+            self.streams[stream_type] = (ts, {message})
+
+
 class ContainerLogStream:
     """
     The log stream of one container, fed line by line through the assembler.
 
-    Requests logs with timestamps=true, tracks the latest timestamp seen and resumes with
-    since=<timestamp> on reconnect, dropping the lines Docker replays at that timestamp. A
+    Requests logs with timestamps=true and keeps a resume point. A reconnect asks for the lines
+    since shortly before it and drops those already read, on stdout and stderr each until the
+    first newer line; lines read live are never compared with older ones, so none is lost when
+    the two mix out of order or the clock is set back. A
     container that was already running when LogShed attached has no history to resume from, so
     it opens with tail=0. A container started while LogShed is running passes initial_since (its
     start event time) so the lines it wrote before the stream opened are read too. A container
@@ -663,9 +697,8 @@ class ContainerLogStream:
         container_name: str,
         assembler: KeyedMultilineAssembler,
         cancel_event: asyncio.Event,
-        container_last_seen: Optional[dict[str, str]] = None,
+        resume_points: Optional[dict[str, _ResumePoint]] = None,
         heartbeat_interval: Optional[float] = None,
-        container_last_messages: Optional[dict[str, set[str]]] = None,
         alias_cache: Optional[AliasCache] = None,
         endpoint_id: int = 1,
         source_ip: str = "docker",
@@ -677,9 +710,8 @@ class ContainerLogStream:
         self.container_name = container_name
         self.assembler = assembler
         self.cancel_event = cancel_event
-        self.container_last_seen = container_last_seen
+        self.resume_points = resume_points if resume_points is not None else {}
         self.heartbeat_interval = _heartbeat_interval() if heartbeat_interval is None else heartbeat_interval
-        self.container_last_messages = container_last_messages
         self.alias_cache = alias_cache
         self.source_ip = source_ip
         self.source_alias = source_alias
@@ -688,14 +720,9 @@ class ContainerLogStream:
         self.url = f"/containers/{container_id}/logs"
         self.label = f"{container_name} ({container_id[:12]})"
 
-        self.last_seen_timestamp: Optional[str] = (
-            container_last_seen.get(container_id) if container_last_seen is not None else None
-        )
-        self.seen_at_last_timestamp: set[str] = (
-            container_last_messages.get(container_id, set()).copy()
-            if container_last_messages is not None
-            else set()
-        )
+        self.resume = self.resume_points.get(container_id) or _ResumePoint()
+        # Streams (stdout, stderr) where Docker may still be repeating lines from before a reconnect
+        self.catching_up: set[int] = set()
         self.is_tty = False
         # Bytes not yet split into lines (TTY) or into frames (multiplexed)
         self.buffer = b""
@@ -722,6 +749,8 @@ class ContainerLogStream:
                         continue
                     resp.raise_for_status()
                     backoff = _CONTAINER_INITIAL_BACKOFF
+                    if self._clock_was_set_back(resp):
+                        continue
                     if await self._follow(resp):
                         return
 
@@ -764,8 +793,10 @@ class ContainerLogStream:
             "follow": "true",
             "timestamps": "true",
         }
-        if self.last_seen_timestamp:
-            params["since"] = _iso_to_unix_timestamp(self.last_seen_timestamp)
+        newest = _unix_seconds(self.resume.newest) if self.resume.newest else None
+        if newest is not None:
+            # A second earlier: a line of the other stream from just before may not have been read
+            params["since"] = str(newest - 1)
         elif self.initial_since:
             params["since"] = self.initial_since
         else:
@@ -773,10 +804,26 @@ class ContainerLogStream:
         return params
 
     def _forget_resume_point(self) -> None:
-        self.last_seen_timestamp = None
+        self.resume = _ResumePoint()
         self.initial_since = None
-        if self.container_last_seen is not None:
-            self.container_last_seen.pop(self.container_id, None)
+        self.resume_points.pop(self.container_id, None)
+
+    def _clock_was_set_back(self, resp: httpx.Response) -> bool:
+        """
+        True when the newest line is later than the Docker host's clock, set back while no stream
+        was open. Docker would send nothing until the clock is past that line, so the next request
+        asks from when the line was read, by the new clock. Lines from before the change may then
+        be stored twice; nothing tells them from new ones.
+        """
+        newest = _unix_seconds(self.resume.newest) if self.resume.newest else None
+        now = _daemon_clock(resp)
+        if newest is None or now is None or newest <= now + _CLOCK_TOLERANCE:
+            return False
+        since_read = asyncio.get_running_loop().time() - self.resume.read_at
+        self._forget_resume_point()
+        self.initial_since = str(max(1, int(now - since_read) - 1))
+        logger.info(f"The Docker host's clock was set back; reading {self.label} again from the change.")
+        return True
 
     async def _follow(self, resp: httpx.Response) -> bool:
         """
@@ -785,6 +832,7 @@ class ContainerLogStream:
         """
         self.buffer = b""
         self.line_buffers = {}
+        self.catching_up = set(self.resume.streams)
         keepalive = _StreamKeepalive(
             self.client,
             self.heartbeat_interval,
@@ -815,6 +863,7 @@ class ContainerLogStream:
             if self.cancel_event.is_set():
                 return
             keepalive.touch()
+            self.resume.read_at = keepalive.last_activity
             self.buffer += chunk
             if self.is_tty:
                 await self._feed_tty_lines()
@@ -843,17 +892,17 @@ class ContainerLogStream:
                 payload = pending + _strip_part_stamp(payload)
             *lines, pending = payload.split(b"\n")
             for line in lines:
-                await self._emit_line(line)
-            self.line_buffers[stream_type] = await self._cut(pending)
+                await self._emit_line(line, stream_type)
+            self.line_buffers[stream_type] = await self._cut(pending, stream_type)
 
     async def _flush(self) -> None:
-        pending = [self.buffer] if self.is_tty else list(self.line_buffers.values())
+        pending = {_STDOUT: self.buffer} if self.is_tty else self.line_buffers
         self.buffer = b""
         self.line_buffers = {}
-        for line in pending:
-            await self._emit_line(line)
+        for stream_type, line in pending.items():
+            await self._emit_line(line, stream_type)
 
-    async def _cut(self, line: bytes) -> bytes:
+    async def _cut(self, line: bytes, stream_type: int = _STDOUT) -> bytes:
         """
         Emit a line over the cap in pieces and return the rest, so a container writing without
         "\\n" cannot grow the pending line (and the copy made of it per chunk) without limit.
@@ -862,28 +911,31 @@ class ContainerLogStream:
             logger.warning(
                 f"Docker log line exceeded {MAX_TTY_BUFFER} bytes without newline for container {self.container_name}. Truncating chunk."
             )
-            cut = MAX_TTY_BUFFER
-            if self.is_tty and _DOCKER_PART_STAMP_RE.match(line):
+            stamp = _DOCKER_PART_STAMP_RE.match(line)
+            if stamp and self.is_tty:
                 # After a whole part, so the rest starts with a timestamp of its own
                 cut = MAX_TTY_BUFFER // _STAMPED_PART_BYTES * _STAMPED_PART_BYTES
-            piece, line = line[:cut], line[cut:]
-            await self._emit_piece(piece)
+                piece, line = line[:cut], line[cut:]
+            else:
+                # The rest keeps the line's timestamp, so a reconnect knows it again
+                piece, line = line[:MAX_TTY_BUFFER], (stamp.group() if stamp else b"") + line[MAX_TTY_BUFFER:]
+            await self._emit_piece(piece, stream_type)
         return line
 
-    async def _emit_line(self, line: bytes) -> None:
+    async def _emit_line(self, line: bytes, stream_type: int = _STDOUT) -> None:
         if len(line) > MAX_TTY_BUFFER:
-            line = await self._cut(line)
-        await self._emit_piece(line)
+            line = await self._cut(line, stream_type)
+        await self._emit_piece(line, stream_type)
 
-    async def _emit_piece(self, piece: bytes) -> None:
+    async def _emit_piece(self, piece: bytes, stream_type: int) -> None:
         if self.is_tty:
             piece = _join_tty_parts(piece)
         text = piece.decode("utf-8", errors="replace").rstrip("\r")
         if text:
-            await self._emit(text)
+            await self._emit(text, stream_type)
 
-    async def _emit(self, line: str) -> None:
-        entry, allow_continuation = self._parse_line(line)
+    async def _emit(self, line: str, stream_type: int = _STDOUT) -> None:
+        entry, allow_continuation = self._parse_line(line, stream_type)
         if entry:
             if not allow_continuation:
                 self.assembler.flush_stream(self.stream_key)
@@ -893,7 +945,7 @@ class ContainerLogStream:
         """The log entry for one timestamped line, or None for a replay or an empty line."""
         return self._parse_line(line)[0]
 
-    def _parse_line(self, line: str) -> tuple[Optional[dict], bool]:
+    def _parse_line(self, line: str, stream_type: int = _STDOUT) -> tuple[Optional[dict], bool]:
         """Parse one timestamped line into (entry, allow_continuation).
 
         A line whose container header or leading timestamp was stripped is a standalone log record,
@@ -901,8 +953,12 @@ class ContainerLogStream:
         (for example "TimeoutError: ..." or "at ...").
         """
         ts, message = _extract_docker_timestamp(line)
-        if ts and not self._note_timestamp(ts, message):
-            return None, True
+        if ts:
+            if stream_type in self.catching_up and self._already_read(stream_type, ts, message):
+                return None, True
+            if self.resume.newest is None:
+                self.resume_points[self.container_id] = self.resume
+            self.resume.add(stream_type, ts, message)
         if message or ts:
             severity = _detect_severity(message)
             parsed_message, parsed_sev = _parse_docker_message_content(message, severity)
@@ -918,28 +974,13 @@ class ContainerLogStream:
             return entry, allow_continuation
         return None, True
 
-    def _note_timestamp(self, ts: str, message: str) -> bool:
-        """
-        Move the resume point to ts. False for a line Docker replays: older than the resume point,
-        or already seen at it (its 'since' filter is inclusive).
-        """
-        last = self.last_seen_timestamp
-        if last and ts == last:
-            if message in self.seen_at_last_timestamp:
-                return False
-            self.seen_at_last_timestamp.add(message)
-            if self.container_last_messages is not None:
-                self.container_last_messages[self.container_id] = self.seen_at_last_timestamp
-        elif last and ts < last:
+    def _already_read(self, stream_type: int, ts: str, message: str) -> bool:
+        """Whether Docker repeats this line after a reconnect. The first newer line ends the catching up."""
+        last, seen = self.resume.streams[stream_type]
+        if ts > last:
+            self.catching_up.discard(stream_type)
             return False
-        else:
-            self.last_seen_timestamp = ts
-            self.seen_at_last_timestamp = {message}
-            if self.container_last_seen is not None:
-                self.container_last_seen[self.container_id] = ts
-            if self.container_last_messages is not None:
-                self.container_last_messages[self.container_id] = self.seen_at_last_timestamp
-        return True
+        return ts < last or message in seen
 
 
 async def _tail_container_logs(
@@ -948,9 +989,8 @@ async def _tail_container_logs(
     container_name: str,
     assembler: KeyedMultilineAssembler,
     cancel_event: asyncio.Event,
-    container_last_seen: Optional[dict[str, str]] = None,
+    resume_points: Optional[dict[str, _ResumePoint]] = None,
     heartbeat_interval: Optional[float] = None,
-    container_last_messages: Optional[dict[str, set[str]]] = None,
     alias_cache: Optional[AliasCache] = None,
     endpoint_id: int = 1,
     source_ip: str = "docker",
@@ -960,9 +1000,8 @@ async def _tail_container_logs(
     """Stream logs for a single container until it is gone or cancel_event is set (see ContainerLogStream)."""
     await ContainerLogStream(
         client, container_id, container_name, assembler, cancel_event,
-        container_last_seen=container_last_seen,
+        resume_points=resume_points,
         heartbeat_interval=heartbeat_interval,
-        container_last_messages=container_last_messages,
         alias_cache=alias_cache,
         endpoint_id=endpoint_id,
         source_ip=source_ip,
@@ -1055,10 +1094,8 @@ class DockerTailer:
         self._settings_event = asyncio.Event()
         # container_id -> (task, cancel_event)
         self._tailers: dict[str, tuple[asyncio.Task, asyncio.Event]] = {}
-        # container_id -> latest seen RFC3339 log timestamp string
-        self._container_last_seen: dict[str, str] = {}
-        # container_id -> set of message contents seen at the latest timestamp (for deduplication on reconnect)
-        self._container_last_messages: dict[str, set[str]] = {}
+        # container_id -> where reading its log goes on after a reconnect
+        self._resume_points: dict[str, _ResumePoint] = {}
         # container_id -> 'since' value from its latest start event (cleared on die)
         self._container_started_since: dict[str, str] = {}
         # Containers being tailed when the connection dropped, until the next attach. A running
@@ -1411,13 +1448,9 @@ class DockerTailer:
                     active_ids.add(cid[:12])
 
         # Purge removed container IDs from tracking dictionaries
-        for cid in list(self._container_last_seen.keys()):
+        for cid in list(self._resume_points.keys()):
             if cid not in active_ids:
-                self._container_last_seen.pop(cid, None)
-
-        for cid in list(self._container_last_messages.keys()):
-            if cid not in active_ids:
-                self._container_last_messages.pop(cid, None)
+                self._resume_points.pop(cid, None)
 
         for cid in list(self._container_started_since.keys()):
             if cid not in active_ids:
@@ -1451,7 +1484,7 @@ class DockerTailer:
                 continue
             self._schedule_app_alias_update(raw_name, display_name, source_ip=self._effective_source_ip())
             since = None
-            if tailed_before_drop is not None and cid not in tailed_before_drop and cid not in self._container_last_seen:
+            if tailed_before_drop is not None and cid not in tailed_before_drop and cid not in self._resume_points:
                 since = await self._container_start_since(client, cid)
                 if since:
                     self._container_started_since[cid] = since
@@ -1495,8 +1528,7 @@ class DockerTailer:
             _tail_container_logs(
                 client, container_id, container_name,
                 self._assembler, cancel,
-                container_last_seen=self._container_last_seen,
-                container_last_messages=self._container_last_messages,
+                resume_points=self._resume_points,
                 alias_cache=self.alias_cache,
                 endpoint_id=self.endpoint_id,
                 source_ip=self._effective_source_ip(),

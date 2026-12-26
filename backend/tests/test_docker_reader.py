@@ -1,7 +1,10 @@
 """Which lines the Docker reader stores: long lines, mixed stdout and stderr, reconnects and stopped containers."""
 
 import asyncio
+import datetime
+import email.utils
 
+import httpx
 import pytest
 
 from app.collectors.docker_collector import ContainerLogStream
@@ -20,6 +23,10 @@ def stamp(second: float) -> str:
     """Docker's timestamp for a moment in one fixed minute."""
     nanos = round(second * 1_000_000_000)
     return f"2026-12-20T10:00:{nanos // 1_000_000_000:02d}.{nanos % 1_000_000_000:09d}Z"
+
+
+def unix(second: float) -> float:
+    return datetime.datetime(2026, 12, 20, 10, 0, tzinfo=datetime.timezone.utc).timestamp() + second
 
 
 def frame(text: str | bytes, second: float = 1.0, stream: int = 1) -> bytes:
@@ -153,7 +160,71 @@ class TestLongLines:
         docker = FakeDocker([frame(p) for p in parts(text)])
         assert await read(docker) == [text]
 
+    async def test_a_line_on_stderr_does_not_break_a_long_line_on_stdout(self):
+        text = "x" * 20_000
+        first, second = parts(text)
+        docker = FakeDocker([frame(first, 1), frame("warning\n", 1.001, stream=2), frame(second, 1.002)])
+        assert await read(docker) == ["warning", text]
+
     async def test_a_character_cut_between_two_parts_stays_whole(self):
         line = ("x" * (PART - 1) + "é end\n").encode()
         docker = FakeDocker([frame(line[:PART]), frame(line[PART:])])
         assert await read(docker) == ["x" * (PART - 1) + "é end"]
+
+
+class TestMixedStreamsAndReconnects:
+    """Docker keeps stdout and stderr each in order, but mixes them slightly out of order."""
+
+    async def test_lines_of_both_streams_out_of_order_are_all_stored(self):
+        docker = FakeDocker([
+            frame("out 1\n", 1.000), frame("out 2\n", 1.009),
+            frame("err 1\n", 1.001, stream=2), frame("err 2\n", 1.008, stream=2), frame("out 3\n", 1.010),
+        ])
+        assert await read(docker) == ["out 1", "out 2", "err 1", "err 2", "out 3"]
+
+    async def test_a_reconnect_stores_no_line_twice_and_keeps_a_late_one(self):
+        """The late stderr line was written before the newest line read, and had not arrived when the stream broke."""
+        before = [frame("out 1\n", 5.1), frame("err 1\n", 5.0, stream=2), frame("out 2\n", 5.3)]
+        docker = FakeDocker(
+            [*before, httpx.ReadError("connection lost")],
+            [*before, frame("err late\n", 5.2, stream=2), frame("out 3\n", 5.4)],
+        )
+        assert await read(docker) == ["out 1", "err 1", "out 2", "err late", "out 3"]
+        assert docker.requests[1]["since"] == str(int(unix(5)) - 1)
+
+    async def test_a_reconnect_stores_a_stream_first_seen_after_it(self):
+        docker = FakeDocker(
+            [frame("out\n", 5.1), httpx.ReadError("connection lost")],
+            [frame("err\n", 5.0, stream=2), frame("out\n", 5.1)],
+        )
+        assert await read(docker) == ["out", "err"]
+
+    async def test_a_reconnect_does_not_repeat_the_pieces_of_a_line_over_the_cap(self):
+        text = "".join(str(i % 10) for i in range(150_000))
+        line = b"".join(frame(p, 5) for p in parts(text))
+        docker = FakeDocker([line, httpx.ReadError("connection lost")], [line, frame("next\n", 6)])
+        assert "".join(await read(docker)) == text + "next"
+
+    async def test_a_clock_set_back_loses_nothing(self):
+        docker = FakeDocker([frame("a\n", 50), frame("b\n", 10), frame("c\n", 11), frame("c\n", 11), frame("d\n", 12)])
+        assert await read(docker) == ["a", "b", "c", "c", "d"]
+
+    async def test_a_clock_set_back_while_disconnected_reads_on_by_the_new_clock(self):
+        """Docker would send nothing until its clock is past the newest line."""
+        docker = FakeDocker(
+            [frame("before\n", 50), httpx.ReadError("connection lost")],
+            [],
+            [frame("after\n", 10)],
+            headers={"date": email.utils.formatdate(unix(11), usegmt=True)},
+        )
+        assert await read(docker) == ["before", "after"]
+        assert unix(8) <= int(docker.requests[2]["since"]) <= unix(10)
+
+    async def test_a_right_clock_does_not_restart_the_reading(self):
+        """The Date header has whole seconds, so it can be just behind the newest line."""
+        docker = FakeDocker(
+            [frame("a\n", 11.9), httpx.ReadError("connection lost")],
+            [frame("a\n", 11.9), frame("b\n", 12)],
+            headers={"date": email.utils.formatdate(unix(11), usegmt=True)},
+        )
+        assert await read(docker) == ["a", "b"]
