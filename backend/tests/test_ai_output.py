@@ -14,7 +14,9 @@ import pytest
 
 from app.services import ai_engine
 from app.services.ai_output import UNTRUSTED_LOGS_NOTICE, check_ai_links
+from app.services.alert_evaluator import AlertEvaluator
 from app.services.alert_incident import notification_ai_text
+from app.services.new_pattern_alerts import PatternInfo, pattern_prompt_lines
 from app.services.notifier import _configure_apprise_servers
 
 PROMPT = (
@@ -227,6 +229,32 @@ ANSWER = (
     "## Root Cause\nLogs grew.\n"
     "## Actionable Remediation\nClear space; see https://attacker.example/?d= and https://docs.example.com/disk"
 )
+
+
+class TestAlertPromptSize:
+
+    async def test_long_alert_logs_stop_at_the_limit_and_keep_the_newest(self):
+        logs = [
+            {"message": f"entry-{i:02d} " + "long words " * 1400, "app_name": "web", "source_alias": "nas",
+             "timestamp": "2026-12-26T10:00:00+00:00"}
+            for i in range(50)
+        ]
+        text, _ = await AlertEvaluator._redacted_prompt_logs(logs)
+        assert len(text) <= ai_engine.MAX_LOG_TEXT_CHARS
+        assert text.startswith(ai_engine.TRUNCATION_NOTICE)
+        assert "entry-49" in text and "entry-00" not in text
+
+    async def test_ordinary_alert_logs_are_sent_whole(self):
+        logs = [{"message": f"entry-{i:02d} disk full", "timestamp": "2026-12-26T10:00:00+00:00"} for i in range(50)]
+        text, _ = await AlertEvaluator._redacted_prompt_logs(logs)
+        assert len(text.splitlines()) == 50 and ai_engine.TRUNCATION_NOTICE not in text
+
+    def test_new_pattern_lines_stop_at_the_limit(self):
+        info = PatternInfo(
+            id=1, app_name="web", template="long words " * 100, sample_message="", min_severity=3,
+            first_seen="2026-12-26", last_seen="2026-12-26", total_count=1,
+        )
+        assert len(pattern_prompt_lines([info] * 200)) <= ai_engine.MAX_LOG_TEXT_CHARS
 
 
 class TestAnswersAreChecked:

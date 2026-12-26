@@ -3097,7 +3097,7 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
                 "source_alias": "node-1",
                 "source_ip": "10.0.0.1",
                 "severity": 3,
-                "message": f"failure {i} from 10.0.{i % 250}.9 " + "m" * 2000,
+                "message": f"failure {i} from 10.0.{i % 250}.9 " + "m" * 1500,
                 "raw": f"<131>worker: failure {i} " + "r" * 60000,
                 "timestamp": (start + timedelta(milliseconds=10 * i)).isoformat(),
             }

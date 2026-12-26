@@ -1226,12 +1226,17 @@ class AlertEvaluator:
     @staticmethod
     async def _redacted_prompt_logs(triggering_logs: list[dict[str, Any]]) -> tuple[str, Optional[str]]:
         """
-        The newest whole entries as prompt lines, redacted, so no line can close the prompt's code
-        fence, and the prompt's Timeline Reference line. Each line cites UTC and the server's local
+        The newest whole entries as prompt lines, redacted and within the size limit of on-demand
+        analysis (the oldest go first), so no line can close the prompt's code fence, and the prompt's Timeline Reference line. Each line cites UTC and the server's local
         time: an alert has no browser to name a zone, so the server zone (TZ) is used, as on-demand
         analysis does when the browser sends none.
         """
-        from app.services.ai_engine import escape_code_fences, format_prompt_log_line, timeline_reference_line
+        from app.services.ai_engine import (
+            escape_code_fences,
+            format_prompt_log_line,
+            timeline_reference_line,
+            truncate_logs_to_budget,
+        )
         from app.services.ai_service import offsets_in_force, resolve_prompt_zone
 
         entries = triggering_logs[-FULL_ENTRIES_KEPT:]  # Only the newest are whole entries
@@ -1252,7 +1257,7 @@ class AlertEvaluator:
         redacted_lines = await asyncio.to_thread(redact, raw_lines)
         redacted_text = "\n".join(redacted_lines) if isinstance(redacted_lines, list) else str(redacted_lines)
         timeline = timeline_reference_line(zone_name, offsets_in_force(entries, zone))
-        return escape_code_fences(redacted_text), timeline
+        return escape_code_fences(truncate_logs_to_budget(redacted_text)), timeline
 
     async def _save_alert_audit(
         self,
