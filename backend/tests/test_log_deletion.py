@@ -686,6 +686,51 @@ def test_delete_all_keeps_logs_that_arrive_while_it_runs(monkeypatch):
     assert fts_matches(db_path, "zebra") == 1
 
 
+@pytest.mark.parametrize("criteria", [
+    {"apps": ["noisy"]},
+    {"sources": ["nas"]},
+    {"severities": [6]},
+    {"from": "2020-01-01T00:00:00Z"},
+    {"query": "zebra"},
+    # An operator with nothing after it is searched as a word
+    {"query": "zebra AND"},
+])
+def test_a_filtered_delete_keeps_matching_logs_that_arrive_while_it_runs(monkeypatch, criteria: dict):
+    db_path = get_db_path()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    days = [now, now - datetime.timedelta(days=4)]
+
+    def _store() -> None:
+        # In today's file and in an old day's, where a batch that waited in the queue can still go
+        store_logs(db_path, *(
+            {"timestamp": d.isoformat(), "received_at": d.isoformat(), "source_ip": "10.0.0.5", "source_alias": "nas",
+             "app_name": "noisy", "severity": 6, "message": "zebra and crossing"}
+            for d in days
+        ))
+
+    for _ in range(3):
+        _store()
+    index_pending_logs(db_path)
+    confirmed = {r["id"] for r in stored_logs(db_path)}
+    request = LogDeleteRequest(**criteria)
+    assert log_deletion.count_matching_logs(db_path, request) == len(confirmed)
+    rounds: list[int] = []
+
+    def _logs_arrive_between_batches() -> None:
+        if len(rounds) < 3:
+            rounds.append(1)
+            _store()
+            index_pending_logs(db_path)
+
+    monkeypatch.setattr(log_deletion, "wait_for_ingest_write", _logs_arrive_between_batches)
+    result = log_deletion.execute_delete_logs(db_path, request, batch_size=2)
+
+    assert result["deleted_count"] == len(confirmed)
+    left = {r["id"] for r in stored_logs(db_path)}
+    assert len(left) == 6 and not left & confirmed
+    assert log_deletion.count_matching_logs(db_path, request) == 6
+
+
 @pytest.mark.asyncio
 async def test_delete_all_pauses_the_indexer_while_it_runs(monkeypatch):
     db_path = get_db_path()

@@ -409,8 +409,9 @@ def delete(
     between_batches: Callable[[], None],
 ) -> int:
     """
-    Delete the logs log_filter selects (it must not be empty), committing each batch and
-    calling between_batches after each one, so a waiting ingest write can go first. Logs
+    Delete the logs log_filter selects (it must not be empty) of those stored when the delete
+    starts, committing each batch and calling between_batches after each one, so a waiting ingest
+    write can go first. Matching logs stored meanwhile are kept: nobody confirmed those. Logs
     named by id are deleted only when they also match the filter's other criteria: the same
     logs count_matching counts. Returns how many went.
     """
@@ -446,6 +447,10 @@ def _delete_in_parts(
                     deleted += day_store.delete_ids(part.conn, ids, between_batches, around_batch=around)
                 else:
                     where_sql, params = query.where(part)
+                    # Ids only go up, so logs stored since the parts were read are above max_id. The + keeps
+                    # SQLite from walking the whole id range instead of the index the filter uses.
+                    where_sql += " AND +logs.id <= :last_id"
+                    params["last_id"] = part.max_id
                     deleted += execute_with_fts_fallback(
                         lambda p, c=part.conn, w=where_sql: day_store.delete_rows(c, w, p, batch_size, between_batches, around),
                         params,
