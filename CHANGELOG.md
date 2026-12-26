@@ -4,7 +4,7 @@ All notable changes to LogShed will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.3] - Unreleased
+## [1.5.3] - 2026-12-26
 
 Security fixes for the syslog listener and the web server. Update soon, above all if devices or people you do not trust can reach LogShed on your network.
 
@@ -417,6 +417,7 @@ Read these before updating from 1.2.x. The first start migrates the database to 
 - Native multi-architecture container images (`linux/amd64` and `linux/arm64`).
 - Unraid Community Applications template (`unraid-template.xml`) with cache-pool POSIX locking recommendations.
 
+[1.5.3]: https://github.com/logshed/logshed/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/logshed/logshed/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/logshed/logshed/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/logshed/logshed/compare/v1.4.1...v1.5.0
