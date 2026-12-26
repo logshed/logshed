@@ -563,8 +563,12 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
 
     Day files of days before yesterday (UTC) are deleted whole. Today's and yesterday's may still
     receive a batch that was waiting in the ingest queue, so their rows stored when the delete
-    starts are deleted row by row.
+    starts are deleted row by row. The patterns go first too, so a delete that stops part way leaves
+    no deleted message as a sample: they are mined again from the logs that are left.
     """
+    from app.services.pattern_worker import clear_all_patterns
+
+    clear_all_patterns(conn)
     deleted = 0
     if _writes_day_files(conn):
         yesterday = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)).isoformat()
@@ -583,8 +587,6 @@ def delete_everything(conn: sqlite3.Connection, batch_size: int, between_batches
                     day_store.refresh_figures(conn, part.day)
         for day in old_days:
             day_store.delete_file(conn, day)
-    from app.services.pattern_worker import clear_all_patterns
-
     clear_all_patterns(conn)
     return deleted
 

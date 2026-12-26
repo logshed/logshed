@@ -233,7 +233,7 @@ def test_a_day_mined_again_does_not_hold_back_live_logs(env: Path):
     with open_db(env) as conn:
         miner = DrainMiner()
         pattern_worker.hydrate_miner(conn, miner)
-        assert pattern_worker.mine_pending_chunk(conn, miner, batch_size=2) == 1
+        assert pattern_worker.mine_pending_chunk(conn, miner, batch_size=1) == 1
         assert _totals(conn).get(("kernel", "Disk sda full")) == 1
     mine_pending_logs(env)
     with open_db(env) as conn:
@@ -861,6 +861,62 @@ def test_a_worker_goes_on_mining_after_a_deleted_pattern_went(env: Path):
             assert _totals(conn) == {("nginx", "Request <*> ok"): 1, ("kernel", "rare thing broke"): 1}
     finally:
         worker.close()
+
+
+def test_steady_ingest_does_not_keep_a_deleted_pattern_or_hold_back_an_older_day(env: Path):
+    """On a busy server every pass finds new logs: the older day is still mined, and the pattern goes."""
+    yesterday = _ago(hours=24)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", yesterday, app="kernel"), _row("Older 1 ok", yesterday, app="old"))
+    worker = PatternWorker(env, batch_size=50)
+
+    def pass_with_new_log(i: int) -> None:
+        store_logs(env, _row(f"Request {i} ok", _ago()))
+        assert worker._mine_once_sync() > 0
+
+    try:
+        for i in range(3):
+            pass_with_new_log(i)
+        assert f"rare {SECRET} broke" in _samples(env)
+        _delete_log(env, ids[0])
+        for i in range(3, 9):
+            pass_with_new_log(i)
+        assert _samples(env) == {"Request <*> ok": "Request 0 ok", "Older <*> ok": "Older 1 ok"}
+        assert _main_files_holding(env, SECRET) == []
+    finally:
+        worker.close()
+
+
+def test_the_worker_empties_the_wal_once_a_reader_lets_go(env: Path, monkeypatch):
+    monkeypatch.setattr(pattern_worker, "WAL_RETRY_SECONDS", 0)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1), app="kernel"), _row("Request 1 ok", _ago(hours=1)))
+    worker = PatternWorker(env)
+    try:
+        while worker._mine_once_sync():
+            pass
+        _delete_log(env, ids[0])
+        with open_db(env) as reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM log_patterns").fetchone()
+            while worker._mine_once_sync():
+                pass
+            assert _main_files_holding(env, SECRET) != []
+            reader.rollback()
+        worker._mine_once_sync()
+        assert _main_files_holding(env, SECRET) == []
+    finally:
+        worker.close()
+
+
+def test_a_delete_of_everything_that_stops_part_way_leaves_no_sample(env: Path):
+    store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1)))
+    mine_pending_logs(env)
+
+    def stop() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    with open_db(env) as conn, pytest.raises(sqlite3.OperationalError):
+        log_store.delete_everything(conn, 1000, stop)
+    assert _samples(env) == {}
 
 
 def test_deleting_another_log_keeps_the_sample(env: Path):

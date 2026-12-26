@@ -100,6 +100,9 @@ BASELINE_KEY = "baseline_complete_at"
 # Set while days reset by remine_days are not mined again yet: their patterns have no buckets for
 # a while, and the prune must not take them for patterns whose logs are gone
 REMINE_KEY = "remine_pending"
+
+# How long after a try to empty the WAL of logs.db, while a reader holds it, the worker tries again
+WAL_RETRY_SECONDS = 1.0
 # The days (JSON list) remine_days has still to reset: kept in the database, so the worker finishes
 # them when LogShed stopped, or a write failed, part way
 RESET_DAYS_KEY = "remine_reset_days"
@@ -207,12 +210,17 @@ def mine_pending_chunk(
     batch_size: int = 2000,
     backfill_days: int = DEFAULT_BACKFILL_DAYS,
     created_ids: Optional[list[int]] = None,
+    on_dropped: Optional[Callable[[], None]] = None,
 ) -> int:
     """
-    Mine up to ``batch_size`` unmined rows from the newest day file, so live logs are never held
-    back, or else from the oldest one within the backfill window (or older, when its patterns are
-    being mined again: it has a pattern_miner_state row). Returns the number of rows mined (0 when caught up, which also notes the baseline).
+    Mine up to ``batch_size`` unmined rows: from the newest day file first, so live logs are never
+    held back, then from the oldest ones within the backfill window (or older, when their patterns
+    are being mined again: they have a pattern_miner_state row). Returns the number of rows mined.
+    Fewer than batch_size means it caught up, which also notes the baseline and ends a re-mine:
+    under steady ingest no call would ever find nothing to mine.
     created_ids: the ids of the patterns the chunk made are added to it once the chunk is committed.
+    on_dropped: called after patterns whose every log was deleted went, to empty the WAL of logs.db
+    (by default it is tried once here).
     """
     if not _has_pattern_tables(conn):
         return 0
@@ -224,9 +232,10 @@ def mine_pending_chunk(
     days = log_store.minable_days(conn, _min_backfill_day(backfill_days), state.keys())
     days = days[-1:] + days[:-1]
 
+    mined = 0
     for day in days:
         after_id, hourly = state.get(day, (0, False))
-        rows = log_store.read_unmined_batch(conn, day, after_id, batch_size)
+        rows = log_store.read_unmined_batch(conn, day, after_id, batch_size - mined)
         if not rows:
             continue
 
@@ -362,7 +371,9 @@ def mine_pending_chunk(
                 _bump_pattern_generation()
             if created_ids is not None:
                 created_ids.extend(made)
-            return len(rows)
+            mined += len(rows)
+            if mined >= batch_size:
+                return mined
         except BaseException:
             try:
                 conn.execute("ROLLBACK")
@@ -371,7 +382,7 @@ def mine_pending_chunk(
             raise
     if days_to_reset(conn):
         # Not caught up: these days are mined again once they are reset
-        return 0
+        return mined
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
     if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
@@ -382,9 +393,11 @@ def mine_pending_chunk(
         if dropped:
             hydrate_miner(conn, miner)
             _bump_pattern_generation()
-            # One try: the caller holds _pattern_write_lock, and the nightly prune empties it anyway
-            log_store.empty_main_wal(conn, tries=1)
-    return 0
+            if on_dropped is not None:
+                on_dropped()
+            else:
+                log_store.empty_main_wal(conn, tries=1)
+    return mined
 
 
 def _drop_unused_patterns(conn: sqlite3.Connection) -> int:
@@ -743,6 +756,9 @@ class PatternWorker:
         self._miner = DrainMiner(similarity=similarity, depth=depth, cap_per_app=cap_per_app)
         self._hydrated = False
         self._resets_left = False
+        # Dropped patterns' text is still in the WAL of logs.db, and when emptying it was last tried
+        self._wal_to_empty = False
+        self._wal_tried_at = 0.0
         self._running = False
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
@@ -810,7 +826,25 @@ class PatternWorker:
         else:
             self._wake_event.set()
 
+    def _note_dropped(self) -> None:
+        self._wal_to_empty = True
+        self._wal_tried_at = 0.0
+
+    def _empty_wal_after_drop(self) -> None:
+        """
+        Try once to empty the WAL of logs.db after patterns were dropped; while a reader holds it, a
+        later pass tries again, at most every WAL_RETRY_SECONDS since each try holds up writers.
+        """
+        if self._wal_to_empty and time.monotonic() - self._wal_tried_at >= WAL_RETRY_SECONDS:
+            self._wal_to_empty = not log_store.empty_main_wal(self._get_connection(), tries=1)
+            self._wal_tried_at = time.monotonic()
+
     def _mine_once_sync(self) -> int:
+        mined = self._mine_chunk_sync()
+        self._empty_wal_after_drop()
+        return mined
+
+    def _mine_chunk_sync(self) -> int:
         with _pattern_write_lock:
             conn = self._get_connection()
             # A day a rename or delete listed: one still running resets them too, and what it left
@@ -827,6 +861,7 @@ class PatternWorker:
                     batch_size=self._batch_size,
                     backfill_days=self._backfill_days,
                     created_ids=created,
+                    on_dropped=self._note_dropped,
                 )
             except Exception:
                 # Discard potentially uncommitted in-memory nodes so next pass re-hydrates cleanly
