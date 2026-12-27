@@ -244,6 +244,9 @@ def create_mcp_server(*, stdio: bool = False) -> LogShedMcpServer:
     server = LogShedMcpServer(
         "LogShed",
         version=APP_VERSION,
+        # None: otherwise the SDK gives the root logger a handler, and `docker logs` shows each of LogShed's
+        # lines a second time without its time, and one line for every request to Docker.
+        log_level=None,
         # No subscriptions/listen streams: LogShed never publishes a list-changed notice, and such a
         # stream is a POST that would stay open after its token is revoked (only GET streams are closed).
         subscriptions=False,

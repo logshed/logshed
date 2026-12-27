@@ -9,6 +9,7 @@ import re
 
 import app.main
 from app.main import create_app
+from app.mcp.server import create_mcp_server
 
 CONSOLE_LINE = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} {level:<8} {name}: {message}$"
 
@@ -81,3 +82,17 @@ def test_internal_log_level_keeps_info_on_the_console(capfd):
             assert f"Started workers at {level}" in capfd.readouterr().err
     finally:
         app.main.configure_internal_log_handler(None)
+
+
+def test_the_mcp_server_leaves_the_root_logger_alone():
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    # basicConfig does nothing while the root logger has handlers, and pytest adds its own
+    root.handlers.clear()
+    try:
+        create_mcp_server()
+        assert root.handlers == []
+        assert root.level == level
+    finally:
+        root.handlers[:] = handlers
+        root.setLevel(level)
