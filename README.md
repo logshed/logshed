@@ -36,7 +36,7 @@
 
 Most logging stacks (Grafana Loki, Graylog, or ELK) are built for large production clusters. Running them means deploying and maintaining separate collectors, indexers, databases, and dashboards - a lot of overhead just to read logs from a router, a NAS, a couple of virtual machines, and your Docker containers.
 
-LogShed gives you a central place for your homelab logs in a **single container** using about 300 MB of RAM. Start it with Docker Compose, set an admin password, and your local container logs start streaming right away. Point your router or NAS at port `1514` for syslog, and everything lands in one searchable web console backed by local SQLite storage.
+LogShed gives you a central place for your homelab logs in a **single container** using about 325 MB of RAM. Start it with Docker Compose, set an admin password, and your local container logs start streaming right away. Point your router or NAS at port `1514` for syslog, and everything lands in one searchable web console backed by local SQLite storage.
 
 > [!NOTE]
 > LogShed is built for home networks and personal servers, not multi-tenant businesses or high-volume enterprise infrastructure.
@@ -146,12 +146,12 @@ The guides are in [`docs/`](docs/index.md). These are good places to start:
 
 ## Performance
 
-On one core of an Intel Core i3-12100, LogShed 1.4.0 development builds:
+With one core (two threads) of an Intel Core i3-12100, LogShed 2.0.0 beta builds:
 
 - received **10,000 logs per second** for 5 minutes with none lost
-- searched **50 million logs** in about 40 to 50 ms
+- searched **50 million logs** in about 30 to 40 ms
 
-Disk use is about **52 MB per 100,000 logs**. See [all the figures and how they were measured](docs/performance.md).
+Disk use is about **52 MB per 100,000 logs**, and memory use about **325 MB**. See [all the figures and how they were measured](docs/performance.md).
 
 ## How LogShed Is Built
 
