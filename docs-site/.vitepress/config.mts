@@ -112,7 +112,6 @@ export default defineConfig({
   async transformPageData(pageData) {
     if (pageData.relativePath === '404.md') return
     const source = await readFile(resolve(docsDir, pageData.filePath), 'utf8')
-    if (pageData.filePath === 'spec/api/endpoints-v1.md') pageData.frontmatter.pageClass = 'endpoint-tables'
     pageData.description = introduction(source)
   },
   transformHead({ pageData, title, description }) {

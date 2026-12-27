@@ -45,33 +45,6 @@
   .VPDoc.has-aside .container > .content > .content-container {
     max-width: 1200px;
   }
-
-  /* The endpoint tables use all of it, and only the text keeps to a width */
-  .endpoint-tables .VPDoc .container > .content > .content-container {
-    max-width: none;
-  }
-
-  .endpoint-tables .vp-doc > div > :is(p, ul, ol, blockquote, .custom-block, div[class*='language-']) {
-    max-width: 1200px;
-  }
-}
-
-/* The endpoint tables need the outline's space too, until the window has room for both */
-@media (min-width: 1280px) and (max-width: 1799px) {
-  .endpoint-tables .VPDoc .aside {
-    display: none;
-  }
-
-  .endpoint-tables .VPDoc .container > .content {
-    padding: 0 8px 128px;
-  }
-}
-
-.endpoint-tables .vp-doc :is(th, td) {
-  padding: 8px 10px;
-  font-size: 13px;
-  line-height: 22px;
-  vertical-align: top;
 }
 
 /* The icon has empty space at its left edge, so without this it sits to the right of the text below it */
