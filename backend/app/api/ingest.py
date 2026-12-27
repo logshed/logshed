@@ -205,6 +205,32 @@ def _single_json_object(body: str) -> Optional[dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else None
 
 
+_DAY_ONLY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+# Where an entry's text is looked for, in this order. Fluent Bit sends it as "log".
+_TEXT_FIELDS = ("message", "msg", "log", "raw")
+
+
+def _entry_text(item: dict[str, Any]) -> Any:
+    """An entry's text. An entry with no text field is its own text, as JSON: a blank log would lose it unnoticed."""
+    fields = _TEXT_FIELDS
+    if isinstance(item.get("log"), (dict, list)):
+        # Not a text but details about the log, as in the Elastic Common Schema
+        fields = tuple(field for field in fields if field != "log")
+    for field in fields:
+        if item.get(field) is not None:
+            return item[field]
+    if any(field in item for field in fields):
+        return ""
+    return json.dumps(item, ensure_ascii=False)
+
+
+def _fluent_bit_date(item: dict[str, Any]) -> Any:
+    """An entry's "date", unless it is a day without a time: that would move the log to midnight."""
+    value = item.get("date")
+    return None if isinstance(value, str) and _DAY_ONLY_RE.fullmatch(value.strip()) else value
+
+
 def _parse_entry_timestamp(value: Any) -> Optional[datetime.datetime]:
     """
     An entry timestamp as a UTC datetime, or None when it cannot be used. Accepts an ISO 8601
@@ -368,14 +394,12 @@ async def ingest_logs(
     # Build and validate every entry first, so a rejected request stores nothing.
     entries: list[dict[str, Any]] = []
     for idx, item in enumerate(raw_entries):
-        raw_msg = item.get("message")
-        if raw_msg is None:
-            raw_msg = item.get("msg", "")
+        raw_msg = _entry_text(item)
         # Cut before cleaning: cleaning a message of several MB would hold up every other request
         msg = clean_log_text(_text(raw_msg)[:MAX_MESSAGE_BYTES])
 
         ts_str = now_utc_str
-        ts_val = item.get("timestamp") or item.get("time") or item.get("ts")
+        ts_val = item.get("timestamp") or item.get("time") or item.get("ts") or _fluent_bit_date(item)
         if ts_val:
             parsed_dt = _parse_entry_timestamp(ts_val)
             if parsed_dt and earliest_ts <= parsed_dt <= latest_ts:

@@ -1119,6 +1119,58 @@ class TestIngestMalformedPayloads:
         assert (entries["named"]["facility"], entries["named"]["severity"]) == (16, 4)
         assert entries["from msg"]["raw"] == "from msg"
 
+    @pytest.mark.asyncio
+    async def test_fluent_bit_records_keep_their_text_and_time(self, client, write_token):
+        now = int(datetime.now(timezone.utc).timestamp()) - 60
+        resp = await self._post(client, write_token, json.dumps([{"date": now + 0.5, "log": "from fluent bit"}]))
+        assert resp.status_code == 200
+        (entry,) = _queued_entries()
+        assert (entry["message"], entry["raw"]) == ("from fluent bit", "from fluent bit")
+        assert datetime.fromisoformat(entry["timestamp"]).timestamp() == now + 0.5
+
+    @pytest.mark.asyncio
+    async def test_the_first_text_and_time_field_wins(self, client, write_token):
+        now = int(datetime.now(timezone.utc).timestamp()) - 60
+        records = [
+            {"message": "a", "msg": "x", "log": "x", "timestamp": now, "date": now - 30},
+            {"msg": "b", "log": "x", "raw": "raw b"},
+            {"raw": "c"},
+            {"message": "", "log": "not read"},
+            {"message": None, "app_name": "blank"},
+        ]
+        resp = await self._post(client, write_token, json.dumps(records))
+        assert resp.status_code == 200
+        entries = _queued_entries()
+        assert [e["message"] for e in entries] == ["a", "b", "c", "", ""]
+        assert [e["raw"] for e in entries] == ["a", "raw b", "c", "", ""]
+        assert datetime.fromisoformat(entries[0]["timestamp"]).timestamp() == now
+
+    @pytest.mark.asyncio
+    async def test_an_entry_without_a_text_field_is_stored_as_json(self, client, write_token):
+        record = {"app": "api", "level": "error", "status": 500, "path": "/caf\u00e9"}
+        resp = await self._post(client, write_token, json.dumps(record))
+        assert resp.status_code == 200
+        (entry,) = _queued_entries()
+        assert json.loads(entry["message"]) == record
+        assert (entry["app_name"], entry["severity"], entry["raw"]) == ("api", 3, entry["message"])
+
+    @pytest.mark.asyncio
+    async def test_a_log_object_is_not_the_text(self, client, write_token):
+        record = {"log": {"level": "error"}, "event": {"action": "login"}}
+        resp = await self._post(client, write_token, json.dumps([record, {"message": "text", "log": {"level": "x"}}]))
+        assert resp.status_code == 200
+        first, second = _queued_entries()
+        assert json.loads(first["message"]) == record
+        assert second["message"] == "text"
+
+    @pytest.mark.asyncio
+    async def test_a_date_without_a_time_does_not_move_the_log(self, client, write_token):
+        today = datetime.now(timezone.utc).date().isoformat()
+        resp = await self._post(client, write_token, json.dumps({"message": "x", "date": today}))
+        assert resp.status_code == 200
+        (entry,) = _queued_entries()
+        assert entry["timestamp"] == entry["received_at"]
+
 
 class TestIngestSenderAddress:
     """An entry without source_ip gets the sender's address, read through TRUSTED_PROXIES like sign-in."""

@@ -35,8 +35,8 @@ Send a `POST` to `/api/v1/ingest` with the token in an `Authorization: Bearer <t
 
 | Field | Meaning | If you leave it out |
 |---|---|---|
-| `message` (or `msg`) | The log text | empty |
-| `timestamp` (or `time`, `ts`) | When it happened: an ISO 8601 string, or Unix time in seconds or milliseconds | the time LogShed received it |
+| `message` (or `msg`, `log`) | The log text | `raw`, or else the whole entry as JSON |
+| `timestamp` (or `time`, `ts`, `date`) | When it happened: an ISO 8601 string, or Unix time in seconds or milliseconds | the time LogShed received it |
 | `severity` (or `level`) | `0` to `7`, or a name such as `error`, `warning`, `info` or `debug` | `6` (info) |
 | `app_name` (or `app`) | Application or service name | `app` |
 | `source_ip` | Address or name of the host the log is from | the address the request came from |
@@ -47,6 +47,33 @@ Send a `POST` to `/api/v1/ingest` with the token in an `Authorization: Bearer <t
 Each entry is stored as one log. LogShed does not join lines, so send a stack trace as one entry with line breaks in `message`. Terminal formatting codes and control characters are removed, and your drop rules apply.
 
 If LogShed is behind a reverse proxy and you leave out `source_ip`, list the proxy in `TRUSTED_PROXIES` (see [Security settings](../configuration/security.md)). Otherwise every entry gets the proxy's address.
+
+### Fluent Bit
+
+This configuration (`fluent-bit.yaml`) follows a log file and sends each new line to LogShed. Fill in the address, the token, the file and the names to show:
+
+```yaml
+pipeline:
+  inputs:
+    - name: tail
+      path: /var/log/myapp/*.log
+  filters:
+    - name: modify
+      match: '*'
+      add:
+        - app_name myapp
+        - source_alias web1
+  outputs:
+    - name: http
+      match: '*'
+      host: <LOGSHED_IP>
+      port: 8080
+      uri: /api/v1/ingest
+      format: json
+      header: Authorization Bearer ls_live_REPLACE_WITH_YOUR_TOKEN
+```
+
+Fluent Bit sends the text as `log` and the time as `date`, which LogShed reads. If a parser splits the line into fields of your own, name the field with the text `message`. Otherwise LogShed stores the whole entry as JSON.
 
 ## Limits
 

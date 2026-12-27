@@ -34,6 +34,7 @@ The LogShed ingestion pipeline ingests high-volume syslog and Docker container l
 ## HTTP Ingest (`POST /api/v1/ingest`)
 
 - **Implementation Reference:** [backend/app/api/ingest.py](../../../backend/app/api/ingest.py)
+- **Text:** `message`, else `msg`, `log` (Fluent Bit) or `raw`: the first that is not null. An entry with none of these fields is stored as its own JSON, so that its content is not lost behind an "accepted" answer. A `log` that is an object or a list is not read as text. The time is read from `timestamp`, `time`, `ts` or `date` (not from a `date` without a time).
 - **Limits:** The body may be at most `INGEST_MAX_BODY_BYTES` (default 5 MiB) and hold at most 10,000 entries (`413` otherwise). `message` and `raw` are cut to 64 KB (65,536 characters) each, before ANSI and control characters are removed, and `source_ip`, `source_alias` and `app_name` to 255 characters each; the entry is stored, not rejected.
 - **Default source address:** An entry without `source_ip` gets the sender's address, read as the login limiter reads it (`get_client_ip`, `api/auth.py`): the connecting address, or, when that is a proxy listed in `TRUSTED_PROXIES` (or the Docker range with `TRUST_DOCKER_PROXIES`), the rightmost untrusted hop of `X-Forwarded-For`.
 - **Reserved identities:** A request is rejected as a whole (`422`, nothing stored) if any entry uses `source_ip` `docker` or `docker:*`, or `127.0.0.1` with `source_alias` `logshed`.
