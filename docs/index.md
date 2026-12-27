@@ -18,6 +18,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [Hold back alerts while you work on a machine](rules/maintenance-windows.md)
 - [Get a daily summary](rules/daily-digest.md)
 - [Back up LogShed](configuration/backups.md)
+- [Use LogShed from the keyboard](accessibility.md)
 - [Upgrade, or go back to an older version](configuration/upgrading.md)
 - [Run LogShed behind a reverse proxy](configuration/security.md)
 - [Sign in through Authelia, Authentik or another provider](single-sign-on/setup.md)

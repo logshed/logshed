@@ -83,6 +83,7 @@ services:
 - **Alerts:** on errors, patterns, sudden spikes, new messages and sources that go quiet, sent to 100+ services through Apprise.
 - **Less noise:** [drop rules](docs/rules/drop-rules.md) discard lines before they are stored, and [maintenance windows](docs/rules/maintenance-windows.md) silence alerts while you work.
 - **A daily digest:** what changed since yesterday, in one message.
+- **Works from the keyboard:** search, move through logs, and select and open them without a mouse. See [keyboard and accessibility](docs/accessibility.md).
 - **Optional AI explanations:** from Gemini, OpenAI, Claude, OpenRouter or your own model. Off until you [add a provider](docs/configuration/ai.md). Common secrets are masked first.
 - **Private, with predictable disk use:** no telemetry, and logs are kept for 14 days unless you change it.
 
