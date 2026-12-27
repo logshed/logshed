@@ -10,7 +10,7 @@ import os
 import re
 import zoneinfo
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 
 @functools.lru_cache(maxsize=8)
@@ -787,3 +787,25 @@ def parse_relative_or_iso_time(val: Any) -> Optional[str]:
             f"Invalid time format '{val}'. Expected relative duration (e.g. '1h', '24h', 'since_midnight') "
             "or ISO-8601 timestamp."
         )
+
+
+# How many unknown names, and how much of each, a refusal repeats back
+MAX_UNKNOWN_NAMES_SHOWN = 5
+MAX_UNKNOWN_NAME_CHARS = 40
+
+
+def unknown_names_message(kind: str, given: Iterable[str], accepted: Iterable[str], where: str) -> Optional[str]:
+    """
+    Why a request with names its endpoint or tool does not have is refused, listing the ones it has,
+    or None when every name is known. kind is "parameter" or "argument".
+    """
+    names = sorted(set(accepted))
+    unknown = sorted(set(given) - set(names))
+    if not unknown:
+        return None
+    shown = ", ".join(name[:MAX_UNKNOWN_NAME_CHARS] for name in unknown[:MAX_UNKNOWN_NAMES_SHOWN])
+    if len(unknown) > MAX_UNKNOWN_NAMES_SHOWN:
+        shown += f" and {len(unknown) - MAX_UNKNOWN_NAMES_SHOWN} more"
+    plural = "s" if len(unknown) > 1 else ""
+    accepts = f"accepts: {', '.join(names)}" if names else f"accepts no {kind}s"
+    return f"Unknown {kind}{plural}: {shown}. {where} {accepts}."

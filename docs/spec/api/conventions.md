@@ -34,6 +34,11 @@ When searching or listing log records via `GET /api/logs`, the response returns 
 - `limit` and `offset`: The page size and offset that were applied (`limit` defaults to 100, maximum 1000).
 - `total_capped`: Boolean flag indicating whether the total count was capped at the evaluation limit (`max(1001, offset + limit + 1)`). To prevent full-table scan bottlenecks on vast datasets under broad filters, SQLite limits the count calculation. When `total_capped` is true, the user interface displays a count indicator like `1,000+` or `(capped)` rather than executing expensive exhaustive table scans.
 
+### Unknown Parameters
+`GET /api/v1/logs`, `/logs/count`, `/logs/export`, `/logs/{id}/context`, `/logs/facets` and `/alerts/history` refuse a query parameter they do not have with `422`, and every MCP tool refuses an unknown argument with a tool error. Both messages list the accepted names (`unknown_names_message` in `core/utils.py`), which are read from the route or the tool, so a new filter needs no second list. An ignored `app=nginx` would return every log. The token and its scope are checked first on the REST routes; an MCP tool checks the argument names before its own scope. MCP tools ignore two names that clients add by themselves, `random_string` (Cursor) and `toolCallId` (n8n before January 2026).
+
+The other routes ignore unknown parameters. `POST /api/v1/ingest` does so on purpose: a sender that gets a `422` loses its logs.
+
 ### Time Filters
 `from` and `to` on the web UI log routes, the REST API (`/api/v1/logs`, `/api/v1/logs/count`) and the MCP tools accept an ISO-8601 timestamp or a relative value:
 - A duration counted back from now: a number and a unit (`30s`, `15m`, `1h`, `24h`, `7d`, `2w`).

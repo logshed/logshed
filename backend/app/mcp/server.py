@@ -36,7 +36,7 @@ from app.services.alert_history import list_alert_history, redact_alert_item
 from app.services.log_facets import get_facets
 from app.services.log_search import count_logs as count_logs_service
 from app.services.log_search import log_context, parse_api_log_filter, search_logs
-from app.core.utils import format_severity_label, resolve_severity
+from app.core.utils import format_severity_label, resolve_severity, unknown_names_message
 from app.models import ExternalMaintenanceEnableRequest
 from app.services.source_activity import get_source_activity
 from app.services.maintenance_service import (
@@ -150,6 +150,12 @@ def _caller_facing_message(cause: Optional[BaseException]) -> Optional[str]:
     return None
 
 
+# Arguments some clients add to a call by themselves, which the model cannot leave out: a placeholder for
+# tools without required arguments (Cursor), and the call's own id (n8n before January 2026). They are
+# ignored on every tool. Add no name here that could be a mistyped argument, such as sessionId.
+CLIENT_ADDED_ARGUMENTS = frozenset({"random_string", "toolCallId"})
+
+
 class LogShedMcpServer(MCPServer):
     """
     MCPServer that makes the caller of each tool call and resource read known to the handler, and
@@ -158,7 +164,20 @@ class LogShedMcpServer(MCPServer):
     parameters, so the handlers read it from _request_caller.
     """
 
+    async def _refuse_unknown_arguments(self, name: str, arguments: dict[str, Any]) -> None:
+        """
+        The SDK drops arguments a tool does not have, so query_logs(app="nginx") would return every
+        log and disable_maintenance(session="...") would end every window.
+        """
+        for tool in await self.list_tools():
+            if tool.name == name:
+                given = set(arguments) - CLIENT_ADDED_ARGUMENTS
+                message = unknown_names_message("argument", given, tool.input_schema.get("properties", {}), name)
+                if message:
+                    raise ToolError(f"Error executing tool {name}: {message}")
+
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Optional[Context] = None) -> Any:
+        await self._refuse_unknown_arguments(name, arguments)
         reset_token = _request_caller.set(_caller_of(context))
         try:
             return await super().call_tool(name, arguments, context)

@@ -1027,3 +1027,105 @@ class TestSearchesStopWithTheirClient:
             res = await client.get(path, params={"query": "anything"}, headers=logs_token_headers)
             assert res.status_code == 200
         assert len(seen) == 2 and all(hasattr(r, "is_disconnected") for r in seen)
+
+
+class TestUnknownParameters:
+    """The log and alert history routes refuse a query parameter they do not have (BL-446)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("path", "accepted"),
+        [
+            ("/api/v1/logs", "app_name, cursor, from, include_raw, limit, query, severity, severity_max, source, to"),
+            (
+                "/api/v1/logs/count",
+                "app_name, from, group_by, group_limit, query, severity, severity_max, source, to",
+            ),
+            ("/api/v1/logs/export", "app_name, format, from, query, severity, severity_max, source, to"),
+            ("/api/v1/logs/1/context", "include_raw, lines, same_app"),
+            ("/api/v1/alerts/history", "limit, offset, rule_id"),
+        ],
+    )
+    async def test_unknown_parameter_is_refused_with_the_accepted_names(
+        self, client: AsyncClient, logs_token_headers: dict, path: str, accepted: str
+    ):
+        res = await client.get(path, params={"app": "nginx"}, headers=logs_token_headers)
+        assert res.status_code == 422
+        assert res.json()["detail"] == f"Unknown parameter: app. This endpoint accepts: {accepted}."
+
+    @pytest.mark.asyncio
+    async def test_route_without_parameters_says_so(self, client: AsyncClient, logs_token_headers: dict):
+        res = await client.get("/api/v1/logs/facets", params={"app": "nginx"}, headers=logs_token_headers)
+        assert res.status_code == 422
+        assert res.json()["detail"] == "Unknown parameter: app. This endpoint accepts no parameters."
+
+    @pytest.mark.asyncio
+    async def test_every_unknown_name_is_listed_once(self, client: AsyncClient, logs_token_headers: dict):
+        res = await client.get(
+            "/api/v1/logs?host=a&app=b&app=c&limit=5", headers=logs_token_headers
+        )
+        assert res.status_code == 422
+        assert res.json()["detail"].startswith("Unknown parameters: app, host. ")
+
+    @pytest.mark.asyncio
+    async def test_the_answer_stays_short(self, client: AsyncClient, logs_token_headers: dict):
+        params = {f"{'x' * 200}{i}": "1" for i in range(30)}
+        res = await client.get("/api/v1/logs", params=params, headers=logs_token_headers)
+        assert res.status_code == 422
+        assert len(res.json()["detail"]) < 600
+
+    @pytest.mark.asyncio
+    async def test_the_python_name_of_from_is_not_accepted(self, client: AsyncClient, logs_token_headers: dict):
+        res = await client.get("/api/v1/logs", params={"from_": "1h"}, headers=logs_token_headers)
+        assert res.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_token_is_checked_first(self, client: AsyncClient, auth_headers: dict):
+        assert (await client.get("/api/v1/logs?app=x")).status_code == 401
+        created = await client.post(
+            "/api/tokens", json={"name": "Metrics", "scopes": ["system:read"]}, headers=auth_headers
+        )
+        headers = {"Authorization": f"Bearer {created.json()['raw_token']}"}
+        res = await client.get("/api/v1/logs?app=x", headers=headers)
+        assert res.status_code == 403
+        assert "app_name" not in res.text
+
+    @pytest.mark.asyncio
+    async def test_known_and_repeated_parameters_still_work(self, client: AsyncClient, logs_token_headers: dict):
+        for query in (
+            "app_name=a&app_name=b&source=h&source=i&from=1h&severity=error&limit=5&include_raw=true",
+            "query=x&severity_max=3",
+            "",
+        ):
+            res = await client.get(f"/api/v1/logs?{query}", headers=logs_token_headers)
+            assert res.status_code == 200, res.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("path", "status"),
+        [
+            ("/api/v1/logs/count?query=x&source=h&app_name=a&severity=error&severity_max=3&from=1h&to=1m"
+             "&group_by=app&group_limit=5", 200),
+            ("/api/v1/logs/export?format=csv&query=x&source=h&app_name=a&severity=error&severity_max=3&from=1h&to=1m",
+             200),
+            ("/api/v1/logs/1/context?lines=3&same_app=true&include_raw=true", 404),
+            ("/api/v1/logs/facets", 200),
+            ("/api/v1/alerts/history?rule_id=1&limit=5&offset=0", 200),
+        ],
+    )
+    async def test_every_documented_parameter_is_accepted(
+        self, client: AsyncClient, logs_token_headers: dict, path: str, status: int
+    ):
+        res = await client.get(path, headers=logs_token_headers)
+        assert res.status_code == status, res.text
+
+    @pytest.mark.asyncio
+    async def test_other_v1_routes_still_ignore_unknown_parameters(self, client: AsyncClient, auth_headers: dict):
+        """A log sender that gets a 422 loses its logs, and a dashboard may add a cache-busting value."""
+        created = await client.post(
+            "/api/tokens", json={"name": "Sender", "scopes": ["logs:write", "system:read"]}, headers=auth_headers
+        )
+        headers = {"Authorization": f"Bearer {created.json()['raw_token']}"}
+        res = await client.post("/api/v1/ingest?host=a", json={"message": "hello"}, headers=headers)
+        assert res.status_code < 300, res.text
+        assert (await client.get("/api/v1/system/metrics?_=1", headers=headers)).status_code == 200

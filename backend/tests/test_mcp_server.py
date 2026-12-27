@@ -32,6 +32,7 @@ from app.core.sse import sse_manager
 from app.services.operation_guard import reset_operation_state
 from app.main import create_app
 from app.mcp.server import McpAccess, McpRefusal, create_mcp_server, mcp_access_context
+from mcp.server.mcpserver.exceptions import ToolError
 from app.services.drop_filter import init_drop_filter
 from app.services.alert_evaluator import init_alert_evaluator
 from app.services.fts_indexer import index_pending_logs
@@ -237,6 +238,56 @@ async def http_call_tool(
 def tool_error_text(result: dict) -> str:
     assert result["isError"] is True, result
     return " ".join(block.get("text", "") for block in result["content"])
+
+
+class TestUnknownArguments:
+    """A tool refuses an argument it does not have, instead of answering without it (BL-446)."""
+
+    @pytest.mark.asyncio
+    async def test_unknown_filter_is_refused_with_the_accepted_names(self, client: AsyncClient, auth_headers: dict):
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
+        sid = await http_initialize(client, token["raw"])
+        text = tool_error_text(await http_call_tool(client, token["raw"], sid, 2, "query_logs", {"app": "nginx"}))
+        assert text.endswith(
+            "Unknown argument: app. query_logs accepts: apps, cursor, fields, from_time, include_raw, limit, "
+            "query, severity, severity_max, sources, to_time."
+        )
+        text = tool_error_text(
+            await http_call_tool(client, token["raw"], sid, 3, "count_logs", {"host": "a", "app": "b", "query": "x"})
+        )
+        assert "Unknown arguments: app, host. count_logs accepts: " in text
+        text = tool_error_text(await http_call_tool(client, token["raw"], sid, 4, "list_services", {"app": "b"}))
+        assert text.endswith("Unknown argument: app. list_services accepts no arguments.")
+
+    @pytest.mark.asyncio
+    async def test_arguments_clients_add_by_themselves_are_ignored(self, client: AsyncClient, auth_headers: dict):
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
+        sid = await http_initialize(client, token["raw"])
+        added = {"random_string": "dummy", "toolCallId": "call_1"}
+        for request_id, name in enumerate(("get_system_metrics", "list_services", "query_logs"), start=2):
+            result = await http_call_tool(client, token["raw"], sid, request_id, name, added)
+            assert result["isError"] is False, result
+        text = tool_error_text(await http_call_tool(client, token["raw"], sid, 9, "query_logs", {**added, "app": "x"}))
+        assert "Unknown argument: app. " in text
+
+    @pytest.mark.asyncio
+    async def test_unknown_argument_is_refused_over_stdio(self):
+        with pytest.raises(ToolError, match="Unknown argument: app. query_logs accepts: "):
+            await create_mcp_server(stdio=True).call_tool("query_logs", {"app": "x"})
+
+    @pytest.mark.asyncio
+    async def test_mistyped_session_id_does_not_end_every_window(self, client: AsyncClient, auth_headers: dict):
+        await enable_mcp(client, auth_headers)
+        token = await create_token(client, auth_headers, FULL_MCP_SCOPES)
+        sid = await http_initialize(client, token["raw"])
+        started = await http_call_tool(client, token["raw"], sid, 2, "enable_maintenance", {"duration_minutes": 5})
+        session_id = started["structuredContent"]["session_id"]
+        refused = await http_call_tool(client, token["raw"], sid, 3, "disable_maintenance", {"session": session_id})
+        assert "disable_maintenance accepts: session_id." in tool_error_text(refused)
+        ended = await http_call_tool(client, token["raw"], sid, 4, "disable_maintenance", {"session_id": session_id})
+        assert ended["structuredContent"]["terminated_sessions"] == 1
 
 
 class TestTokenEditOverStreamableHttp:

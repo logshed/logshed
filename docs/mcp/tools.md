@@ -17,6 +17,8 @@ What an assistant [connected to LogShed](setup.md) can do. You do not need to kn
 
 Log text, alert samples and AI summaries have passwords and tokens blanked out where LogShed can spot them.
 
+A tool refuses an argument it does not have and lists the ones it accepts.
+
 ### Search and count logs
 
 `query_logs` and `count_logs` take the same filters, all optional:

@@ -339,10 +339,13 @@ class TestApiV1Export:
     async def test_always_masks_secrets_like_every_api_response(self, client, token_headers, tmp_path):
         store_logs(tmp_path / "logs.db", entry(1, message="login password=hunter2", raw="<14>login password=hunter2"))
         headers = await token_headers(["logs:read"])
-        for params in ({}, {"mask_secrets": "false"}):
-            res = await client.get("/api/v1/logs/export", params=params, headers=headers)
-            [record] = read_ndjson(res.text)
-            assert "hunter2" not in record["message"] and "hunter2" not in record["raw"]
+        res = await client.get("/api/v1/logs/export", headers=headers)
+        [record] = read_ndjson(res.text)
+        assert "hunter2" not in record["message"] and "hunter2" not in record["raw"]
+        # The web UI's switch is not a parameter of this route
+        res = await client.get("/api/v1/logs/export", params={"mask_secrets": "false"}, headers=headers)
+        assert res.status_code == 422
+        assert "hunter2" not in res.text
 
     @pytest.mark.asyncio
     async def test_needs_the_logs_read_scope(self, client, token_headers):

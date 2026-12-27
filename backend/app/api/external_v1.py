@@ -6,7 +6,7 @@ system telemetry and metrics, and log and incident queries.
 
 import datetime
 import logging
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import require_api_token, require_auth_or_token, run_db_query
 from app.api.system import run_prune_operation, run_vacuum_operation
 from app.core.api_tokens import has_scope_permission
+from app.core.utils import unknown_names_message
 from app.models import (
     AlertHistoryItem,
     ApiTokenVerifyResponse,
@@ -56,6 +57,25 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["External API v1"])
 router.include_router(ingest_router)
+
+
+def _require_token_and_known_params(required_scopes: list[str]) -> Callable[..., Any]:
+    """
+    require_api_token for the routes with filters, which also refuse a query parameter they do not
+    have: an ignored ?app=nginx (the name is app_name) would return every log. The token is checked
+    first. The other v1 routes ignore unknown parameters: a log sender that gets a 422 loses its logs.
+    """
+
+    async def _dependency(
+        request: Request, token: dict[str, Any] = Depends(require_api_token(required_scopes))
+    ) -> dict[str, Any]:
+        accepted = [param.alias for param in request.scope["route"].dependant.query_params]
+        message = unknown_names_message("parameter", request.query_params.keys(), accepted, "This endpoint")
+        if message:
+            raise HTTPException(status_code=422, detail=message)
+        return token
+
+    return _dependency
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +267,7 @@ async def search_logs_v1(
     ),
     include_raw: bool = Query(False, description="Include the raw syslog packet in each entry"),
     request: Request = None,  # type: ignore[assignment]
-    token: dict[str, Any] = Depends(require_api_token(["logs:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["logs:read"])),
 ) -> ExternalLogListResponse:
     """Search and filter logs (newest first) with keyset pagination via next_cursor."""
     log_filter = parse_api_log_filter(query, source, app_name, severity_max, severity, from_, to)
@@ -266,7 +286,7 @@ async def count_logs_v1(
     group_by: Optional[str] = Query(None, description="Group breakdown by 'severity', 'app', or 'source'"),
     group_limit: int = Query(25, ge=1, le=200, description="Max groups returned for 'app' and 'source' grouping"),
     request: Request = None,  # type: ignore[assignment]
-    token: dict[str, Any] = Depends(require_api_token(["logs:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["logs:read"])),
 ) -> LogCountResponse:
     """Count logs matching filters with optional grouping by severity, app, or source."""
     log_filter = parse_api_log_filter(query, source, app_name, severity_max, severity, from_, to)
@@ -294,7 +314,7 @@ async def export_logs_v1(
     from_: Optional[str] = Query(None, alias="from", description="ISO datetime start filter or relative duration (e.g. '1h', '24h')"),
     to: Optional[str] = Query(None, description="ISO datetime end filter or relative duration"),
     request: Request = None,  # type: ignore[assignment]
-    token: dict[str, Any] = Depends(require_api_token(["logs:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["logs:read"])),
 ) -> StreamingResponse:
     """
     Download the logs matching the filters as NDJSON (one JSON object per line) or CSV, newest
@@ -313,15 +333,20 @@ async def get_log_context_v1(
     lines: int = Query(10, ge=1, le=50, description="Context lines before and after target log"),
     same_app: bool = Query(False, description="Restrict context to logs sharing the target's app_name"),
     include_raw: bool = Query(False, description="Include the raw syslog packet in each entry"),
-    token: dict[str, Any] = Depends(require_api_token(["logs:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["logs:read"])),
 ) -> ExternalLogContextResponse:
     """Fetch symmetrical surrounding context logs before and after a specific log entry."""
     return await log_context(log_id, lines=lines, same_app=same_app, include_raw=include_raw)
 
 
-@router.get("/logs/facets", response_model=LogFacetsResponse)
+@router.get(
+    "/logs/facets",
+    response_model=LogFacetsResponse,
+    # FastAPI documents a 422 only for routes with parameters
+    responses={422: {"description": "Unknown parameter"}},
+)
 async def get_log_facets_v1(
-    token: dict[str, Any] = Depends(require_api_token(["logs:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["logs:read"])),
 ) -> LogFacetsResponse:
     """Retrieve distinct sources, applications, and source-to-application relationships."""
     return await get_facets()
@@ -332,7 +357,7 @@ async def list_alert_history_v1(
     rule_id: Optional[int] = Query(None, description="Optional alert rule ID filter"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
-    token: dict[str, Any] = Depends(require_api_token(["alerts:read"])),
+    token: dict[str, Any] = Depends(_require_token_and_known_params(["alerts:read"])),
 ) -> list[AlertHistoryItem]:
     """Retrieve historical alert firing incidents and AI diagnosis summaries."""
     history = await list_alert_history(limit, offset, rule_id)
