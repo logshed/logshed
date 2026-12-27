@@ -625,6 +625,29 @@ describe('AlertRuleModal prefill from a log', () => {
     expect(screen.getByText(/The selection is too long for a pattern/)).toBeInTheDocument();
   });
 
+  it('starts with the severity of the log and saves it, and closing without edits does not warn', async () => {
+    const createSpy = vi.spyOn(alertsApi, 'createAlertRule').mockResolvedValue({ ...mockRule, id: 7 });
+    renderPrefilled({ name: 'Alert on nginx', filterApps: ['nginx'], filterSeverity: 3, referenceMessage: message });
+    expect(screen.queryByTestId('alert-rule-matches-all')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ filter_severity: 3 })));
+    onClose.mockReset();
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByText('Unsaved Changes')).toBeNull();
+  });
+
+  it('says that a rule from a log matches every log until it has a pattern or a severity', () => {
+    renderPrefilled({ name: 'Alert on nginx', filterApps: ['nginx'], referenceMessage: message });
+    expect(screen.getByTestId('alert-rule-matches-all')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Match Pattern'), { target: { value: 'timed out' } });
+    expect(screen.queryByTestId('alert-rule-matches-all')).toBeNull();
+  });
+
+  it('does not say it for a rule made from scratch', () => {
+    renderPrefilled(null);
+    expect(screen.queryByTestId('alert-rule-matches-all')).toBeNull();
+  });
+
   it('treats the prefilled values as the starting point, so closing without edits does not warn', () => {
     renderPrefilled({ name: 'Alert on nginx', filterApps: ['nginx'], referenceMessage: message });
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));

@@ -24,6 +24,7 @@ export interface AlertRulePrefill {
   name?: string;
   filterApps?: string[];
   filterHosts?: string[];
+  filterSeverity?: number;
   /** The log message, shown read-only under the pattern field so the user can select the part to match. */
   referenceMessage?: string;
 }
@@ -108,6 +109,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   const initialName = activePrefill?.name || '';
   const initialFilterApps = activePrefill?.filterApps || EMPTY_APPS;
   const initialFilterHosts = activePrefill?.filterHosts || EMPTY_APPS;
+  const initialFilterSeverity = activePrefill?.filterSeverity ?? '';
   const referenceMessage = activePrefill?.referenceMessage || '';
   // Ties each visible label to its field (htmlFor and id)
   const fieldId = useId();
@@ -190,7 +192,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormNotify(true);
       setFormFilterApps(initialFilterApps);
       setFormFilterHosts(initialFilterHosts);
-      setFormFilterSeverity('');
+      setFormFilterSeverity(initialFilterSeverity);
       setFormMatchPattern('');
       setFormIsRegex(false);
       setFormThresholdCount(1);
@@ -202,7 +204,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
       setFormGroupBy('');
       setFormError(null);
     }
-  }, [isOpen, ruleToEdit, channels, initialName, initialFilterApps, initialFilterHosts, resetSelection]);
+  }, [isOpen, ruleToEdit, channels, initialName, initialFilterApps, initialFilterHosts, initialFilterSeverity, resetSelection]);
 
   const hostPattern = joinPatternList(formFilterHosts);
   const hostListTooLong = hostPattern.length > RULE_FILTER_MAX_LENGTH;
@@ -255,7 +257,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
         formNotify !== true ||
         appsChanged ||
         hostPattern !== joinPatternList(initialFilterHosts) ||
-        formFilterSeverity !== '' ||
+        formFilterSeverity !== initialFilterSeverity ||
         formMatchPattern !== '' ||
         formIsRegex !== false ||
         formThresholdCount !== 1 ||
@@ -274,6 +276,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
     initialName,
     initialFilterApps,
     initialFilterHosts,
+    initialFilterSeverity,
     hostPattern,
     formName,
     formRuleType,
@@ -294,6 +297,9 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
 
   const isSilence = formRuleType === 'silence';
   const isNewPattern = formRuleType === 'new_pattern';
+  // Every log is what a rate spike rule usually counts, but no one makes a rule from one line for that
+  const matchesEveryLog =
+    (formRuleType === 'threshold' || formRuleType === 'pattern') && formFilterSeverity === '' && !formMatchPattern.trim();
   // A quiet-source rule's window is set in minutes; the others' in seconds
   const silenceMinutes = formWindowSeconds === '' ? '' : Math.round(Number(formWindowSeconds) / 60);
   const silenceWindowInvalid =
@@ -860,6 +866,12 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
                 Use selection as pattern
               </Button>
               {selection.problem && <p className="text-[11px] text-danger-400">{selection.problem}</p>}
+              {matchesEveryLog && (
+                <p className="text-[11px] text-warning-400" data-testid="alert-rule-matches-all">
+                  This rule matches every log its host and app filters let through, not only lines like this one. Select
+                  the part to match above, or choose a severity.
+                </p>
+              )}
             </div>
           )}
         </div>

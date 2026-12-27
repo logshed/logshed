@@ -22,6 +22,7 @@ describe('alertRulePrefillFromLog', () => {
       name: 'Alert on nginx',
       filterApps: ['nginx'],
       filterHosts: ['nas'],
+      filterSeverity: 3,
       referenceMessage: 'Nginx upstream connection timeout',
     });
   });
@@ -29,6 +30,12 @@ describe('alertRulePrefillFromLog', () => {
   it('keeps a leading level, so the reference text is the stored message that patterns match', () => {
     const prefill = alertRulePrefillFromLog({ ...log, message: 'ERROR: Backup of VM 105 failed' }, ['nginx']);
     expect(prefill.referenceMessage).toBe('ERROR: Backup of VM 105 failed');
+  });
+
+  it('starts at the severity of a log at Warning or worse, and at any severity for routine logs', () => {
+    const severityFor = (severity: number) => alertRulePrefillFromLog({ ...log, severity }, []).filterSeverity;
+    expect([0, 2, 3, 4].map(severityFor)).toEqual([0, 2, 3, 4]);
+    expect([5, 6, 7].map(severityFor)).toEqual([undefined, undefined, undefined]);
   });
 
   it('leaves the app filter empty when the app is not among the known apps', () => {
