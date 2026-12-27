@@ -29,9 +29,9 @@ If you set `DATA_DIR` or `DB_PATH`, the backups, daily files and temporary files
 
 ## The encryption key
 
-LogShed creates `/data/.secret_key` at the first start. Anyone who has a copy of the whole `/data` folder also has this key, and can read the passwords stored in it. To keep the two apart, set `LOGSHED_SECRET_KEY` instead (see [Security](security.md#security)) and store its value somewhere else. On an existing install, use the contents of `.secret_key` as the value: a different key makes the stored passwords and keys unreadable.
+LogShed creates `/data/.secret_key` at the first start. Anyone who has a copy of the whole `/data` folder also has this key, and can read the passwords stored in it. To keep the two apart, set `LOGSHED_SECRET_KEY` instead (see [Security](security.md#security)) and store its value somewhere else. On an existing install, follow the [steps there](security.md#setting-your-own-secret-key): the value has to be the contents of `.secret_key`, because a different key makes the stored passwords and keys unreadable, and the file has to be deleted afterwards.
 
-The file can be a symbolic link to a mounted secret. If LogShed cannot read the file, or the link leads nowhere or to an empty file, it does not start, and the error in `docker logs` names the file. Fix the file or its permissions. Do not delete it, unless you accept entering every stored password and key again. An empty key file that is not a link is replaced with a new key, so check the size of a copy before you use it.
+The file can be a symbolic link to a mounted secret. If LogShed cannot read the file, or the link leads nowhere or to an empty file, it does not start, and the error in `docker logs` names the file. Fix the file or its permissions. Do not delete it then, unless you accept entering every stored password and key again. An empty key file that is not a link is replaced with a new key, so check the size of a copy before you use it.
 
 ## Getting disk space back
 

@@ -17,7 +17,13 @@ The variables for encryption, cookies, reverse proxies, outgoing connections and
 
 ### Setting your own secret key
 
-Most people can keep the generated key. Set `LOGSHED_SECRET_KEY` when you want the key kept out of `/data` and its backups. Do it before you enter any API keys or notification URLs: LogShed cannot read secrets that were saved under another key. On an existing install, use the contents of `/data/.secret_key` as the value and nothing is lost. Keep a copy of the key: a restored backup needs it.
+Most people can keep the generated key. Set `LOGSHED_SECRET_KEY` when you want the key kept out of `/data` and its backups. Do it before you enter any API keys or notification URLs: LogShed cannot read secrets that were saved under another key. Keep a copy of the key somewhere safe: a restored backup needs it.
+
+On an existing install:
+
+1. Use the contents of `/data/.secret_key` as the value, so that nothing is lost.
+2. Restart LogShed with the variable set, and check that a stored secret still works, for example by sending a test notification.
+3. Delete `/data/.secret_key`. LogShed no longer reads it, but while it is there, a copy of `/data` still includes the key. Copies you made earlier include it too.
 
 This makes a key in the right format:
 
