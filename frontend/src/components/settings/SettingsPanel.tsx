@@ -46,6 +46,7 @@ import { NetworkProxyCard } from './NetworkProxyCard.tsx';
 import { SingleSignOnCard } from './SingleSignOnCard.tsx';
 import { ConfigTransferCard } from './ConfigTransferCard.tsx';
 import { useSavedForm } from './useSavedForm.ts';
+import { isSettingsPath } from '../../utils/settingsPath.ts';
 import { setShownPath } from '../../utils/shownPath.ts';
 
 
@@ -219,6 +220,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const ssoSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const proxySaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [pendingSubTab, setPendingSubTab] = useState<SettingsSubTab | null>(null);
+  const pendingSubTabRef = useRef<SettingsSubTab | null>(pendingSubTab);
+  pendingSubTabRef.current = pendingSubTab;
   const activeSubTabRef = useRef<SettingsSubTab>(activeSubTab);
   activeSubTabRef.current = activeSubTab;
 
@@ -492,6 +495,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   useEffect(() => {
     const handlePopState = () => {
+      if (!isSettingsPath(window.location.pathname)) {
+        // Another page: the unsaved changes guard in App.tsx asks and keeps its full address. A
+        // question still open here about another sub-tab gives way to that one.
+        setPendingSubTab(null);
+        return;
+      }
       const nextSubTab = pathToSettingsSubTab(window.location.pathname);
       const shown = activeSubTabRef.current;
       if (nextSubTab !== shown && isCurrentSubTabDirty()) {
@@ -944,8 +953,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         onSave={async () => {
           const saved = await saveAllChanges();
           // On a failed save, close and stay on the tab, where the card shows what happened (as the
-          // question on leaving Settings does)
-          const target = pendingSubTab;
+          // question on leaving Settings does). The question may have been closed during the save: read
+          // now, so that a closed one no longer changes the sub-tab or the address.
+          const target = pendingSubTabRef.current;
           setPendingSubTab(null);
           if (saved && target) commitSubTabChange(target);
         }}

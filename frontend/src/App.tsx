@@ -20,17 +20,16 @@ import { LogShedLogo } from './components/common/LogShedLogo.tsx';
 import { useMediaQuery } from './utils/hooks.ts';
 import { usePullToRefresh } from './utils/usePullToRefresh.ts';
 import { reloadPage } from './utils/reloadPage.ts';
+import { isSettingsPath } from './utils/settingsPath.ts';
 import { shownPath } from './utils/shownPath.ts';
 import { fetchVersion } from './api/system.ts';
 
 export const pathToTab = (pathname: string): AppTab => {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
-  if (clean === '/sources' || clean.startsWith('/sources/')) return 'settings';
-  if (clean === '/aliases' || clean.startsWith('/aliases/')) return 'settings';
+  if (isSettingsPath(clean)) return 'settings';
   if (clean === '/storage' || clean.startsWith('/storage/')) return 'storage';
   if (clean === '/operations' || clean.startsWith('/operations/')) return 'rules';
   if (clean === '/rules' || clean.startsWith('/rules/')) return 'rules';
-  if (clean === '/settings' || clean.startsWith('/settings/')) return 'settings';
   return 'stream';
 };
 
@@ -104,6 +103,10 @@ export const App: React.FC = () => {
         setPendingTab(nextTab);
         return;
       }
+      // A question still open about leaving gives way: the page shown has the address again, and asks
+      // for itself about a sub-tab change
+      pendingUrlRef.current = null;
+      setPendingTab(null);
       if (nextTab !== 'settings') clearSettingsHandOffs();
       setActiveTab(nextTab);
     };

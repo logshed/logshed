@@ -521,6 +521,135 @@ describe('Unsaved changes guard keeps the URL of a link it held back', () => {
     expect(window.location.pathname + window.location.search).toBe('/');
   });
 
+  // Every sub-tab but Application has its own address, which the page asked for must not be read as
+  describe('from a sub-tab other than Application', () => {
+    const editAdvanced = async () => {
+      window.history.replaceState(null, '', '/settings/advanced');
+      render(<App />);
+      fireEvent.change(await screen.findByLabelText('Request Timeout (seconds)'), { target: { value: '90' } });
+    };
+
+    const editMcp = async () => {
+      window.history.replaceState(null, '', '/settings/api-tokens');
+      render(<App />);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Enable Model Context Protocol' }));
+    };
+
+    const editSecurity = async () => {
+      window.history.replaceState(null, '', '/settings/security');
+      render(<App />);
+      fireEvent.change(await screen.findByLabelText('Trusted Reverse Proxies'), { target: { value: '10.0.0.1' } });
+    };
+
+    const goTo = (url: string) =>
+      act(() => {
+        window.history.pushState(null, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+
+    const address = () => window.location.pathname + window.location.search;
+
+    it.each([
+      ['Advanced', editAdvanced, '/settings/advanced'],
+      ['API & MCP Access', editMcp, '/settings/api-tokens'],
+      ['Security', editSecurity, '/settings/security'],
+    ])('Discard & Leave on %s opens the page that was asked for', async (_name, edit, path) => {
+      await edit();
+      goTo('/?q=x');
+      expect(await screen.findByText(/^You have unsaved changes in Settings: .* Leaving now will discard/)).toBeInTheDocument();
+      expect(address()).toBe(path);
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      expect(await screen.findByTestId('live-log-stream')).toBeInTheDocument();
+      expect(address()).toBe('/?q=x');
+    });
+
+    it.each([
+      ['Advanced', editAdvanced, { ai_timeout: 90 }],
+      ['API & MCP Access', editMcp, { enable_mcp: expect.any(Boolean) }],
+      ['Security', editSecurity, { trusted_proxies: '10.0.0.1' }],
+    ])('Save & Continue on %s saves, then opens the page that was asked for', async (_name, edit, saved) => {
+      const update = vi.spyOn(settingsApi, 'updateSettings').mockResolvedValue(makeSettingsUpdateResponse({ status: 'ok' }));
+      await edit();
+      goTo('/?q=x');
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      expect(await screen.findByTestId('live-log-stream')).toBeInTheDocument();
+      expect(update).toHaveBeenCalledWith(expect.objectContaining(saved));
+      expect(address()).toBe('/?q=x');
+    });
+
+    it('Keep Editing stays on the sub-tab with its address and edits', async () => {
+      await editAdvanced();
+      goTo('/?q=x');
+      fireEvent.click(await screen.findByRole('button', { name: /Keep Editing/i }));
+      await waitFor(() => expect(screen.queryByText('Unsaved Changes')).toBeNull());
+      expect(address()).toBe('/settings/advanced');
+      expect(screen.getByLabelText('Request Timeout (seconds)')).toHaveValue(90);
+    });
+
+    it.each(['/settings/security', '/sources', '/aliases'])('Back to %s still asks as a sub-tab change', async (path) => {
+      await editAdvanced();
+      goTo(path);
+      expect(await screen.findByText('You have unsaved changes in Advanced System Settings.')).toBeInTheDocument();
+      expect(address()).toBe('/settings/advanced');
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      await waitFor(() => expect(screen.queryByText('Advanced System Settings')).toBeNull());
+      expect(address()).toBe(path === '/settings/security' ? path : '/settings/sources');
+    });
+
+    it('Back out of Settings while the sub-tab question is open replaces it with one question', async () => {
+      await editAdvanced();
+      goTo('/settings/security');
+      expect(await screen.findByText('You have unsaved changes in Advanced System Settings.')).toBeInTheDocument();
+      goTo('/?q=x');
+      expect(await screen.findByText(/^You have unsaved changes in Settings: /)).toBeInTheDocument();
+      expect(screen.getAllByText('Unsaved Changes')).toHaveLength(1);
+    });
+
+    it('another sub-tab asked for while the question on leaving is open replaces it with one question', async () => {
+      await editAdvanced();
+      goTo('/?q=x');
+      expect(await screen.findByText(/^You have unsaved changes in Settings: /)).toBeInTheDocument();
+      goTo('/settings/security');
+      expect(await screen.findByText('You have unsaved changes in Advanced System Settings.')).toBeInTheDocument();
+      expect(screen.getAllByText('Unsaved Changes')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      await waitFor(() => expect(address()).toBe('/settings/security'));
+    });
+
+    it('a sub-tab save that ends after leaving Settings does not change the address', async () => {
+      let finishSave = () => {};
+      vi.spyOn(settingsApi, 'updateSettings').mockImplementation(
+        () => new Promise((resolve) => { finishSave = () => resolve(makeSettingsUpdateResponse({ status: 'ok' })); })
+      );
+      await editAdvanced();
+      goTo('/settings/security');
+      fireEvent.click(await screen.findByRole('button', { name: /Save & Continue/i }));
+      goTo('/?q=x');
+      expect(await screen.findByText(/^You have unsaved changes in Settings: /)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      expect(await screen.findByTestId('live-log-stream')).toBeInTheDocument();
+      const push = vi.spyOn(window.history, 'pushState');
+      await act(async () => {
+        finishSave();
+        // Lets the steps after the save run
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(push).not.toHaveBeenCalled();
+      push.mockRestore();
+      expect(address()).toBe('/?q=x');
+    });
+
+    it('Manage on the maintenance banner asks once and opens the maintenance schedules', async () => {
+      await editAdvanced();
+      // What the link does: a tab change, then its own address
+      fireEvent.click(screen.getByRole('button', { name: /^Operations$/i }));
+      goTo('/operations/maintenance');
+      expect(await screen.findAllByText('Unsaved Changes')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: /Discard & Leave/i }));
+      await waitFor(() => expect(address()).toBe('/operations/maintenance'));
+    });
+  });
+
   describe('Storage', () => {
     const editRetention = async () => {
       render(<App />);
