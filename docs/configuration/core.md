@@ -26,6 +26,12 @@ Alert rules can match these stored messages, except those about alerting, notifi
 
 LogShed does not collect its own container's output through Docker, so messages are not stored twice. It knows itself by the host name Docker gives the container, and by the names `logshed`, `log-shed` and `log_shed`, so other containers with those names are skipped too. If you give the container another name and also set `hostname` or use host networking, add that name to the excluded containers.
 
+### Monitor LogShed
+
+Point an uptime monitor such as Uptime Kuma at `http://<YOUR_SERVER_IP>:8080/api/health` and have it look for `"status":"ok"` in the answer. It needs no sign-in. The status code alone is not enough: LogShed also answers `200` while an upgrade runs or waits for you. Other addresses, such as `/health`, answer with the web page even when something is wrong.
+
+For figures such as the number of logs received, use `GET /api/v1/system/metrics` with an API token that has the `system:read` scope. It answers in JSON. See the [REST API](../spec/api/endpoints-v1.md).
+
 ## Storage and Retention
 
 | Variable | Default | Where to Configure | Description | Since |

@@ -33,6 +33,8 @@ For monitoring: in recovery mode `/api/health` answers `200` with `"status": "mi
 
 LogShed 1.4.0 changed how logs are stored, and left the older ones where they were. LogShed 2.0.0 can no longer read them there. If you still have any when you upgrade to 2.0.0, it stops, sends a notification to every enabled channel, and asks what to do with them. **It receives no logs until you choose.**
 
+You have such logs only if you are updating from 1.3.x or older now, or did so more recently than your retention (14 days unless you changed it).
+
 > [!WARNING]
 > The backup made before an upgrade from 1.3.x or later does not hold these logs. If you want a copy, stop the container and [copy `/data`](backups.md#backing-up-data) before you choose.
 

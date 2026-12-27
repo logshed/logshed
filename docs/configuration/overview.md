@@ -89,7 +89,7 @@ AI keys and notification URLs have no variable on purpose: anyone who can run `d
 | Feature | Where in the web UI | More |
 |---|---|---|
 | AI provider, key and model | **Settings > Application** | [AI provider settings](ai.md) |
-| Notification targets (Discord, Pushover, Gotify, Telegram, Slack, email and other Apprise URLs) | **Settings > Application** | [Target channel of a rule](../rules/alert-rules.md#target-channel) |
+| Notification targets (Discord, Pushover, Gotify, Telegram, Slack, email and other Apprise URLs) | **Settings > Application** | [Set up a notification target](../rules/alert-rules.md#set-up-a-notification-target) |
 | Daily digest | **Settings > Application** | [Daily digest](../rules/daily-digest.md) |
 | Theme: dark, light or the same as your device | **Settings > Application > Appearance** | Each browser keeps its own |
 | Host aliases: a friendly name for one or more IP addresses | **Settings > Sources** | [What a rename changes](../rules/drop-rules.md#renaming-a-host) |

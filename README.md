@@ -56,6 +56,7 @@ services:
       - "1514:1514/udp"    # Syslog over UDP
       - "1514:1514/tcp"    # Syslog over TCP
     environment:
+      # The user that should own ./data: run "id" to see your numbers
       - PUID=1000
       - PGID=1000
       # Your time zone, for example Europe/London or America/New_York

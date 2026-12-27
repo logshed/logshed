@@ -16,7 +16,31 @@ You can change most of this in **Settings > Sources**, where the local Docker ho
 On a new install, the values of these variables are also saved as Primary Docker's settings. If you installed with `DOCKER_HOST=none` or `ENABLE_DOCKER=false` and remove the variable later, collection stays off until you change the host in **Settings > Sources**.
 
 > [!WARNING]
-> Any program that can use the Docker socket can control the host. For more protection, use a socket proxy such as `tecnativa/docker-socket-proxy`, with `CONTAINERS=1` set on the proxy, and set `DOCKER_HOST=tcp://proxy:2375` on LogShed. If your socket belongs to the `root` group, LogShed has to join that group to read it and logs a warning at start: a proxy avoids that too.
+> Any program that can use the Docker socket can control the host. For more protection, use a [socket proxy](#use-a-socket-proxy). If your socket belongs to the `root` group, LogShed has to join that group to read it and logs a warning at start: a proxy avoids that too.
+
+### Use a socket proxy
+
+A socket proxy lets LogShed read container logs and refuses requests that change anything. Add it to your `docker-compose.yml`, and remove the `docker.sock` line from LogShed's own `volumes`:
+
+```yaml
+services:
+  dockerproxy:
+    image: tecnativa/docker-socket-proxy
+    container_name: dockerproxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - LOG_LEVEL=warning   # otherwise it logs every request LogShed makes, and LogShed collects those lines
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  logshed:
+    # Your existing settings, and:
+    environment:
+      - DOCKER_HOST=tcp://dockerproxy:2375
+```
+
+Do not publish the proxy's port 2375: anyone who can reach it can read your containers' logs, settings and files.
 
 ## Other Docker hosts
 

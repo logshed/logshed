@@ -16,6 +16,27 @@ You may not need to write one: [Rule presets](presets.md) covers the usual probl
 
 If you are not sure, start with **Pattern** for something that should never happen, and **Threshold** for something that is only a problem when it repeats. Rate Spike and Quiet Source are explained in [Quiet source and rate spike rules](quiet-and-rate-rules.md), and New Pattern [below](#new-pattern-rules).
 
+## Set up a notification target
+
+A target is where LogShed sends its messages. You need one before a rule can notify you.
+
+1. Open **Settings > Application** and click **New Target**.
+2. Enter a **Target Name** and the **Notification URL** for your service:
+
+   | Service | Notification URL |
+   |---|---|
+   | Discord | the webhook link as Discord gives it: `https://discord.com/api/webhooks/...` |
+   | ntfy.sh | `ntfy://my-topic` |
+   | Your own ntfy | `ntfy://192.168.1.20:8090/my-topic` |
+   | Gotify | `gotify://192.168.1.20:8070/APP_TOKEN` |
+   | Telegram | `tgram://BOT_TOKEN/CHAT_ID` |
+   | Email (Gmail) | `mailtos://me:APP_PASSWORD@gmail.com` |
+   | A plain webhook | `json://192.168.1.20:5000/hook`, or `jsons://` for HTTPS |
+
+   For ntfy and Gotify over HTTPS, write `ntfys://` and `gotifys://`. [Apprise](https://appriseit.com/services/) lists the addresses of all the other services.
+3. Click **Send Test Notification**, and check that the message arrives.
+4. Click **Create Target**.
+
 ## Create a rule
 
 1. Open **Operations > Alert Rules** and click **New Rule**.

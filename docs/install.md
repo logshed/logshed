@@ -25,6 +25,7 @@ LogShed runs as one Docker container and keeps everything in one folder. This pa
          - "1514:1514/udp"    # Syslog over UDP
          - "1514:1514/tcp"    # Syslog over TCP
        environment:
+         # The user that should own ./data: run "id" to see your numbers
          - PUID=1000
          - PGID=1000
          # Your time zone, for example Europe/London or America/New_York
@@ -84,11 +85,14 @@ What to do next:
 
 - Send logs from your router, NAS or other machines to `<YOUR_SERVER_IP>:1514`. See [Syslog over UDP or TCP](guides/syslog.md).
 - Add other Docker hosts, and give your devices friendly names, in **Settings > Sources**.
-- Set up [alert rules](rules/alert-rules.md).
+- Set up a [notification target](rules/alert-rules.md#set-up-a-notification-target), then [alert rules](rules/alert-rules.md).
 
 ## Updating
 
-Read the [upgrade notes](../CHANGELOG.md#upgrade-notes) first, and [Upgrading and going back](configuration/upgrading.md) if you might want to undo the update. If you come from 1.3.x or older, also read the [upgrade notes for 1.4.0](changelog/1.4.md#upgrade-notes).
+Read the [upgrade notes](../CHANGELOG.md#upgrade-notes) first, and [Upgrading and going back](configuration/upgrading.md) if you might want to undo the update. If you skip versions, read the notes of each one after yours: [1.4.0](changelog/1.4.md#upgrade-notes), 1.5.0 and 2.0.0.
+
+> [!WARNING]
+> **Coming from 1.3.0 or older? Do not go back by changing the image tag.** The old version starts on the upgraded database, shows no logs, stores none and can damage it. [Go back with a backup](configuration/upgrading.md#going-back-to-an-older-version) instead.
 
 With Docker Compose:
 
