@@ -30,6 +30,7 @@ from app.collectors.docker_collector import (
     _make_log_entry,
     _parse_docker_host,
     _parse_docker_message_content,
+    _ResumePoint,
     _should_ignore_container,
     _started_at_since,
     _tail_container_logs,
@@ -37,6 +38,13 @@ from app.collectors.docker_collector import (
 )
 from tests.db_helpers import open_db, insert_logs_sql, stored_logs
 from tests.wait_helpers import stays_true, wait_for_log, wait_until
+
+
+def resume_point(ts: str) -> _ResumePoint:
+    """The resume point of a container whose newest line was stamped ts."""
+    point = _ResumePoint()
+    point.add(1, ts, "last line")
+    return point
 
 
 @pytest.fixture
@@ -885,6 +893,8 @@ class TestDockerTimestampAndAccurateResume:
         )
         with patch("app.core.pipeline.get_queue") as mock_get_q:
             class DummyQ:
+                maxsize = 0
+
                 def put_nowait(self, item):
                     entries.append(item)
 
@@ -1027,7 +1037,7 @@ class TestDockerTimestampAndAccurateResume:
                     return MockResp1()
                 return MockResp2()
 
-        last_seen_map = {}
+        resume_points = {}
         client = MockClient()
         await _tail_container_logs(
             client,
@@ -1035,7 +1045,7 @@ class TestDockerTimestampAndAccurateResume:
             "app_resume",
             assembler,
             cancel_event,
-            container_last_seen=last_seen_map,
+            resume_points=resume_points,
         )
 
         assert call_count == 2
@@ -1043,9 +1053,9 @@ class TestDockerTimestampAndAccurateResume:
         assert captured_params[0]["tail"] == "0"
         assert "since" not in captured_params[0]
 
-        # Second call: reconnected with since as Unix epoch seconds and NO tail=0
+        # Second call: reconnected with since a second before the last line, as Unix seconds, and NO tail=0
         dt1 = datetime.datetime.fromisoformat(ts1.replace("Z", "+00:00"))
-        assert captured_params[1]["since"] == str(int(dt1.timestamp()))
+        assert captured_params[1]["since"] == str(int(dt1.timestamp()) - 1)
         assert "tail" not in captured_params[1]
         assert captured_params[1]["timestamps"] == "true"
 
@@ -1057,7 +1067,7 @@ class TestDockerTimestampAndAccurateResume:
         assert entries[1]["timestamp"] == _canonical_utc_timestamp(ts2)
 
         # Memory tracker updated
-        assert last_seen_map["cid_resume"] == ts2
+        assert resume_points["cid_resume"].newest == ts2
 
     @pytest.mark.asyncio
     async def test_reconnect_since_http_400_resets_and_falls_back_to_tail_0(self, monkeypatch):
@@ -1107,7 +1117,7 @@ class TestDockerTimestampAndAccurateResume:
                     return MockResp400()
                 return MockResp200()
 
-        last_seen_map = {"cid_400": "2026-09-07T10:15:30.100000000Z"}
+        resume_points = {"cid_400": resume_point("2026-09-07T10:15:30.100000000Z")}
         client = MockClient()
         await _tail_container_logs(
             client,
@@ -1115,7 +1125,7 @@ class TestDockerTimestampAndAccurateResume:
             "app_400",
             assembler,
             cancel_event,
-            container_last_seen=last_seen_map,
+            resume_points=resume_points,
         )
 
         assert call_count == 2
@@ -1124,7 +1134,7 @@ class TestDockerTimestampAndAccurateResume:
         # Second call: fell back to tail=0
         assert captured_params[1]["tail"] == "0"
         assert "since" not in captured_params[1]
-        assert "cid_400" not in last_seen_map or last_seen_map["cid_400"] == ts1
+        assert resume_points["cid_400"].newest == ts1
 
     @pytest.mark.asyncio
     async def test_multiline_continuation_with_docker_timestamps(self):
@@ -1133,7 +1143,7 @@ class TestDockerTimestampAndAccurateResume:
         queued_entries = []
 
         with patch("app.core.pipeline.get_queue") as mock_get_q:
-            class DummyQ:
+            class DummyQ(asyncio.Queue):
                 def put_nowait(self, item):
                     queued_entries.append(item)
             mock_get_q.return_value = DummyQ()
@@ -1264,21 +1274,24 @@ class TestDockerNewContainerFirstLines:
         return tailer, captured
 
     def test_event_since_prefers_nanosecond_precision(self):
-        """timeNano becomes seconds.nanoseconds with zero padding; time is the integer fallback."""
-        assert _event_since({"time": 1790000000, "timeNano": 1790000000123456789}) == "1790000000.123456789"
-        assert _event_since({"timeNano": 1790000000000000042}) == "1790000000.000000042"
-        assert _event_since({"time": 1790000000}) == "1790000000"
+        """timeNano becomes seconds.nanoseconds with zero padding, a second earlier; time is the integer fallback."""
+        assert _event_since({"time": 1790000000, "timeNano": 1790000000123456789}) == "1789999999.123456789"
+        assert _event_since({"timeNano": 1790000000000000042}) == "1789999999.000000042"
+        assert _event_since({"time": 1790000000}) == "1789999999"
         assert _event_since({}) is None
         assert _event_since({"time": 0, "timeNano": 0}) is None
 
     @pytest.mark.asyncio
     async def test_start_event_reads_logs_since_event_time_without_tail(self, monkeypatch):
-        """A tailer started from a start event asks for logs since the event time, with no tail."""
+        """
+        A tailer started from a start event asks for logs since a second before it, with no tail:
+        Docker stamps the first lines some milliseconds before the event.
+        """
         start_ns = 1790000000123456789
         tailer, captured = await self._run_events(monkeypatch, [self._event("start", start_ns)], 1)
 
         assert len(captured) == 1
-        assert captured[0]["since"] == "1790000000.123456789"
+        assert captured[0]["since"] == "1789999999.123456789"
         assert "tail" not in captured[0]
         assert captured[0]["timestamps"] == "true"
         assert captured[0]["follow"] == "true"
@@ -1291,7 +1304,7 @@ class TestDockerNewContainerFirstLines:
             monkeypatch, [self._event("start", start_ns, with_nano=False)], 1
         )
 
-        assert captured[0]["since"] == "1790000005"
+        assert captured[0]["since"] == "1790000004"
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
@@ -1300,22 +1313,23 @@ class TestDockerNewContainerFirstLines:
         restart_ns = 1790000010500000000
         tailer, captured = await self._run_events(monkeypatch, [self._event("restart", restart_ns)], 1)
 
-        assert captured[0]["since"] == "1790000010.500000000"
+        assert captured[0]["since"] == "1790000009.500000000"
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
-    async def test_restart_keeps_start_event_time_of_the_same_restart(self, monkeypatch):
-        """Docker sends start just before restart; the new tailer keeps the earlier time so no line is skipped."""
-        start_ns = 1790000020000000000
-        restart_ns = 1790000020004000000
+    async def test_restart_leaves_the_tailer_of_its_start_event_alone(self, monkeypatch):
+        """Docker sends start just before restart: the tailer opened for start goes on, and no second one opens."""
         tailer, captured = await self._run_events(
             monkeypatch,
-            [(self._event("start", start_ns), 1), (self._event("restart", restart_ns), 2)],
-            2,
+            [
+                (self._event("start", 1790000020000000000), 1),
+                (self._event("restart", 1790000020004000000), 1),
+            ],
+            1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000020.000000000", "1790000020.000000000"]
-        assert all("tail" not in p for p in captured)
+        assert [p["since"] for p in captured] == ["1790000019.000000000"]
+        assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
     async def test_restart_right_after_start_keeps_start_event_time(self, monkeypatch):
@@ -1326,24 +1340,23 @@ class TestDockerNewContainerFirstLines:
             1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000025.000000000"]
+        assert [p["since"] for p in captured] == ["1790000024.000000000"]
         assert "tail" not in captured[0]
 
     @pytest.mark.asyncio
     async def test_die_clears_remembered_start_time(self, monkeypatch):
         """After a die event a later restart event is not tied to the previous run's start time."""
-        tailer, captured = await self._run_events(
+        tailer, _captured = await self._run_events(
             monkeypatch,
             [
                 (self._event("start", 1790000030000000000), 1),
                 (self._event("die", 1790000031000000000), 1),
-                (self._event("restart", 1790000040000000000), 2),
+                (self._event("restart", 1790000040000000000), 1),
             ],
-            2,
+            1,
         )
 
-        assert [p["since"] for p in captured] == ["1790000030.000000000", "1790000040.000000000"]
-        assert tailer._container_started_since == {self.CID: "1790000040.000000000"}
+        assert tailer._container_started_since == {self.CID: "1790000039.000000000"}
 
     @pytest.mark.asyncio
     async def test_initial_enumeration_still_uses_tail_0(self):
@@ -1491,18 +1504,15 @@ class TestDockerNewContainerFirstLines:
                 captured_params.append(kwargs.get("params", {}))
                 return MockResp1() if len(captured_params) == 1 else MockResp2()
 
-        last_seen = {}
-        last_msgs = {}
         await _tail_container_logs(
             MockClient(), "cid_once", "app_once", assembler, cancel_event,
-            container_last_seen=last_seen, container_last_messages=last_msgs,
             heartbeat_interval=0, initial_since="1757240129.900000000",
         )
 
         assert captured_params[0]["since"] == "1757240129.900000000"
         assert "tail" not in captured_params[0]
         # Reconnect resumes from the last seen line (Unix seconds), not from initial_since
-        assert captured_params[1]["since"] == str(int(datetime.datetime.fromisoformat("2026-09-07T10:15:30+00:00").timestamp()))
+        assert captured_params[1]["since"] == str(int(datetime.datetime.fromisoformat("2026-09-07T10:15:29+00:00").timestamp()))
         assert [e["message"] for e in entries] == ["hello from proxy test 1", "hello from proxy test 2"]
 
 
@@ -1921,19 +1931,17 @@ class TestDockerDemuxFrameResync:
                     return MockTtyResp1()
                 return MockTtyResp2()
 
-        last_seen = {}
         await _tail_container_logs(
             MockTtyClient(),
             "cid_tty",
             "app_tty",
             assembler,
             cancel_event,
-            container_last_seen=last_seen,
         )
 
         assert attempts == 2
         dt1 = datetime.datetime.fromisoformat(ts1.replace("Z", "+00:00"))
-        assert captured_params[1]["since"] == str(int(dt1.timestamp()))
+        assert captured_params[1]["since"] == str(int(dt1.timestamp()) - 1)
         assert "tail" not in captured_params[1]
 
         assert len(entries) == 2
@@ -2167,16 +2175,12 @@ class TestDockerDemuxFrameResync:
                     return MockResp1()
                 return MockResp2()
 
-        last_seen = {}
-        last_msgs = {}
         await _tail_container_logs(
             MockClient(),
             "cid_dedup",
             "app_dedup",
             assembler,
             cancel_event,
-            container_last_seen=last_seen,
-            container_last_messages=last_msgs,
         )
 
         assert attempts == 2
@@ -2311,9 +2315,9 @@ class TestDockerDemuxFrameResync:
         msg2 = b"part 2 completed\nLine 2 complete\nLine 3 starts"
         frame2 = bytes([1, 0, 0, 0]) + len(msg2).to_bytes(4, "big") + msg2
 
-        # Frame 3: stderr with remainder of line 3
+        # Frame 3: stdout with remainder of line 3
         msg3 = b" and finished\n"
-        frame3 = bytes([2, 0, 0, 0]) + len(msg3).to_bytes(4, "big") + msg3
+        frame3 = bytes([1, 0, 0, 0]) + len(msg3).to_bytes(4, "big") + msg3
 
         class MockMultiplexedResp:
             def raise_for_status(self):
@@ -2957,22 +2961,17 @@ class TestDockerHostAliases:
 class TestDockerContainerMemoryPruning:
     @pytest.mark.asyncio
     async def test_dockertailer_pruning_removes_exited_container_keys(self):
-        """DockerTailer discovery purges exited container IDs from _container_last_seen and _container_last_messages."""
+        """DockerTailer discovery purges exited container IDs from _resume_points."""
         from unittest.mock import AsyncMock, MagicMock
 
         assembler = KeyedMultilineAssembler()
         tailer = DockerTailer(assembler)
 
         # Seed tracking state with running and exited containers
-        tailer._container_last_seen = {
-            "running_container_1": "2026-09-30T12:00:00Z",
-            "exited_container_2": "2026-09-30T11:59:00Z",
-            "stopped_container_3": "2026-09-30T11:58:00Z",
-        }
-        tailer._container_last_messages = {
-            "running_container_1": {"msg1", "msg2"},
-            "exited_container_2": {"old_msg"},
-            "stopped_container_3": {"dead_msg"},
+        tailer._resume_points = {
+            "running_container_1": resume_point("2026-09-30T12:00:00.000000000Z"),
+            "exited_container_2": resume_point("2026-09-30T11:59:00.000000000Z"),
+            "stopped_container_3": resume_point("2026-09-30T11:58:00.000000000Z"),
         }
 
         # Mock client returning only running_container_1
@@ -2989,15 +2988,8 @@ class TestDockerContainerMemoryPruning:
         discovered = await tailer._discover_containers(mock_client)
         assert len(discovered) == 1
 
-        # Verify running container tracking state is retained
-        assert "running_container_1" in tailer._container_last_seen
-        assert "running_container_1" in tailer._container_last_messages
-
-        # Verify exited containers are purged
-        assert "exited_container_2" not in tailer._container_last_seen
-        assert "stopped_container_3" not in tailer._container_last_seen
-        assert "exited_container_2" not in tailer._container_last_messages
-        assert "stopped_container_3" not in tailer._container_last_messages
+        # Only the running container's resume point is kept
+        assert set(tailer._resume_points) == {"running_container_1"}
 
 
 class TestContainerDisplayResolution:
@@ -3336,7 +3328,7 @@ class TestEventsStreamGap:
 
         second = {cid[0]: params for n, cid, params in daemon.log_requests if n == 2}
         # B started while the stream was down: read from its own start time, not from the end of its log
-        assert second["b"].get("since") == "1793811605.123456789"
+        assert second["b"].get("since") == "1793811604.123456789"
         assert "tail" not in second["b"]
         # A was tailed before the drop and wrote nothing, so it opens at the end of its log as before
         assert second["a"].get("tail") == "0"
@@ -3376,9 +3368,9 @@ class TestEventsStreamGap:
     @pytest.mark.parametrize(
         "started_at, expected",
         [
-            ("2026-11-04T17:00:05.123456789Z", "1793811605.123456789"),
-            ("2026-11-04T17:00:05.5Z", "1793811605.500000000"),
-            ("2026-11-04T17:00:05Z", "1793811605"),
+            ("2026-11-04T17:00:05.123456789Z", "1793811604.123456789"),
+            ("2026-11-04T17:00:05.5Z", "1793811604.500000000"),
+            ("2026-11-04T17:00:05Z", "1793811604"),
             ("0001-01-01T00:00:00Z", None),
             ("2026-11-04T17:00:05+01:00", None),
             ("not a time", None),

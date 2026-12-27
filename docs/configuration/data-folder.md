@@ -23,7 +23,7 @@ LogShed checks this at each start and every 24 hours, and logs a warning in `doc
 | `/data/.tmp/` | Temporary files. The folder looks empty even while they take up space. |
 | `/data/.logshed.lock` | Stops a restore from running while LogShed is running. Safe to delete while LogShed is stopped. |
 | `/data/.migration_failed` | An upgrade stopped, and LogShed is in [recovery mode](upgrading.md#recovery-mode). Follow the steps there rather than deleting it. |
-| `/data/.legacy_logs_convert` | How far the conversion of [logs from before 1.4.0](upgrading.md#logs-from-before-140) got. Removed when it is done. |
+| `/data/.legacy_logs_convert` | How far the conversion of [logs from before 1.4.0](upgrading.md#logs-from-before-140) got, and whether `logs.db` still has to be compacted afterwards. Removed when both are done. |
 
 If you set `DATA_DIR` or `DB_PATH`, the backups, daily files and temporary files are beside the database, wherever that is.
 
@@ -40,6 +40,18 @@ When a day passes your retention setting, its file is deleted and the space is f
 Deleting every log of a day before yesterday removes that day's file too. If you delete only some logs of a day, the file may not shrink straight away. LogShed shrinks files from past days by itself once at least 25% of the file is empty, right after the delete or at the nightly cleanup. Otherwise the space is freed when the file expires.
 
 To shrink `logs.db` itself, call `POST /api/v1/system/vacuum` with an API token that has the `system:write` scope. Shrinking a file temporarily needs free space of about **twice the size of the data in it**. LogShed checks this first. If there is too little room, the API call is refused with the figures, and automatic shrinking is skipped with a warning in the log.
+
+## Deleting a log that holds a secret
+
+If a password or token ends up in a log, delete the log on the **Storage** page or in the Console. Usually within a minute or two its text is gone from the files in `/data` too, not only from searches. If a backup or the nightly cleanup is running, this happens once it has finished; if a long search is still reading the file, at the nightly cleanup at the latest.
+
+The delete does not reach copies made before its text was gone:
+
+- backups in `/data/backups/`, or anywhere else you copied them: delete those made since the log arrived
+- alert history, which keeps a sample of the logs that fired an alert, and AI summaries: delete those entries under **Operations > History**
+- notifications already sent, and snapshots of the disk
+
+Change the password or token as well: a delete cannot undo that someone may have read it.
 
 ## Saving disk space with Btrfs or ZFS compression
 

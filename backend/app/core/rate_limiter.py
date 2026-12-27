@@ -10,6 +10,7 @@ requests on the loop.
   external API token limiters in app.core.api_tokens).
 - LoginRateLimiter: brute-force protection for POST /api/auth/login.
 - AiRateLimiter: per-session limit for AI diagnosis requests.
+- WarningThrottle: keeps a warning that anyone can cause from filling the log.
 """
 
 import ipaddress
@@ -244,5 +245,39 @@ class AiRateLimiter(SlidingWindowLimiter):
 ai_rate_limiter = AiRateLimiter(max_requests=10, window_seconds=60.0)
 
 # The OIDC sign-in routes need no session, and each request can make LogShed contact the identity
-# provider; a real sign-in is two requests (start and callback), so 20 a minute per address is ample.
-oidc_rate_limiter = SlidingWindowLimiter(max_requests=20, window_seconds=60.0)
+# provider; a real sign-in is one or two starts and one callback, so 20 a minute per address is ample.
+# They are counted apart, so a flood of starts cannot stop a sign-in that is already under way.
+oidc_start_limiter = SlidingWindowLimiter(max_requests=20, window_seconds=60.0)
+oidc_callback_limiter = SlidingWindowLimiter(max_requests=20, window_seconds=60.0)
+
+
+class WarningThrottle:
+    """
+    Lets one warning per key through each `interval` seconds and counts the ones it holds back.
+    Keys are a fixed set of reasons chosen by the caller, never text from a request.
+    """
+
+    def __init__(self, interval: float = 60.0, *, clock: Callable[[], float] = time.monotonic):
+        self.interval = interval
+        self._clock = clock
+        self._last: dict[str, float] = {}
+        self._held: dict[str, int] = {}
+
+    def admit(self, key: str) -> Optional[int]:
+        """How many warnings were held back since the last one let through, or None to hold this one back."""
+        now = self._clock()
+        last = self._last.get(key)
+        if last is not None and now - last < self.interval:
+            self._held[key] = self._held.get(key, 0) + 1
+            return None
+        self._last[key] = now
+        return self._held.pop(key, 0)
+
+    def reset(self) -> None:
+        """Clear all state (useful for testing)."""
+        self._last.clear()
+        self._held.clear()
+
+
+# Refusals the callback's limit does not count: each reason is logged once a minute
+oidc_callback_warnings = WarningThrottle()

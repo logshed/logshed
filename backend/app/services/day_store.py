@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, Optional
 
 from app.core import day_files
+from app.core.pattern_miner import MAX_SAMPLE_CHARS
 from app.core.thread_end import close_at_thread_end
 from app.core.day_files import RAW_SQL, iso_sql, iso_to_us
 
@@ -141,6 +142,7 @@ def _build(path: Path) -> None:
     conn = sqlite3.connect(str(tmp))
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA secure_delete=ON;")
         day_files.create_layout(conn)
     finally:
         conn.close()
@@ -162,6 +164,8 @@ def _open(path: Path, create: bool) -> sqlite3.Connection:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
+        # Overwrite deleted text with zeros: SQLite's own default depends on how it was built
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.execute(f"PRAGMA cache_size=-{READ_CACHE_KB};")
         day_files.check_layout(conn, path)
     except BaseException:
@@ -369,6 +373,7 @@ def _main_write_conn(db_path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA secure_delete=ON;")
         cache[key] = conn
     return conn
 
@@ -1091,6 +1096,80 @@ def stored_count(conn: sqlite3.Connection, day: str, state: str) -> int:
     return day_conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0] if day_conn is not None else 0
 
 
+# The full-text index keeps a deleted row's words until its segments are merged, and marks the row
+# deleted on "tombstone" pages of logs_fts_data meanwhile. Those pages have ids from here up (FTS5
+# keeps no other pages there) and go with the merged segments, so a file shows by itself whether
+# deleted words are left in it, also after a merge that failed or was interrupted.
+_FIRST_TOMBSTONE_ID = 1 << 53
+# Index pages one merge step writes: small, since each step holds the file's write lock
+MERGE_STEP_PAGES = 500
+
+# How often, and how long apart, emptying a WAL is tried while a reader (a long search) holds it
+WAL_TRIES = 30
+WAL_RETRY_SECONDS = 1.0
+
+
+def has_deleted_words(day_conn: sqlite3.Connection) -> bool:
+    """Whether the full-text index still holds the words of deleted (or re-indexed) rows."""
+    return bool(
+        day_conn.execute("SELECT EXISTS(SELECT 1 FROM logs_fts_data WHERE id >= ?)", (_FIRST_TOMBSTONE_ID,)).fetchone()[0]
+    )
+
+
+def merge_deleted_words(day_conn: sqlite3.Connection, between_steps: Callable[[], None]) -> bool:
+    """
+    Merge a day file's full-text index until the words of its deleted rows are gone, in steps
+    committed separately, calling between_steps after each so new logs can be stored in between.
+    An index with no deleted rows is not touched. Returns whether it merged anything.
+    """
+    merged = False
+    # A negative count starts a merge of the whole index, a positive one carries it on
+    pages = -MERGE_STEP_PAGES
+    while has_deleted_words(day_conn):
+        before = day_conn.total_changes
+        with day_conn:
+            day_conn.execute("INSERT INTO logs_fts(logs_fts, rank) VALUES('merge', ?)", (pages,))
+        # The INSERT itself counts as one change: fewer than two means the step merged nothing
+        if day_conn.total_changes - before >= 2:
+            merged = True
+            pages = MERGE_STEP_PAGES
+        elif pages > 0:
+            # FTS5 does not carry on a merge of few segments by itself: ask for the whole index again
+            pages = -MERGE_STEP_PAGES
+        else:
+            break
+        between_steps()
+    return merged
+
+
+def empty_wal(conn: sqlite3.Connection, path: Path, tries: Optional[int] = None) -> bool:
+    """
+    Fold a database's WAL into it and empty the WAL, which otherwise keeps the text of deleted
+    rows until it is overwritten. While a reader still uses the WAL, try again for a while, each
+    try short because it holds up writers. Returns whether the WAL is empty.
+    """
+    wal = Path(f"{path}-wal")
+    if conn.in_transaction:
+        conn.commit()
+    for attempt in range(WAL_TRIES if tries is None else tries):
+        if attempt:
+            time.sleep(WAL_RETRY_SECONDS)
+        try:
+            if wal.stat().st_size == 0:
+                return True
+        except FileNotFoundError:
+            return True
+        conn.execute("PRAGMA busy_timeout=100;")
+        try:
+            if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0:
+                return True
+        except sqlite3.OperationalError as e:
+            logger.debug("Could not empty the WAL of %s yet: %s", path.name, e)
+        finally:
+            conn.execute("PRAGMA busy_timeout=5000;")
+    return False
+
+
 # A sealed day file is compacted (VACUUM) after a partial delete once at least this share of its
 # pages are on the freelist.
 SEALED_VACUUM_FREE_RATIO = 0.25
@@ -1429,7 +1508,11 @@ def _reindex(day_conn: sqlite3.Connection, ids: list[int]) -> None:
 
 
 def _unindex(day_conn: sqlite3.Connection, ids: list[int]) -> None:
-    """Remove the full-text rows of these ids (those already indexed)."""
+    """
+    Remove the full-text rows of these ids (those already indexed). The caller holds the write lock
+    already (BEGIN IMMEDIATE): the indexer could otherwise index some between the check and the
+    delete, and their words would stay with nothing marking them deleted.
+    """
     last = day_conn.execute("SELECT last_indexed_id FROM fts_index_state WHERE id = 1").fetchone()[0]
     indexed = [i for i in ids if i <= last]
     if indexed:
@@ -1498,32 +1581,57 @@ def update_in_batches(
     return changed
 
 
+# Entered around each batch a delete commits, with the start of each deleted message
+# (MAX_SAMPLE_CHARS): pattern_worker.forgetting_samples
+AroundBatch = Callable[[Collection[str]], contextlib.AbstractContextManager]
+
+
+def _message_starts(day_conn: sqlite3.Connection, ids: list[int]) -> set[str]:
+    return {
+        r[0]
+        for r in day_conn.execute(
+            f"SELECT substr(message, 1, {MAX_SAMPLE_CHARS}) FROM logs WHERE id IN ({','.join('?' * len(ids))})", ids
+        )
+    }
+
+
 def delete_rows(
     day_conn: sqlite3.Connection,
     where_sql: str,
     params: dict[str, Any],
     batch_size: int,
     between_batches: Callable[[], None],
+    around_batch: Optional[AroundBatch] = None,
 ) -> int:
     """Delete the rows where_sql selects (and their full-text rows), batch_size per commit; returns how many."""
     deleted = 0
     while True:
-        with day_conn:
-            ids = [r[0] for r in day_conn.execute(f"SELECT logs.id FROM logs {where_sql} LIMIT {int(batch_size)}", params)]
-            if not ids:
-                return deleted
+        ids = [r[0] for r in day_conn.execute(f"SELECT logs.id FROM logs {where_sql} LIMIT {int(batch_size)}", params)]
+        if not ids:
+            return deleted
+        around = around_batch(_message_starts(day_conn, ids)) if around_batch else contextlib.nullcontext()
+        with around, day_conn:
+            day_conn.execute("BEGIN IMMEDIATE")
             _unindex(day_conn, ids)
             placeholders = ",".join("?" * len(ids))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", ids).rowcount
         between_batches()
 
 
-def delete_ids(day_conn: sqlite3.Connection, log_ids: list[int], between_batches: Callable[[], None], chunk_size: int = 500) -> int:
+def delete_ids(
+    day_conn: sqlite3.Connection,
+    log_ids: list[int],
+    between_batches: Callable[[], None],
+    chunk_size: int = 500,
+    around_batch: Optional[AroundBatch] = None,
+) -> int:
     """Delete the rows with these ids (and their full-text rows), a chunk per commit; returns how many."""
     deleted = 0
     for i in range(0, len(log_ids), chunk_size):
         chunk = log_ids[i:i + chunk_size]
-        with day_conn:
+        around = around_batch(_message_starts(day_conn, chunk)) if around_batch else contextlib.nullcontext()
+        with around, day_conn:
+            day_conn.execute("BEGIN IMMEDIATE")
             _unindex(day_conn, chunk)
             placeholders = ",".join("?" * len(chunk))
             deleted += day_conn.execute(f"DELETE FROM logs WHERE id IN ({placeholders})", chunk).rowcount

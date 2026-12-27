@@ -27,6 +27,7 @@
   `PRAGMA synchronous=NORMAL;`
   `PRAGMA busy_timeout=5000;`
   `PRAGMA foreign_keys=ON;`
+  `PRAGMA secure_delete=ON;`
   `conn.row_factory = sqlite3.Row;`
 - **Defensive Transaction Rollback Guard:** To prevent uncommitted transactions or dangling locks from leaking across thread pool invocations, `run_db_query` wraps query execution with defensive cleanup:
   ```python

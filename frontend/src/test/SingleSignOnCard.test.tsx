@@ -75,6 +75,54 @@ describe('SingleSignOnCard', () => {
     );
   });
 
+  it('says that a changed issuer clears the saved secret, before and after the save', async () => {
+    vi.mocked(settingsApi.updateSettings).mockResolvedValue(
+      makeSettingsUpdateResponse({ oidc_client_secret_cleared: true }),
+    );
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith({ oidc_enabled: true, issuer_url: ISSUER, client_secret: '********' })}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    const issuer = screen.getByLabelText('Issuer URL');
+    const warning = /Saving clears the saved secret/;
+    fireEvent.change(issuer, { target: { value: `${ISSUER}/` } });
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    fireEvent.change(issuer, { target: { value: 'https://other.example.com' } });
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Client Secret (Masked)'), { target: { value: 'new-secret' } });
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Client Secret (Masked)'), { target: { value: '********' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Single Sign-On' }));
+    expect(await screen.findByText(/Client secret cleared because the issuer URL changed/)).toBeInTheDocument();
+    expect(saved()).toEqual({ oidc_issuer_url: 'https://other.example.com' });
+  });
+
+  it('warns that a secret from the environment goes to a changed issuer', async () => {
+    // An older secret saved beneath the variable is cleared, which changes nothing the user sees
+    vi.mocked(settingsApi.updateSettings).mockResolvedValue(
+      makeSettingsUpdateResponse({ oidc_client_secret_cleared: true }),
+    );
+    renderWithQuery(
+      <SingleSignOnCard
+        settings={settingsWith(
+          { oidc_enabled: true, issuer_url: ISSUER },
+          { oidc_client_secret: 'OIDC_CLIENT_SECRET' },
+        )}
+        onSettingsSaved={vi.fn()}
+      />,
+    );
+    const warning = /Signing in will send the secret from OIDC_CLIENT_SECRET to this address/;
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Issuer URL'), { target: { value: 'https://other.example.com' } });
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Single Sign-On' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.queryByText(/Client secret cleared/)).not.toBeInTheDocument();
+  });
+
   it('asks for the Public Instance URL in Settings > Application when there is no redirect URI', () => {
     const { rerender } = renderWithQuery(<SingleSignOnCard settings={settingsWith({})} onSettingsSaved={vi.fn()} />);
     expect(screen.getByText(/Set the Public Instance URL in Settings > Application first/)).toBeInTheDocument();

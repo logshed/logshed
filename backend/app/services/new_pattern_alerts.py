@@ -11,9 +11,10 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
-from app.core.redactor import redact
+from app.core.pattern_miner import MAX_SAMPLE_CHARS
+from app.core.redactor import drop_cut_end, redact
 from app.core.utils import wildcard_text_key
-from app.services.ai_engine import escape_code_fences
+from app.services.ai_engine import MAX_LOG_TEXT_CHARS, escape_code_fences
 from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
 
 SEVERITY_NAMES = ("Emergency", "Alert", "Critical", "Error", "Warning", "Notice", "Info", "Debug")
@@ -111,10 +112,13 @@ def new_pattern_summary(infos: list[PatternInfo]) -> str:
 
 def new_pattern_notification(
     rule: Any, infos: list[PatternInfo], ai_summary: Optional[str], ai_error: Optional[str],
-    history_id: Optional[int], app_url: str,
+    history_id: Optional[int], app_url: str, ai_sent_text: str = "",
 ) -> tuple[str, str]:
-    """Title and body of a new-pattern notification, redacted."""
-    from app.services.alert_incident import escape_markdown, format_incident_link, strip_markdown
+    """
+    Title and body of a new-pattern notification, redacted. ai_sent_text: what the model was sent,
+    for the check on the links in its summary.
+    """
+    from app.services.alert_incident import escape_markdown, format_incident_link, notification_ai_text
 
     # Each part is redacted on its own and the log text then escaped: a second redaction of the joined
     # body would change an escaped "[REDACTED]" (the redactor is not idempotent)
@@ -137,8 +141,7 @@ def new_pattern_notification(
     body = ["**New patterns:**", *lines]
     if rule.ai_enrichment:
         if ai_summary:
-            clean = strip_markdown(str(redact(ai_summary)))
-            body.append(f"**AI Analysis:** {clean[:197] + '...' if len(clean) > 200 else clean}")
+            body.append(f"**AI Analysis:** {notification_ai_text(ai_summary, ai_sent_text)}")
         elif ai_error:
             body.append(f"**AI Analysis:** Unavailable ({redact(ai_error)})")
     link_line = format_incident_link(app_url, history_id)
@@ -150,19 +153,28 @@ def new_pattern_notification(
 def pattern_prompt_lines(infos: list[PatternInfo]) -> str:
     """
     The patterns as AI prompt lines, redacted and fenced-safe: app, template, count, first and last
-    seen, hosts, worst severity and one sample line.
+    seen, hosts, worst severity and one sample line. Whole patterns up to
+    the size limit of on-demand analysis.
     """
     lines = []
     for i in infos:
         lines.append(
             f"[pattern {i.id}] app={i.app_name or '-'} worst={severity_name(i.min_severity)} count={i.total_count} "
             f"first_seen={i.first_seen} last_seen={i.last_seen} hosts={', '.join(i.host_names()) or '-'}\n"
-            f"  template: {i.template}\n"
-            f"  sample: {i.sample_message.splitlines()[0] if i.sample_message else ''}"
+            f"  template: {i.template}"
+            # No sample while the log it came from is deleted and no other has been mined since
+            + (f"\n  sample: {drop_cut_end(i.sample_message, MAX_SAMPLE_CHARS).splitlines()[0]}" if i.sample_message.strip() else "")
         )
     redacted = redact(lines)
-    text = "\n".join(redacted) if isinstance(redacted, list) else str(redacted)
-    return escape_code_fences(text)
+    kept: list[str] = []
+    room = MAX_LOG_TEXT_CHARS - 100  # For the last line below
+    for text in redacted:
+        room -= len(text) + 1
+        if room < 0:
+            kept.append(f"[... {len(redacted) - len(kept)} more patterns left out to fit the size limit ...]")
+            break
+        kept.append(text)
+    return escape_code_fences("\n".join(kept))
 
 
 def build_new_pattern_prompt(rule: Any, redacted_lines: str) -> str:

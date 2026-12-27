@@ -177,6 +177,13 @@ describe('MarkdownRenderer Component', () => {
     expect(screen.getByText(/\(https:\/\/attacker\.example\/\?d=1\)/)).toBeInTheDocument();
   });
 
+  it('gives a link with white space inside its address no address to open', () => {
+    render(<MarkdownRenderer content={'See [this](https://nas.lan\t.evil.example/x) and [that]( https://nas.lan/ ).'} />);
+
+    expect(screen.getByRole('link', { name: 'this' })).toHaveAttribute('href', '#');
+    expect(screen.getByRole('link', { name: 'that' })).toHaveAttribute('href', 'https://nas.lan/');
+  });
+
   it('sanitizes unsafe protocols in links to # to prevent XSS', () => {
     const markdown = 'Click [attack](javascript:alert(1)) or [safe link](https://example.com) or [anchor](#top).';
     render(<MarkdownRenderer content={markdown} />);

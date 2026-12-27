@@ -24,7 +24,8 @@ from app.core.security import (
 from app.core.sse import sse_manager
 from app.main import create_app
 from app.models import LogDeleteRequest
-from app.services import log_deletion
+from tests.db_helpers import store_logs
+from app.services import day_store, log_deletion
 from app.services.fts_indexer import FTSIndexWorker, index_pending_logs, set_fts_worker
 from tests.db_helpers import open_db, insert_logs_sql, insert_logs_sql_many, stored_logs, count_logs, fts_matches
 
@@ -685,6 +686,68 @@ def test_delete_all_keeps_logs_that_arrive_while_it_runs(monkeypatch):
     assert fts_matches(db_path, "zebra") == 1
 
 
+@pytest.mark.parametrize("criteria", [
+    {"apps": ["noisy"]},
+    {"sources": ["nas"]},
+    {"severities": [6]},
+    {"from": "2020-01-01T00:00:00Z"},
+    {"query": "zebra"},
+    # An operator with nothing after it is searched as a word
+    {"query": "zebra AND"},
+])
+def test_a_filtered_delete_keeps_matching_logs_that_arrive_while_it_runs(monkeypatch, criteria: dict):
+    db_path = get_db_path()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    days = [now, now - datetime.timedelta(days=4)]
+
+    def _store() -> None:
+        # In today's file and in an old day's, where a batch that waited in the queue can still go
+        store_logs(db_path, *(
+            {"timestamp": d.isoformat(), "received_at": d.isoformat(), "source_ip": "10.0.0.5", "source_alias": "nas",
+             "app_name": "noisy", "severity": 6, "message": "zebra and crossing"}
+            for d in days
+        ))
+
+    for _ in range(3):
+        _store()
+    index_pending_logs(db_path)
+    confirmed = {r["id"] for r in stored_logs(db_path)}
+    request = LogDeleteRequest(**criteria)
+    assert log_deletion.count_matching_logs(db_path, request) == len(confirmed)
+    rounds: list[int] = []
+
+    def _logs_arrive_between_batches() -> None:
+        if len(rounds) < 3:
+            rounds.append(1)
+            _store()
+            index_pending_logs(db_path)
+
+    monkeypatch.setattr(log_deletion, "wait_for_ingest_write", _logs_arrive_between_batches)
+    result = log_deletion.execute_delete_logs(db_path, request, batch_size=2)
+
+    assert result["deleted_count"] == len(confirmed)
+    left = {r["id"] for r in stored_logs(db_path)}
+    assert len(left) == 6 and not left & confirmed
+    assert log_deletion.count_matching_logs(db_path, request) == 6
+
+
+def test_a_filtered_delete_takes_late_logs_a_sealed_file_does_not_list(monkeypatch):
+    db_path = get_db_path()
+    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=4)).isoformat()
+    row = {"timestamp": old, "received_at": old, "source_ip": "10.0.0.5", "source_alias": "nas", "app_name": "noisy",
+           "severity": 6, "message": "zebra"}
+    store_logs(db_path, row, row)
+    index_pending_logs(db_path)
+    with open_db(db_path) as conn:
+        assert day_store.seal(conn, old[:10])
+    # LogShed stops after storing a late log, before it marks the file as open again
+    with monkeypatch.context() as patch:
+        patch.setattr(day_store, "reopen_if_sealed", lambda *args: None)
+        store_logs(db_path, row)
+    result = log_deletion.execute_delete_logs(db_path, LogDeleteRequest(apps=["noisy"]))
+    assert result["deleted_count"] == 3
+
+
 @pytest.mark.asyncio
 async def test_delete_all_pauses_the_indexer_while_it_runs(monkeypatch):
     db_path = get_db_path()
@@ -940,3 +1003,23 @@ def test_a_filtered_delete_across_the_indexed_boundary_keeps_the_index_exact(db_
     index_pending_logs(db_path)
     assert fts_matches(db_path, "nginx") == 0
     assert fts_matches(db_path, "zebra") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["/api/logs/delete", "/api/logs/delete/preview", "/api/logs/delete/preview/logs"])
+@pytest.mark.parametrize("unknown", ["exclude_sources", "app"])
+async def test_a_delete_refuses_criteria_it_does_not_know(client, auth_cookie, route, unknown):
+    """Ignoring one would select, and delete, more logs than were asked for."""
+    client.cookies.update(auth_cookie)
+    db_path = get_db_path()
+    row = {
+        "timestamp": "2026-07-23T10:00:00+00:00", "source_ip": "10.0.0.1", "app_name": "nginx",
+        "facility": 1, "severity": 6, "message": "m", "raw": "m",
+    }
+    store_logs(db_path, {**row, "source_alias": "nas"}, {**row, "source_alias": "pve"})
+
+    res = await client.post(route, json={"apps": ["nginx"], unknown: ["nas"]})
+
+    assert res.status_code == 422
+    assert unknown in res.text
+    assert (await client.post("/api/logs/delete/preview", json={"apps": ["nginx"]})).json()["matched_count"] == 2

@@ -58,6 +58,9 @@ LogShed then sees each visitor's own address, which the login limit uses. That a
 > [!WARNING]
 > List loopback only if that proxy adds the client's address to `X-Forwarded-For` (as nginx's `$proxy_add_x_forwarded_for` does) or replaces the header. If it passes the client's own header on unchanged, anyone can send a different address with each attempt and get past the login limit.
 
+> [!WARNING]
+> List only the proxies themselves, not a range that your visitors' own addresses are in. LogShed skips every trusted address when it looks for the visitor's, so a visitor inside the range can send a made-up one and get past the login limit. **Trust Docker proxies** (`TRUST_DOCKER_PROXIES`) covers all of `172.16.0.0/12`: do not use it if your network is in that range.
+
 ### If the Console keeps reconnecting
 
 If the Console reloads its list about every 40 seconds, the proxy is holding back the live stream. Turn off buffering and compression for `text/event-stream` responses. LogShed already sends `X-Accel-Buffering: no`, which tells nginx not to buffer them.
@@ -109,7 +112,7 @@ Everything except `OIDC_CA_CERT_FILE` is also in **Settings > Security > Single 
 |---|---|---|---|:---:|
 | `OIDC_ISSUER_URL` | *(empty)* | Web UI or Compose | The provider's issuer URL, where `/.well-known/openid-configuration` is found. A missing or extra trailing slash is fine. | 2.0.0 |
 | `OIDC_CLIENT_ID` | *(empty)* | Web UI or Compose | The client ID registered at the provider. | 2.0.0 |
-| `OIDC_CLIENT_SECRET` | *(empty)* | Web UI or Compose | The client secret (stored encrypted when saved in the web interface). Leave it out for a public client, which signs in with PKCE alone. | 2.0.0 |
+| `OIDC_CLIENT_SECRET` | *(empty)* | Web UI or Compose | The client secret (stored encrypted when saved in the web interface). Leave it out for a public client, which signs in with PKCE alone. Set `OIDC_ISSUER_URL` with it: otherwise the secret goes to whichever issuer is saved in the web interface. | 2.0.0 |
 | `OIDC_SCOPES` | `openid profile email` | Web UI or Compose | Scopes to request, separated by spaces or commas. Your value replaces the whole list, so to add groups write `openid profile email groups`. `openid` is always added; `profile` and `email` supply the name for the sign-in log. | 2.0.0 |
 | `OIDC_PROVIDER_NAME` | `Single Sign-On` | Web UI or Compose | The name on the login page's **Sign in with ...** button. | 2.0.0 |
 | `OIDC_ALLOWED_GROUPS` | *(empty)* | Web UI or Compose | Comma-separated groups allowed to sign in. Empty allows every user the provider signs in. | 2.0.0 |

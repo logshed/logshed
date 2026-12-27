@@ -511,11 +511,11 @@ class TestAlertEvaluatorEngine:
         async def mock_execute_ai_analysis(**kwargs):
             captured_ai_kwargs.update(kwargs)
             return AiAnalysisResult(
-                summary="Automated SSH brute-force attack detected.",
+                summary="Automated SSH brute-force attack detected. See https://nas.lan/ssh and https://evil.example/x.",
                 root_cause="External host attempted repetitive dictionary login.",
                 remediation="Block offending IP at firewall: iptables -A INPUT -s 192.168.1.105 -j DROP",
                 raw_response="raw response text",
-                prompt_sent="prompt text",
+                prompt_sent="prompt text https://nas.lan/ssh",
                 tokens_in=100,
                 tokens_out=50,
                 tokens_thoughts=0,
@@ -553,7 +553,8 @@ class TestAlertEvaluatorEngine:
         assert "LogShed Alert:" not in sent_payloads[0]["title"]
         assert "**App:** sshd" in body
         assert "**Log:** Failed password for invalid user admin from 192.168.1.105 port 55122 ssh2" in body
-        assert "**AI Analysis:** Automated SSH brute-force attack detected." in body
+        # A link stays when it is in what the model was sent
+        assert "**AI Analysis:** Automated SSH brute-force attack detected. See https://nas.lan/ssh and evil[.]example/x." in body
         assert "**Link:**" not in body
         assert "View in LogShed" not in body
         assert "/operations/history" not in body
@@ -3097,7 +3098,7 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
                 "source_alias": "node-1",
                 "source_ip": "10.0.0.1",
                 "severity": 3,
-                "message": f"failure {i} from 10.0.{i % 250}.9 " + "m" * 2000,
+                "message": f"failure {i} from 10.0.{i % 250}.9 " + "m" * 1500,
                 "raw": f"<131>worker: failure {i} " + "r" * 60000,
                 "timestamp": (start + timedelta(milliseconds=10 * i)).isoformat(),
             }
@@ -3173,7 +3174,8 @@ class TestThresholdWindowKeepsWholeEntriesOnlyForTheNewest:
         conn = get_connection(test_db)
         row = conn.execute("SELECT sample_log, sample_log_id FROM alert_history").fetchone()
         conn.close()
-        assert row[0] == entries[-1]["message"][:1000]
+        # Cut at 1,000 characters, inside its long last word, which goes
+        assert row[0] == "failure 119 from 10.0.119.9"
         assert row[1] == 120
 
 

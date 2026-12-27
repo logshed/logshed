@@ -875,6 +875,23 @@ class TestIngestFieldLengths:
     """`source_ip`, `source_alias` and `app_name` are cut to 255 characters, and the entry is stored."""
 
     @pytest.mark.asyncio
+    async def test_a_message_is_cut_before_it_is_cleaned(self, client, write_token, monkeypatch):
+        """Cleaning runs on the event loop, so it never sees more than the 64 KB that are stored."""
+        import app.api.ingest as ingest_mod
+
+        seen = []
+        clean = ingest_mod.clean_log_text
+        monkeypatch.setattr(ingest_mod, "clean_log_text", lambda text: seen.append(len(text)) or clean(text))
+        long = "\x1b[31m" + "x" * 200_000
+        resp = await client.post(
+            "/api/v1/ingest",
+            headers={"Authorization": f"Bearer {write_token}"},
+            json=[{"message": long, "raw": long}],
+        )
+        assert resp.json()["accepted"] == 1
+        assert seen == [65_536, 65_536]
+
+    @pytest.mark.asyncio
     async def test_long_fields_are_cut_to_255_characters(self, client, write_token):
         resp = await client.post(
             "/api/v1/ingest",
@@ -1052,6 +1069,30 @@ class TestIngestMalformedPayloads:
         assert resp.status_code == 200
         assert resp.json()["accepted"] == 1
         assert [(e["message"], e["app_name"]) for e in _queued_entries()] == [("pretty printed", "shipper")]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
+    async def test_an_unusual_line_break_stays_in_its_message(self, client, write_token, char):
+        """JSON allows these characters inside a string, so they do not end an NDJSON line."""
+        messages = ["one", f"be{char}fore", "three"]
+        body = "\n".join(json.dumps({"message": m}, ensure_ascii=False) for m in messages)
+        resp = await client.post(
+            "/api/v1/ingest", content=body.encode(), headers={"Authorization": f"Bearer {write_token}"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert [e["message"] for e in _queued_entries()] == messages
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("end", ["\n", "\r\n", "\r", "\n\x1e"])
+    async def test_ndjson_line_ends(self, client, write_token, end):
+        auth = {"Authorization": f"Bearer {write_token}"}
+        lines = ['{"message": "one"}', '{"message": "a\u2028b"}', '{"message": "three"}']
+        resp = await client.post("/api/v1/ingest", content=end.join(lines).encode(), headers=auth)
+        assert resp.json() == {"status": "ok", "accepted": 3, "dropped": 0}
+        # The error names the line as the sender counts them
+        resp = await client.post("/api/v1/ingest", content=end.join([*lines, "{bad"]).encode(), headers=auth)
+        assert resp.status_code == 400
+        assert "on line 4:" in resp.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_ndjson_lines_may_hold_arrays_and_skip_non_objects(self, client, write_token):

@@ -102,7 +102,7 @@ def _ai_failure(exc: Exception, action: str) -> HTTPException:
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail=f"{action} request timed out: {clean_err}",
         )
-    clean_err = str(redact(str(exc)[:500]))
+    clean_err = str(redact(str(exc)))[:500]
     _log_ai_failure(f"{action} request failed: {clean_err}")
     if isinstance(exc, ValueError):
         return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=clean_err)
@@ -118,7 +118,7 @@ def _stream_error_message(exc: Exception) -> str:
         return str(exc.detail)
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or not str(exc).strip():
         return "Request timed out"
-    return str(redact(str(exc)[:500]))
+    return str(redact(str(exc)))[:500]
 
 
 def _sse_response(events) -> StreamingResponse:
@@ -313,7 +313,7 @@ async def refresh_available_models(
             error=None,
         )
     except Exception as exc:
-        clean_err = str(redact(str(exc)[:500]))
+        clean_err = str(redact(str(exc)))[:500]
         logger.warning(f"Failed to fetch live models from provider '{clean_provider}': {clean_err}")
         # If we have a stale cache, return it with a non-fatal warning error
         if cached_json:

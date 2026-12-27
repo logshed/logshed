@@ -48,6 +48,9 @@ COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt && \
     pip uninstall -y --root-user-action=ignore pip
 
+# The terms LogShed is distributed under
+COPY LICENSE NOTICE /app/
+
 # Copy backend source code
 COPY backend/ /app/backend/
 

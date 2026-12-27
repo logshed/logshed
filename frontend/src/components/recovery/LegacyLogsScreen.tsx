@@ -162,8 +162,15 @@ export const LegacyLogsScreen: React.FC<{ initialHealth: HealthResponse }> = ({ 
   const range = d?.oldest && d?.newest ? ` (${formatDate(d.oldest, tz)} to ${formatDate(d.newest, tz)})` : '';
   const keepNeeded = d?.keep_needed_bytes ?? 0;
   const free = d?.free_bytes ?? 0;
-  const tooLittleSpace = Boolean(d && d.free_bytes != null && d.keep_needed_bytes != null && free < keepNeeded);
-  const space = `Needs about ${formatBytes(keepNeeded)} free; ${formatBytes(free)} is free.`;
+  const deleteNeeded = d?.delete_needed_bytes ?? 0;
+  const tooLittleSpace = Boolean(d && d.free_bytes != null && free < keepNeeded);
+  // Delete them never needs more than Keep them, so Check again is beside Keep them for both
+  const tooLittleToDelete = Boolean(d && d.free_bytes != null && free < deleteNeeded);
+  const spaceText = (needed: number, tooLittle: boolean) => {
+    const figures = `Needs about ${formatBytes(needed)} free; ${formatBytes(free)} is free.`;
+    if (!tooLittle) return figures;
+    return <strong className="text-warning-300">{figures} Free some space, then press Check again.</strong>;
+  };
 
   return shell(
     <>
@@ -213,19 +220,17 @@ export const LegacyLogsScreen: React.FC<{ initialHealth: HealthResponse }> = ({ 
             </div>
             <p className="text-fg-muted">
               Copies them into the daily log files LogShed uses now, then shrinks the database.{' '}
-              {d && (tooLittleSpace ? (
-                <strong className="text-warning-300">{space} Free some space, then press Check again.</strong>
-              ) : (
-                space
-              ))}{' '}
+              {d && spaceText(keepNeeded, tooLittleSpace)}{' '}
               Logs sent through the HTTP ingest API are shown as syslog.
             </p>
           </div>
           <div className="space-y-1.5">
-            <Button variant="danger-soft" onClick={() => setConfirmDelete(true)} disabled={isSending || !d}>
+            <Button variant="danger-soft" onClick={() => setConfirmDelete(true)} disabled={isSending || !d || tooLittleToDelete}>
               Delete them
             </Button>
-            <p className="text-fg-muted">Removes these logs for good.</p>
+            <p className="text-fg-muted">
+              Removes these logs for good, then shrinks the database. {deleteNeeded > 0 && spaceText(deleteNeeded, tooLittleToDelete)}
+            </p>
           </div>
         </div>
       </Card>

@@ -98,6 +98,7 @@ describe('Self-reported host names', () => {
         onDownload={vi.fn()}
         histogramShown={false}
         onToggleHistogram={vi.fn()}
+        chartButtonRef={{ current: null }}
       />
     );
     const [plain, reported] = screen.getAllByTestId('quick-filter-host');

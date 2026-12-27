@@ -15,6 +15,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Awaitable, Callable, Collection, Iterator, Optional, Union
 
@@ -100,9 +101,21 @@ BASELINE_KEY = "baseline_complete_at"
 # Set while days reset by remine_days are not mined again yet: their patterns have no buckets for
 # a while, and the prune must not take them for patterns whose logs are gone
 REMINE_KEY = "remine_pending"
+# Most rows the prune deletes in one transaction when it forgets hosts
+FORGET_BATCH = 5000
+
+# How long after a try to empty the WAL of logs.db, while a reader holds it, the worker tries again
+WAL_RETRY_SECONDS = 1.0
 # The days (JSON list) remine_days has still to reset: kept in the database, so the worker finishes
 # them when LogShed stopped, or a write failed, part way
 RESET_DAYS_KEY = "remine_reset_days"
+# The days (JSON list) a delete is taking logs from (noting_changed_days). One that no running delete
+# holds was left by a stop part way: the worker mines it again
+CHANGING_DAYS_KEY = "changing_days"
+# How many running deletes hold each of those days (guarded by _pattern_write_lock)
+_changing_days: Counter[str] = Counter()
+# Those of them a delete failed on, so another delete that ends well does not clear their note (same guard)
+_unfinished_days: set[str] = set()
 
 
 def day_number(day: str) -> int:
@@ -207,12 +220,17 @@ def mine_pending_chunk(
     batch_size: int = 2000,
     backfill_days: int = DEFAULT_BACKFILL_DAYS,
     created_ids: Optional[list[int]] = None,
+    on_dropped: Optional[Callable[[], None]] = None,
 ) -> int:
     """
-    Mine up to ``batch_size`` unmined rows from the newest day file, so live logs are never held
-    back, or else from the oldest one within the backfill window (or older, when its patterns are
-    being mined again: it has a pattern_miner_state row). Returns the number of rows mined (0 when caught up, which also notes the baseline).
+    Mine up to ``batch_size`` unmined rows: from the newest day file first, so live logs are never
+    held back, then from the oldest ones within the backfill window (or older, when their patterns
+    are being mined again: they have a pattern_miner_state row). Returns the number of rows mined.
+    Fewer than batch_size means it caught up, which also notes the baseline and ends a re-mine:
+    under steady ingest no call would ever find nothing to mine.
     created_ids: the ids of the patterns the chunk made are added to it once the chunk is committed.
+    on_dropped: called after patterns whose every log was deleted went, to empty the WAL of logs.db
+    (by default it is tried once here).
     """
     if not _has_pattern_tables(conn):
         return 0
@@ -224,9 +242,10 @@ def mine_pending_chunk(
     days = log_store.minable_days(conn, _min_backfill_day(backfill_days), state.keys())
     days = days[-1:] + days[:-1]
 
+    mined = 0
     for day in days:
         after_id, hourly = state.get(day, (0, False))
-        rows = log_store.read_unmined_batch(conn, day, after_id, batch_size)
+        rows = log_store.read_unmined_batch(conn, day, after_id, batch_size - mined)
         if not rows:
             continue
 
@@ -242,7 +261,7 @@ def mine_pending_chunk(
             from app.services.severity_rules import get_severity_filter, rewritten_from
 
             severity_filter = get_severity_filter()
-            # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count]
+            # pattern_id -> [template_or_None, first_seen, last_seen, min_sev, delta_count, sample]
             pat_updates: dict[int, list] = {}
             # (pattern_id, slot, source_id, severity) -> delta_count
             bucket_deltas: dict[tuple[int, int, int, int], int] = {}
@@ -286,7 +305,7 @@ def mine_pending_chunk(
 
                 upd = pat_updates.get(pid)
                 if upd is None:
-                    pat_updates[pid] = [node.template if tpl_changed else None, ts_iso, ts_iso, sev, 1]
+                    pat_updates[pid] = [node.template if tpl_changed else None, ts_iso, ts_iso, sev, 1, sample]
                 else:
                     if tpl_changed:
                         upd[0] = node.template
@@ -321,10 +340,12 @@ def mine_pending_chunk(
                     first_seen = CASE WHEN ? < first_seen THEN ? ELSE first_seen END,
                     last_seen = CASE WHEN ? > last_seen THEN ? ELSE last_seen END,
                     min_severity = MIN(min_severity, ?),
-                    total_count = total_count + ?
+                    total_count = total_count + ?,
+                    -- Empty once its log was deleted (forgetting_samples): this log takes its place
+                    sample_message = CASE WHEN sample_message = '' THEN ? ELSE sample_message END
                 WHERE id = ?
                 """,
-                [(tpl, fs, fs, ls, ls, ms, cnt, pid) for pid, (tpl, fs, ls, ms, cnt) in pat_updates.items()],
+                [(tpl, fs, fs, ls, ls, ms, cnt, smp, pid) for pid, (tpl, fs, ls, ms, cnt, smp) in pat_updates.items()],
             )
             conn.executemany(
                 """
@@ -360,7 +381,9 @@ def mine_pending_chunk(
                 _bump_pattern_generation()
             if created_ids is not None:
                 created_ids.extend(made)
-            return len(rows)
+            mined += len(rows)
+            if mined >= batch_size:
+                return mined
         except BaseException:
             try:
                 conn.execute("ROLLBACK")
@@ -369,13 +392,58 @@ def mine_pending_chunk(
             raise
     if days_to_reset(conn):
         # Not caught up: these days are mined again once they are reset
-        return 0
+        return mined
     if baseline_complete_at(conn) is None:
         _note_baseline(conn)
-    if conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None:
-        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
-        conn.commit()
-    return 0
+    if _remine_pending(conn):
+        # A pattern whose every log was deleted goes now: its template can hold words of the last one
+        with _write_step(conn):
+            conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,))
+            dropped = _drop_unused_patterns(conn)
+        if dropped:
+            hydrate_miner(conn, miner)
+            _bump_pattern_generation()
+            if on_dropped is not None:
+                on_dropped()
+            else:
+                log_store.empty_main_wal(conn, tries=1)
+    return mined
+
+
+def _drop_unused_patterns(conn: sqlite3.Connection) -> int:
+    """Delete the patterns with no bucket left (inside the caller's transaction); returns how many."""
+    return conn.execute(
+        "DELETE FROM log_patterns WHERE NOT EXISTS"
+        " (SELECT 1 FROM log_pattern_buckets b WHERE b.pattern_id = log_patterns.id)"
+    ).rowcount
+
+
+@contextlib.contextmanager
+def forgetting_samples(conn: sqlite3.Connection, messages: Collection[str]) -> Iterator[None]:
+    """
+    Around the delete of logs whose messages start with these texts (their first MAX_SAMPLE_CHARS,
+    as SQLite's substr gives them): first clear the sample of every pattern that shows one, so
+    logs.db keeps no deleted message. The next log mined into the pattern becomes its sample.
+
+    The lock the worker holds for a whole chunk is kept until the logs are deleted, so a chunk
+    cannot store one of them as a sample in between; the samples are cleared first, so a stop in
+    between loses a sample rather than keeping a deleted message.
+    """
+    if not _has_pattern_tables(conn):
+        yield
+        return
+    with _pattern_write_lock:
+        held = [
+            (r[0],)
+            for r in conn.execute(
+                "SELECT id, substr(sample_message, 1, ?) FROM log_patterns WHERE sample_message != ''", (MAX_SAMPLE_CHARS,)
+            )
+            if r[1] in messages
+        ]
+        if held:
+            with _write_step(conn):
+                conn.executemany("UPDATE log_patterns SET sample_message = '' WHERE id = ?", held)
+        yield
 
 
 def mine_pending_logs(
@@ -389,6 +457,7 @@ def mine_pending_logs(
     """
     conn = get_connection(db_path)
     try:
+        _take_up_changed_days(conn)
         while _reset_next_day(conn):
             pass
         miner = DrainMiner()
@@ -426,8 +495,8 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
     """
     After the prune: delete the buckets and miner state of the expired day files (and of any day
     whose file is gone), fold the 15-minute slots of days at least HOURLY_AFTER_DAYS old into
-    hours, and drop patterns with no bucket left (not while days are being mined again: theirs
-    come back). kept_days are the day files still stored.
+    hours, and drop patterns with no bucket left and hosts with no log left in any (not while days
+    are being mined again: theirs come back). kept_days are the day files still stored.
 
     Each day is a transaction of its own, with a rest after it, so other writers to logs.db are not
     held up; the next prune does the days a stop left.
@@ -449,16 +518,66 @@ def prune_patterns(conn: sqlite3.Connection, expired_days: Collection[str], kept
         _rest_after(started)
     with _pattern_write_lock:
         with _write_step(conn):
-            remine_pending = conn.execute(
-                "SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)
-            ).fetchone()
-            if remine_pending is None:
-                conn.execute(
-                    "DELETE FROM log_patterns WHERE NOT EXISTS"
-                    " (SELECT 1 FROM log_pattern_buckets b WHERE b.pattern_id = log_patterns.id)"
-                )
+            if not _remine_pending(conn):
+                _drop_unused_patterns(conn)
         reset_active_miner()
         _bump_pattern_generation()
+    _forget_unused_sources(conn)
+
+
+def _remine_pending(conn: sqlite3.Connection) -> bool:
+    """Whether days are being mined again, so patterns and hosts may have no bucket for a while."""
+    return conn.execute("SELECT 1 FROM pattern_miner_info WHERE key = ?", (REMINE_KEY,)).fetchone() is not None
+
+
+def _forget_unused_sources(conn: sqlite3.Connection) -> None:
+    """
+    Take each host off the patterns that hold no log of it any more, then delete the hosts left
+    with no pattern. Anyone who can send syslog can make up host names, so a name must not outlast
+    its logs, also where a real host keeps the pattern itself alive.
+
+    One pattern at a time and at most FORGET_BATCH rows per transaction, with a rest after each.
+    A host seen again meanwhile keeps its row: mining writes its bucket and its row together,
+    under the lock each step takes. Stops when days are to be mined again; the next prune goes on.
+    """
+    last_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM pattern_sources").fetchone()[0]
+    counted: set[int] = set()
+
+    def forget(find: Callable[[], list[tuple[int, ...]]], delete_sql: str) -> bool:
+        while True:
+            with _pattern_write_lock:
+                if _remine_pending(conn):
+                    return False
+                started = time.monotonic()
+                unused = find()[:FORGET_BATCH]
+                if unused:
+                    with _write_step(conn):
+                        conn.executemany(delete_sql, unused)
+            if not unused:
+                return True
+            _rest_after(started)
+
+    def hosts_without_logs(pattern_id: int) -> list[tuple[int, ...]]:
+        with_logs = {
+            r[0] for r in conn.execute("SELECT DISTINCT source_id FROM log_pattern_buckets WHERE pattern_id = ?", (pattern_id,))
+        }
+        counted.update(with_logs)
+        rows = conn.execute("SELECT source_id FROM log_pattern_sources WHERE pattern_id = ?", (pattern_id,))
+        return [(pattern_id, r[0]) for r in rows if r[0] not in with_logs]
+
+    def hosts_without_patterns() -> list[tuple[int, ...]]:
+        rows = conn.execute(
+            "SELECT id FROM pattern_sources WHERE id <= ? AND id NOT IN (SELECT source_id FROM log_pattern_sources)", (last_id,)
+        )
+        return [(r[0],) for r in rows if r[0] not in counted]
+
+    for (pattern_id,) in conn.execute("SELECT id FROM log_patterns").fetchall():
+        if not forget(
+            lambda p=pattern_id: hosts_without_logs(p),
+            "DELETE FROM log_pattern_sources WHERE pattern_id = ? AND source_id = ?",
+        ):
+            return
+    forget(hosts_without_patterns, "DELETE FROM pattern_sources WHERE id = ?")
 
 
 def _fold_day_to_hours(conn: sqlite3.Connection, day: str) -> None:
@@ -530,20 +649,86 @@ def _merge_sources(conn: sqlite3.Connection, old_ids: list[int], new_name: str) 
         conn.execute("DELETE FROM log_pattern_sources WHERE source_id = ?", (old_id,))
 
 
-def days_to_reset(conn: sqlite3.Connection) -> list[str]:
-    """The days remine_days has still to reset, oldest first."""
-    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,)).fetchone()
+def _load_days(conn: sqlite3.Connection, key: str) -> list[str]:
+    row = conn.execute("SELECT value FROM pattern_miner_info WHERE key = ?", (key,)).fetchone()
     return sorted(json.loads(row[0])) if row else []
 
 
-def _save_reset_days(conn: sqlite3.Connection, days: Collection[str]) -> None:
+def _save_days(conn: sqlite3.Connection, key: str, days: Collection[str]) -> None:
     if days:
         conn.execute(
-            "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)",
-            (RESET_DAYS_KEY, json.dumps(sorted(days))),
+            "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (key, json.dumps(sorted(days)))
         )
     else:
-        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (RESET_DAYS_KEY,))
+        conn.execute("DELETE FROM pattern_miner_info WHERE key = ?", (key,))
+
+
+def days_to_reset(conn: sqlite3.Connection) -> list[str]:
+    """The days remine_days has still to reset, oldest first."""
+    return _load_days(conn, RESET_DAYS_KEY)
+
+
+def _add_days_to_reset(conn: sqlite3.Connection, days: Collection[str]) -> None:
+    """Have these mined days reset and mined again (inside the caller's transaction)."""
+    conn.execute("INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso()))
+    _save_days(conn, RESET_DAYS_KEY, {*days, *days_to_reset(conn)})
+
+
+@contextlib.contextmanager
+def noting_changed_days(conn: sqlite3.Connection) -> Iterator[Callable[[str], None]]:
+    """
+    Around a delete and its remine_days: gives a function to call with a day before its first log
+    goes. The day is stored, so when LogShed is killed before remine_days the worker still mines it
+    again after the restart, instead of counting the deleted logs until the day expires. Not put
+    among the days to reset at once: the worker would mine it again in the middle of the delete.
+    """
+    noted: list[str] = []
+
+    def note(day: str) -> None:
+        if day in noted or not _has_pattern_tables(conn):
+            return
+        with _pattern_write_lock:
+            # A day an earlier delete left: this one may find nothing to delete in it, and then clears the note
+            _take_up_changed_days(conn)
+            with _write_step(conn):
+                _save_days(conn, CHANGING_DAYS_KEY, {day, *_load_days(conn, CHANGING_DAYS_KEY)})
+            _changing_days[day] += 1
+            noted.append(day)
+
+    done = False
+    try:
+        yield note
+        done = True
+    finally:
+        if noted:
+            with _pattern_write_lock:
+                _changing_days.subtract(noted)
+                # After a failure the days stay noted, for the worker
+                if not done:
+                    _unfinished_days.update(noted)
+                finished = {d for d in noted if _changing_days[d] <= 0} - _unfinished_days
+                if finished:
+                    try:
+                        with _write_step(conn):
+                            _save_days(conn, CHANGING_DAYS_KEY, set(_load_days(conn, CHANGING_DAYS_KEY)) - finished)
+                    except sqlite3.OperationalError as exc:
+                        logger.warning(f"The pattern worker counts the days of a finished delete once more: {exc}")
+
+
+def _take_up_changed_days(conn: sqlite3.Connection) -> None:
+    """Have the days a delete noted and did not finish mined again (noting_changed_days)."""
+    if not _has_pattern_tables(conn):
+        return
+    noted = set(_load_days(conn, CHANGING_DAYS_KEY))
+    left = {d for d in noted if _changing_days[d] <= 0}
+    if not left:
+        return
+    with _write_step(conn):
+        mined = left & {str(r[0]) for r in conn.execute("SELECT day FROM pattern_miner_state")}
+        if mined:
+            _add_days_to_reset(conn, mined)
+        _save_days(conn, CHANGING_DAYS_KEY, noted - left)
+    _unfinished_days.difference_update(left)
 
 
 def _reset_next_day(conn: sqlite3.Connection) -> bool:
@@ -571,7 +756,7 @@ def _reset_next_day(conn: sqlite3.Connection) -> bool:
         )
         _delete_day_buckets(conn, day_num)
         conn.execute("UPDATE pattern_miner_state SET last_mined_id = 0 WHERE day = ?", (day,))
-        _save_reset_days(conn, left)
+        _save_days(conn, RESET_DAYS_KEY, left)
     return bool(left)
 
 
@@ -613,10 +798,7 @@ def remine_days(
             if d in state and (mined_past_id is None or state[d] > mined_past_id)
         }
         if redo:
-            conn.execute(
-                "INSERT OR REPLACE INTO pattern_miner_info (key, value) VALUES (?, ?)", (REMINE_KEY, _utc_now_iso())
-            )
-            _save_reset_days(conn, redo.union(days_to_reset(conn)))
+            _add_days_to_reset(conn, redo)
         if renamed_host is not None:
             old_names, address, new_name = renamed_host
             if old_names is not None:
@@ -701,6 +883,9 @@ class PatternWorker:
         self._miner = DrainMiner(similarity=similarity, depth=depth, cap_per_app=cap_per_app)
         self._hydrated = False
         self._resets_left = False
+        # Dropped patterns' text is still in the WAL of logs.db, and when emptying it was last tried
+        self._wal_to_empty = False
+        self._wal_tried_at = 0.0
         self._running = False
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
@@ -768,9 +953,28 @@ class PatternWorker:
         else:
             self._wake_event.set()
 
+    def _note_dropped(self) -> None:
+        self._wal_to_empty = True
+        self._wal_tried_at = 0.0
+
+    def _empty_wal_after_drop(self) -> None:
+        """
+        Try once to empty the WAL of logs.db after patterns were dropped; while a reader holds it, a
+        later pass tries again, at most every WAL_RETRY_SECONDS since each try holds up writers.
+        """
+        if self._wal_to_empty and time.monotonic() - self._wal_tried_at >= WAL_RETRY_SECONDS:
+            self._wal_to_empty = not log_store.empty_main_wal(self._get_connection(), tries=1)
+            self._wal_tried_at = time.monotonic()
+
     def _mine_once_sync(self) -> int:
+        mined = self._mine_chunk_sync()
+        self._empty_wal_after_drop()
+        return mined
+
+    def _mine_chunk_sync(self) -> int:
         with _pattern_write_lock:
             conn = self._get_connection()
+            _take_up_changed_days(conn)
             # A day a rename or delete listed: one still running resets them too, and what it left
             # when LogShed stopped or logs.db stayed locked is finished here
             self._resets_left = _reset_next_day(conn)
@@ -785,6 +989,7 @@ class PatternWorker:
                     batch_size=self._batch_size,
                     backfill_days=self._backfill_days,
                     created_ids=created,
+                    on_dropped=self._note_dropped,
                 )
             except Exception:
                 # Discard potentially uncommitted in-memory nodes so next pass re-hydrates cleanly

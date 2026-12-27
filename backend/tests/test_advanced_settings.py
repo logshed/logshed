@@ -1163,13 +1163,15 @@ class TestSubsystemIntegrations:
         self, client: AsyncClient, tmp_path: Path
     ):
         """Auth client IP extraction trusts proxies configured via cached settings."""
+        from starlette.datastructures import Headers
+
         from app.api.auth import get_client_ip
 
         # Mock request with X-Forwarded-For
         class MockRequest:
             def __init__(self, client_ip: str, forwarded_for: str):
                 self.client = type("Client", (), {"host": client_ip})()
-                self.headers = {"x-forwarded-for": forwarded_for}
+                self.headers = Headers({"x-forwarded-for": forwarded_for})
 
         # Case 1: Untrusted proxy -> uses direct client IP
         await refresh_settings_cache()

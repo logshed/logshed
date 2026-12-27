@@ -23,6 +23,7 @@ from app.core.config import get_max_retention_days
 from app.core.pipeline import (
     MAX_FUTURE_TIMESTAMP_SKEW_SECONDS,
     MAX_MESSAGE_BYTES,
+    MAX_NAME_CHARS,
     clean_log_text,
     filter_and_enqueue,
     replace_surrogates,
@@ -45,7 +46,7 @@ ingest_rate_limiter = ApiTokenRateLimiter(max_requests=6000, window_seconds=60.0
 DEFAULT_INGEST_MAX_BODY_BYTES = 5 * 1024 * 1024
 INGEST_MAX_ENTRIES = 10_000
 # source_ip, source_alias and app_name longer than this are cut to it (characters).
-INGEST_MAX_FIELD_CHARS = 255
+INGEST_MAX_FIELD_CHARS = MAX_NAME_CHARS
 
 # In-memory token validation cache with 60s TTL: token_hash -> (cached_at, token_dict)
 _TOKEN_CACHE_TTL = 60.0
@@ -314,7 +315,9 @@ async def ingest_logs(
         raw_entries = [single]
     else:
         # Parse newline-delimited JSON (NDJSON) or mixed split lines
-        for idx, line in enumerate(body_str.splitlines()):
+        # Not str.splitlines(), which also splits at characters that JSON allows inside a string
+        # (U+2028, U+2029, U+0085)
+        for idx, line in enumerate(body_str.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
             line = line.strip()
             if not line:
                 continue
@@ -368,7 +371,8 @@ async def ingest_logs(
         raw_msg = item.get("message")
         if raw_msg is None:
             raw_msg = item.get("msg", "")
-        msg = clean_log_text(_text(raw_msg))[:MAX_MESSAGE_BYTES]
+        # Cut before cleaning: cleaning a message of several MB would hold up every other request
+        msg = clean_log_text(_text(raw_msg)[:MAX_MESSAGE_BYTES])
 
         ts_str = now_utc_str
         ts_val = item.get("timestamp") or item.get("time") or item.get("ts")
@@ -406,7 +410,7 @@ async def ingest_logs(
             sev = 6
 
         raw_val = item.get("raw")
-        clean_raw = clean_log_text(_text(raw_val))[:MAX_MESSAGE_BYTES] if raw_val is not None else msg
+        clean_raw = clean_log_text(_text(raw_val)[:MAX_MESSAGE_BYTES]) if raw_val is not None else msg
 
         entries.append({
             "timestamp": ts_str,

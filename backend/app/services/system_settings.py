@@ -31,6 +31,7 @@ from app.core.config import (
     OIDC_SETTING_KEYS,
     LIST_SETTING_KEYS,
     SETTINGS_BY_KEY,
+    env_override_value,
     env_setting,
     get_cached_setting,
     get_stored_retention_ceiling,
@@ -101,14 +102,29 @@ async def record_oidc_sign_in(fingerprint: str) -> None:
 
 @dataclass
 class SettingsSaveResult:
-    """What a save did that its caller reports: providers whose stored AI key was dropped because their base URL changed."""
+    """
+    What a save did that its caller reports: providers whose stored AI key was dropped because their
+    base URL changed, and whether the stored OIDC client secret was, because the issuer changed.
+    """
 
     cleared_providers: list[str] = field(default_factory=list)
+    oidc_secret_cleared: bool = False
 
 
 def _normalize_base_url(value: Optional[str]) -> str:
-    """Comparable form of an AI base URL (surrounding space and trailing slashes ignored)."""
+    """Comparable form of an AI base URL or OIDC issuer (surrounding space and trailing slashes ignored)."""
     return (value or "").strip().rstrip("/")
+
+
+def is_new_oidc_issuer(stored_issuer: Optional[str], issuer: Optional[str]) -> bool:
+    """
+    Whether an issuer being saved is neither the stored one nor the one OIDC_ISSUER_URL sets: a
+    client secret kept with it would go to an address it was not entered for. A blank issuer is not
+    new, since nothing is sent to it, and any issuer saved after a blank one is.
+    """
+    new = _normalize_base_url(issuer)
+    known = (_normalize_base_url(stored_issuer), _normalize_base_url(env_override_value("oidc_issuer_url")))
+    return bool(new) and new not in known
 
 
 def _model_to_store(provider: str, model: str) -> str:
@@ -202,8 +218,10 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
         oidc_sent.append("oidc_client_secret")
 
     cleared_providers: list[str] = []
+    oidc_secret_cleared = False
 
     def _save_settings(conn):
+        nonlocal oidc_secret_cleared
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         cursor = conn.cursor()
@@ -315,6 +333,19 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
                 updates.append((key, "1" if value else "0", 0))
             else:
                 updates.append((key, value, 0))
+
+        # A changed issuer never receives the secret saved for the old one
+        if req.oidc_issuer_url is not None and "oidc_client_secret" not in oidc_sent:
+            stored_oidc = dict(
+                cursor.execute(
+                    "SELECT key, value FROM system_settings WHERE key IN ('oidc_issuer_url', 'oidc_client_secret')"
+                ).fetchall()
+            )
+            if stored_oidc.get("oidc_client_secret") and is_new_oidc_issuer(
+                stored_oidc.get("oidc_issuer_url"), req.oidc_issuer_url
+            ):
+                updates.append(("oidc_client_secret", "", 1))
+                oidc_secret_cleared = True
 
         # A client may send digest fields that did not change, so compare with the stored values:
         # only a real change restarts the schedule (the first digest is then the next occurrence
@@ -476,4 +507,4 @@ async def save_settings(req: SettingsUpdateRequest, enforce_env_locks: bool = Tr
         except Exception:
             logger.exception("Failed to apply syslog limits after saving settings")
 
-    return SettingsSaveResult(cleared_providers=cleared_providers)
+    return SettingsSaveResult(cleared_providers=cleared_providers, oidc_secret_cleared=oidc_secret_cleared)

@@ -233,7 +233,7 @@ def test_a_day_mined_again_does_not_hold_back_live_logs(env: Path):
     with open_db(env) as conn:
         miner = DrainMiner()
         pattern_worker.hydrate_miner(conn, miner)
-        assert pattern_worker.mine_pending_chunk(conn, miner, batch_size=2) == 1
+        assert pattern_worker.mine_pending_chunk(conn, miner, batch_size=1) == 1
         assert _totals(conn).get(("kernel", "Disk sda full")) == 1
     mine_pending_logs(env)
     with open_db(env) as conn:
@@ -253,6 +253,112 @@ def test_a_prune_while_days_are_mined_again_keeps_their_patterns(env: Path):
     with open_db(env) as conn:
         assert conn.execute("SELECT id, total_count FROM log_patterns").fetchall() == [(pattern_id, 1)]
         assert conn.execute("SELECT COUNT(*) FROM pattern_miner_info WHERE key = 'remine_pending'").fetchone()[0] == 0
+
+
+def _hosts(conn) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM pattern_sources")}
+
+
+def _hosts_by_pattern(conn) -> dict[tuple[str, str], str]:
+    """(app, host) -> when the app's pattern was first seen from the host."""
+    return {
+        (r[0], r[1]): r[2]
+        for r in conn.execute(
+            """
+            SELECT p.app_name, s.name, ps.first_seen FROM log_pattern_sources ps
+            JOIN log_patterns p ON p.id = ps.pattern_id JOIN pattern_sources s ON s.id = ps.source_id
+            """
+        )
+    }
+
+
+def _store_made_up_hosts(env: Path) -> None:
+    """Five made-up hosts four days ago, in a pattern of their own and in one a real host still sends."""
+    old = _ago(days=4)
+    store_logs(
+        env,
+        *[_row(f"Request {i} ok", old, host=f"made-up-{i}") for i in range(5)],
+        *[_row(f"Request {i} ok", old, host=f"made-up-{i}", app="gone") for i in range(5)],
+        _row("Request 7 ok", old),
+        _row("Request 8 ok", _ago(hours=1)),
+        _row("Disk sda full", old, app="kernel"),
+        _row("Disk sda full", _ago(hours=1), host="pve", app="kernel"),
+    )
+    mine_pending_logs(env)
+
+
+def test_the_prune_forgets_hosts_with_no_log_left(env: Path):
+    _store_made_up_hosts(env)
+    with open_db(env) as conn:
+        first_seen = _hosts_by_pattern(conn)
+        source_id = conn.execute("SELECT id FROM pattern_sources WHERE name = 'nas'").fetchone()[0]
+        log_store.prune(conn, _ago(days=2), lambda: None)
+        assert _hosts(conn) == {"nas", "pve"}
+        # nas goes from the pattern whose logs of it expired, and keeps its time where it is still seen
+        assert _hosts_by_pattern(conn) == {k: first_seen[k] for k in [("nginx", "nas"), ("kernel", "pve")]}
+        assert conn.execute("SELECT id FROM pattern_sources WHERE name = 'nas'").fetchone()[0] == source_id
+
+
+def test_the_prune_leaves_no_host_when_every_log_expired(env: Path):
+    _store_made_up_hosts(env)
+    with open_db(env) as conn:
+        log_store.prune(conn, _iso(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)), lambda: None)
+        assert _hosts(conn) == set() and _hosts_by_pattern(conn) == {}
+
+
+def test_a_prune_while_days_are_mined_again_keeps_their_hosts(env: Path):
+    store_logs(env, _row("Request 1 ok", _ago(days=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        first_seen = _hosts_by_pattern(conn)[("nginx", "nas")]
+        log_store.relabel_host(conn, "10.0.0.1", "nas-main", only_alias="nas")
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert _hosts_by_pattern(conn) == {("nginx", "nas-main"): first_seen}
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        log_store.prune(conn, _ago(days=30), lambda: None)
+        assert _hosts_by_pattern(conn) == {("nginx", "nas-main"): first_seen}
+        assert _hosts(conn) == {"nas-main"}
+
+
+def test_a_host_counted_without_a_first_seen_row_keeps_its_name(env: Path):
+    """The counts are shown by host name, so a name one of them still points at stays."""
+    store_logs(env, _row("Request 1 ok", _ago(hours=1)))
+    mine_pending_logs(env)
+    with open_db(env) as conn:
+        conn.execute("DELETE FROM log_pattern_sources")
+        conn.commit()
+        _prune(conn)
+        assert _hosts(conn) == {"nas"}
+
+
+def test_other_writers_get_a_turn_while_hosts_are_forgotten(env: Path, monkeypatch):
+    _store_made_up_hosts(env)
+    monkeypatch.setattr(pattern_worker, "FORGET_BATCH", 2)
+    rests = _write_at_each_rest(env, monkeypatch)
+    with open_db(env) as conn:
+        _prune(conn)
+        assert _hosts(conn) == {"nas", "pve"}
+    # The expired day, then 5 hosts off one pattern, 1 off the other and 5 names, at most 2 at a time
+    assert len(rests) == 1 + 3 + 1 + 3
+
+
+def test_a_host_seen_again_while_hosts_are_forgotten_is_kept(env: Path, monkeypatch):
+    _store_made_up_hosts(env)
+    monkeypatch.setattr(pattern_worker, "FORGET_BATCH", 1)
+    rests: list[int] = []
+
+    def mine_all_again(_started: float) -> None:
+        rests.append(1)
+        if len(rests) == 4:
+            store_logs(env, *[_row(f"Request {i} ok", _ago(minutes=1), host=f"made-up-{i}") for i in range(5)])
+            mine_pending_logs(env)
+
+    monkeypatch.setattr(pattern_worker, "_rest_after", mine_all_again)
+    with open_db(env) as conn:
+        _prune(conn)
+        assert _hosts(conn) == {"nas", "pve", *(f"made-up-{i}" for i in range(5))}
+        assert {h for _app, _template, h in _bucket_sums(conn)} == _hosts(conn)
 
 
 class _Stopped(BaseException):
@@ -577,6 +683,112 @@ def test_scoped_delete_counts_again(env: Path):
         assert sum(_bucket_sums(conn).values()) == 2
 
 
+def _noted_days(conn) -> list[str]:
+    return pattern_worker._load_days(conn, pattern_worker.CHANGING_DAYS_KEY)
+
+
+def test_a_delete_killed_part_way_is_counted_again_after_a_restart(env: Path, monkeypatch):
+    _store_four_days(env)
+    batches: list[int] = []
+
+    def killed_after_five_batches() -> None:
+        batches.append(1)
+        if len(batches) == 5:
+            raise _Stopped
+
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            # A killed process does not get to have the days mined again
+            patch.setattr(log_store, "_remine", lambda *args, **kwargs: None)
+            with pytest.raises(_Stopped):
+                log_store.delete(conn, LogFilter.parse(apps=["nginx"]), 1, killed_after_five_batches)
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 14, ("kernel", "Disk sda full"): 4}
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 9, ("kernel", "Disk sda full"): 4}
+        assert sum(_bucket_sums(conn).values()) == 13
+        assert _noted_days(conn) == []
+
+
+def test_the_worker_leaves_the_days_of_a_running_delete_until_it_ends(env: Path):
+    _store_four_days(env)
+    noted: list[list[str]] = []
+
+    def worker_passes() -> None:
+        _count_with_worker(env)
+        with open_db(env) as other:
+            assert pattern_worker.days_to_reset(other) == []
+            noted.append(_noted_days(other))
+
+    with open_db(env) as conn:
+        days = [r[0] for r in conn.execute("SELECT day FROM pattern_miner_state ORDER BY day")]
+        log_store.delete(conn, LogFilter.parse(apps=["nginx"]), 100, worker_passes)
+        # Each day is noted when its first log goes, newest first
+        assert noted == [days[-1:], days[-2:], days[-3:], days]
+        assert _noted_days(conn) == []
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("kernel", "Disk sda full"): 4}
+
+
+def test_a_day_stays_noted_while_another_delete_still_changes_it(env: Path):
+    _store_four_days(env)
+    with open_db(env) as conn, open_db(env) as other:
+        today = max(r[0] for r in conn.execute("SELECT day FROM pattern_miner_state"))
+        with pattern_worker.noting_changed_days(conn) as note:
+            note(today)
+            log_store.delete(other, LogFilter.parse(apps=["kernel"]), 100, lambda: None)
+            assert _noted_days(conn) == [today]
+        assert _noted_days(conn) == []
+
+
+def _fail_to_remine(*args, **kwargs) -> None:
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_repeating_a_delete_that_failed_at_the_end_still_corrects_the_counts(env: Path, monkeypatch):
+    ids = store_logs(env, *[_row(f"Request {i} ok", _ago(hours=1)) for i in range(4)])
+    mine_pending_logs(env)
+    # From the middle, so the repeated delete still looks for them in the file
+    gone = LogFilter(log_ids=tuple(ids[1:3]))
+    with open_db(env) as conn:
+        with monkeypatch.context() as patch:
+            patch.setattr(log_store, "_remine", _fail_to_remine)
+            with pytest.raises(sqlite3.OperationalError):
+                log_store.delete(conn, gone, 100, lambda: None)
+        assert log_store.delete(conn, gone, 100, lambda: None) == 0
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 2}
+        assert _noted_days(conn) == []
+
+
+def test_a_delete_that_fails_beside_another_is_still_counted_again(env: Path, monkeypatch):
+    ids = store_logs(env, *[_row(f"Request {i} ok", _ago(hours=1)) for i in range(4)])
+    mine_pending_logs(env)
+    with open_db(env) as conn, open_db(env) as other:
+        today = conn.execute("SELECT day FROM pattern_miner_state").fetchone()[0]
+        with pattern_worker.noting_changed_days(other) as note:
+            note(today)
+            with monkeypatch.context() as patch:
+                patch.setattr(log_store, "_remine", _fail_to_remine)
+                with pytest.raises(sqlite3.OperationalError):
+                    log_store.delete(conn, LogFilter(log_ids=tuple(ids[:3])), 100, lambda: None)
+    _count_with_worker(env)
+    with open_db(env) as conn:
+        assert _totals(conn) == {("nginx", "Request <*> ok"): 1}
+        assert _noted_days(conn) == []
+    # Only this day: a test of an interrupted delete may have left another in this process
+    assert today not in pattern_worker._unfinished_days
+
+
+def test_a_delete_that_matches_nothing_notes_no_day(env: Path, monkeypatch):
+    _store_four_days(env)
+    monkeypatch.setattr(pattern_worker, "_save_days", lambda *args: pytest.fail("a day was noted"))
+    with open_db(env) as conn:
+        assert log_store.delete(conn, LogFilter.parse(apps=["none"]), 100, lambda: None) == 0
+
+
 def test_buckets_are_pruned_with_their_day_file_not_by_event_time(env: Path):
     """A line whose own time is old (a clock in 1970) keeps its counts while its day file is kept."""
     now = _ago(hours=1)
@@ -785,3 +997,201 @@ def test_a_cross_length_merge_updates_the_stored_pattern_in_place(env: Path):
         rows = conn.execute("SELECT id, template, total_count FROM log_patterns WHERE app_name = 'radarr'").fetchall()
         assert rows == [(pid, template, 3)]
         assert _bucket_sums(conn) == {("radarr", template, "nas"): 3}
+
+
+SECRET = "zqxleaktoken"
+
+
+def _delete_log(db: Path, log_id: int) -> None:
+    with open_db(db) as conn:
+        assert log_store.delete(conn, LogFilter(log_ids=(log_id,)), 1000, lambda: None) == 1
+
+
+def _samples(db: Path) -> dict[str, str]:
+    with open_db(db) as conn:
+        return {r[0]: r[1] for r in conn.execute("SELECT template, sample_message FROM log_patterns")}
+
+
+def _main_files_holding(db: Path, text: str) -> list[str]:
+    """logs.db and its WAL, those whose raw bytes hold this text."""
+    return [p.name for p in (db, Path(f"{db}-wal")) if p.exists() and text.encode() in p.read_bytes()]
+
+
+def _clean(db: Path) -> None:
+    with open_db(db) as conn:
+        log_store.remove_deleted_text(conn, lambda: None)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_log_is_no_longer_its_patterns_sample(env: Path, client: AsyncClient):
+    ts = _ago(hours=1)
+    ids = store_logs(
+        env, _row(f"login by {SECRET}1 accepted", ts), *[_row(f"login by user{i} accepted", ts) for i in range(50)]
+    )
+    mine_pending_logs(env)
+    assert _samples(env) == {"login by <*> accepted": f"login by {SECRET}1 accepted"}
+    _delete_log(env, ids[0])
+    # Cleared with the delete, before the day is mined again
+    assert _samples(env) == {"login by <*> accepted": ""}
+    assert (await client.get("/api/patterns")).status_code == 200
+    _clean(env)
+    assert _main_files_holding(env, SECRET) == []
+    mine_pending_logs(env)
+    assert _samples(env) == {"login by <*> accepted": "login by user0 accepted"}
+    assert SECRET not in (await client.get("/api/patterns")).text
+
+
+def test_a_pattern_whose_only_log_is_deleted_goes_with_its_template(env: Path):
+    """The template of a single log is its text, so clearing the sample would not be enough."""
+    ts = _ago(hours=1)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", ts, app="kernel"), *[_row(f"Request {i} ok", ts) for i in range(5)])
+    mine_pending_logs(env)
+    assert f"rare {SECRET} broke" in _samples(env)
+    _delete_log(env, ids[0])
+    _clean(env)
+    mine_pending_logs(env)
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+    assert _main_files_holding(env, SECRET) == []
+
+
+def test_a_worker_goes_on_mining_after_a_deleted_pattern_went(env: Path):
+    """Its in-memory tree must forget the pattern too, or the next such line is counted for a missing row."""
+    ts = _ago(hours=1)
+    ids = store_logs(env, _row("rare thing broke", ts, app="kernel"), _row("Request 1 ok", ts))
+    worker = PatternWorker(env)
+    try:
+        while worker._mine_once_sync():
+            pass
+        _delete_log(env, ids[0])
+        while worker._mine_once_sync():
+            pass
+        assert "rare thing broke" not in _samples(env)
+        store_logs(env, _row("rare thing broke", ts, app="kernel"))
+        while worker._mine_once_sync():
+            pass
+        with open_db(env) as conn:
+            assert _totals(conn) == {("nginx", "Request <*> ok"): 1, ("kernel", "rare thing broke"): 1}
+    finally:
+        worker.close()
+
+
+def test_steady_ingest_does_not_keep_a_deleted_pattern_or_hold_back_an_older_day(env: Path):
+    """On a busy server every pass finds new logs: the older day is still mined, and the pattern goes."""
+    yesterday = _ago(hours=24)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", yesterday, app="kernel"), _row("Older 1 ok", yesterday, app="old"))
+    worker = PatternWorker(env, batch_size=50)
+
+    def pass_with_new_log(i: int) -> None:
+        store_logs(env, _row(f"Request {i} ok", _ago()))
+        assert worker._mine_once_sync() > 0
+
+    try:
+        for i in range(3):
+            pass_with_new_log(i)
+        assert f"rare {SECRET} broke" in _samples(env)
+        _delete_log(env, ids[0])
+        for i in range(3, 9):
+            pass_with_new_log(i)
+        assert _samples(env) == {"Request <*> ok": "Request 0 ok", "Older <*> ok": "Older 1 ok"}
+        assert _main_files_holding(env, SECRET) == []
+    finally:
+        worker.close()
+
+
+def test_the_worker_empties_the_wal_once_a_reader_lets_go(env: Path, monkeypatch):
+    monkeypatch.setattr(pattern_worker, "WAL_RETRY_SECONDS", 0)
+    ids = store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1), app="kernel"), _row("Request 1 ok", _ago(hours=1)))
+    worker = PatternWorker(env)
+    try:
+        while worker._mine_once_sync():
+            pass
+        _delete_log(env, ids[0])
+        with open_db(env) as reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM log_patterns").fetchone()
+            while worker._mine_once_sync():
+                pass
+            assert _main_files_holding(env, SECRET) != []
+            reader.rollback()
+        worker._mine_once_sync()
+        assert _main_files_holding(env, SECRET) == []
+    finally:
+        worker.close()
+
+
+def test_a_delete_of_everything_that_stops_part_way_leaves_no_sample(env: Path):
+    store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1)))
+    mine_pending_logs(env)
+
+    def stop() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    with open_db(env) as conn, pytest.raises(sqlite3.OperationalError):
+        log_store.delete_everything(conn, 1000, stop)
+    assert _samples(env) == {}
+
+
+def test_deleting_another_log_keeps_the_sample(env: Path):
+    ts = _ago(hours=1)
+    ids = store_logs(env, *[_row(f"Request {i} ok", ts) for i in range(5)])
+    mine_pending_logs(env)
+    _delete_log(env, ids[3])
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+    mine_pending_logs(env)
+    assert _samples(env) == {"Request <*> ok": "Request 0 ok"}
+
+
+@pytest.mark.parametrize("message", ["x" * 700 + SECRET, "caf\u00e9 \U0001f600 " * 60, "before\x00after " + SECRET])
+def test_a_long_or_odd_sample_is_recognized(env: Path, message: str):
+    ids = store_logs(env, _row(message, _ago(hours=1)))
+    mine_pending_logs(env)
+    assert list(_samples(env).values()) != [""]
+    _delete_log(env, ids[0])
+    assert list(_samples(env).values()) == [""]
+
+
+def test_a_chunk_being_mined_cannot_bring_a_deleted_sample_back(env: Path, monkeypatch):
+    """The delete waits for the chunk that read the log, then clears the sample that chunk stored."""
+    ids = store_logs(env, _row(f"rare {SECRET} broke", _ago(hours=1)))
+    reading, go_on = threading.Event(), threading.Event()
+    real_read = log_store.read_unmined_batch
+
+    def slow_read(*args):
+        rows = real_read(*args)
+        reading.set()
+        go_on.wait(10)
+        return rows
+
+    worker = PatternWorker(env)
+    monkeypatch.setattr(log_store, "read_unmined_batch", slow_read)
+    mining = threading.Thread(target=worker._mine_once_sync)
+    deleting = threading.Thread(target=_delete_log, args=(env, ids[0]))
+    try:
+        mining.start()
+        assert reading.wait(10)
+        deleting.start()
+        deleting.join(0.2)
+        assert deleting.is_alive()
+        go_on.set()
+        mining.join(10)
+        deleting.join(10)
+    finally:
+        go_on.set()
+        worker.close()
+    assert list(_samples(env).values()) in ([], [""])
+
+
+def test_an_empty_sample_is_left_out_of_a_prompt_and_narrows_no_search(env: Path):
+    from app.api.logs import _prefilter_words
+    from app.services.new_pattern_alerts import load_pattern_infos, pattern_prompt_lines
+    from app.services.pattern_membership import PatternMembership
+
+    line = '{"level":"warn","msg":"caf\\u00e9 door opened"}'
+    ids = store_logs(env, _row(line, _ago(hours=1)))
+    mine_pending_logs(env)
+    _delete_log(env, ids[0])
+    with open_db(env) as conn:
+        (pattern_id,) = conn.execute("SELECT id FROM log_patterns").fetchone()
+        assert "sample:" not in pattern_prompt_lines(load_pattern_infos(conn, [pattern_id]))
+        # The lines may be JSON, whose words the index can hold glued to an escape
+        assert _prefilter_words(PatternMembership.load(conn, pattern_id)) == []

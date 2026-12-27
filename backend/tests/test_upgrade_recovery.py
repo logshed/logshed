@@ -197,6 +197,10 @@ async def test_failed_step_enters_recovery_with_marker_and_one_notification(env,
         assert (await client.get("/api/auth/status")).status_code == 200
         assert (await client.get("/storage")).status_code != 503
         assert (await client.get("/api/system/recovery")).status_code == 401
+        # The sign-in is open here, with the same limit on its size; imports are refused before that
+        large = b" " * (2 * 1024 * 1024)
+        assert (await client.post("/api/auth/login", content=large, headers=CSRF)).status_code == 413
+        assert (await client.post("/api/config/import", content=large, headers=CSRF)).status_code == 503
 
         _signed_in(client)
         details = (await client.get("/api/system/recovery")).json()

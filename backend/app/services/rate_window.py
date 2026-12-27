@@ -32,7 +32,8 @@ def culprit_values(entry: dict[str, Any]) -> tuple[str, str, str]:
     """The app, host and message start a matched log counts under in the culprit analysis."""
     app = entry.get("app_name") or entry.get("container_name") or entry.get("tag") or "unknown"
     host = entry.get("source_alias") or entry.get("source_ip") or entry.get("host") or "unknown"
-    message = str(entry.get("message") or entry.get("raw") or "")[:MESSAGE_KEY_LENGTH].strip()
+    # Stripped before the cut, so a key of MESSAGE_KEY_LENGTH characters is one that was cut
+    message = str(entry.get("message") or entry.get("raw") or "").strip()[:MESSAGE_KEY_LENGTH]
     return str(app), str(host), message
 
 

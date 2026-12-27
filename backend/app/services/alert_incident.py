@@ -8,13 +8,14 @@ insert, sending) and calls these to build each piece.
 
 from collections import Counter
 from dataclasses import dataclass
+import html
 import re
 from typing import TYPE_CHECKING, Any, Optional
 
-from app.core.redactor import redact
-from app.services.ai_output import UNTRUSTED_LOGS_NOTICE
+from app.core.redactor import drop_cut_end, redact
+from app.services.ai_output import UNTRUSTED_LOGS_NOTICE, check_ai_links
 from app.services.alert_presets import extract_ip_from_message
-from app.services.rate_window import RateSnapshot, culprit_values
+from app.services.rate_window import MESSAGE_KEY_LENGTH, RateSnapshot, culprit_values
 
 if TYPE_CHECKING:
     from app.services.ai_engine import AiAnalysisResult
@@ -25,6 +26,19 @@ def _log_id(entry: dict[str, Any]) -> Optional[int]:
     """The stored id of a log entry (set by the queue consumer after its insert), or None."""
     value = entry.get("id")
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+# Characters of its message that the light record of a match keeps (rate rules, and threshold rules
+# past their newest matches)
+RATE_MESSAGE_CHARS = 200
+# Characters of the sample log kept in alert history
+HISTORY_SAMPLE_CHARS = 1000
+
+
+def entry_text(entry: dict[str, Any]) -> str:
+    """A triggering log's message, or its raw line: without its cut end when the entry holds only a start."""
+    text = str(entry.get("message") or entry.get("raw") or "")
+    return drop_cut_end(text, 0) if entry.get("message_cut") else text
 
 
 _MARKDOWN_LINK_CHARS = re.compile(r"([\\\[\]<])")
@@ -63,9 +77,39 @@ def strip_markdown(text: str) -> str:
     t = re.sub(r"```[a-zA-Z]*\n?", "", text)
     t = t.replace("```", "").replace("`", "")
     t = re.sub(r"^#{1,6}\s+", "", t, flags=re.MULTILINE)
-    t = re.sub(r"[*_]{1,3}([^*_]+)[*_]{1,3}", r"\1", t)
+    t = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", t)
+    # An underscore inside a word is part of it (my_app_1, a token's prefix), as in the UI
+    t = re.sub(r"(?<![A-Za-z0-9_])_{1,3}(?=\S)([^\n]{1,300}?)(?<=\S)_{1,3}(?![A-Za-z0-9_])", r"\1", t)
     t = re.sub(r"^\s*[-*+]\s+", "", t, flags=re.MULTILINE)
     return t.strip()
+
+
+# A Markdown backslash escape or an HTML entity, which a service shows as the character it stands for
+_ESCAPED_CHAR = re.compile(r"\\([.:/@?-])|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]{2,31});")
+_LINK_CHAR = re.compile(r"[A-Za-z0-9.:/@?-]")
+
+
+def _unescaped_link_chars(text: str) -> str:
+    """The text with each escaped character that can be part of a link as itself."""
+    def one(match: re.Match) -> str:
+        char = match.group(1) or html.unescape(match.group(0))
+        return char if _LINK_CHAR.fullmatch(char) else match.group(0)
+
+    return _ESCAPED_CHAR.sub(one, text)
+
+
+def notification_ai_text(summary: str, sent_text: str) -> str:
+    """
+    An AI summary as short plain text for a notification, redacted. Its links are checked again
+    against the text sent to the model: removing Markdown can join the parts of a link that the
+    check on the answer saw as separate words (https:/`/example.com/), and so can the service that
+    shows an escaped character as itself.
+    """
+    text = strip_markdown(summary)
+    unescaped, changed = check_ai_links(_unescaped_link_chars(text), sent_text)
+    text = unescaped if changed else check_ai_links(text, sent_text)[0]
+    text = str(redact(text))
+    return text[:197] + "..." if len(text) > 200 else text
 
 
 @dataclass
@@ -110,6 +154,8 @@ class AiEnrichment:
     success: bool = False
     # The diagnosis summary on its own, for the notification
     summary: Optional[str] = None
+    # What the model was sent (system prompt and prompt): a link in the notification must be in it
+    sent_text: str = ""
     incident_summary: Optional[str] = None
     error_note: Optional[str] = None
     model: Optional[str] = None
@@ -120,7 +166,7 @@ def _sample_and_indicators(facts: AlertFacts, triggering_logs: list[dict[str, An
     """The newest log is the sample; IP, host and app come from the newest log that has each."""
     sample_entry = triggering_logs[-1]
     if isinstance(sample_entry, dict):
-        facts.sample_log = str(sample_entry.get("message") or sample_entry.get("raw") or "")
+        facts.sample_log = entry_text(sample_entry)
         facts.sample_log_id = _log_id(sample_entry)
     for log_entry in reversed(triggering_logs):
         if not isinstance(log_entry, dict):
@@ -194,7 +240,7 @@ def _culprits(
                 None,
             )
             if top_app_entry is not None:
-                facts.sample_log = str(top_app_entry.get("message") or top_app_entry.get("raw") or "")
+                facts.sample_log = entry_text(top_app_entry)
                 facts.sample_log_id = _log_id(top_app_entry)
     if host_counter:
         top_host, host_count, host_pct = _top_share(host_counter, total)
@@ -204,7 +250,7 @@ def _culprits(
     if msg_counter:
         top_msg, msg_count, msg_pct = _top_share(msg_counter, total)
         # Notifications and the AI prompt show this message, so it is redacted like the sample log
-        facts.culprit_msg = f"{redact(top_msg)} (x{msg_count}, {msg_pct}%)"
+        facts.culprit_msg = f"{redact(drop_cut_end(top_msg, MESSAGE_KEY_LENGTH))} (x{msg_count}, {msg_pct}%)"
 
     facts.measured_rate = round(total / max(1.0, float(rule.window_seconds)), 1)
 
@@ -305,7 +351,7 @@ def short_error_note(err: Exception) -> str:
     """The first line of an AI error, at most 250 characters."""
     clean_err = str(err).splitlines()[0]
     if len(clean_err) > 250:
-        clean_err = clean_err[:247] + "..."
+        clean_err = drop_cut_end(clean_err[:247], 247) + "..."
     return clean_err
 
 
@@ -365,10 +411,7 @@ def format_alert_notification(
 
     if rule.ai_enrichment and ai.enabled:
         if ai.success and ai.summary:
-            clean_summary = strip_markdown(str(redact(ai.summary)))
-            if len(clean_summary) > 200:
-                clean_summary = clean_summary[:197] + "..."
-            body_lines.append(f"**AI Analysis:** {clean_summary}")
+            body_lines.append(f"**AI Analysis:** {notification_ai_text(ai.summary, ai.sent_text)}")
         elif ai.error_note:
             body_lines.append(f"**AI Analysis:** Unavailable ({redact(ai.error_note)})")
 

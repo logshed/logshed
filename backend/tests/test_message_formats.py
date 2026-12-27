@@ -3,15 +3,18 @@
 frontend/src/test/Formatters.test.ts reads the same file, so a format added for the collectors must
 also be shown properly by the web interface.
 """
+import itertools
 import json
+import re
 import time
 from pathlib import Path
 
 import pytest
 
 from app.collectors.docker_collector import _parse_docker_message_content
-from app.collectors.syslog import parse_syslog_message
-from app.core.pipeline import clean_log_text, detect_severity
+from app.collectors.syslog import _RE_UTC_SUFFIX, _RE_ZONE_ABBREVIATION, parse_syslog_message
+from app.core.log_formats import _RE_AFTER_LEVEL_NOISE, strip_message_header
+from app.core.pipeline import _ANSI_ESCAPE_RE, _RE_PYTHON_EXCEPTION, _is_continuation, clean_log_text, detect_severity
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "message_formats.json").read_text())["cases"]
 
@@ -92,3 +95,72 @@ def test_a_logfmt_line_with_long_trailing_whitespace_parses_in_linear_time():
     start = time.perf_counter()
     assert _parse_docker_message_content(line + "\t" * 1000, 6)[0] == "x"
     assert (time.perf_counter() - start) * 1000 < 500
+
+
+def _parse_syslog(line):
+    return parse_syslog_message(line.encode(), "192.0.2.1")
+
+
+@pytest.mark.parametrize(
+    "read, line",
+    [
+        (clean_log_text, "\x1b]" * 32_768),
+        (clean_log_text, "\x1b]0;" + "x" * 65_000),
+        (_is_continuation, "KeyError:" + " " * 65_000 + "x\ny"),
+        (strip_message_header, "2026-12-26 10:00:00 INFO (" + "Thread" * 10_900),
+        (strip_message_header, "2026-12-26 10:00:00 INFO (" + "Worker" * 10_900 + ") x"),
+        (_parse_syslog, "2026-12-26 10:00:00" + " " * 65_000 + "CET h a: x"),
+        (_parse_syslog, "[2026-12-26 10:00:00" + " " * 65_000 + "ZST] h a: x"),
+    ],
+    ids=["unfinished titles", "one unfinished title", "exception and spaces", "open thread name", "long thread name",
+         "spaces before a zone", "spaces before an unknown zone"],
+)
+def test_a_crafted_64_kb_line_is_read_at_once(read, line):
+    # A few milliseconds; a pattern that backtracks takes 6 to 40 seconds
+    start = time.perf_counter()
+    read(line)
+    assert time.perf_counter() - start < 1.0
+
+
+def _joined(pieces, most):
+    for count in range(1, most + 1):
+        yield from map("".join, itertools.product(pieces, repeat=count))
+
+
+def test_the_exception_pattern_matches_what_its_plain_form_does():
+    plain = re.compile(
+        r"^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*(?:Error|Exception|Warning|Interrupt|Exit|Fault|Notice|Iteration)(?::\s*.*)?$"
+    )
+    for text in _joined(["KeyError", "a.b", ":", " ", "\n", "x", "."], 6):
+        assert bool(_RE_PYTHON_EXCEPTION.match(text)) == bool(plain.match(text)), repr(text)
+
+
+def test_the_thread_pattern_matches_what_its_plain_form_does():
+    plain = re.compile(
+        r"(?:\([\w.-]+\)[ \t]+(?=\[)"
+        r"|\((?:[\w.-]*(?:Thread|Worker)[\w.-]*|[\w.]+[_-]\d+)\)[ \t]+"
+        r"|\[\d+\][ \t]*|\d+#\d+:[ \t]*)"
+    )
+    for text in _joined(["(", ")", "Thread", "Worker", "a", "-1", " ", "["], 6):
+        new, old = _RE_AFTER_LEVEL_NOISE.match(text), plain.match(text)
+        assert (new and new.group()) == (old and old.group()), repr(text)
+
+
+def test_the_zone_patterns_replace_what_their_plain_forms_do():
+    plain_utc = re.compile(r"\s+(?:UTC|GMT)\b", flags=re.IGNORECASE)
+    plain_zone = re.compile(r"\s+[A-Z]{2,5}(?=$|[+-])")
+    for text in _joined([" ", "\t", "UTC", "gmt", "CET", "+01", "10:00", "x"], 6):
+        assert _RE_UTC_SUFFIX.sub("|", text) == plain_utc.sub("|", text), repr(text)
+        assert _RE_ZONE_ABBREVIATION.sub("|", text) == plain_zone.sub("|", text), repr(text)
+
+
+def test_terminal_titles_and_links_are_removed():
+    assert clean_log_text("a\x1b]0;my title\x07b") == "ab"
+    assert clean_log_text("\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\ end") == "link end"
+    # A title that never ends keeps its text, and the escape after it is read on its own
+    assert clean_log_text("\x1b]0;title\x1b[31mred\x1b[0m") == "0;titlered"
+    # Text without a second escape inside a title reads as the plain form does
+    plain = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\].*?(?:\x07|\x1b\\)|[@-Z\\-_])")
+    for text in _joined(["\x1b]", "\x1b[1m", "\x07", "0;t", "\n", "\\"], 5):
+        if text.count("\x1b") == 1:
+            assert _ANSI_ESCAPE_RE.sub("", text) == plain.sub("", text), repr(text)

@@ -62,6 +62,23 @@ describe('stripAnsi', () => {
     const input = 'Line 1\n\tIndented with tab\r\nLine 2';
     expect(stripAnsi(input)).toBe('Line 1\n\tIndented with tab\r\nLine 2');
   });
+
+  it('strips terminal titles and links', () => {
+    expect(stripAnsi('a\x1b]0;my title\x07b')).toBe('ab');
+    expect(stripAnsi('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\ end')).toBe('link end');
+    expect(stripAnsi('\x1b]0;title\x1b[31mred\x1b[0m')).toBe('0;titlered');
+    // As the backend does, also with a carriage return or U+2028 in the title
+    expect(stripAnsi('a\x1b]0;one\rtwo\u2028three\x07b')).toBe('ab');
+  });
+
+  it('reads a crafted 64 KB line at once', () => {
+    // A few milliseconds; a pattern that backtracks takes seconds
+    const start = performance.now();
+    stripAnsi('\x1b]'.repeat(32_768));
+    cleanLogMessageForDisplay(`2026-12-26 10:00:00 INFO (${'Thread'.repeat(10_900)}`);
+    cleanLogMessageForDisplay(`[x]${' '.repeat(65_000)}INFO started`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
 
 describe('cleanLogMessageForDisplay', () => {

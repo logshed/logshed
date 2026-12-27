@@ -544,3 +544,17 @@ def test_address_checks_accept_the_same_words_as_the_regexes_they_replace():
         word = "".join(rng.choice("aF9:g@.x\t") for _ in range(rng.randint(0, 9)))
         assert _looks_like_ipv6(word) == bool(old_ipv6.match(word)), word
         assert _looks_like_email(word) == bool(old_email.match(word)), word
+
+
+def test_masked_words_are_remembered_up_to_a_length_only():
+    """A repeated short word is masked once; long words, mostly identifiers, take no place in the memory."""
+    from app.core import pattern_miner as pm
+
+    pm._mask_short_token.cache_clear()
+    long_word = "x" * pm.MAX_REMEMBERED_WORD + "."
+    line = f"job 17 user=bob took 42ms, {long_word}"
+    first = tokenize_message(line)
+    assert first == [pm._mask_token(word) for word in line.split()]
+    assert tokenize_message(line) == first
+    info = pm._mask_short_token.cache_info()
+    assert (info.misses, info.hits) == (5, 5)

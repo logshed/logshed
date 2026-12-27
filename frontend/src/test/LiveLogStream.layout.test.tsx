@@ -508,6 +508,62 @@ describe('Console empty states', () => {
       expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
     });
 
+    it('puts the notice right after the chart button in the Tab order', async () => {
+      renderStream();
+      const notice = await screen.findByTestId('histogram-callout');
+      const chartButton = screen.getByRole('button', { name: 'Show the log volume chart' });
+      const buttons = screen.getAllByRole('button');
+      const at = buttons.indexOf(chartButton);
+      expect(buttons[at + 1]).toBe(within(notice).getByRole('button', { name: 'Show chart' }));
+      expect(buttons[at + 2]).toBe(within(notice).getByRole('button', { name: 'Dismiss new chart notice' }));
+    });
+
+    it.each([
+      ['desktop', 'Show chart'],
+      ['desktop', 'Dismiss new chart notice'],
+      ['desktop', 'Escape'],
+      ['phone', 'Show chart'],
+      ['phone', 'Dismiss new chart notice'],
+      ['phone', 'Escape'],
+    ])('on %s, moves focus to the chart button when the notice closes from inside it (%s)', async (device, how) => {
+      window.matchMedia = vi.fn().mockImplementation((query) => ({
+        matches: device === 'phone' && query.includes('767px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+      vi.spyOn(logsApi, 'fetchLogHistogram').mockResolvedValue({
+        range_from: '2026-03-28T11:00:00+00:00',
+        range_to: '2026-03-28T12:00:00+00:00',
+        min_bucket_seconds: null, counted_from: null, counted_to: null, uncounted_days: null,
+        bucket_seconds: 1800,
+        buckets: [],
+      });
+      renderStream();
+      const notice = await screen.findByTestId('histogram-callout');
+      const inside = within(notice).getByRole('button', { name: how === 'Escape' ? 'Show chart' : how });
+      act(() => inside.focus());
+      if (how === 'Escape') fireEvent.keyDown(inside, { key: 'Escape' });
+      else fireEvent.click(inside);
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+      if (how === 'Show chart') expect(await screen.findByTestId('volume-histogram')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^(Show|Hide) the log volume chart$/ })).toHaveFocus();
+    });
+
+    it('leaves focus where it is when Escape closes the notice from elsewhere', async () => {
+      renderStream();
+      await screen.findByTestId('histogram-callout');
+      const list = screen.getByRole('listbox', { name: 'Log list' });
+      act(() => list.focus());
+      fireEvent.keyDown(list, { key: 'Escape' });
+      expect(screen.queryByTestId('histogram-callout')).not.toBeInTheDocument();
+      expect(list).toHaveFocus();
+    });
+
     it('dismisses the callout on Escape when no dialog is open', async () => {
       renderStream();
       expect(await screen.findByTestId('histogram-callout')).toBeInTheDocument();

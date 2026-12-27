@@ -126,7 +126,8 @@ export function renderInline(text: string, linksAsText = false): React.ReactNode
           </React.Fragment>
         );
       } else {
-        const isSafeProtocol = /^(https?:\/\/|mailto:|#)/i.test(trimmedUrl);
+        // A browser drops a tab or line break inside an address, so it would open another host than the text shows
+        const isSafeProtocol = /^(https?:\/\/|mailto:|#)/i.test(trimmedUrl) && !/\s/.test(trimmedUrl);
         const safeHref = isSafeProtocol ? trimmedUrl : '#';
         nodes.push(
           <a

@@ -293,11 +293,13 @@ def create_mcp_server(*, stdio: bool = False) -> LogShedMcpServer:
     )
     async def get_system_metrics() -> dict[str, Any]:
         """Fetch system metrics, error distribution, and operational state."""
-        _require("system:read", "get_system_metrics")
+        access = _require("system:read", "get_system_metrics")
         if stdio:
             # The web process saves when each source last sent a log once a minute; read those times
             await asyncio.to_thread(get_source_activity().load)
-        resp = await system_metrics.get_system_metrics()
+        resp = await system_metrics.get_system_metrics(
+            include_log_text=has_scope_permission(list(access.scopes), ["logs:read"])
+        )
         data = resp.model_dump()
         if stdio:
             # The ingestion queue and drop/rate counters live in the web process's memory; this

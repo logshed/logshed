@@ -400,6 +400,39 @@ _GUARDED_PATTERNS: list[tuple[re.Pattern, str, Optional[tuple[str, ...]]]] = [
 ]
 
 
+# What ends a word at a cut: none of these can be inside a token, a key or a URL's user and password
+_CUT_WORD_ENDS = re.compile(r"""[\s"'<>]""")
+# A secret that starts before the cut and has no end: a quoted value whose closing quote is missing
+# (its later words have no key before them), or a private key block without its END line
+_OPEN_SECRET = re.compile(
+    r"""(?:(?:pass(?:word|wd)?|pwd|secret|auth|token)""" + _SEP
+    + r"""|sshpass\s[^\r\n]{0,80}?-p\s*)(?P<value>(?P<quote>\\?["'])(?:(?!(?P=quote))(?:\\.|[^\r\n\\]))*)\Z"""
+    + r"|(?P<key>-----BEGIN\s+" + _PRIVATE_KEY_LABEL + r")(?![\s\S]*-----END\s+" + _PRIVATE_KEY_LABEL + r")",
+    re.IGNORECASE,
+)
+
+
+def drop_cut_end(text: str, limit: int) -> str:
+    """
+    Text that was cut at limit characters without what the cut may have split: its last word (or
+    the last field of a word such as a,b,c), and a quoted secret or private key that has no end. Half a token no longer matches its pattern, so
+    redact() would let it through; call this first. Shorter text was not cut and is returned as it
+    is. The result is not redacted. For short samples only (up to a few thousand characters).
+    """
+    if len(text) < limit:
+        return text
+    end = max((m.end() for m in _CUT_WORD_ENDS.finditer(text)), default=0)
+    # A long word of fields (a firewall's CSV line) loses only its last field. Not inside a URL,
+    # whose password may hold these characters
+    fields = text[end:].split("://", 1)[0]
+    end += max(fields.rfind(ch) for ch in ",;|") + 1
+    kept = text[:end]
+    open_secret = _OPEN_SECRET.search(kept)
+    if open_secret:
+        kept = kept[:open_secret.start("value") if open_secret.group("value") else open_secret.start()]
+    return kept.rstrip() or TRUNCATION_MARKER
+
+
 def redact(text: Union[str, list[str]]) -> Union[str, list[str]]:
     """
     Scrub sensitive secrets from log text.

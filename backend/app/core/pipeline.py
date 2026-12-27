@@ -31,6 +31,10 @@ SKIP_ALERT_RULES_KEY = "_skip_alert_rules"
 # Longest message or raw text (in characters) stored for a single log entry from any source.
 MAX_MESSAGE_BYTES = 65536
 
+# Longest host or app name (in characters) taken from a syslog message or an HTTP ingest entry.
+# Names are kept in memory and in tables of their own, so a longer one costs more than its log.
+MAX_NAME_CHARS = 255
+
 # How far ahead of the received time a log timestamp may be. Later timestamps are replaced with
 # the received time. Shared by HTTP ingest, the syslog parser and the QueueConsumer clamp.
 MAX_FUTURE_TIMESTAMP_SKEW_SECONDS = 300
@@ -249,6 +253,10 @@ _dropped_by_filter_lock = threading.Lock()
 _store_failed_total: int = 0
 _store_failed_lock = threading.Lock()
 _QUEUE_MAXSIZE = 10000
+# When the ingest queue is full, a producer that can wait does so this long before its entries are lost
+INGEST_ROOM_WAIT = 2.0
+# Free places the syslog parse worker waits for: one message can complete up to two entries
+INGEST_ROOM = 2
 
 # Clear while the QueueConsumer stores a batch (waiting for the write lock or holding it). Long
 # deletes and prunes commit in chunks and wait on it between chunks: without that, their next
@@ -333,15 +341,19 @@ async def wait_for_ingest_room(room: int, timeout: float) -> bool:
             if ingest_room(room):
                 return True
         return False
-    waiter = (loop.create_future(), room)
-    queue._room_waiters.append(waiter)
-    try:
-        await asyncio.wait_for(waiter[0], timeout)
-        return True
-    except asyncio.TimeoutError:
-        return ingest_room(room)
-    finally:
-        queue._room_waiters.remove(waiter)
+    deadline = loop.time() + timeout
+    while True:
+        waiter = (loop.create_future(), room)
+        queue._room_waiters.append(waiter)
+        try:
+            await asyncio.wait_for(waiter[0], deadline - loop.time())
+        except asyncio.TimeoutError:
+            return ingest_room(room)
+        finally:
+            queue._room_waiters.remove(waiter)
+        # Another producer may have taken the room between the wake-up and now
+        if ingest_room(room):
+            return True
 
 def increment_dropped_count(amount: int = 1) -> None:
     """Thread-safe increment of the dropped logs counter."""
@@ -477,7 +489,9 @@ def reset_ingest_rate() -> None:
     _rate_tracker.reset()
 
 
-_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\].*?(?:\x07|\x1b\\)|[@-Z\\-_])")
+# A title or link sequence (\x1b]) is read up to the next escape at most, as terminals do, so a line
+# of many unfinished ones does not take quadratic time
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -568,8 +582,9 @@ def detect_severity(raw_line: str) -> int:
     return 6
 
 
+# The text after the colon starts at a non-space, so a long run of spaces is read once
 _RE_PYTHON_EXCEPTION = re.compile(
-    r"^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*(?:Error|Exception|Warning|Interrupt|Exit|Fault|Notice|Iteration)(?::\s*.*)?$"
+    r"^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*(?:Error|Exception|Warning|Interrupt|Exit|Fault|Notice|Iteration)(?::\s*(?:\S.*)?)?$"
 )
 _CHAINED_EXCEPTION_PHRASES = (
     "during handling of the above exception",
@@ -685,6 +700,13 @@ class KeyedMultilineAssembler:
         # Maps the part of each buffered stream key before its first ':' (a syslog stream's source IP)
         # to those keys, in the order their buffers started
         self._keys_by_head: dict[str, dict[str, None]] = {}
+        # Finished entries that found the ingest queue full, oldest first, with the loop time each is
+        # given up at; one task sends them as soon as there is room
+        self._held: deque[tuple[float, dict]] = deque()
+        self._held_task: Optional[asyncio.Task] = None
+        # Entries ever held, and held entries sent or given up on, for wait_for_open_streams
+        self._held_in = 0
+        self._held_out = 0
         self._flush_timeout = flush_timeout
         self.max_entry_chars = max_entry_chars
         self.max_stream_lines = max_stream_lines
@@ -862,16 +884,17 @@ class KeyedMultilineAssembler:
             self._timers[stream_key] = loop.call_at(deadline, self._on_flush_timer, stream_key)
             return
         self._timers.pop(stream_key, None)
-        self._flush_stream_internal(stream_key)
+        self._flush_stream_internal(stream_key, by_timer=True)
 
     def flush_stream(self, stream_key: str) -> None:
         """Immediately flush the buffered multiline entry for stream_key into the shared queue."""
         self._flush_stream_internal(stream_key)
 
-    def _flush_stream_internal(self, stream_key: str) -> None:
+    def _flush_stream_internal(self, stream_key: str, by_timer: bool = False) -> None:
         """
         Internal flush logic.
-        Takes buffered lines, merges them, and puts to the shared queue.
+        Takes buffered lines, merges them, and puts to the shared queue. A flush by the timer
+        waits for room when that queue is full (see _send).
         The stream's flush timer keeps running: a stream that starts a new entry before it fires
         reuses it (one timer per flush timeout rather than one per single-line message), and
         otherwise it finds nothing buffered and ends.
@@ -910,7 +933,51 @@ class KeyedMultilineAssembler:
         if not merged_entry.get("message", "").strip():
             return
 
-        filter_and_enqueue(merged_entry)
+        if not should_discard(merged_entry):
+            self._send(merged_entry, by_timer)
+
+    def _send(self, entry: dict, by_timer: bool) -> None:
+        """
+        Put a finished entry on the shared queue. Nothing waits for room before a flush timer
+        fires, so on a full queue its entry is held for up to INGEST_ROOM_WAIT, and it leaves
+        INGEST_ROOM places for the syslog parse worker, which may have just waited for them.
+        While entries are held, later ones queue behind them, so each stream keeps its order.
+        With the most entries held, the oldest take those places too, before this one is lost.
+        """
+        leave = INGEST_ROOM if by_timer and len(self._held) < self.max_total_streams else 0
+        # Held entries sent first may take the room this one had
+        may_hold = by_timer or bool(self._held)
+        if self._held:
+            self._send_held(leave)
+        if may_hold and not ingest_room(leave + 1) and len(self._held) < self.max_total_streams:
+            loop = asyncio.get_running_loop()
+            self._held.append((loop.time() + INGEST_ROOM_WAIT, entry))
+            self._held_in += 1
+            if self._held_task is None:
+                self._held_task = loop.create_task(self._send_held_when_room())
+            return
+        enqueue_entry(entry)
+
+    def _send_held(self, leave: int) -> None:
+        """Send held entries, oldest first, while the shared queue keeps `leave` free places."""
+        while self._held and ingest_room(leave + 1):
+            self._held_out += 1
+            enqueue_entry(self._held.popleft()[1])
+
+    async def _send_held_when_room(self) -> None:
+        """Send the held entries as room comes. One held for INGEST_ROOM_WAIT is lost and counted."""
+        loop = asyncio.get_running_loop()
+        try:
+            while self._held:
+                if await wait_for_ingest_room(INGEST_ROOM + 1, self._held[0][0] - loop.time()):
+                    self._send_held(INGEST_ROOM)
+                    continue
+                while self._held and self._held[0][0] <= loop.time():
+                    self._held_out += 1
+                    enqueue_entry(self._held.popleft()[1])
+        finally:
+            if self._held_task is asyncio.current_task():
+                self._held_task = None
 
     async def wait_for_open_streams(self, timeout: float) -> bool:
         """
@@ -923,10 +990,21 @@ class KeyedMultilineAssembler:
             if time.monotonic() >= deadline:
                 return False
             await asyncio.sleep(0.01)
+        held = self._held_in
+        while self._held_out < held:
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.01)
         return True
 
     async def flush_all(self) -> None:
-        """Flush all streams. Called on shutdown."""
+        """Flush all streams without waiting for room. Called on shutdown."""
+        if self._held_task is not None:
+            self._held_task.cancel()
+            self._held_task = None
+        while self._held:
+            self._held_out += 1
+            enqueue_entry(self._held.popleft()[1])
         keys = list(self._buffers.keys())
         for k in keys:
             self._flush_stream_internal(k)
@@ -1057,6 +1135,7 @@ class QueueConsumer:
                 conn.execute("PRAGMA synchronous=NORMAL;")
                 conn.execute("PRAGMA busy_timeout=5000;")
                 conn.execute("PRAGMA foreign_keys=ON;")
+                conn.execute("PRAGMA secure_delete=ON;")
                 self._conn = conn
             return self._conn
 

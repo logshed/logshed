@@ -56,6 +56,8 @@ const ssoValues = (o: OIDCSettings): SsoValues => ({
 });
 
 const trim = (v: string) => v.trim();
+// As the server compares issuers: surrounding space and trailing slashes do not count
+const issuerKey = (v: string) => v.trim().replace(/\/+$/, '');
 
 export interface SingleSignOnCardProps {
   settings: SystemSettings | null;
@@ -113,6 +115,10 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
         // masked from the server, so comparing with the reloaded value alone would keep it dirty.
         form.reset();
       },
+      noticeFor: (res) =>
+        res?.oidc_client_secret_cleared && !secretLock
+          ? 'Client secret cleared because the issuer URL changed. Enter it again if the new provider needs one.'
+          : null,
     });
   };
 
@@ -143,6 +149,10 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
 
   const secretLock = lock('oidc_client_secret');
   const hasSavedSecret = Boolean(oidc?.client_secret);
+  const issuerChanged =
+    issuerKey(v.oidc_issuer_url) !== '' && issuerKey(v.oidc_issuer_url) !== issuerKey(oidc?.issuer_url ?? '');
+  const issuerLock = lock('oidc_issuer_url');
+  const clearsSecret = issuerChanged && hasSavedSecret && !secretLock && v.oidc_client_secret === MASKED_SECRET;
 
   return (
     <Card>
@@ -195,7 +205,19 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             onChange={(e) => form.set('oidc_issuer_url', e.target.value)}
             placeholder='https://auth.example.com'
             disabled={Boolean(lock('oidc_issuer_url'))}
-            hint={lock('oidc_issuer_url') && <EnvLock envVar={lock('oidc_issuer_url')} />}
+            hint={
+              issuerLock ? (
+                <EnvLock envVar={issuerLock} />
+              ) : (
+                issuerChanged &&
+                secretLock && (
+                  <span className="text-warning-300">
+                    Signing in will send the secret from {secretLock} to this address. Set OIDC_ISSUER_URL as well to
+                    lock it.
+                  </span>
+                )
+              )
+            }
             help="The URL of your OIDC provider."
           />
           <TextField
@@ -228,7 +250,17 @@ export const SingleSignOnCard: React.FC<SingleSignOnCardProps> = ({
             onChange={(e) => form.set('oidc_client_secret', e.target.value)}
             placeholder={secretLock ? `Set by ${secretLock}` : 'None (public client with PKCE)'}
             disabled={Boolean(secretLock)}
-            hint={secretLock && <EnvLock envVar={secretLock} />}
+            hint={
+              secretLock ? (
+                <EnvLock envVar={secretLock} />
+              ) : (
+                clearsSecret && (
+                  <span className="text-warning-300">
+                    Saving clears the saved secret, because the issuer URL changed. Enter the new provider's secret.
+                  </span>
+                )
+              )
+            }
             help={
               secretLock
                 ? 'Set on the container, and never shown here.'

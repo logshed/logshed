@@ -132,11 +132,10 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
 
 
 def operation_conflict(active: Optional[str] = None) -> HTTPException:
-    detail = (
-        "A database backup is in progress; try again when it has finished."
-        if active == "backup"
-        else "A prune or compaction operation is already in progress."
-    )
+    detail = {
+        "backup": "A database backup is in progress; try again when it has finished.",
+        "clean-day-files": "LogShed is removing the text of deleted logs from its files; try again in a minute.",
+    }.get(active or "", "A prune or compaction operation is already in progress.")
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
@@ -170,9 +169,9 @@ async def run_prune_operation(*, cooldown: bool = False) -> PruneResponse:
     async def _work() -> dict:
         if cooldown:
             _enforce_cooldown("prune", "Prune operation")
-        retention_days = await run_db_query(get_effective_retention_days)
         db_path = get_db_path()
         try:
+            retention_days = await run_db_query(get_effective_retention_days)
             result = await execute_prune_async(db_path, retention_days=retention_days)
         except Exception:
             logger.exception("Retention prune failed")

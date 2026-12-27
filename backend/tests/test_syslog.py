@@ -141,6 +141,25 @@ class TestSyslogParsing:
         assert result["app_name"] == "myapp"
         assert result["message"] == "Started"
 
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "<14>1 2026-01-05T10:30:00Z {host} {app} - - - hello there",
+            "<14>Jan  5 10:30:00 {host} {app}[12]: hello there",
+            "<14>2026-01-05T10:30:00Z {host} {app}: hello there",
+            "[2026-01-05 10:30:00] [{host}] [{app}] hello there",
+        ],
+        ids=["rfc5424", "rfc3164", "iso", "bracketed"],
+    )
+    @pytest.mark.parametrize("length", [255, 256, 30_000])
+    def test_host_and_app_names_are_cut_to_255_characters(self, header: str, length: int):
+        host, app = "h" * length, "a" * length
+        result = parse_syslog_message(header.format(host=host, app=app).encode(), "10.0.0.1")
+        assert result["hostname"] == host[:255]
+        assert result["app_name"] == app[:255]
+        assert result["message"] == "hello there"
+        assert result["raw"].endswith("hello there") and app in result["raw"]
+
     def test_rfc5424_nil_timestamp_keeps_fields(self):
         raw = b"<14>1 - srv01 myapp 123 - - Started"
         result = parse_syslog_message(raw, "10.0.0.1", local_tz=datetime.timezone.utc)
@@ -1928,6 +1947,172 @@ class TestSyslogListenerSupervision:
             await server.stop()
 
 
+class _FrameList:
+    """Stands in for the protocol's parse queue: keeps the frames without parsing them."""
+
+    def __init__(self) -> None:
+        self.frames: list[bytes] = []
+
+    def put_tcp(self, frame, source_ip, cert_name=None) -> bool:
+        self.frames.append(frame)
+        return False
+
+    def pause(self, proto) -> None:
+        proto.pause_reading()
+
+    def forget(self, proto) -> None:
+        pass
+
+
+def _tcp_frames(*reads: bytes, close: bool = True) -> list[bytes]:
+    """The messages a TCP connection queues from these reads, then from its close."""
+    proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+    for data in reads:
+        proto.data_received(data)
+    if close:
+        proto.connection_lost(None)
+        assert proto.buffer == b""
+    return proto.queue.frames
+
+
+# The start of a TLS 1.3 hello: binary, many NULs, no newline
+TLS_HELLO = b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03" + b"\x8a\x00\x00\x17" * 20
+
+
+class TestTCPMessageEnds:
+    """Where a TCP message without a length ends: at a newline, a NUL (Python's SysLogHandler) or the close."""
+
+    def test_nul_ends_a_message_that_starts_with_a_priority(self):
+        assert _tcp_frames(b"<14>one\0<14>two\0", close=False) == [b"<14>one", b"<14>two"]
+        assert _tcp_frames(b"<14>one\0\n<14>two\r\n\0\0<14>three\r\0") == [b"<14>one", b"<14>two", b"<14>three"]
+
+    def test_nul_ends_a_message_split_over_reads(self):
+        stream = b"<14>one\0<14>two\nmore\0" + b"10 <14>a: one" + b"<14>last\0"
+        expected = [b"<14>one", b"<14>two", b"more", b"<14>a: one", b"<14>last"]
+        assert _tcp_frames(stream) == expected
+        assert _tcp_frames(*(stream[i:i + 1] for i in range(len(stream)))) == expected
+
+    def test_a_traceback_from_python_ends_at_its_nul(self):
+        """Its last line has no priority of its own, and must not run on into the next message."""
+        assert _tcp_frames(
+            b"<11>failed\nTraceback (most recent call last):\nValueError: x\0<14>next\0", close=False
+        ) == [b"<11>failed", b"Traceback (most recent call last):", b"ValueError: x", b"<14>next"]
+
+    def test_nul_without_a_priority_ends_nothing(self):
+        assert _tcp_frames(b"a\0b\nplain\n") == [b"a\0b", b"plain"]
+        assert _tcp_frames(TLS_HELLO) == []
+
+    def test_nul_inside_a_counted_frame_is_kept(self):
+        assert _tcp_frames(b"<14>one\0" + b"9 <14>a\0b\0c<14>two\0") == [b"<14>one", b"<14>a\0b\0c", b"<14>two"]
+
+    def test_a_last_message_without_a_newline_is_stored_on_close(self):
+        assert _tcp_frames(b"<14>one\n<14>last") == [b"<14>one", b"<14>last"]
+        assert _tcp_frames(b"plain text\r") == [b"plain text"]
+        assert _tcp_frames(b"<14>one\n\r\n\0") == [b"<14>one"]
+
+    @pytest.mark.parametrize("cut, received", [(b"50 <14>a: cut", 10), (b"50 <1", 2)])
+    def test_a_counted_frame_cut_off_by_the_close_is_dropped_with_a_warning(self, caplog, cut, received):
+        with caplog.at_level("WARNING"):
+            assert _tcp_frames(b"10 <14>a: one" + cut) == [b"<14>a: one"]
+        assert f"received {received} of 50 bytes" in caplog.text
+
+    def test_an_overlong_message_or_an_abort_stores_nothing_more_on_close(self):
+        assert _tcp_frames(b"<14>one\n<14>" + b"x" * 70_000) == [b"<14>one"]
+        assert _tcp_frames(b"99999 <14>message") == []
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"<14>rest")
+        proto.abort()
+        proto.connection_lost(None)
+        assert proto.queue.frames == []
+
+    def test_a_paused_connection_stores_its_whole_buffer_on_close(self):
+        class FullQueue(_FrameList):
+            def put_tcp(self, frame, source_ip, cert_name=None) -> bool:
+                super().put_tcp(frame, source_ip, cert_name)
+                return True
+
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=FullQueue())
+        proto.data_received(b"<14>1\n<14>2\0<14>3\n<14>4")
+        assert proto.paused and proto.queue.frames == [b"<14>1"]
+        proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>1", b"<14>2", b"<14>3", b"<14>4"]
+
+    @pytest.mark.asyncio
+    async def test_stop_stores_the_last_message_once(self):
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"<14>one\n<14>last")
+        await proto.stop()
+        proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>one", b"<14>last"]
+
+    @pytest.mark.asyncio
+    async def test_stop_drops_a_counted_frame_cut_off(self, caplog):
+        proto = SyslogTCPProtocol(None, None, inactivity_timeout=0, parse_queue=_FrameList())
+        proto.data_received(b"10 <14>a: one50 <14>a: cut")
+        with caplog.at_level("WARNING"):
+            await proto.stop()
+            proto.connection_lost(None)
+        assert proto.queue.frames == [b"<14>a: one"]
+        assert caplog.text.count("received 10 of 50 bytes") == 1
+
+    def test_a_tls_hello_to_the_plain_port_is_not_cut_at_its_nuls(self):
+        """A NUL ends nothing in it: at most the pieces between its newlines, as before."""
+        import ssl
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        for _ in range(50):
+            outgoing = ssl.MemoryBIO()
+            client = context.wrap_bio(ssl.MemoryBIO(), outgoing, server_hostname="logshed.example")
+            with pytest.raises(ssl.SSLWantReadError):
+                client.do_handshake()
+            hello = outgoing.read()
+            assert len(_tcp_frames(hello)) <= hello.count(b"\n") + 1
+
+    @pytest.mark.asyncio
+    async def test_python_syslog_handler_and_the_idle_timeout(self, db_path: Path, monkeypatch):
+        """Over a real socket: every line of Python's own handler, then a message ended only by the idle timeout."""
+        import logging
+        import logging.handlers
+        import socket
+        import app.collectors.syslog as syslog_mod
+
+        dispatched = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            dispatched.append(data)
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        server = SyslogServer(
+            KeyedMultilineAssembler(), db_path, host="127.0.0.1", port=0, tcp_inactivity_timeout=0.2
+        )
+        task = asyncio.create_task(server.start())
+        try:
+            await wait_until(lambda: _listening(server))
+            address = server.tcp_server.sockets[0].getsockname()[:2]
+
+            def send():
+                handler = logging.handlers.SysLogHandler(address, socktype=socket.SOCK_STREAM)
+                try:
+                    for i in range(5):
+                        handler.handle(logging.LogRecord("app", logging.INFO, "", 0, f"line {i}", None, None))
+                finally:
+                    handler.close()
+
+            await asyncio.to_thread(send)
+            await wait_until(lambda: len(dispatched) == 5)
+            assert dispatched == [b"<14>line %d" % i for i in range(5)]
+
+            _, writer = await asyncio.open_connection(*address)
+            writer.write(b"<14>no newline")
+            await writer.drain()
+            await wait_until(lambda: len(dispatched) == 6)
+            assert dispatched[-1] == b"<14>no newline"
+            writer.close()
+        finally:
+            await server.stop()
+            await task
+
+
 class TestSyslogMessageCaps:
     """Oversize messages are truncated, and one IP cannot hold every TCP slot."""
 
@@ -2218,6 +2403,146 @@ class TestSyslogSharedParseQueue:
         assert max(frames_between) <= 2 and len(frames_between) >= 3, order
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("digits", [4301, 21, 6])
+    async def test_overlong_frame_length_after_a_pause_leaves_the_listener_working(
+        self, db_path: Path, monkeypatch, digits: int
+    ):
+        """A paused connection whose rest starts with an overlong length is closed; others are still parsed."""
+        import app.collectors.syslog as syslog_mod
+
+        seen: list[bytes] = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            seen.append(data)
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        cache = AliasCache(db_path, preload=False)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), cache)
+        loop = asyncio.get_running_loop()
+        server = await loop.create_server(
+            lambda: SyslogTCPProtocol(shared.assembler, cache, parse_queue=shared), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        _, other = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            # Enough lines to pause the connection, so the worker frames the rest when it resumes it
+            writer.write(b"a\n" * syslog_mod.TCP_PAUSE_ITEMS + b"1" * digits + b" <14>x")
+            assert await asyncio.wait_for(reader.read(), 10) == b""
+            assert seen.count(b"a") == syslog_mod.TCP_PAUSE_ITEMS
+
+            other.write(b"<14>normal line\n")
+            await wait_until(lambda: b"<14>normal line" in seen)
+        finally:
+            writer.close()
+            other.close()
+            server.close()
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_parse_worker_outlives_an_error_in_one_connection(self, db_path: Path, monkeypatch):
+        """An unexpected error while a connection resumes closes that connection, not the worker."""
+        import app.collectors.syslog as syslog_mod
+
+        seen: list[bytes] = []
+
+        async def record(data, source_ip, alias_cache, assembler, cert_name=None):
+            seen.append(data)
+
+        class PausedConnection:
+            peername = ("10.0.0.9", 1)
+            resumed = aborted = False
+
+            def __init__(self, broken: bool):
+                self.broken = broken
+
+            def pause_reading(self):
+                pass
+
+            def resume_reading(self):
+                if self.broken:
+                    raise RuntimeError("broken connection")
+                self.resumed = True
+
+            def abort(self):
+                self.aborted = True
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", record)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), AliasCache(db_path, preload=False))
+        broken, healthy = PausedConnection(True), PausedConnection(False)
+        try:
+            shared.pause(broken)
+            shared.pause(healthy)
+            shared.put_udp(b"one", "10.0.0.1")
+            await wait_until(lambda: healthy.resumed)
+            assert broken.aborted and not healthy.aborted
+            shared.put_udp(b"two", "10.0.0.1")
+            await wait_until(lambda: seen == [b"one", b"two"])
+
+            # The same for an error outside a connection: that message is lost, the next is parsed
+            errors = [RuntimeError("no room check")]
+
+            async def fail_once():
+                if errors:
+                    raise errors.pop()
+
+            monkeypatch.setattr(shared, "_wait_for_ingest_room", fail_once)
+            shared.put_udp(b"three", "10.0.0.1")
+            shared.put_udp(b"four", "10.0.0.1")
+            await wait_until(lambda: b"four" in seen)
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_an_error_while_framing_closes_the_socket_and_frees_its_slot(self, db_path: Path, monkeypatch):
+        import app.collectors.syslog as syslog_mod
+
+        async def discard(data, source_ip, alias_cache, assembler, cert_name=None):
+            pass
+
+        monkeypatch.setattr(syslog_mod, "dispatch_syslog_message", discard)
+        cache = AliasCache(db_path, preload=False)
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), cache)
+        closed: list[SyslogTCPProtocol] = []
+
+        class BreaksOnResume(SyslogTCPProtocol):
+            def resume_reading(self):
+                raise RuntimeError("framing failed")
+
+        server = await asyncio.get_running_loop().create_server(
+            lambda: BreaksOnResume(shared.assembler, cache, on_close=closed.append, parse_queue=shared), "127.0.0.1", 0
+        )
+        reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+        try:
+            writer.write(b"a\n" * syslog_mod.TCP_PAUSE_ITEMS + b"rest")
+            try:
+                assert await asyncio.wait_for(reader.read(), 10) == b""
+            except ConnectionResetError:
+                pass
+            await wait_until(lambda: len(closed) == 1)
+            assert shared.paused_connections == 0
+        finally:
+            writer.close()
+            server.close()
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_close_finishes_while_every_message_fails(self, db_path: Path, monkeypatch):
+        import app.collectors.syslog as syslog_mod
+
+        shared = syslog_mod.SyslogParseQueue(KeyedMultilineAssembler(), AliasCache(db_path, preload=False))
+
+        async def fail():
+            raise RuntimeError("no room check")
+
+        monkeypatch.setattr(shared, "_wait_for_ingest_room", fail)
+        monkeypatch.setattr(syslog_mod, "WORKER_DRAIN_TIMEOUT", 30.0)
+        for _ in range(100):
+            shared.put_udp(b"x", "10.0.0.1")
+        await asyncio.wait_for(shared.close(), 10)
+        assert shared.qsize() == 0
+
+    @pytest.mark.asyncio
     async def test_udp_drops_in_a_flood_log_a_summary_not_a_line_each(self, db_path: Path, monkeypatch, caplog):
         """A full parse queue logs its first drop, then at most one summary per interval with the count."""
         import logging
@@ -2317,6 +2642,225 @@ class TestSyslogSharedParseQueue:
             assert get_dropped_count() == initial_drops + 2
         finally:
             await shared.close()
+
+
+class TestFlushTimerOnAFullIngestQueue:
+    """An entry whose flush timer fires while the ingest queue is full waits for room, as the parse worker does."""
+
+    @pytest.fixture
+    def ingest(self, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        queue = pipeline_mod._IngestQueue(maxsize=4)
+        monkeypatch.setattr(pipeline_mod, "_log_queue", queue)
+        return queue
+
+    @staticmethod
+    def _shared(db_path):
+        from app.collectors.syslog import SyslogParseQueue
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.02)
+        return SyslogParseQueue(assembler, AliasCache(db_path, preload=False)), assembler
+
+    @staticmethod
+    def _frame(app: str, text: str) -> bytes:
+        return f"<14>1 2026-01-01T00:00:00Z host {app} - - - {text}".encode()
+
+    @staticmethod
+    def _fill(ingest) -> None:
+        for i in range(ingest.maxsize - ingest.qsize()):
+            ingest.put_nowait({"message": f"filler {i}"})
+
+    @staticmethod
+    def _take_all(ingest) -> list[str]:
+        return [ingest.get_nowait()["message"] for _ in range(ingest.qsize())]
+
+    @pytest.mark.asyncio
+    async def test_entry_is_stored_once_there_is_room(self, db_path: Path, ingest):
+        from app.core.pipeline import get_dropped_count
+
+        shared, assembler = self._shared(db_path)
+        before = get_dropped_count()
+        try:
+            shared.put_tcp(self._frame("a", "one"), "10.0.0.1")
+            await wait_until(lambda: bool(assembler._buffers))
+            self._fill(ingest)
+            await wait_until(lambda: not assembler._buffers)
+            assert "one" not in self._take_all(ingest)
+            await wait_until(lambda: ingest.qsize() == 1)
+            assert self._take_all(ingest) == ["one"]
+            assert get_dropped_count() == before
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_timers_leave_the_room_the_parse_worker_waited_for(self, db_path: Path, ingest, monkeypatch):
+        """The worker wakes with room for its message; timers that fire before it runs do not take that room."""
+        import app.core.pipeline as pipeline_mod
+
+        shared, assembler = self._shared(db_path)
+        before = pipeline_mod.get_dropped_count()
+        try:
+            for app in "abc":
+                shared.put_tcp(self._frame(app, "first"), "10.0.0.1")
+            await wait_until(lambda: len(assembler._buffers) == 3)
+            for handle in assembler._timers.values():
+                handle.cancel()
+            self._fill(ingest)
+            # This line ends stream a's entry, so the worker waits for room before it parses it
+            shared.put_tcp(self._frame("a", "second"), "10.0.0.1")
+            await wait_until(lambda: bool(ingest._room_waiters))
+            loop = asyncio.get_running_loop()
+            for key in [k for k in assembler._buffers if not k.endswith(":a")]:
+                assembler._flush_deadlines[key] = loop.time()
+                loop.call_soon(assembler._on_flush_timer, key)
+            ingest.get_nowait()
+            ingest.get_nowait()
+            await wait_until(lambda: assembler.get_buffered_text("10.0.0.1:a") == "second")
+            assert pipeline_mod.get_dropped_count() == before
+        finally:
+            self._take_all(ingest)
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_later_line_of_the_stream_starts_its_own_entry_and_stays_behind(self, db_path: Path, ingest):
+        shared, assembler = self._shared(db_path)
+        try:
+            await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+            self._fill(ingest)
+            await wait_until(lambda: not assembler._buffers)
+            # Would continue "one" if that entry were still open
+            await assembler.feed("s", {"message": "  at two", "raw": "  at two", "severity": 6})
+            await assembler.feed("s", {"message": "three", "raw": "three", "severity": 6})
+            self._take_all(ingest)
+            await wait_until(lambda: ingest.qsize() == 3)
+            assert self._take_all(ingest) == ["one", "  at two", "three"]
+        finally:
+            await shared.close()
+
+    @pytest.mark.asyncio
+    async def test_entry_is_lost_and_counted_when_no_room_comes(self, ingest, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 0.05)
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        before = pipeline_mod.get_dropped_count()
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        await wait_until(lambda: pipeline_mod.get_dropped_count() == before + 1)
+        assert not assembler._held
+        await wait_until(lambda: assembler._held_task is None)
+
+    @pytest.mark.asyncio
+    async def test_held_entries_are_bounded(self, ingest):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01, max_total_streams=2)
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        for name in ("one", "two", "three"):
+            assembler._send({"message": name}, by_timer=True)
+        assert [e["message"] for _, e in assembler._held] == ["one", "two"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_order_is_kept_when_no_more_entries_can_be_held(self, ingest):
+        """With the most entries held, the last free places go to the oldest of them, not to the newest entry."""
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01, max_total_streams=2)
+        self._fill(ingest)
+        ingest.get_nowait()
+        ingest.get_nowait()
+        before = pipeline_mod.get_dropped_count()
+        for name in ("one", "two", "three", "four", "five"):
+            assembler._send({"message": name}, by_timer=True)
+        assert self._take_all(ingest)[-2:] == ["one", "two"]
+        assert [e["message"] for _, e in assembler._held] == ["three", "four"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_each_held_entry_has_its_own_deadline(self, ingest, monkeypatch):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 0.05)
+        assembler._send({"message": "one"}, by_timer=True)
+        monkeypatch.setattr(pipeline_mod, "INGEST_ROOM_WAIT", 60.0)
+        assembler._send({"message": "two"}, by_timer=True)
+        await wait_until(lambda: pipeline_mod.get_dropped_count() == before + 1)
+        assert [e["message"] for _, e in assembler._held] == ["two"]
+        self._take_all(ingest)
+        await wait_until(lambda: ingest.qsize() == 1)
+        assert self._take_all(ingest) == ["two"]
+        assert pipeline_mod.get_dropped_count() == before + 1
+
+    @pytest.mark.asyncio
+    async def test_entry_ended_by_its_next_line_queues_behind_held_ones(self, ingest):
+        """A Docker line ends its container's entry without waiting; while entries are held, that entry is held too."""
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=60.0)
+        await assembler.feed("c1", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        before = pipeline_mod.get_dropped_count()
+        assembler._flush_stream_internal("c1", by_timer=True)
+        await assembler.feed("c1", {"message": "two", "raw": "two", "severity": 6})
+        await assembler.feed("c1", {"message": "three", "raw": "three", "severity": 6})
+        assembler.flush_stream("c1")
+        assert [e["message"] for _, e in assembler._held] == ["one", "two", "three"]
+        self._take_all(ingest)
+        await wait_until(lambda: len(assembler._held) == 1)
+        sent = self._take_all(ingest)
+        await wait_until(lambda: not assembler._held)
+        assert sent + self._take_all(ingest) == ["one", "two", "three"]
+        assert pipeline_mod.get_dropped_count() == before
+        await assembler.flush_all()
+
+    @pytest.mark.asyncio
+    async def test_room_taken_by_another_producer_is_waited_for_again(self, ingest):
+        from app.core.pipeline import wait_for_ingest_room
+
+        self._fill(ingest)
+        waiting = asyncio.create_task(wait_for_ingest_room(1, 60.0))
+        await wait_until(lambda: bool(ingest._room_waiters))
+        first = ingest._room_waiters[0]
+        ingest.get_nowait()
+        self._fill(ingest)
+        await wait_until(lambda: bool(ingest._room_waiters) and ingest._room_waiters[0] is not first)
+        assert not waiting.done()
+        ingest.get_nowait()
+        assert await asyncio.wait_for(waiting, 5.0)
+
+    @pytest.mark.asyncio
+    async def test_shutdown_sends_held_entries_without_waiting(self, ingest):
+        import app.core.pipeline as pipeline_mod
+
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        await wait_until(lambda: bool(assembler._held))
+        ingest.get_nowait()
+        before = pipeline_mod.get_dropped_count()
+        await assembler.feed("t", {"message": "two", "raw": "two", "severity": 6})
+        await assembler.flush_all()
+        # The one free place goes to the oldest entry; the other is lost and counted at once
+        assert self._take_all(ingest)[-1] == "one"
+        assert pipeline_mod.get_dropped_count() == before + 1
+
+    @pytest.mark.asyncio
+    async def test_waiting_for_open_streams_waits_for_held_entries(self, ingest):
+        assembler = KeyedMultilineAssembler(flush_timeout=0.01)
+        await assembler.feed("s", {"message": "one", "raw": "one", "severity": 6})
+        self._fill(ingest)
+        assert not await assembler.wait_for_open_streams(0.05)
+        self._take_all(ingest)
+        assert await assembler.wait_for_open_streams(2.0)
+        assert self._take_all(ingest) == ["one"]
 
 
 class TestSyslogFutureTimestampWindow:

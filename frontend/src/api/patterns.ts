@@ -95,14 +95,16 @@ function wordToRegex(word: string): string {
  * closing quote or first escaped line break. Words are left off the end while the expression is
  * longer than a rule takes, and then the end is open, as it is for a template of as many words as
  * the miner keeps. A template with no fixed word matches every message: it gives the plain `*`,
- * which the dialog asks about.
+ * which the dialog asks about. A pattern whose sample is empty (its log was deleted, and none has
+ * come since) may be of either kind, so its expression starts and ends as either.
  */
-export function templateToDropRule(template: string, sampleMessage = ''): { pattern: string; isRegex: boolean } {
+export function templateToDropRule(template: string, sampleMessage?: string): { pattern: string; isRegex: boolean } {
   const words = template.split(' ').filter((word) => word !== '');
   if (!words.some((word) => word.replaceAll(MULTI_WILDCARD, '').replaceAll(WILDCARD, '') !== '')) {
     return { pattern: '*', isRegex: false };
   }
-  const firstLine = sampleMessage.split('\n', 1)[0].trim();
+  const unknown = sampleMessage === '';
+  const firstLine = (sampleMessage ?? '').split('\n', 1)[0].trim();
   const json = firstLine.startsWith('{') && firstLine.endsWith('}');
   const parts = words.map((word, idx) => {
     if (idx === 0) return wordToRegex(word);
@@ -110,8 +112,10 @@ export function templateToDropRule(template: string, sampleMessage = ''): { patt
     const adjacent = word.startsWith('[') && (prev.endsWith(']') || prev.endsWith(WILDCARD) || prev.endsWith(MULTI_WILDCARD));
     return (adjacent ? '\\s*' : '\\s+') + wordToRegex(word);
   });
-  const start = json ? '"\\s*' : '^\\s*';
-  const end = json ? '\\s*(?=\\\\[nr]|")' : '[^\\S\\n]*(?:\\n|$)';
+  const start = unknown ? '(?:^|")\\s*' : json ? '"\\s*' : '^\\s*';
+  const jsonEnd = '\\s*(?=\\\\[nr]|")';
+  const lineEnd = '[^\\S\\n]*(?:\\n|$)';
+  const end = unknown ? `(?:${jsonEnd}|${lineEnd})` : json ? jsonEnd : lineEnd;
   const closed = words.length < MAX_TEMPLATE_WORDS && start.length + parts.join('').length + end.length <= MAX_DROP_PATTERN_LENGTH;
   if (closed) return { pattern: start + parts.join('') + end, isRegex: true };
   while (parts.length > 1 && start.length + parts.join('').length > MAX_DROP_PATTERN_LENGTH) parts.pop();

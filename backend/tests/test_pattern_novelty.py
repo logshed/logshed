@@ -144,8 +144,10 @@ def test_new_error_patterns_count_errors_only_and_are_redacted(mined: Path):
     mine_pending_logs(mined)
     with open_db(mined) as conn:
         count, rows = new_error_patterns(conn)
-        metrics = _new_error_patterns(conn)
+        metrics = _new_error_patterns(conn, include_log_text=True)
+        counted = _new_error_patterns(conn, include_log_text=False)
     assert count == 1 and len(rows) == 1
     assert metrics is not None and metrics.count == 1
     assert metrics.patterns[0].app_name == "nginx" and metrics.patterns[0].min_severity == 3
     assert "hunter2" not in metrics.patterns[0].template
+    assert counted is not None and counted.count == 1 and counted.patterns == []

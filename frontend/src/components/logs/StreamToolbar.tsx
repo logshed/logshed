@@ -46,6 +46,8 @@ interface StreamToolbarProps extends QuickFilterChipsProps {
   /** Whether the volume histogram shows above the list */
   histogramShown: boolean;
   onToggleHistogram: () => void;
+  /** The chart button, which takes the focus when the notice closes with the focus in it */
+  chartButtonRef: React.RefObject<HTMLButtonElement | null>;
   /** One-time first-load callout highlighting the chart button (on phones, HistogramBanner instead) */
   showHistogramCallout?: boolean;
   onDismissHistogramCallout?: () => void;
@@ -195,12 +197,12 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
   onDownload,
   histogramShown,
   onToggleHistogram,
+  chartButtonRef,
   showHistogramCallout = false,
   onDismissHistogramCallout,
   viewMode = 'logs',
   ...chipProps
 }) => {
-  const chartBtnRef = useRef<HTMLButtonElement>(null);
   const overflowBtnRef = useRef<HTMLButtonElement>(null);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -288,7 +290,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       return;
     }
     const updatePosition = () => {
-      const btn = chartBtnRef.current;
+      const btn = chartButtonRef.current;
       if (!btn) return;
       const rect = btn.getBoundingClientRect();
       const rightEdge = Math.max(12, window.innerWidth - rect.right);
@@ -309,7 +311,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
       window.removeEventListener('scroll', updatePosition, true);
       ro?.disconnect();
     };
-  }, [floatingCallout]);
+  }, [floatingCallout, chartButtonRef]);
 
   useEffect(() => {
     if (!calloutVisible || !onDismissHistogramCallout) return;
@@ -328,8 +330,9 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
     <QuickFilterChips showLabel={!isMobile} {...chipProps} />
 
     {/* Right: Stream State Controls (Logs view only) */}
+    {/* z-25: the chart notice in here stays above the list's z-20 pills, and under the navbar's panel (z-30) and open menus (z-40) */}
     {viewMode === 'logs' && (
-    <div className={`flex items-center ${isMobile ? 'gap-1.5' : 'gap-2.5'} shrink-0 ml-auto bg-surface relative z-20 pl-1`}>
+    <div className={`flex items-center ${isMobile ? 'gap-1.5' : 'gap-2.5'} shrink-0 ml-auto bg-surface relative z-25 pl-1`}>
       {/* md, not sm: below 768px the table becomes cards, which have no multi-select */}
       <div data-testid="select-all-group" className="hidden md:flex items-center gap-1.5 border-r border-line pr-3 mr-1">
         <Button
@@ -395,7 +398,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
 
       {/* Sized as the auto-scroll button beside it (not IconButton, whose phone tap size is taller) */}
       <ToolbarToggle
-        ref={chartBtnRef}
+        ref={chartButtonRef}
         density="compact-icon"
         tone={histogramShown ? 'accent' : calloutVisible ? 'accent-callout' : 'default'}
         onClick={onToggleHistogram}
@@ -410,13 +413,14 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
         </span>
       </ToolbarToggle>
 
-      {floatingCallout && calloutPos && createPortal(
+      {/* Here rather than in a portal, so Tab goes from the chart button to the notice's buttons */}
+      {floatingCallout && calloutPos && (
         <div
           role="region"
           aria-label="New: Log volume chart"
           data-testid="histogram-callout"
           style={{ top: calloutPos.top, right: calloutPos.right }}
-          className="fixed z-40 w-60 rounded-lg border border-accent-600/80 bg-surface p-2.5 text-left shadow-lg"
+          className="fixed z-40 w-60 select-text rounded-lg border border-accent-600/80 bg-surface p-2.5 text-left shadow-lg"
         >
           <div
             aria-hidden="true"
@@ -447,8 +451,7 @@ export const StreamToolbar: React.FC<StreamToolbarProps> = ({
               </IconButton>
             )}
           </div>
-        </div>,
-        document.body,
+        </div>
       )}
 
       {/* Phones: secondary stream actions live in a compact overflow menu */}

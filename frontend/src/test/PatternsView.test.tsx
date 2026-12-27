@@ -53,7 +53,7 @@ const mockResponse: PatternListResponse = {
 
 describe('templateToDropRule', () => {
   // Drop rules' regular expressions are matched case-insensitively against the whole message
-  const drops = (template: string, message: string, sample = '') => {
+  const drops = (template: string, message: string, sample?: string) => {
     const rule = templateToDropRule(template, sample);
     expect(rule.isRegex).toBe(true);
     return new RegExp(rule.pattern, 'i').test(message);
@@ -66,6 +66,14 @@ describe('templateToDropRule', () => {
     expect(templateToDropRule('[homeassistant.mqtt] Publish <*>').pattern).toBe(
       '^\\s*\\[homeassistant\\.mqtt\\]\\s+Publish\\s+\\S+[^\\S\\n]*(?:\\n|$)',
     );
+  });
+
+  it('matches a plain line and a JSON line when the sample is empty, as its log was deleted', () => {
+    const template = 'login by <*> failed';
+    expect(drops(template, 'login by ann failed', '')).toBe(true);
+    expect(drops(template, '{"level":"warn","msg":"login by ann failed"}', '')).toBe(true);
+    expect(drops(template, 'the login by ann failed', '')).toBe(false);
+    expect(drops(template, 'login by ann failed twice', '')).toBe(false);
   });
 
   it('matches a [<**>] bracketed span and a bare <**> across spaces, while <*> stays one word', () => {
@@ -578,7 +586,7 @@ describe('PatternsView', () => {
       const rule = fromPattern({ id: 5 });
       const { row, card, onCreateDropRule, onEditDropRule } = await show([rule]);
       for (const box of [row, card]) {
-        expect(within(box).getByText('Drop rule')).toBeInTheDocument();
+        expect(within(box).getByText('Drop enabled')).toBeInTheDocument();
         const button = within(box).getByRole('button', { name: `Edit rule for nginx: ${TEMPLATE}` });
         expect(button).toHaveTextContent(/^Edit rule$/);
         onEditDropRule.mockClear();
@@ -593,7 +601,7 @@ describe('PatternsView', () => {
     it('says when the rule is turned off, and still edits it', async () => {
       const { row, card } = await show([fromPattern({ is_enabled: false })]);
       for (const box of [row, card]) {
-        expect(within(box).getByText('Drop rule off')).toBeInTheDocument();
+        expect(within(box).getByText('Drop disabled')).toBeInTheDocument();
         expect(within(box).getByRole('button', { name: /^Edit rule for nginx/ })).toBeInTheDocument();
       }
     });
@@ -626,7 +634,7 @@ describe('PatternsView', () => {
       vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([now]);
       press();
       await waitFor(() => expect(onEditDropRule).toHaveBeenLastCalledWith(now));
-      expect(within(row).getByText('Drop rule off')).toBeInTheDocument();
+      expect(within(row).getByText('Drop disabled')).toBeInTheDocument();
 
       onEditDropRule.mockClear();
       vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([]);
@@ -647,7 +655,8 @@ describe('PatternsView', () => {
       const { row, onCreateDropRule } = await show([fromPattern(fields)]);
       const button = within(row).getByRole('button', { name: matches ? /^Edit rule for/ : /^Drop rule for/ });
       if (matches) return;
-      expect(within(row).getAllByText('Drop rule')).toHaveLength(1);
+      expect(within(row).getByText('Drop rule')).toBeInTheDocument();
+      expect(within(row).queryByText('Drop enabled')).not.toBeInTheDocument();
       fireEvent.click(button);
       expect(onCreateDropRule).toHaveBeenCalledWith(samplePattern);
     });

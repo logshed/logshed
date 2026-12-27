@@ -10,7 +10,7 @@ LogShed has one admin and no per-user roles. Everyone the provider lets in gets 
 
    `APP_URL` wins over the saved setting. If you once saved a LAN address there (for alert links, say), change it when you move LogShed behind a reverse proxy, or the sign-in uses the old address.
 2. **Use HTTPS** in front of LogShed when the provider is reached over the Internet or your browser is on another network. Plain `http://` works on a LAN.
-3. **Behind a reverse proxy**, set `TRUSTED_PROXIES` to the proxy's address, such as `172.18.0.5` (see [Behind a reverse proxy](../configuration/security.md#behind-a-reverse-proxy)). Without it, LogShed sees every visitor as the proxy, so everyone shares one limit of 20 sign-in requests a minute, and the session cookie from a password sign-in lacks the `Secure` flag (unless you set `COOKIE_SECURE=true`).
+3. **Behind a reverse proxy**, set `TRUSTED_PROXIES` to the proxy's address, such as `172.18.0.5` (see [Behind a reverse proxy](../configuration/security.md#behind-a-reverse-proxy)). Without it, LogShed sees every visitor as the proxy, so everyone shares one limit of 20 single sign-on starts (and 20 returns from the provider) a minute, and the session cookie from a password sign-in lacks the `Secure` flag (unless you set `COOKIE_SECURE=true`).
 
 ## Register LogShed at your provider
 
@@ -41,6 +41,8 @@ The status block at the top of the card says whether SSO is on, and if not, why.
 Unticking **Enable Single Sign-On** keeps your settings, hides the provider button and turns password sign-in back on, even when **Disable password sign-in** is ticked.
 
 A field with a **Locked by** badge is set by a variable on the container, which wins. Change it there and restart. The client secret is never shown: leave the mask to keep the saved one, or empty the field to remove it.
+
+Changing **Issuer URL** clears the saved client secret, also when the change comes from an imported configuration file, so the old provider's secret is never sent to a new address: enter the new provider's secret with it. A secret set with `OIDC_CLIENT_SECRET` cannot be cleared this way and goes to whichever issuer is saved, so set `OIDC_ISSUER_URL` as well, which locks the address. Adding, changing or removing that variable does not clear a saved secret: if the provider changes with it, replace the secret too.
 
 ## Set it up in Docker Compose
 

@@ -20,7 +20,7 @@ from typing import Any, Callable, NamedTuple, Optional, Union
 import regex
 
 from app.core.pipeline import MAX_FUTURE_TIMESTAMP_SKEW_SECONDS, SKIP_ALERT_RULES_KEY
-from app.core.redactor import redact
+from app.core.redactor import drop_cut_end, redact
 from app.core.regex_validator import (
     RuleTimeoutTracker,
     alert_pattern_looks_like_regex,
@@ -40,6 +40,9 @@ from app.services.alert_incident import (
     collect_alert_facts,
     format_alert_notification,
     plain_incident_summary,
+    HISTORY_SAMPLE_CHARS,
+    RATE_MESSAGE_CHARS,
+    entry_text,
     short_error_note,
 )
 from app.services.rate_window import RateSnapshot, RateWindow
@@ -107,13 +110,16 @@ class _GroupedThresholdWindows:
 
 def _rate_payload(entry: dict[str, Any]) -> dict[str, Any]:
     """The light record a rate rule (and a threshold rule, past its newest matches) keeps of a match."""
+    message = str(entry.get("message") or entry.get("raw") or "").strip()
     return {
         "id": entry.get("id"),
         "timestamp": entry.get("timestamp"),
         "app_name": entry.get("app_name"),
         "source_alias": entry.get("source_alias"),
         "source_ip": entry.get("source_ip"),
-        "message": str(entry.get("message") or entry.get("raw") or "")[:200],
+        "message": message[:RATE_MESSAGE_CHARS],
+        # Read by entry_text: the message may end in half a secret
+        "message_cut": len(message) > RATE_MESSAGE_CHARS,
     }
 
 
@@ -620,7 +626,8 @@ class AlertEvaluator:
             return
         app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
         title, body = new_pattern_notification(
-            rule, infos, ai.summary if ai.success else None, ai.error_note, history_id, app_url
+            rule, infos, ai.summary if ai.success else None, ai.error_note, history_id, app_url,
+            ai_sent_text=ai.sent_text,
         )
         try:
             await get_notifier().send_notification(
@@ -1174,7 +1181,7 @@ class AlertEvaluator:
                 ai.incident_summary = plain_incident_summary(rule, facts)
                 return ai
 
-            from app.services.ai_engine import execute_ai_analysis
+            from app.services.ai_engine import DEFAULT_SYSTEM_PROMPT, execute_ai_analysis
 
             redacted_text, prompt = await build_prompt()
             # The AI System Instructions from Settings, as on-demand analysis uses; None means the default
@@ -1200,6 +1207,7 @@ class AlertEvaluator:
             ai.model = ai_result.model_used
 
             ai.summary = ai_result.summary
+            ai.sent_text = f"{system_prompt or DEFAULT_SYSTEM_PROMPT}\n{ai_result.prompt_sent or prompt}"
             ai.incident_summary = ai_incident_summary(ai_result)
             ai.success = True
             ai.audit_id = await self._save_alert_audit(
@@ -1218,12 +1226,18 @@ class AlertEvaluator:
     @staticmethod
     async def _redacted_prompt_logs(triggering_logs: list[dict[str, Any]]) -> tuple[str, Optional[str]]:
         """
-        The newest whole entries as prompt lines, redacted, so no line can close the prompt's code
-        fence, and the prompt's Timeline Reference line. Each line cites UTC and the server's local
-        time: an alert has no browser to name a zone, so the server zone (TZ) is used, as on-demand
-        analysis does when the browser sends none.
+        The newest whole entries as prompt lines, redacted and within the size limit of on-demand
+        analysis (the oldest go first), so no line can close the prompt's code fence, and the
+        prompt's Timeline Reference line. Each line cites UTC and the server's local time: an alert
+        has no browser to name a zone, so the server zone (TZ) is used, as on-demand analysis does
+        when the browser sends none.
         """
-        from app.services.ai_engine import escape_code_fences, format_prompt_log_line, timeline_reference_line
+        from app.services.ai_engine import (
+            escape_code_fences,
+            format_prompt_log_line,
+            timeline_reference_line,
+            truncate_logs_to_budget,
+        )
         from app.services.ai_service import offsets_in_force, resolve_prompt_zone
 
         entries = triggering_logs[-FULL_ENTRIES_KEPT:]  # Only the newest are whole entries
@@ -1233,7 +1247,7 @@ class AlertEvaluator:
                 timestamp=entry.get("timestamp"),
                 source=entry.get("source_alias") or entry.get("source_ip"),
                 app_name=entry.get("app_name"),
-                message=entry.get("message", ""),
+                message=entry_text(entry) if entry.get("message_cut") else entry.get("message", ""),
                 severity=entry.get("severity"),
                 raw=entry.get("raw"),
                 tz_name=zone_name,
@@ -1244,7 +1258,7 @@ class AlertEvaluator:
         redacted_lines = await asyncio.to_thread(redact, raw_lines)
         redacted_text = "\n".join(redacted_lines) if isinstance(redacted_lines, list) else str(redacted_lines)
         timeline = timeline_reference_line(zone_name, offsets_in_force(entries, zone))
-        return escape_code_fences(redacted_text), timeline
+        return escape_code_fences(truncate_logs_to_budget(redacted_text)), timeline
 
     async def _save_alert_audit(
         self,
@@ -1305,7 +1319,7 @@ class AlertEvaluator:
                     rule.name,
                     rule.channel_id,
                     facts.log_count,
-                    facts.sample_log[:1000],
+                    drop_cut_end(facts.sample_log[:HISTORY_SAMPLE_CHARS], HISTORY_SAMPLE_CHARS),
                     facts.sample_log_id,
                     ai.incident_summary,
                     int(rule.ai_enrichment and ai.enabled),
