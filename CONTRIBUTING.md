@@ -53,3 +53,12 @@ DATA_DIR=./data .venv/bin/python -m uvicorn app.main:app --app-dir backend --hos
 2. Make your changes and add tests that cover what you added or changed.
 3. Lint the backend (`.venv/bin/ruff check backend`) and the frontend (`cd frontend && npm run lint`), run both test suites (`.venv/bin/pytest backend/tests/ -v` and `cd frontend && npm test`) and build the frontend (`cd frontend && npm run build`).
 4. Open a Pull Request against `main` and fill out the PR template.
+
+## Terms for Contributions
+
+LogShed is distributed under the [GNU AGPL-3.0](LICENSE). By opening a pull request you confirm that:
+
+- you wrote the contribution, or have the right to submit it; and
+- it may be distributed as part of LogShed under the AGPL-3.0.
+
+You keep the copyright to your work.

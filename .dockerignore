@@ -9,7 +9,6 @@ Dockerfile
 *.md
 docs/
 assets/
-LICENSE
 pytest.ini
 ruff.toml
 unraid-template.xml

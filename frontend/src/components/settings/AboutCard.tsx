@@ -71,7 +71,7 @@ export const AboutCard: React.FC<AboutCardProps> = ({ versionInfo, checkForUpdat
 
     {/* License & Copyright */}
     <p className="text-xs text-fg-muted">
-      MIT License - Copyright (c) 2026 LogShed Contributors
+      GNU AGPL-3.0 - Copyright (c) 2026 LogShed Contributors
     </p>
 
     {/* Links */}

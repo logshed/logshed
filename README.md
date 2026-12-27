@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/logshed/logshed"><img src="https://img.shields.io/badge/version-2.0.0--beta.2-blue?style=flat-square" alt="Version 2.0.0-beta.2"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="MIT License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="GNU AGPL-3.0"></a>
   <a href="https://github.com/logshed/logshed/pkgs/container/logshed"><img src="https://img.shields.io/badge/container-ghcr.io-blue?logo=docker&logoColor=white&style=flat-square" alt="GHCR Container"></a>
   <a href="#system-requirements"><img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-blueviolet?style=flat-square" alt="Multi-Arch Support"></a>
   <a href="#built-with"><img src="https://img.shields.io/badge/python-3.14-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.14"></a>
@@ -321,4 +321,6 @@ LogShed is free and maintained in spare time. If it is useful to you, you can su
 
 ## Licensing
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
+From version 2.0.0, LogShed is distributed under the **GNU Affero General Public License v3.0** (AGPL-3.0). See [LICENSE](LICENSE) for the full text.
+
+You can use, change and share LogShed freely, at home or at work. If you give LogShed to others, changed or not, or let them use a changed version over a network, you must offer them the source code under the same terms. Versions 1.x and the 2.0.0 betas up to beta.2 were published under the MIT License and stay available under it; its notice is kept in [NOTICE](NOTICE).

@@ -618,7 +618,7 @@ describe('SettingsPanel Component', () => {
 
     expect(screen.getByText('v1.1.0-beta.3')).toBeInTheDocument();
     expect(screen.getByText('LogShed is up to date')).toBeInTheDocument();
-    expect(screen.getByText(/MIT License - Copyright \(c\) 2026 LogShed Contributors/)).toBeInTheDocument();
+    expect(screen.getByText(/GNU AGPL-3.0 - Copyright \(c\) 2026 LogShed Contributors/)).toBeInTheDocument();
 
     const repoLink = screen.getByRole('link', { name: /GitHub Repository/i });
     expect(repoLink).toHaveAttribute('href', 'https://github.com/logshed/logshed');
