@@ -273,6 +273,17 @@ class TestDockerfileStatic:
         assert not any("curl" in line or "gosu" in line for line in code)
         assert any("pip uninstall -y" in line for line in code)
 
+    def test_image_has_no_perl_and_runs_nothing_that_needs_it(self):
+        """Debian's adduser commands are Perl scripts, so the image and its entrypoint use useradd and usermod."""
+        code = [
+            line for path in (DOCKERFILE_PATH, REPO_ROOT / "entrypoint.sh")
+            for line in path.read_text().splitlines() if not line.lstrip().startswith("#")
+        ]
+        removal = next(i for i, line in enumerate(code) if "dpkg --purge --force-remove-essential perl-base" in line)
+        assert not any(re.search(r"\bapt(-get)? |\bdpkg (-i|--install)\b", line) for line in code[removal:])
+        perl_scripts = r"\b(adduser|addgroup|deluser|delgroup|debconf|dpkg-reconfigure|update-rc\.d|pam-auth-update|c_rehash)\b"
+        assert not any(re.search(perl_scripts, line) for line in code)
+
 
 class TestDockerfileHealthcheck:
     """Runs the image's own health check command against a small local server."""
@@ -633,6 +644,15 @@ def built_image(docker_available):
 
 @pytest.mark.e2e
 class TestDockerLiveContainer:
+
+    def test_image_has_no_perl_and_no_broken_package(self, built_image):
+        script = "! command -v perl && ! dpkg-query -W perl-base 2>/dev/null && dpkg --audit"
+        res = subprocess.run(
+            ["docker", "run", "--rm", "--entrypoint", "sh", built_image, "-c", script],
+            capture_output=True,
+            text=True,
+        )
+        assert (res.returncode, res.stdout) == (0, ""), res.stdout + res.stderr
 
     def test_container_default_port_and_healthcheck(self, built_image):
         container_name = start_test_container(built_image, "default-port", "-p", "127.0.0.1::8080")

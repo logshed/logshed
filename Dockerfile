@@ -21,9 +21,13 @@ FROM python:3.14-slim AS runtime
 # of the vulnerabilities scanners reported, for the health check alone. No gosu: Debian builds it with
 # an old Go version, and setpriv (util-linux, in the base image) drops privileges as well.
 # The upgrade takes Debian fixes newer than the base image, which the scan before a release asks for.
+# Perl goes last, because installing a package can need it: Debian marks it essential, but only admin
+# scripts such as adduser and debconf run it, and scanners report Critical vulnerabilities in it that
+# Debian has not fixed. dpkg refuses, and the build stops, if a package ever depends on it.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     tini \
     procps \
+    && dpkg --purge --force-remove-essential perl-base \
     && rm -rf /var/lib/apt/lists/*
 
 # Set runtime environment variables. SQLITE_TMPDIR keeps SQLite's temporary files (the copy
