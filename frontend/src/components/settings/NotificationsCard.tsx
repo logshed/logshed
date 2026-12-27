@@ -405,7 +405,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
                 </label>
                 <HelpTip topic="Notification URL">
                   {'Discord (discord://...), Gotify (gotify://...), Telegram (tgram://...), Ntfy (ntfy://...), ' +
-                    'Pushover (pover://...), Slack (slack://...) and plain webhooks (https://...), among others.'}
+                    'Pushover (pover://...), Slack (slack://...) and plain webhooks (json://... for http, jsons://... for https), among others.'}
                 </HelpTip>
               </span>
               <div className="flex items-center gap-2.5">

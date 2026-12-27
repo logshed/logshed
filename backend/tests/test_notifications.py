@@ -86,6 +86,60 @@ def auth_headers():
 class TestNotifierUnit:
 
     @patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))])
+    @pytest.mark.parametrize("url, scheme", [
+        ("http://nas.example.com/hook", "json://"),
+        ("https://hooks.example.com/abc", "jsons://"),
+    ])
+    def test_a_plain_web_address_is_refused_with_the_scheme_to_use(self, mock_dns, url, scheme):
+        valid, err = validate_notification_url(url)
+        assert valid is False
+        assert f"write {scheme} instead of" in err
+        assert validate_notification_url(scheme + url.split("://", 1)[1]) == (True, None)
+
+    @patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))])
+    def test_a_web_address_apprise_knows_is_accepted(self, mock_dns):
+        url = "https://discord.com/api/webhooks/123456789012345678/" + "abcdefgh" * 8
+        assert validate_notification_url(url) == (True, None)
+
+    @pytest.mark.parametrize("url", [
+        "ntfy://my-topic",
+        "ntfys://my-topic",
+        "slack://T1JJ3T3L2/A1BRTD4JD/TIiajkdnlazkcOXrIdevi7FQ/",
+        "twilio://AC" + "a" * 32 + ":" + "b" * 32 + "@15551234567/15557654321",
+    ])
+    def test_an_address_without_a_host_is_accepted(self, url):
+        # conftest.py resolves no single label, as real DNS does for a topic or a token
+        assert validate_notification_url(url) == (True, None)
+
+    def test_a_self_hosted_name_that_does_not_resolve_is_still_refused(self):
+        valid, err = validate_notification_url("json://nosuchhost/hook")
+        assert (valid, err) == (False, "Unable to resolve destination hostname.")
+
+    @pytest.mark.parametrize("url", ["ntfy://ntfy.invalid/topic", "matrixs://user:pass@matrix.invalid/#room"])
+    def test_a_mistyped_server_of_a_service_with_both_forms_is_refused(self, url):
+        valid, err = validate_notification_url(url)
+        assert valid is False
+        assert "Unable to resolve destination hostname" in err
+
+    @pytest.mark.parametrize("keyfile, valid", [
+        ("http://169.254.169.254/key.json", False),
+        ("http://127.0.0.1:8080/key.json", False),
+        ("https://files.example.com/key.json", True),
+        ("/data/key.json", True),
+    ])
+    def test_a_key_file_from_the_web_has_its_address_checked(self, keyfile, valid):
+        url = f"fcm://my-project/device?mode=oauth2&keyfile={keyfile}"
+        assert validate_notification_url(url)[0] is valid
+
+    @pytest.mark.parametrize("url", ["ntfy://169.254.169.254/topic", "ntfy://localhost/topic"])
+    def test_a_service_with_and_without_a_host_still_has_its_host_checked(self, url):
+        assert validate_notification_url(url)[0] is False
+
+    @patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("169.254.169.254", 0))])
+    def test_a_short_name_that_resolves_to_a_blocked_address_is_refused(self, mock_dns):
+        assert validate_notification_url("ntfy://metadata/topic")[0] is False
+
+    @patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))])
     def test_validate_notification_url_valid(self, mock_dns):
         valid, err = validate_notification_url("discord://123456789/abcdefghij")
         assert valid is True

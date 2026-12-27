@@ -17,6 +17,7 @@ from typing import Optional, Tuple, Union
 import urllib.parse
 
 import apprise
+from apprise.attachment.http import AttachHTTP
 
 from app.core.net_guard import (
     CLOUD_METADATA,
@@ -183,6 +184,13 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
         ap_obj = apprise.Apprise()
         added = ap_obj.add(trimmed)
         if not added:
+            if scheme in ("http", "https"):
+                # Links that Apprise knows, such as a Discord webhook's, were added above
+                webhook_scheme = "jsons" if scheme == "https" else "json"
+                return False, (
+                    f"LogShed does not know the service at this {scheme}:// address. "
+                    f"For a plain webhook, write {webhook_scheme}:// instead of {scheme}://."
+                )
             return False, "Unsupported notification URL schema or invalid format."
     except Exception as exc:
         return False, f"Invalid notification URL: {exc}"
@@ -239,6 +247,17 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
             has_non_host_plugin = True
             continue
 
+        # Some services have an address without a host. ntfy://topic goes to ntfy.sh, and Apprise leaves
+        # its host empty. Slack's address never holds a host, so what stands in its place is a token,
+        # which need not resolve. A self-hosted name must: a mistyped one would lose alerts later.
+        templates = [str(template) for template in getattr(server, "templates", None) or ()]
+        takes_a_host = any("{host}" in template for template in templates)
+        if templates and (not takes_a_host or (not shost and any("{host}" not in t for t in templates))):
+            has_non_host_plugin = True
+            if shost and _looks_like_network_host(shost) and shost not in fixed_plugin_hosts:
+                fixed_plugin_hosts.append(shost)
+            continue
+
         if shost and shost not in hosts_to_verify:
             hosts_to_verify.append(shost)
 
@@ -270,7 +289,10 @@ def validate_notification_url(url: str) -> Tuple[bool, Optional[str]]:
 
 
 def _extra_destination_hosts(ap_obj: apprise.Apprise) -> list[str]:
-    """Hosts of each server's smtp_host and relays (Apprise attributes), in order, without repeats."""
+    """
+    Hosts of each server's smtp_host and relays (Apprise attributes) and of the files it fetches (such
+    as Firebase's keyfile= with a web address), in order, without repeats.
+    """
     hosts: list[str] = []
     for server in ap_obj:
         candidates: list[str] = []
@@ -278,14 +300,17 @@ def _extra_destination_hosts(ap_obj: apprise.Apprise) -> list[str]:
         if isinstance(smtp_host, str) and smtp_host.strip():
             candidates.append(smtp_host.strip())
         relays = getattr(server, "relays", None)
-        if isinstance(relays, (list, tuple)):
-            for relay in relays:
-                try:
-                    relay_host = urllib.parse.urlsplit(str(relay)).hostname
-                except ValueError:
-                    relay_host = None
-                if relay_host:
-                    candidates.append(relay_host)
+        urls = [str(relay) for relay in relays] if isinstance(relays, (list, tuple)) else []
+        for value in vars(server).values():
+            if isinstance(value, apprise.AppriseAttachment):
+                urls.extend(file.url() for file in value if isinstance(file, AttachHTTP))
+        for url in urls:
+            try:
+                url_host = urllib.parse.urlsplit(url).hostname
+            except ValueError:
+                url_host = None
+            if url_host:
+                candidates.append(url_host)
         for host in candidates:
             if host not in hosts:
                 hosts.append(host)
