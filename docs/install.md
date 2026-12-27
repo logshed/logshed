@@ -99,7 +99,7 @@ docker compose up -d
 
 On Unraid, select **Check for Updates** in the **Docker** tab, then **apply update** beside LogShed.
 
-The tag `latest` follows every release. To stay on one release, use its version as the tag, for example `ghcr.io/logshed/logshed:1.5.2`. The same images are on Docker Hub as `logshed/logshed`.
+The tag `latest` follows every release. To stay on one release, use its version as the tag, for example `ghcr.io/logshed/logshed:1.5.3`. The same images are on Docker Hub as `logshed/logshed`.
 
 ## Forgotten password
 
