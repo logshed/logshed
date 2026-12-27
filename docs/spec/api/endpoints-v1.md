@@ -9,7 +9,7 @@ curl -H "Authorization: Bearer ls_live_your_token" "http://<YOUR_SERVER_IP>:8080
 ```
 
 - **Limits:** 120 requests a minute for each token, and 6,000 a minute for `POST /api/v1/ingest`. Over the limit, LogShed answers `429` with a `Retry-After` header.
-- **Try it in the browser:** your own LogShed has an interactive version of this page at `/docs`, once you are signed in.
+- **Try it in the browser:** sign in to your own LogShed, open `/docs`, select **Authorize** and enter a token. Use the group **External API v1**: the other routes there belong to the web interface and can change in any release.
 - **More:** [sending logs over HTTP](../../guides/http-ingest.md), and the [time filters and search terms](conventions.md#time-filters) that `from`, `to` and `query` accept.
 
 ## External Programmatic API v1 (`Authorization: Bearer ls_live_...`)
