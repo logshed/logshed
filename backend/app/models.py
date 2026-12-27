@@ -1228,13 +1228,24 @@ class DropRuleUpdate(BaseModel):
     pattern_template: Optional[str] = Field(
         None,
         max_length=PATTERN_TEMPLATE_MAX_LENGTH,
-        description="Null or empty clears it; cleared too when message_pattern or is_regex changes",
+        description="Null or empty clears it; a new message_pattern or is_regex clears it too, unless one is sent with it",
     )
 
 
 class RuleReorderRequest(BaseModel):
     """Payload specifying the complete ordered list of rule IDs."""
     rule_ids: list[int]
+
+
+class NewerPattern(BaseModel):
+    """The pattern that new logs of an old pattern count in, since LogShed stores their lines differently."""
+    id: int
+    template: str
+    sample_message: str
+    # The words the old template has before the newer one's ("[info]"), or empty when more than the start changed
+    removed: str = ""
+    # Whether it also covers lines the old pattern did not, apart from the level
+    wider: bool = False
 
 
 class DropRuleResponse(BaseModel):
@@ -1251,6 +1262,10 @@ class DropRuleResponse(BaseModel):
     display_order: int = 0
     created_at: str
     pattern_template: Optional[str] = None
+    # Set when the rule can match no new log, because its pattern's lines are now stored without
+    # their level: the pattern they count in, and an enabled rule that already drops that one
+    newer_pattern: Optional[NewerPattern] = None
+    newer_pattern_rule_id: Optional[int] = None
 
 
 class DropRuleTestRequest(BaseModel):

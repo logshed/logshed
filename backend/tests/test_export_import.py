@@ -581,6 +581,8 @@ class TestEveryInsertPathStoresTheWholeRule:
             "display_order": 3,
             "dropped_count": 0,
             "pattern_template": None,
+            "newer_pattern": None,
+            "newer_pattern_rule_id": None,
         }
 
 

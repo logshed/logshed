@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { ExternalLink, Play, RotateCcw, TextSelect } from 'lucide-react';
-import { DropRule } from '../../types.ts';
+import { DropRule, NewerPattern } from '../../types.ts';
 import { createDropRule, updateDropRule, resetDropRuleCounter, testDropRule, previewDropRule } from '../../api/dropRules.ts';
+import { templateToDropRule } from '../../api/patterns.ts';
 import { fetchAliases } from '../../api/aliases.ts';
 import { Modal } from '../common/Modal.tsx';
 import { MultiSelectDropdown } from '../common/MultiSelectDropdown.tsx';
@@ -14,6 +15,7 @@ import { joinPatternList, splitPatternList } from '../../utils/patternList.ts';
 import { Button } from '../common/Button.tsx';
 import { Checkbox, LABEL_TEXT_CLASS, SELECT_FIELD_CLASS, TextArea, TextField } from '../common/Field.tsx';
 import { HelpTip } from '../common/HelpTip.tsx';
+import { NewerPatternNote } from './NewerPatternNote.tsx';
 import { RulePreviewPanel } from './RulePreviewPanel.tsx';
 import { dropPatternFromSelection, useSelectionPattern } from '../../utils/selectionPattern.ts';
 import { Tooltip } from '../common/Tooltip.tsx';
@@ -53,6 +55,11 @@ interface CreateDropRuleModalProps {
   availableSources?: string[];
   availableApps?: string[];
   ruleToEdit?: DropRule | null;
+  /**
+   * The pattern new logs count in, when the rule or pattern the dialog opened from is an old one: a line
+   * under the pattern says why, and a rule being edited is filled in from it (saved only on Save Changes).
+   */
+  newerPattern?: NewerPattern | null;
 }
 
 /** Which logs a rule with no message pattern drops, as words: "from nas or pve, from the app nginx". */
@@ -79,7 +86,18 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   availableSources = [],
   availableApps = [],
   ruleToEdit = null,
+  newerPattern = null,
 }) => {
+  // The message pattern the dialog opens with for a rule being edited: the rule's own, or the newer pattern's
+  const editStart = useMemo(() => {
+    if (!ruleToEdit) return null;
+    if (!newerPattern) {
+      return { message: ruleToEdit.message_pattern || '', isRegex: ruleToEdit.is_regex || false, template: ruleToEdit.pattern_template ?? null };
+    }
+    const made = templateToDropRule(newerPattern.template, newerPattern.sample_message);
+    return { message: made.pattern, isRegex: made.isRegex, template: made.isRegex ? newerPattern.template : null };
+  }, [ruleToEdit, newerPattern]);
+
   const [ruleName, setRuleName] = useState<string>('');
   const [messagePattern, setMessagePattern] = useState<string>('');
   const [isRegex, setIsRegex] = useState<boolean>(false);
@@ -158,7 +176,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   const prevTargetKeyRef = React.useRef<string>('');
 
   const currentTargetKey = ruleToEdit
-    ? `rule:${ruleToEdit.id}`
+    ? `rule:${ruleToEdit.id}:${newerPattern?.template ?? ''}`
     : `create:${initialSource}:${initialApp}:${initialMessage}:${initialSample ?? ''}:${initialName}:${initialIsRegex}:${initialPatternTemplate ?? ''}`;
 
   // Initialize form state only on open or when target rule / initial values change. A layout effect,
@@ -174,12 +192,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
       setTestResult(null);
       setEditingExpression(false);
       setShowRegex(false);
-      if (ruleToEdit) {
-        setPatternTemplate(ruleToEdit.pattern_template ?? null);
-        setTemplateExpression(ruleToEdit.message_pattern || '');
+      if (ruleToEdit && editStart) {
+        setPatternTemplate(editStart.template);
+        setTemplateExpression(editStart.message);
         setRuleName(ruleToEdit.name || ruleToEdit.app_pattern || ruleToEdit.source_pattern || '');
-        setMessagePattern(ruleToEdit.message_pattern || '');
-        setIsRegex(ruleToEdit.is_regex || false);
+        setMessagePattern(editStart.message);
+        setIsRegex(editStart.isRegex);
         setSeverityThreshold(ruleToEdit.severity_threshold ?? null);
         setIsEnabled(ruleToEdit.is_enabled);
         setCurrentCount(ruleToEdit.dropped_count || 0);
@@ -192,11 +210,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
         // A rule made from a pattern starts from its pattern, which its own expression matches. A
         // JSON line's expression matches the message inside its quotes, so the pattern goes in a JSON line.
         setSampleMessage(
-          ruleToEdit.pattern_template
-            ? ruleToEdit.message_pattern.startsWith('"')
-              ? JSON.stringify({ msg: ruleToEdit.pattern_template })
-              : ruleToEdit.pattern_template
-            : ruleToEdit.message_pattern || ''
+          newerPattern?.sample_message ||
+            (editStart.template
+              ? editStart.message.startsWith('"')
+                ? JSON.stringify({ msg: editStart.template })
+                : editStart.template
+              : editStart.message)
         );
         setSampleSource(editSources[0] || '');
         setSampleApp(editApps[0] || '');
@@ -238,12 +257,12 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
 
   const isDirty = useMemo(() => {
     if (!isOpen) return false;
-    if (ruleToEdit) {
+    if (ruleToEdit && editStart) {
       const initialRuleName = ruleToEdit.name || ruleToEdit.app_pattern || ruleToEdit.source_pattern || '';
       return (
         ruleName !== initialRuleName ||
-        messagePattern !== (ruleToEdit.message_pattern || '') ||
-        isRegex !== (ruleToEdit.is_regex || false) ||
+        messagePattern !== editStart.message ||
+        isRegex !== editStart.isRegex ||
         sourcePattern !== joinPatternList(splitPatternList(ruleToEdit.source_pattern)) ||
         appPattern !== joinPatternList(splitPatternList(ruleToEdit.app_pattern)) ||
         severityThreshold !== (ruleToEdit.severity_threshold ?? null) ||
@@ -264,6 +283,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
   }, [
     isOpen,
     ruleToEdit,
+    editStart,
     initialName,
     initialApp,
     initialSource,
@@ -439,6 +459,14 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             autoFocus
           />
         </div>
+
+        {newerPattern && (
+          <p className="text-[11px] text-fg-muted" data-testid="newer-pattern-note">
+            This is the newer form of the pattern. <NewerPatternNote newer={newerPattern} />{' '}
+            {newerPattern.wider && <>It also covers lines the old pattern did not. </>}
+            It matches these lines at any level: set a Severity Range to drop only some.
+          </p>
+        )}
 
         {showLogPattern && patternTemplate ? (
           <div className="space-y-1" data-testid="log-pattern">

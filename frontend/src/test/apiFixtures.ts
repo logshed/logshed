@@ -21,7 +21,7 @@ export const makeSettingsUpdateResponse = (fields: Partial<SettingsUpdateRespons
 });
 
 export const makePatternSummary = (fields: Partial<PatternSummary> = {}): PatternSummary => ({
-  id: 1, app_name: '', template: '', sample_message: '', is_overflow: false, count: 0, total_count: 0, first_seen: '', last_seen: '', min_severity: 6, host_count: 0, hosts: [], sparkline: Array(24).fill(0), rewritten_from: [],
+  id: 1, app_name: '', template: '', sample_message: '', is_overflow: false, count: 0, total_count: 0, first_seen: '', last_seen: '', min_severity: 6, host_count: 0, hosts: [], sparkline: Array(24).fill(0), rewritten_from: [], newer_pattern: null,
   ...fields,
 });
 
@@ -36,7 +36,7 @@ export const makeAlertHistoryItem = (fields: Partial<AlertHistoryItem> = {}): Al
 });
 
 export const makeDropRule = (fields: Partial<DropRule> = {}): DropRule => ({
-  id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '', pattern_template: null,
+  id: 1, name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, dropped_count: 0, display_order: 0, created_at: '', pattern_template: null, newer_pattern: null, newer_pattern_rule_id: null,
   ...fields,
 });
 

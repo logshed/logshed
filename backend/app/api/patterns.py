@@ -21,6 +21,7 @@ from app.api.deps import (
 )
 from app.core.day_files import iso_to_us
 from app.core.utils import AliasIndex
+from app.models import NewerPattern
 from app.services.log_query import (
     InvalidTimeBound,
     LogFilter,
@@ -28,6 +29,7 @@ from app.services.log_query import (
     db_busy_exception,
     run_search_query,
 )
+from app.services.newer_patterns import find_newer_pattern
 from app.services.pattern_filters import build_bucket_filters
 from app.services.pattern_worker import SLOT_SECONDS, day_number, slot_of
 
@@ -53,6 +55,8 @@ class PatternSummary(BaseModel):
     # The severities a severity rule changed some of the pattern's logs at min_severity from, in
     # the filter's range (the badge's rewrite marker); empty when none was changed
     rewritten_from: list[int] = []
+    # The pattern its new logs count in, when LogShed now stores their lines without the level
+    newer_pattern: Optional[NewerPattern] = None
 
 
 class PatternListResponse(BaseModel):
@@ -312,6 +316,9 @@ async def list_patterns(
                 hosts=hosts_by_pid.get(int(r[0]), []),
                 sparkline=sparks.get(int(r[0]), [0] * SPARKLINE_BUCKETS),
                 rewritten_from=[bit for bit in range(8) if rewritten.get(int(r[0]), 0) & (1 << bit)],
+                newer_pattern=None if r[4] else find_newer_pattern(
+                    conn, str(r[1] or ""), str(r[2] or ""), str(r[3] or ""), str(r[8])
+                ),
             )
             for r in rows
         ]

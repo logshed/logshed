@@ -1697,8 +1697,6 @@ class TestDropRulePatternTemplate:
     @pytest.mark.parametrize(
         "body",
         [
-            # A pattern sent with a new expression is not kept either: it was made for the old one
-            {"message_pattern": r"^Downloading\s+Poster", "pattern_template": TEMPLATE},
             {"message_pattern": r"^Downloading\s+Poster"},
             {"is_regex": False},
             {"pattern_template": None},
@@ -1712,6 +1710,17 @@ class TestDropRulePatternTemplate:
         assert res.status_code == 200, res.text
         assert res.json()["pattern_template"] is None
         assert (await client.get("/api/drop-rules")).json()[0]["pattern_template"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_new_expression_sent_with_its_own_pattern_keeps_that_one(self, client: AsyncClient, auth_cookie: dict):
+        client.cookies = auth_cookie
+        rule = await self._create(client)
+        res = await client.put(
+            f"/api/drop-rules/{rule['id']}",
+            json={"message_pattern": r"^Fetching\s+\S+$", "is_regex": True, "pattern_template": "Fetching <*>"},
+        )
+        assert res.status_code == 200 and res.json()["pattern_template"] == "Fetching <*>"
+        assert (await client.get("/api/drop-rules")).json()[0]["pattern_template"] == "Fetching <*>"
 
     @pytest.mark.asyncio
     async def test_export_and_import_keep_it_and_drop_it_where_a_rule_cannot_keep_it(self, client: AsyncClient, auth_cookie: dict):

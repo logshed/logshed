@@ -391,8 +391,11 @@ def matches_template(message: str, template: str) -> bool:
     length, or for a variable template, its words before ``<**>`` at the start, its words after
     it at the end and at least one word in between.
     """
-    msg_toks = tokenize_message(message)
-    tpl_toks = template.split(" ") if template else []
+    return template_fits(template.split(" ") if template else [], tokenize_message(message))
+
+
+def template_fits(tpl_toks: list[str], msg_toks: list[str]) -> bool:
+    """matches_template with both sides already split into masked words."""
     n, m = len(msg_toks), len(tpl_toks)
     if n == m:
         return all(_token_matches(t, w) for t, w in zip(tpl_toks, msg_toks))

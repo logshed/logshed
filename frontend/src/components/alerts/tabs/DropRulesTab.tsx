@@ -30,6 +30,7 @@ import { lessSevereLabel } from '../../../utils/severityLabels.ts';
 import { CreateDropRuleModal } from '../CreateDropRuleModal.tsx';
 import { splitPatternList } from '../../../utils/patternList.ts';
 import { DropPresetsModal } from '../DropPresetsModal.tsx';
+import { NewerPatternNote } from '../NewerPatternNote.tsx';
 import { RuleOrderControls } from '../RuleOrderControls.tsx';
 import { RuleCardHeader } from '../RuleCardHeader.tsx';
 import { useFlash } from '../../../utils/hooks.ts';
@@ -54,6 +55,8 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [ruleToEdit, setRuleToEdit] = useState<DropRule | null>(null);
+  // The edit dialog opened by Update rule, filled in from the rule's newer pattern
+  const [updatesToNewer, setUpdatesToNewer] = useState<boolean>(false);
   const [ruleToDelete, setRuleToDelete] = useState<DropRule | null>(null);
   // Success messages clear after 3 seconds; errors stay until replaced
   const [feedbackMsg, flashFeedback, setFeedbackMsg] = useFlash<{ text: string; isError: boolean }>(3000);
@@ -107,6 +110,17 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
   );
   const { draggedIndex, moveItem, dragProps } = useReorderableList(rules, handleReorder);
 
+  // A saved, switched or deleted rule may be the one that covers another rule's newer pattern
+  const refreshNewerPatterns = () => {
+    if (rules.some((r) => r.newer_pattern)) void loadRules();
+  };
+
+  const openEdit = (rule: DropRule, toNewer: boolean) => {
+    setRuleToEdit(rule);
+    setUpdatesToNewer(toNewer);
+    setIsModalOpen(true);
+  };
+
   const handleInstallPreset = async (preset: DropPreset) => {
     setInstallingPresetId(preset.id);
     try {
@@ -124,6 +138,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
     try {
       const updated = await updateDropRule(rule.id, { is_enabled: !rule.is_enabled });
       setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
+      refreshNewerPatterns();
     } catch (err: any) {
       setFeedbackMsg({ text: err.message || 'Failed to update rule status.', isError: true });
     }
@@ -133,6 +148,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
     try {
       await deleteDropRule(ruleId);
       setRules((prev) => prev.filter((r) => r.id !== ruleId));
+      refreshNewerPatterns();
       flashFeedback({ text: 'Drop rule deleted.', isError: false });
     } catch (err: any) {
       setFeedbackMsg({ text: err.message || 'Failed to delete drop rule.', isError: true });
@@ -246,6 +262,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
         <div className="divide-y divide-line-subtle">
           {rules.map((rule, index) => {
             const ruleDisplayName = rule.name || rule.app_pattern || rule.source_pattern || 'Drop Rule';
+            const coveredBy = rules.find((r) => r.id === rule.newer_pattern_rule_id);
             return (
               <div
                 key={rule.id}
@@ -324,6 +341,28 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
                         </span>
                       </span>
                     </div>
+
+                    {rule.newer_pattern && (
+                      <div
+                        data-testid={`newer-pattern-${rule.id}`}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-sm border text-[11px] bg-warning-950/40 border-warning-800/60 text-warning-300"
+                      >
+                        <span className="min-w-0">
+                          <strong className="font-semibold">No longer matches new logs.</strong>{' '}
+                          <NewerPatternNote newer={rule.newer_pattern} />
+                          {coveredBy && <> The rule &quot;{coveredBy.name || 'Drop Rule'}&quot; already drops them.</>}
+                        </span>
+                        {coveredBy ? (
+                          <Button size="sm" onClick={() => setRuleToDelete(rule)} aria-label={`Delete ${ruleDisplayName}`}>
+                            Delete
+                          </Button>
+                        ) : (
+                          <Button size="sm" onClick={() => openEdit(rule, true)} aria-label={`Update rule ${ruleDisplayName}`}>
+                            Update rule
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -345,10 +384,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
                   <IconButton
                     label={`Edit rule ${rule.id}`}
                     title="Edit rule"
-                    onClick={() => {
-                      setRuleToEdit(rule);
-                      setIsModalOpen(true);
-                    }}
+                    onClick={() => openEdit(rule, false)}
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </IconButton>
@@ -387,7 +423,9 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             Delete this drop rule?
           </p>
           <p className="text-fg-muted leading-relaxed">
-            Incoming matching logs will no longer be discarded and will resume being stored in SQLite and indexed by FTS5.
+            {ruleToDelete.newer_pattern
+              ? 'It matches no new logs, so deleting it does not change which logs are stored.'
+              : 'Incoming matching logs will no longer be discarded and will resume being stored in SQLite and indexed by FTS5.'}
           </p>
           <div className="p-2.5 rounded-sm bg-canvas/80 border border-line font-mono text-[11px] text-fg-soft space-y-1">
             <div>
@@ -424,6 +462,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
           setRuleToEdit(null);
         }}
         ruleToEdit={ruleToEdit}
+        newerPattern={updatesToNewer ? ruleToEdit?.newer_pattern : null}
         availableSources={availableSources}
         availableApps={availableApps}
         onSuccess={(savedRule) => {
@@ -434,6 +473,7 @@ export const DropRulesTab: React.FC<DropRulesTabProps> = ({ onRulesChange }) => 
             }
             return [...prev, savedRule];
           });
+          refreshNewerPatterns();
           flashFeedback({
             text: ruleToEdit ? 'Drop rule updated successfully.' : 'Drop rule created successfully.',
             isError: false,

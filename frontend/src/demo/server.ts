@@ -394,6 +394,7 @@ function demoPatterns(q: URLSearchParams): G.PatternListResponse {
         hosts: [],
         sparkline: Array(24).fill(0),
         rewritten_from: [],
+        newer_pattern: null,
       };
       map.set(key, entry);
     }
@@ -639,14 +640,14 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
     return maintenanceState();
   }],
   ['PUT', /^\/api\/drop-rules\/(\d+)$/, (m, _q, b) => {
-    // As the server does: a new expression drops the log pattern it was made from
+    // As the server does: a new expression drops the log pattern it was made from, unless one is sent with it
     const rule = found(store.dropRules.get(Number(m[1])));
     const body = { ...(b || {}) };
     const changed = ('message_pattern' in body && body.message_pattern !== rule.message_pattern) || ('is_regex' in body && body.is_regex !== rule.is_regex);
-    return found(store.dropRules.update(rule.id, changed ? { ...body, pattern_template: null } : body));
+    return found(store.dropRules.update(rule.id, changed ? { pattern_template: null, ...body } : body));
   }],
   ...crud('/api/drop-rules', store.dropRules, (b) => ({
-    name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, pattern_template: null,
+    name: null, source_pattern: null, app_pattern: null, message_pattern: '', is_regex: false, is_enabled: true, severity_threshold: null, pattern_template: null, newer_pattern: null, newer_pattern_rule_id: null,
     ...b, dropped_count: 0, created_at: nowIso(), display_order: store.dropRules.items.length,
   })),
   ['PUT', /^\/api\/drop-rules\/reorder$/, (_m, _q, b) => store.dropRules.reorder((b?.rule_ids as number[]) || [])],
@@ -661,7 +662,7 @@ const ROUTES: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/drop-rules\/presets$/, () => store.DROP_PRESETS],
   ['POST', /^\/api\/drop-rules\/presets\/([^/]+)\/install$/, (m) => {
     const { id: _id, category: _c, description: _d, is_custom: _x, ...p } = found(store.DROP_PRESETS.find((x) => x.id === decodeURIComponent(m[1])));
-    return store.dropRules.add({ ...p, is_enabled: true, pattern_template: null, dropped_count: 0, created_at: nowIso(), display_order: store.dropRules.items.length });
+    return store.dropRules.add({ ...p, is_enabled: true, pattern_template: null, newer_pattern: null, newer_pattern_rule_id: null, dropped_count: 0, created_at: nowIso(), display_order: store.dropRules.items.length });
   }],
   ['POST', /^\/api\/drop-rules\/test$/, (_m, _q, b) => {
     const pattern = String(b?.message_pattern || '');

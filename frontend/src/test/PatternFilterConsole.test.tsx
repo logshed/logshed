@@ -264,4 +264,51 @@ describe('Console with a pattern filter', () => {
     expect(update).toHaveBeenCalledWith(5, expect.objectContaining({ is_enabled: false, pattern_template: 'GET <*> 200' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('Drop rule on an old pattern starts from the newer one and says why, then shows that rule', async () => {
+    const newer = { id: 8, template: '[Jobs]: Starting <*>', sample_message: '[Jobs]: Starting 5', removed: '[info]', wider: false };
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [makePatternSummary({ id: 7, app_name: 'seerr', template: '[info] [Jobs]: Starting <*>', sample_message: '[info][Jobs]: Starting 1', count: 3, hosts: ['nas'], host_count: 1, newer_pattern: newer })],
+      total: 1, total_logs: 3, limit: 100, offset: 0, sparkline_buckets: 24, sparkline_start: null, sparkline_end: null,
+    });
+    const detail = vi.mocked(patternsApi.fetchPatternDetail);
+    const { pattern } = patternsApi.templateToDropRule(newer.template, newer.sample_message);
+    const rule = makeDropRule({ id: 5, name: 'Jobs', app_pattern: 'seerr', message_pattern: pattern, is_regex: true, pattern_template: newer.template });
+    const create = vi.spyOn(dropRulesApi, 'createDropRule').mockImplementation(async () => {
+      vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([rule]);
+      return rule;
+    });
+    window.history.replaceState(null, '', '/?view=patterns');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    const [row] = await screen.findAllByTestId('pattern-row');
+    fireEvent.click(within(row).getByRole('button', { name: /^Drop rule for seerr/ }));
+    expect(await screen.findByTestId('newer-pattern-note')).toHaveTextContent('LogShed now stores these lines without [info] at the start.');
+    expect(screen.getByTestId('log-pattern')).not.toHaveTextContent('[info]');
+    expect(detail).toHaveBeenCalledWith(8, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Create Rule' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ message_pattern: pattern, pattern_template: newer.template })));
+    expect(await within(row).findByText('Drop enabled')).toBeInTheDocument();
+    fireEvent.click(await within(row).findByRole('button', { name: /^Edit rule for seerr/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Ingestion Drop Rule' });
+    expect(within(dialog).queryByTestId('newer-pattern-note')).toBeNull();
+  });
+
+  it('Edit rule on an old pattern whose own rule is out of date opens it filled in from the newer pattern', async () => {
+    const newer = { id: 8, template: '[Jobs]: Starting <*>', sample_message: '[Jobs]: Starting 5', removed: '[info]', wider: true };
+    const template = '[info] [Jobs]: Starting <*>';
+    vi.spyOn(patternsApi, 'fetchPatterns').mockResolvedValue({
+      patterns: [makePatternSummary({ id: 7, app_name: 'seerr', template, count: 3, hosts: ['nas'], host_count: 1, newer_pattern: newer })],
+      total: 1, total_logs: 3, limit: 100, offset: 0, sparkline_buckets: 24, sparkline_start: null, sparkline_end: null,
+    });
+    vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([
+      makeDropRule({ id: 5, name: 'Jobs', app_pattern: 'seerr', message_pattern: 'x', is_regex: true, pattern_template: template, newer_pattern: newer }),
+    ]);
+    window.history.replaceState(null, '', '/?view=patterns');
+    renderWithContext(<LiveLogStream onDiagnoseAi={vi.fn()} />);
+    const [row] = await screen.findAllByTestId('pattern-row');
+    fireEvent.click(await within(row).findByRole('button', { name: /^Edit rule for seerr/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Ingestion Drop Rule' });
+    expect(within(dialog).getByTestId('newer-pattern-note')).toHaveTextContent('It also covers lines the old pattern did not.');
+    expect(within(dialog).getByTestId('log-pattern')).not.toHaveTextContent('[info]');
+  });
 });

@@ -692,6 +692,8 @@ export interface DropRuleResponse {
   display_order: number;
   created_at: string;
   pattern_template: string | null;
+  newer_pattern: NewerPattern | null;
+  newer_pattern_rule_id: number | null;
 }
 
 /** Payload for testing candidate drop rule patterns against sample log data. */
@@ -729,7 +731,7 @@ export interface DropRuleUpdate {
   is_enabled?: boolean | null;
   severity_threshold?: number | null;
   reset_counter?: boolean | null;
-  /** Null or empty clears it; cleared too when message_pattern or is_regex changes */
+  /** Null or empty clears it; a new message_pattern or is_regex clears it too, unless one is sent with it */
   pattern_template?: string | null;
 }
 
@@ -1264,6 +1266,15 @@ export interface NewPatternBrief {
   min_severity: number;
 }
 
+/** The pattern that new logs of an old pattern count in, since LogShed stores their lines differently. */
+export interface NewerPattern {
+  id: number;
+  template: string;
+  sample_message: string;
+  removed: string;
+  wider: boolean;
+}
+
 /** Payload for creating a new notification channel. */
 export interface NotificationChannelCreate {
   /** Friendly channel name */
@@ -1395,6 +1406,7 @@ export interface PatternSummary {
   hosts: string[];
   sparkline: number[];
   rewritten_from: number[];
+  newer_pattern: NewerPattern | null;
 }
 
 export interface PlanItemResponse {

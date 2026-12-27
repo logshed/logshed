@@ -41,6 +41,7 @@ from app.models import (
 )
 from app.services.drop_filter import CompiledDropRule, get_drop_filter
 from app.services.drop_presets import get_drop_presets, get_drop_preset_by_id
+from app.services.newer_patterns import add_newer_patterns
 from app.services.rule_preview import PREVIEW_BUSY_DETAIL, PreviewBusy, TimeoutCounter, preview_response, run_preview
 from app.core.regex_validator import check_regex_safety, compile_user_pattern, validate_regex_pattern
 from app.core.utils import normalize_pattern_list, split_pattern_list
@@ -192,6 +193,7 @@ async def list_drop_rules(user: dict = Depends(get_current_user)) -> list[DropRu
                     pattern_template=r["pattern_template"],
                 )
             )
+        add_newer_patterns(conn, results)
         return results
 
     return await run_db_query(_query)
@@ -394,11 +396,13 @@ async def create_drop_rule(
     def _insert(conn):
         rule_id, display_order = _insert_drop_rule(conn, rule, now_iso)
         conn.commit()
-        return rule_id, display_order
+        response = _new_drop_rule_response(rule, rule_id, display_order, now_iso)
+        add_newer_patterns(conn, [response])
+        return response
 
-    rule_id, display_order = await run_db_query(_insert)
+    created = await run_db_query(_insert)
     await asyncio.to_thread(get_drop_filter().reload_rules)
-    return _new_drop_rule_response(rule, rule_id, display_order, now_iso)
+    return created
 
 
 @router.put("/reorder", response_model=list[DropRuleResponse])
@@ -476,14 +480,12 @@ async def update_drop_rule(
             (payload.message_pattern is not None and new_message != existing["message_pattern"])
             or (payload.is_regex is not None and new_is_regex != bool(existing["is_regex"]))
         )
-        # The log pattern shows what the expression matches, so a new expression drops it: the rule
-        # becomes a plain regular expression or text rule
+        # The log pattern shows what the expression matches, so a new expression drops it (the rule
+        # becomes a plain regular expression or text rule) unless its own pattern is sent with it
         if "pattern_template" in fields:
             new_template = _checked_template(payload.pattern_template, new_is_regex, new_message)
         else:
-            new_template = existing["pattern_template"]
-        if expression_changed:
-            new_template = None
+            new_template = None if expression_changed else existing["pattern_template"]
         criteria_changed = (
             source_normalized != existing_source
             or app_normalized != existing_app
@@ -538,6 +540,7 @@ async def update_drop_rule(
             created_at=str(existing["created_at"]),
             pattern_template=new_template,
         )
+        add_newer_patterns(conn, [response])
         return response, should_reset
 
     result, counter_reset = await run_db_query(_update)
@@ -600,7 +603,7 @@ async def reset_drop_rule_counter(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Drop rule not found.")
         cur.execute("UPDATE drop_rules SET dropped_count = 0 WHERE id = ?", (rule_id,))
         conn.commit()
-        return DropRuleResponse(
+        response = DropRuleResponse(
             id=row["id"],
             name=row["name"],
             source_pattern=row["source_pattern"],
@@ -614,6 +617,8 @@ async def reset_drop_rule_counter(
             created_at=str(row["created_at"]),
             pattern_template=row["pattern_template"],
         )
+        add_newer_patterns(conn, [response])
+        return response
 
     result = await run_db_query(_reset)
     get_drop_filter().reset_rule_count(rule_id)

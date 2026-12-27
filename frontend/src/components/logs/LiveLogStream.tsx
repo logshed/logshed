@@ -157,21 +157,23 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
   const [dropRulesVersion, setDropRulesVersion] = useState(0);
   // The 24-hour count of the pattern a drop rule is being made from, beside the dialog's stored-log check
   const [dropPatternCount, setDropPatternCount] = useState<{ id: number; count: number } | null>(null);
+  // The pattern the rule is made from: an old pattern's newer one, since the old one gets no new logs
+  const dropPatternSource = dropRuleTargetPattern ? (dropRuleTargetPattern.newer_pattern ?? dropRuleTargetPattern) : null;
   const dropPatternRule = useMemo(
-    () => (dropRuleTargetPattern ? templateToDropRule(dropRuleTargetPattern.template, dropRuleTargetPattern.sample_message) : null),
-    [dropRuleTargetPattern],
+    () => (dropPatternSource ? templateToDropRule(dropPatternSource.template, dropPatternSource.sample_message) : null),
+    [dropPatternSource],
   );
   useEffect(() => {
-    if (!dropRuleTargetPattern) return;
+    if (!dropPatternSource) return;
     const controller = new AbortController();
-    const id = dropRuleTargetPattern.id;
+    const id = dropPatternSource.id;
     fetchPatternDetail(id, { signal: controller.signal })
       .then((detail) => {
         if (!controller.signal.aborted) setDropPatternCount({ id, count: detail.last_24h_count });
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [dropRuleTargetPattern]);
+  }, [dropPatternSource]);
   const [viewMode, setViewMode] = useState<'logs' | 'patterns'>(() => parseViewModeFromUrl());
   const [patternSort, setPatternSort] = useState<PatternSortChoice>(() => parsePatternSortFromUrl());
   // The banner's pattern: from the list when clicked, which has no 24-hour count
@@ -1649,6 +1651,11 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
           <CreateDropRuleModal
             isOpen
             ruleToEdit={dropRuleToEdit}
+            newerPattern={
+              dropRuleToEdit
+                ? dropRuleToEdit.newer_pattern
+                : dropRuleTargetLog ? null : dropRuleTargetPattern?.newer_pattern
+            }
             onSuccess={() => setDropRulesVersion((v) => v + 1)}
             onClose={() => {
               setDropRuleTargetLog(null);
@@ -1673,14 +1680,14 @@ export const LiveLogStream: React.FC<LiveLogStreamProps> = ({
             initialSample={
               dropRuleTargetLog
                 ? stripAnsi(dropRuleTargetLog.message)
-                : (dropRuleTargetPattern?.sample_message ?? '')
+                : (dropPatternSource?.sample_message ?? '')
             }
             initialIsRegex={dropRuleTargetLog ? false : (dropPatternRule?.isRegex ?? false)}
             initialPatternTemplate={
-              !dropRuleTargetLog && dropRuleTargetPattern && dropPatternRule?.isRegex ? dropRuleTargetPattern.template : null
+              !dropRuleTargetLog && dropPatternSource && dropPatternRule?.isRegex ? dropPatternSource.template : null
             }
             patternCount24h={
-              dropRuleTargetPattern && dropPatternCount?.id === dropRuleTargetPattern.id ? dropPatternCount.count : null
+              dropPatternSource && dropPatternCount?.id === dropPatternSource.id ? dropPatternCount.count : null
             }
             initialName={
               dropRuleTargetPattern

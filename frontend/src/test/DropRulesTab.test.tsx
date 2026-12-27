@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DropRulesTab } from '../components/alerts/tabs/DropRulesTab.tsx';
 import * as dropRulesApi from '../api/dropRules.ts';
+import { templateToDropRule } from '../api/patterns.ts';
 import { DropRule } from '../types.ts';
 import { stubDownloads } from './downloadStubs.ts';
 import { chooseOption } from './selectDropdownHelpers.ts';
@@ -67,6 +68,93 @@ describe('DropRulesTab Component', () => {
 
     expect(screen.getByText('42 dropped')).toBeInTheDocument();
     expect(screen.getByText('10 dropped')).toBeInTheDocument();
+  });
+
+  describe('a rule whose pattern gets no new logs', () => {
+    const OLD = '[info] [Jobs]: Starting <*>';
+    const newer = { id: 9, template: '[Jobs]: Starting <*>', sample_message: '[Jobs]: Starting 5', removed: '[info]', wider: false };
+    const oldRule = makeDropRule({
+      id: 3, name: 'Seerr jobs', source_pattern: 'nas', app_pattern: 'seerr', message_pattern: '^\\[info\\]', is_regex: true,
+      severity_threshold: 6, pattern_template: OLD, newer_pattern: newer,
+    });
+
+    it('says so, and Update rule saves the newer pattern with the rest of the rule as it was', async () => {
+      const list = vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([...mockRules, oldRule]);
+      const updated = { ...oldRule, pattern_template: newer.template, newer_pattern: null };
+      const update = vi.spyOn(dropRulesApi, 'updateDropRule').mockImplementation(async () => {
+        list.mockResolvedValue([...mockRules, updated]);
+        return updated;
+      });
+      render(<DropRulesTab />);
+      const notice = await screen.findByTestId('newer-pattern-3');
+      expect(notice).toHaveTextContent('No longer matches new logs. LogShed now stores these lines without [info] at the start.');
+      expect(screen.queryByTestId('newer-pattern-1')).toBeNull();
+      fireEvent.click(within(notice).getByRole('button', { name: 'Update rule Seerr jobs' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Ingestion Drop Rule' });
+      expect(within(dialog).getByTestId('newer-pattern-note')).toHaveTextContent('without [info] at the start. It matches these lines at any level');
+      expect(within(dialog).getByTestId('log-pattern')).toHaveTextContent('[Jobs]: Starting <*>');
+      expect(within(dialog).getByTestId('log-pattern')).not.toHaveTextContent('[info]');
+      expect(within(dialog).getByPlaceholderText(/representative log line/)).toHaveValue('[Jobs]: Starting 5');
+      expect(update).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+      await waitFor(() => expect(screen.queryByTestId('newer-pattern-3')).toBeNull());
+      const { pattern } = templateToDropRule(newer.template, newer.sample_message);
+      expect(update).toHaveBeenCalledWith(3, {
+        name: 'Seerr jobs', source_pattern: 'nas', app_pattern: 'seerr', severity_threshold: 6, is_enabled: true,
+        message_pattern: pattern, is_regex: true, pattern_template: newer.template,
+      });
+    });
+
+    it('Cancel right after Update rule closes without a question, and Edit rule opens the rule as it is', async () => {
+      vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([oldRule]);
+      render(<DropRulesTab />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Update rule Seerr jobs' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit rule 3' }));
+      expect(await screen.findByTestId('log-pattern')).toHaveTextContent(OLD);
+      expect(screen.queryByTestId('newer-pattern-note')).toBeNull();
+    });
+
+    it('offers Delete when another rule already drops the newer pattern', async () => {
+      const covering = makeDropRule({ id: 4, name: 'New jobs', app_pattern: 'seerr', is_regex: true, message_pattern: 'x', pattern_template: newer.template });
+      vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([{ ...oldRule, newer_pattern_rule_id: 4 }, covering]);
+      const remove = vi.spyOn(dropRulesApi, 'deleteDropRule').mockResolvedValue(undefined as never);
+      render(<DropRulesTab />);
+      const notice = await screen.findByTestId('newer-pattern-3');
+      expect(notice).toHaveTextContent('The rule "New jobs" already drops them.');
+      expect(within(notice).queryByRole('button', { name: /Update rule/ })).toBeNull();
+      fireEvent.click(within(notice).getByRole('button', { name: 'Delete Seerr jobs' }));
+      expect(remove).not.toHaveBeenCalled();
+      expect(screen.getByText(/deleting it does not change which logs are stored/)).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete Rule' }));
+      await waitFor(() => expect(remove).toHaveBeenCalledWith(3));
+    });
+
+    it('switching the covering rule off reads the rules again, so the box offers Update rule', async () => {
+      const covering = makeDropRule({ id: 4, name: 'New jobs', app_pattern: 'seerr', is_regex: true, message_pattern: 'x', pattern_template: newer.template });
+      const list = vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([{ ...oldRule, newer_pattern_rule_id: 4 }, covering]);
+      vi.spyOn(dropRulesApi, 'updateDropRule').mockImplementation(async () => {
+        const off = { ...covering, is_enabled: false };
+        list.mockResolvedValue([oldRule, off]);
+        return off;
+      });
+      render(<DropRulesTab />);
+      const row = await screen.findByTestId('drop-rule-row-4');
+      fireEvent.click(within(row).getByRole('button', { name: /active/i }));
+      expect(await screen.findByRole('button', { name: 'Update rule Seerr jobs' })).toBeInTheDocument();
+    });
+
+    it('asks before saving when the newer pattern has no fixed word', async () => {
+      vi.spyOn(dropRulesApi, 'fetchDropRules').mockResolvedValue([{ ...oldRule, newer_pattern: { ...newer, template: '<*> <*>' } }]);
+      const update = vi.spyOn(dropRulesApi, 'updateDropRule');
+      render(<DropRulesTab />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Update rule Seerr jobs' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Save Changes' }));
+      expect(await screen.findByTestId('drop-every-log-confirm')).toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    });
   });
 
   it('shows a rule made from a pattern as its log pattern, with the whole pattern in its tooltip and the delete question', async () => {

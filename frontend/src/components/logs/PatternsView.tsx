@@ -64,12 +64,16 @@ const PatternSparkline: React.FC<{ values: number[]; width?: number; height?: nu
 
 /**
  * The drop rule made from this pattern: one that keeps its template, for every app or a list holding
- * its app. Of several, an enabled one, then the first in the rules' order.
+ * its app. Of several, an enabled one, then the first in the rules' order. An old pattern shows its
+ * newer pattern's rule first, the one that drops the logs still coming in.
  */
 function dropRuleOf(pat: PatternSummary, rules: DropRule[]): DropRule | undefined {
   if (pat.is_overflow) return undefined;
-  const matching = rules.filter((r) => r.pattern_template === pat.template && patternListMatches(r.app_pattern, pat.app_name));
-  return matching.find((r) => r.is_enabled) ?? matching[0];
+  const ruleFor = (template: string) => {
+    const matching = rules.filter((r) => r.pattern_template === template && patternListMatches(r.app_pattern, pat.app_name));
+    return matching.find((r) => r.is_enabled) ?? matching[0];
+  };
+  return (pat.newer_pattern && ruleFor(pat.newer_pattern.template)) ?? ruleFor(pat.template);
 }
 
 const DropRuleBadge: React.FC<{ rule: DropRule | undefined }> = ({ rule }) =>

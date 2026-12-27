@@ -149,6 +149,7 @@ export interface LogFilterParams {
 }
 
 export type PatternSummary = G.PatternSummary;
+export type NewerPattern = G.NewerPattern;
 export type PatternListResponse = G.PatternListResponse;
 export type PatternDetailResponse = G.PatternDetailResponse;
 

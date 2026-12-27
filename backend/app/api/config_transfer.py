@@ -354,12 +354,9 @@ async def _apply_drop_rules(plan: SectionPlan, result: SectionResult, user: dict
                 fields["pattern_template"] = template
             await create_drop_rule(DropRuleCreate(**fields), user=user)
         else:
-            # A replace takes the file's log pattern, or none: a new expression clears the rule's
-            # pattern, so the file's is set again after it
+            # A replace takes the file's log pattern, or none
             fields["pattern_template"] = template
             await update_drop_rule(item.existing_id, DropRuleUpdate(**fields), user=user)
-            if template is not None:
-                await update_drop_rule(item.existing_id, DropRuleUpdate(pattern_template=template), user=user)
 
     await _apply_items(plan, result, one)
 
