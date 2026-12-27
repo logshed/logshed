@@ -389,6 +389,19 @@ class TestGitHubWorkflow:
         assert "linux/amd64" in content
         assert "linux/arm64" in content
 
+    def test_image_label_names_the_license_in_the_repository(self):
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        metadata = [
+            step
+            for job in jobs.values()
+            for step in job["steps"]
+            if step.get("uses", "").startswith("docker/metadata-action@")
+        ]
+        assert metadata
+        for step in metadata:
+            assert "org.opencontainers.image.licenses=AGPL-3.0-only" in step["with"].get("labels", "")
+        assert "SPDX: AGPL-3.0-only" in (REPO_ROOT / "NOTICE").read_text()
+
     def test_docker_hub_copy_cannot_hold_back_a_release(self):
         jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
         assert jobs["mirror-to-docker-hub"]["needs"] == "tag-image"

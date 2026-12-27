@@ -60,6 +60,10 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=beta,enable=${{ contains(github.ref, '-beta') || contains(github.ref, '-rc') }}
             type=raw,value=preview,enable=${{ startsWith(github.ref, 'refs/heads/') }}
+          # Without this the label is the license GitHub shows for the default branch, which is still
+          # the previous release's when a tag is built.
+          labels: |
+            org.opencontainers.image.licenses=AGPL-3.0-only
 
       # Pushed without a tag, so nobody receives the image before the scans below have passed. The
       # runtime stage is never taken from the cache: a cached package layer would keep old Debian
