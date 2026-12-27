@@ -88,9 +88,9 @@ services:
 
 ## New in 2.0.0
 
+- **Log patterns** in the Console, and an alert when a new one appears.
 - **[Single sign-on](docs/single-sign-on/setup.md)** through Authelia, Authentik, Pocket ID, Keycloak or another OpenID Connect provider.
 - **[Syslog over TLS](docs/guides/syslog-tls.md)**, for senders on a VPS, a remote site or a network you do not trust.
-- **Log patterns** in the Console, and an alert when a new one appears.
 - **[Severity rules](docs/rules/severity-rules.md)** for senders that mark routine lines as errors, and a light theme.
 
 The [changelog](CHANGELOG.md) has the full list.
