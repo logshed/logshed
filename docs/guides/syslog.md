@@ -80,8 +80,8 @@ The figures next to the LogShed logo show whether LogShed is keeping up. Select 
 |---|---|---|
 | **Rate** | Logs received per second. | Whatever your devices send. A sudden jump usually means a device is in trouble or has become noisy. |
 | **Queue** | Logs received but not stored yet. | Close to 0. It may climb in a burst and then drain. |
-| **Lost** | Logs LogShed could not take in because its queue was full (10,000 logs). | Not shown in the navbar. |
-| **UDP lost** | UDP messages the operating system threw away before LogShed could read them. Not included in Lost. | Not shown in the navbar. |
+| **Lost** | Logs LogShed could not take in because its queue was full (10,000 logs). | 0. The navbar shows it only when it is above 0. |
+| **UDP lost** | UDP messages the operating system threw away before LogShed could read them. Not included in Lost. | 0. The navbar shows it only when it is above 0. |
 | **Loop lag** (panel only) | How late LogShed gets to its work. Look at the 95th percentile. | A few milliseconds. A short spike in the max is normal during a large search or delete. |
 | **Syslog TLS** (panel only) | The state of the [TLS listener and its certificate](syslog-tls.md#certificate-expiry-and-the-health-panel), if you set one up. | The port and expiry date. |
 
