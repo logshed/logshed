@@ -11,7 +11,7 @@ LogShed needs access to Docker on the host, in one of two ways:
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock:ro
   ```
-- **A Docker socket proxy**, if you prefer not to mount the socket. Set `DOCKER_HOST` to its address. See [Docker log tailing settings](../configuration/docker.md).
+- **A Docker socket proxy**, for more protection. Any program that can use the socket can control the host, even when it is mounted read-only. A proxy lets LogShed read logs and refuses requests that change anything. See [Use a socket proxy](../configuration/docker.md#use-a-socket-proxy).
 
 To collect from other machines too, [prepare each one first](../configuration/docker.md#other-docker-hosts), then select **Add Docker Host** in **Settings > Sources**.
 
