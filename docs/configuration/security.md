@@ -10,7 +10,7 @@ The variables for encryption, cookies, reverse proxies, outgoing connections and
 |---|---|---|---|:---:|
 | `LOGSHED_SECRET_KEY` | *(auto-generated)* | Docker Compose only | Master key that protects session cookies and the secrets stored in the database. Unset or blank, LogShed generates one in `/data/.secret_key`. Changing it later makes the stored secrets unreadable. See [Setting your own secret key](#setting-your-own-secret-key). | 1.0.0 |
 | `COOKIE_SECURE` | *(empty)* | Web UI or Compose | Whether browsers may send the session cookie over HTTPS only (its `Secure` flag). `true`: always, so signing in at a plain `http://` address stops working. `false`: never, except after a single sign-on with an `https` App URL. Empty: the **Force Secure Session Cookies** switch decides. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
-| `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated IP addresses or CIDR blocks of your reverse proxies, for example `172.18.0.5`. LogShed believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from these. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
+| `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated IP addresses of your reverse proxies, for example `172.18.0.5`, or ranges (CIDR blocks such as `172.18.0.0/24`). LogShed believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from these. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
 | `TRUST_DOCKER_PROXIES` | `false` | Web UI or Compose | `true` trusts every address in `172.16.0.0/12` as a proxy. Not used while `TRUSTED_PROXIES` is set. Prefer `TRUSTED_PROXIES`: with this on, clients that reach LogShed through Docker's own port forwarding or hairpin NAT can fake their address and avoid the login limit. LogShed logs a warning at startup while it is in effect. | 1.1.0 |
 | `TLS_HYBRID_ONLY` | `false` | Docker Compose only | Advanced. `true` makes every TLS connection LogShed makes or accepts use hybrid post-quantum key exchange (X25519MLKEM768, which needs TLS 1.3), or fail. Read [Hybrid-only key exchange](#hybrid-only-key-exchange) first: several things stop working. | 2.0.0 |
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | `true` | Web UI or Compose | `false` stops notifications and webhooks from going to private (LAN) addresses, including names that resolve to them. See [Where notifications may go](#where-notifications-may-go). | 1.1.0 |
@@ -48,6 +48,8 @@ LogShed checks the address when you save or test a channel, and again before eac
 If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set (in any letter case), notifications go through that proxy. The proxy itself may be on a loopback or private address.
 
 ## Behind a reverse proxy
+
+A reverse proxy passes requests on, so LogShed sees the proxy's address instead of the visitor's. The proxy reports the visitor's address in a header called `X-Forwarded-For`, and whether they used HTTPS in `X-Forwarded-Proto`. Anyone can send these headers, so LogShed believes them only from the addresses you list.
 
 Set `TRUSTED_PROXIES` to the address your proxy connects from, usually its container IP:
 
