@@ -96,12 +96,10 @@ Set to `true` or `false`, the variable wins over the card. Either way, if the se
 
 If the provider is down or its settings are wrong, and the password form is gone:
 
-1. Set `OIDC_DISABLE_PASSWORD_LOGIN=false` on the container. This wins over the switch in the card.
+1. Set `OIDC_DISABLE_PASSWORD_LOGIN=false` on the container. This wins over the switch in the card. If you will sign in at a plain `http://` address, for example because your reverse proxy is down too, also set `COOKIE_SECURE=false`. Without it, the browser drops the session if you force secure cookies.
 2. Recreate the container so it reads the variable: `docker compose up -d`, or **Apply** on Unraid.
 3. Open LogShed with `/?local=1` at the end of its address, for example `https://logshed.example.com/?local=1`, and sign in with the admin password. Without it, auto-redirect may send you to the provider again.
-4. Fix the provider settings and check that an SSO sign-in works. Then remove the variable, or set it back to `true`.
-
-If your reverse proxy is down too and you sign in at a plain `http://` address, also set `COOKIE_SECURE=false` in step 1 if you force secure cookies. Otherwise the browser drops the session.
+4. Fix the provider settings and check that an SSO sign-in works. Then remove `OIDC_DISABLE_PASSWORD_LOGIN`, or set it back to `true`. If you set `COOKIE_SECURE=false`, put it back as it was, or remove it if it was not there before.
 
 If you have forgotten the admin password, set a new one, with your container's name in place of `logshed`:
 
