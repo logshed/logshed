@@ -4,11 +4,11 @@ Presets are ready-made alert and drop rules for common home lab problems and noi
 
 ## Install a preset
 
-1. Open **Operations > Alert Rules** or **Operations > Drop Rules** and click **Presets**. On a phone, open **More actions** (`...`) and tap **Browse Presets**.
+1. Open **Operations > Alert Rules** or **Operations > Drop Rules** and select **Presets**. On a phone, open **More actions** (`...`) and select **Browse Presets**.
 2. Choose a category if you want a shorter list.
 3. For an alert preset, choose the **Target Channel**. **None (History only)** records alerts without sending them.
-4. Click **Install Rule**. The rule is active at once. **A drop preset starts discarding logs straight away, and you cannot get them back:** switch the new rule off, do step 5, then switch it on again. Installing it again adds a second copy. If the preset shows **Older version or edited copy installed**, you have a rule with its name that matches differently: to get the current version, install it again and delete the old rule.
-5. Open the new rule with **Edit rule** and click **Check last 24h** to see what it matches in your own logs. Quiet Source presets have **List sources** instead.
+4. Select **Install Rule**. The rule is active at once. **A drop preset starts discarding logs straight away, and you cannot get them back:** switch the new rule off, do step 5, then switch it on again. Installing it again adds a second copy. If the preset shows **Older version or edited copy installed**, you have a rule with its name that matches differently: to get the current version, install it again and delete the old rule.
+5. Open the new rule with **Edit rule** and select **Check last 24h** to see what it matches in your own logs. Quiet Source presets have **List sources** instead.
 
 Most presets look at the message, not the app name, because app and container names differ between installs.
 
@@ -82,7 +82,7 @@ Most of these drop only Info and Debug lines, so warnings and errors are kept. T
 Use this to share rules, or to copy them to another LogShed server. To move everything at once, use [Configuration Export & Import](../configuration/moving-servers.md) instead.
 
 - **Export every rule:** open **More actions** (`...`) on the Alert Rules, Drop Rules or Severity Rules tab and choose **Export all rules**. Each tab exports its own rules to a JSON file.
-- **Export one rule:** click **Export rule** beside it.
+- **Export one rule:** select **Export rule** beside it.
 - **Import:** open **More actions** on the same kind of tab, choose **Import rules (JSON)** and pick the file.
 
 A file may hold up to 500 rules. An alert rule is skipped if you already have one with the same name, a drop rule if you have one with the same hosts, apps and pattern, and a severity rule if one has the same hosts, apps, pattern and sent severity. Alert rules do not carry their notification target: after an import they send to **All Enabled Channels**, unless they were set to History only. Edit them to choose another target.

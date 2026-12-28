@@ -6,13 +6,13 @@ A maintenance window holds back alerts while you work on a machine, so a planned
 
 1. Go to **Operations > Maintenance**.
 2. To cover one machine or app only, choose a **Host**, an **App** or both. Leave both empty to hold back every alert.
-3. Click a duration (15 or 30 minutes, or 1, 4, 8 or 24 hours), or pick a **Specific End Time** and click **Set Window**.
+3. Select a duration (15 or 30 minutes, or 1, 4, 8 or 24 hours), or pick a **Specific End Time** and select **Set Window**.
 
 The window ends by itself. In the list of active sessions, **Stop Session** ends one window early and **+1h** extends it. **Clear All** ends all of them, including windows started by scripts, Home Assistant or an AI assistant. To end a scheduled window that is running, edit or delete its schedule.
 
 ## Repeat it on a schedule
 
-Under **Scheduled Maintenance Windows**, click **Add Schedule** and choose daily, weekly or monthly, a start time and a duration of up to 1440 minutes (24 hours). The start time uses the server's time zone, from the container's `TZ` variable. This suits nightly backups and regular update times.
+Under **Scheduled Maintenance Windows**, select **Add Schedule** and choose daily, weekly or monthly, a start time and a duration of up to 1440 minutes (24 hours). The start time uses the server's time zone, from the container's `TZ` variable. This suits nightly backups and regular update times.
 
 ## Start one from a script
 

@@ -4,13 +4,13 @@ Some devices send harmless messages as errors. An OpenWrt router can report `plu
 
 ## Create a rule from a log
 
-1. In the Console, click the log entry, then **Create Rule from Log** and **Severity Rule**. The host, app, message and original severity are filled in.
+1. In the Console, select the log entry, then **Create Rule from Log** and **Severity Rule**. The host, app, message and original severity are filled in.
 2. Shorten the **Message Pattern** to the part that repeats, such as `Self Test completed`.
 3. Choose the right severity under **Store As**.
-4. Click **Check last 24h** to see which stored logs the rule matches. It compares **Only When Sent As** with the severity those logs were stored with, so a line that another severity rule already changed is compared by its new severity.
-5. Click **Create Rule**.
+4. Select **Check last 24h** to see which stored logs the rule matches. It compares **Only When Sent As** with the severity those logs were stored with, so a line that another severity rule already changed is compared by its new severity.
+5. Select **Create Rule**.
 
-If a severity rule already changed that line, the menu shows **Modify Severity Rule** and opens the existing rule. To start from an empty form, go to **Operations > Severity Rules** and click **New Rule**.
+If a severity rule already changed that line, the menu shows **Modify Severity Rule** and opens the existing rule. To start from an empty form, go to **Operations > Severity Rules** and select **New Rule**.
 
 A rule changes only lines that arrive after you save it. Logs already stored keep their severity, and editing or deleting the rule later does not change them back.
 

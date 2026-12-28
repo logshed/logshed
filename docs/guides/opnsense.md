@@ -11,7 +11,7 @@ Send your OPNsense firewall, login, DNS and DHCP logs to LogShed with OPNsense's
 
 1. Go to **System > Settings > Logging**, open the **Remote** tab (**Targets** on older releases) and add a destination.
 2. Fill it in:
-   - **Enabled**: checked.
+   - **Enabled**: ticked.
    - **Transport**: **TCP(4)**, or **UDP(4)** (the 4 means IPv4). [UDP or TCP](syslog.md#udp-or-tcp-syslog) explains the difference.
    - **Hostname**: LogShed's IP address.
    - **Port**: `1514` (or `514` if you mapped it).

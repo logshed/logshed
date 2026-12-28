@@ -14,8 +14,8 @@ To let an assistant such as Claude Desktop or Cursor search your logs instead, [
 1. In **Settings > Application**, tick **Enable AI Features**.
 2. Choose an **AI Provider**: [Google Gemini](#google-gemini), [OpenAI](#openai), [Anthropic Claude](#anthropic-claude), [OpenRouter](#openrouter) or [OpenAI-Compatible](#openai-compatible-providers).
 3. Enter its API key. The sections below say where to get one. The key is stored encrypted.
-4. Click **Look Up Models** and choose one, or type a model name.
-5. Click **Save**.
+4. Select **Look Up Models** and choose one, or type a model name.
+5. Select **Save**.
 
 ## Use it
 

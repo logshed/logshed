@@ -9,7 +9,7 @@ The daily digest is one message a day that sums up the last 24 hours: which sour
 3. Set the **Schedule Time** (default `09:00`). It uses the server's time zone, from the container's `TZ` variable, not your browser's.
 4. Save the card.
 
-The first digest arrives the next time the clock reaches that time, so saving never sends one straight away. To see one now, click **Send Digest Now**. This works even while the schedule is off, but it replaces the scheduled digest for the rest of that day.
+The first digest arrives the next time the clock reaches that time, so saving never sends one straight away. To see one now, select **Send Digest Now**. This works even while the schedule is off, but it replaces the scheduled digest for the rest of that day.
 
 If LogShed is stopped at the scheduled time, it sends the digest when it starts again that same day.
 

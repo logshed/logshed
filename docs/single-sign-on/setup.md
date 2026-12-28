@@ -39,9 +39,9 @@ If the provider asks, choose the authorization code flow (grant type `authorizat
 2. Tick **Enable Single Sign-On**.
 3. Fill in **Issuer URL** and **Client ID**, and **Client Secret** unless it is a public client. **Provider Name** is the name on the sign-in button.
 4. To let in only some users, fill in **Allowed Groups**, separated by commas. For Authelia and Pocket ID, also set **Scopes** to `openid profile email groups`. If your provider sends groups under another name, set **Groups Claim**.
-5. Click **Test**. It checks that LogShed can reach the provider and read its signing keys. It cannot check the client ID or secret, because it does not sign in.
-6. Click **Save**. The change applies at once, without a restart.
-7. Open LogShed in a private window and click **Sign in with ...**. This is the real test, so keep your current session open until it works.
+5. Select **Test**. It checks that LogShed can reach the provider and read its signing keys. It cannot check the client ID or secret, because it does not sign in.
+6. Select **Save**. The change applies at once, without a restart.
+7. Open LogShed in a private window and select **Sign in with ...**. This is the real test, so keep your current session open until it works.
 
 The status block at the top of the card says whether SSO is on, and if not, why.
 

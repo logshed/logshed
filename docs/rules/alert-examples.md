@@ -1,11 +1,11 @@
 # Alert rule examples
 
-Alert rules for common home lab problems, ready to copy. In **Operations > Alert Rules**, click **New Rule** and fill in the values below. Leave everything else as it is, except the **Target Channel**, which you choose.
+Alert rules for common home lab problems, ready to copy. In **Operations > Alert Rules**, select **New Rule** and fill in the values below. Leave everything else as it is, except the **Target Channel**, which you choose.
 
 > [!TIP]
-> All four patterns are regular expressions: tick **Match as a regular expression** under the pattern, or the rule will not match. Then click **Check last 24h** to try the rule on your own logs. If nothing matches, check in the Console which app name your logs carry.
+> All four patterns are regular expressions: tick **Match as a regular expression** under the pattern, or the rule will not match. Then select **Check last 24h** to try the rule on your own logs. If nothing matches, check in the Console which app name your logs carry.
 
-**AI Root-Cause Incident Enrichment** is optional in all of them and needs an AI provider. [Rule presets](presets.md) has more rules that install with one click.
+**AI Root-Cause Incident Enrichment** is optional in all of them and needs an AI provider. [Rule presets](presets.md) has more rules that install in one step.
 
 ## Repeated failed SSH logins
 

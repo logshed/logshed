@@ -8,12 +8,12 @@ Use this to notice a NAS that is down, a Docker host that lost its connection, o
 
 The quickest way is the preset **A source has sent nothing for 30 minutes**, which watches every host alias and Docker host. To make your own:
 
-1. In **Operations > Alert Rules**, click **New Rule** and choose **Quiet Source (No Logs for a While)**.
+1. In **Operations > Alert Rules**, select **New Rule** and choose **Quiet Source (No Logs for a While)**.
 2. Set **No Logs For (minutes)**: 5 minutes to 7 days, and 30 minutes to start with.
 3. Choose **Hosts** and **Apps**, or leave both empty to watch every host alias and enabled Docker host.
-4. Click **List sources** to see what the rule would watch and when each source last sent a log.
+4. Select **List sources** to see what the rule would watch and when each source last sent a log.
 5. Leave **Tell me when logs arrive again** ticked if you want a second message when the source is back.
-6. Click **Create Rule**.
+6. Select **Create Rule**.
 
 ### Choosing the window
 

@@ -20,7 +20,7 @@ If you are not sure, start with **Pattern** for something that should never happ
 
 A target is where LogShed sends its messages. Some screens call it a channel. You need one before a rule can notify you.
 
-1. Open **Settings > Application** and click **New Target**.
+1. Open **Settings > Application** and select **New Target**.
 2. Enter a **Target Name** and the **Notification URL** for your service:
 
    | Service | Notification URL |
@@ -34,27 +34,27 @@ A target is where LogShed sends its messages. Some screens call it a channel. Yo
    | A plain webhook | `json://192.168.1.20:5000/hook`, or `jsons://` for HTTPS |
 
    For ntfy and Gotify over HTTPS, write `ntfys://` and `gotifys://`. [Apprise](https://appriseit.com/services/) lists the addresses of all the other services.
-3. Click **Send Test Notification**, and check that the message arrives.
-4. Click **Create Target**.
+3. Select **Send Test Notification**, and check that the message arrives.
+4. Select **Create Target**.
 
 ## Create a rule
 
-1. Open **Operations > Alert Rules** and click **New Rule**.
+1. Open **Operations > Alert Rules** and select **New Rule**.
 2. Enter a **Rule Name**. It appears in the notification title.
 3. Choose the **Rule Type** and fill in the settings that appear under it.
 4. Choose a **Target Channel**: one notification target, **All Enabled Channels**, or **None (History only)**.
 5. Narrow the rule down with the host, app and severity filters and a **Match Pattern**. A log must pass every one you fill in.
-6. Click **Check last 24h** to see what the rule would have matched, and adjust it.
-7. Click **Create Rule**.
+6. Select **Check last 24h** to see what the rule would have matched, and adjust it.
+7. Select **Create Rule**.
 
 ### Start from a log
 
 If you have already seen the line you want to be told about:
 
-1. Click the line in the Console, then **Create Rule from Log > Alert Rule**. The new rule starts with that log's host, its app if LogShed knows it, and its severity if it is a warning or worse.
-2. In the **From log** box, select the part of the message that identifies the problem and click **Use selection as pattern**. Leave out parts that change each time, such as times and process IDs.
+1. Select the line in the Console, then **Create Rule from Log > Alert Rule**. The new rule starts with that log's host, its app if LogShed knows it, and its severity if it is a warning or worse.
+2. In the **From log** box, select the part of the message that identifies the problem, then select **Use selection as pattern**. Leave out parts that change each time, such as times and process IDs.
 3. Remove the host from **Host Filter** if you want to watch every host.
-4. Choose the rule type and target, then click **Create Rule**. You return to the same log.
+4. Choose the rule type and target, then select **Create Rule**. You return to the same log.
 
 ## Test a rule
 
@@ -74,7 +74,7 @@ Quiet Source and New Pattern rules have neither test, because they do not match 
 
 Pick names from the lists, or type your own. `*` and `?` work as wildcards: `nas*`, `192.168.1.*`. If you pick several hosts, any one of them may match, and the same goes for apps. With both filters set, a log must match a host and an app. Empty means every host or every app.
 
-A host matches by the name the Console shows or by its IP address. A name marked "self-reported" was sent by the device itself, so another device could send it too. To be sure a rule watches one device, use its IP address, or open one of its logs and click **Make it the alias** first.
+A host matches by the name the Console shows or by its IP address. A name marked "self-reported" was sent by the device itself, so another device could send it too. To be sure a rule watches one device, use its IP address, or open one of its logs and select **Make it the alias** first.
 
 The host list may hold up to 255 characters and the app list 100. If a list gets too long, use a wildcard.
 
@@ -129,7 +129,7 @@ How many seconds the rule stays silent after it fires: 5 to 86400, and 300 (5 mi
 
 When this is on, LogShed sends the logs behind an alert to your [AI provider](../configuration/ai.md) and adds its diagnosis to History, with a short version in the notification. Passwords, tokens and API keys are masked first on a best-effort basis. Host names, IP addresses and user names are not masked, so unless your model runs on your own network, leave this off for logs that must stay private.
 
-If the AI call fails, the alert is still sent and says why it has no diagnosis. In History, a red dot marks the entry. While AI is switched on in Settings, you can open it and click **Retry analysis**, with another provider or model if you like. A diagnosis is advice: check any command it suggests before you run it.
+If the AI call fails, the alert is still sent and says why it has no diagnosis. In History, a red dot marks the entry. While AI is switched on in Settings, you can open it and select **Retry analysis**, with another provider or model if you like. A diagnosis is advice: check any command it suggests before you run it.
 
 ## New Pattern rules
 
@@ -151,11 +151,11 @@ The rule has no text pattern or count. Patterns that first appear during its coo
 
 ## Look into an alert
 
-In **Operations > History**, open the alert and click **Inspect in Console**. The Console shows that host's logs from at least 1 minute before the alert (or the rule's whole window, if longer) to 1 minute after it, with the log that triggered it highlighted. **Same app only** narrows it to the alert's app.
+In **Operations > History**, open the alert and select **Inspect in Console**. The Console shows that host's logs from at least 1 minute before the alert (or the rule's whole window, if longer) to 1 minute after it, with the log that triggered it highlighted. **Same app only** narrows it to the alert's app.
 
 ## If a rule does not fire
 
-- Click **Check last 24h**. If nothing matches, remove filters one at a time to find the one that is wrong. The app or severity is often not what you expected.
+- Select **Check last 24h**. If nothing matches, remove filters one at a time to find the one that is wrong. The app or severity is often not what you expected.
 - If **Check last 24h** finds the log but the rule stays silent, check the clock on the device that sent it. A log whose own time is more than a minute old when it arrives does not fire a Pattern rule, and one older than the window does not count for a Threshold or Rate Spike rule.
 - Check that the rule is switched on and not in its cooldown. The list shows when it was last triggered.
 - If History has the alert but you got no notification, check the rule's target and that the target is enabled. A [maintenance window](maintenance-windows.md) without a target also holds back every notification.
@@ -167,7 +167,7 @@ In **Operations > History**, open the alert and click **Inspect in Console**. Th
 
 The rules list shows how often each alert rule fired ("Fired 3x") and how many logs each drop rule dropped.
 
-- **One rule:** open it with **Edit rule** and click **Reset counter to 0**.
+- **One rule:** open it with **Edit rule** and select **Reset counter to 0**.
 - **Every rule:** open **More actions** (`...`) at the top of the Alert Rules, Drop Rules or Severity Rules tab and choose **Reset all counters**.
 
 Only the count is cleared. An alert rule keeps its "Last triggered" time and its alerts in History. Changing what a drop rule matches (its host, app, pattern or severity) also resets its count.

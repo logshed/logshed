@@ -9,20 +9,20 @@ If you want to keep the logs and only stop their alerts, use a [severity rule](s
 
 ## Drop a log you see in the Console
 
-1. Click the log entry, then **Create Rule from Log** and **Drop Rule**. LogShed fills in a name, the host, the app and the message.
-2. Shorten the **Message Pattern** to the part that repeats. A pattern that still holds a time, a number or an ID matches only that one line. You can also select the repeating part in the **Sample Log Message** box and click **Use selection as pattern**.
+1. Select the log entry, then **Create Rule from Log** and **Drop Rule**. LogShed fills in a name, the host, the app and the message.
+2. Shorten the **Message Pattern** to the part that repeats. A pattern that still holds a time, a number or an ID matches only that one line. You can also select the repeating part in the **Sample Log Message** box, then select **Use selection as pattern**.
 3. Under **Severity Range**, choose `Info (6) and less severe` unless you also want to lose warnings and errors that match.
-4. Click **Dry-Run Test** to check that the sample line matches. Then change the sample to a line you want to keep, and check that it does not. Set **Sample Severity** too: while it is `Unspecified`, the test ignores the severity range.
-5. Click **Check last 24h** to see how many stored logs the rule would have dropped, with the newest five. Look for anything you would miss.
-6. Click **Create Rule**.
+4. Select **Dry-Run Test** to check that the sample line matches. Then change the sample to a line you want to keep, and check that it does not. Set **Sample Severity** too: while it is `Unspecified`, the test ignores the severity range.
+5. Select **Check last 24h** to see how many stored logs the rule would have dropped, with the newest five. Look for anything you would miss.
+6. Select **Create Rule**.
 
-To start from an empty form, go to **Operations > Drop Rules** and click **New Rule**. For common noise, click **Presets** there: the [rule presets](presets.md#drop-presets) cover cron, systemd, health checks, DNS queries, firewall traffic and more. A preset starts dropping logs as soon as you install it, so read what it drops first. A few drop matching logs at every severity.
+To start from an empty form, go to **Operations > Drop Rules** and select **New Rule**. For common noise, select **Presets** there: the [rule presets](presets.md#drop-presets) cover cron, systemd, health checks, DNS queries, firewall traffic and more. A preset starts dropping logs as soon as you install it, so read what it drops first. A few drop matching logs at every severity.
 
 **Check last 24h** can only count stored logs, so once a rule is saved, the logs it drops no longer appear there. On a busy server it checks the newest 200,000 logs, or as many as it can in 5 seconds.
 
 ## Drop a whole log pattern
 
-The Console's **Patterns** view groups lines that differ only in their numbers, names or IDs. Click **Drop rule** on a pattern to drop every line with that shape. LogShed fills in the app too. Set a **Severity Range** here as well.
+The Console's **Patterns** view groups lines that differ only in their numbers, names or IDs. Select **Drop rule** on a pattern to drop every line with that shape. LogShed fills in the app too. Set a **Severity Range** here as well.
 
 In the pattern, `<*>` stands for one value that changes and `<**>` for several words, for example `Downloading Poster for <*> [<**>] <*>`. The rule matches the whole line, not a part of it. For a very long line, the pattern covers the first 80 words and the rule matches lines that start that way.
 
@@ -30,7 +30,7 @@ In the pattern, `<*>` stands for one value that changes and `<**>` for several w
 
 Back in the **Patterns** view, the pattern has a **Drop enabled** badge (**Drop disabled** if you turn the rule off). Its button now reads **Edit rule** and opens that rule.
 
-- The badge also shows when the rule covers only some hosts or severities, so other logs with that pattern may still be stored. Click **Edit rule** to widen it.
+- The badge also shows when the rule covers only some hosts or severities, so other logs with that pattern may still be stored. Select **Edit rule** to widen it.
 - Only rules made from the pattern show there. A rule you wrote yourself, installed from a preset, or whose expression you changed does not.
 - If LogShed later widens the pattern to cover more lines, the older rule no longer shows on it.
 

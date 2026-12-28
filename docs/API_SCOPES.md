@@ -4,10 +4,10 @@ API tokens let scripts, log shippers, dashboards and AI assistants use LogShed w
 
 To create a token:
 
-1. Open **Settings > API & MCP Access** and click **Generate Token**.
+1. Open **Settings > API & MCP Access** and select **Generate Token**.
 2. Name it after the app that will use it, and choose a preset or **Custom**.
 3. Choose when it expires. The default is 90 days, after which the app holding it stops working. Pick **No expiration** for something meant to run unattended.
-4. Click **Create Token**, and copy the token before you close the dialog. LogShed cannot show it again.
+4. Select **Create Token**, and copy the token before you close the dialog. LogShed cannot show it again.
 
 Apps send it in the header `Authorization: Bearer ls_live_...`.
 
