@@ -28,7 +28,7 @@ The secrets are AI keys, notification URLs, Docker TLS client keys, the OIDC cli
 1. Update the new server to the same LogShed version as the old one, or a newer one. A file from a newer version is refused.
 2. In the same card, select **Import from File** and choose the file.
 3. If the file holds secrets, enter the file password and select **Open Secrets**, or select **Import Without Secrets**.
-4. Check the preview. It shows what each section would add, replace or leave as it is. An item that has the same name as one already on the server replaces it (severity rules are compared by the lines they match, not by name). Nothing else on the server is removed.
+4. Check the preview. It shows what each section would add, replace or leave as it is. An item that has the same name as one already on the server replaces it (severity rules are compared by the lines they match, not by name). If several items share a name, see [What to check afterwards](#what-to-check-afterwards). Nothing else on the server is removed.
 5. Untick what you do not want, then select the **Import** button, which shows the number of sections.
 
 Untick **Settings** if people reach the new server in a different way, for example without the HTTPS proxy. Otherwise it takes over the old server's Public Instance URL, trusted proxies and **Force Secure Session Cookies**. With that last one on, you cannot sign in over plain HTTP.
