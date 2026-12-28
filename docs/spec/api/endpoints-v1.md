@@ -52,7 +52,7 @@ Search, count and download take the same filters, all optional:
 
 | Parameter | Meaning |
 | --- | --- |
-| `query` | Search text, with the same [search terms](conventions.md#search-terms-and-stopped-searches) as the Console, including `app:`, `host:`, `source:` and `msg:` |
+| `query` | Search text, with the same [search terms](../../search.md#use-the-search-box) as the Console, including `app:`, `host:`, `source:` and `msg:` |
 | `source` | Host name or address. Repeat it for more, up to 50 |
 | `app_name` | App name. Repeat it for more, up to 50 |
 | `severity` | This severity and worse: a name such as `error`, or a number from `0` (emergency) to `7` (debug) |
