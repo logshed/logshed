@@ -99,7 +99,7 @@ Each choice includes everything more severe: `Error (3) and more severe` matches
 
 The pattern is searched for anywhere in the log message and the original line, ignoring letter case. Leave it empty, or enter `*`, to match every log that passes the filters. It can be up to 1,000 characters.
 
-**Match as a regular expression** is off for a new rule. The pattern is then plain text, and every character means itself: `failed password`, `disk (sda)` and `C:\Temp` match exactly that text.
+**Match as a regular expression** is off for a new rule. The pattern is then plain text, and every character means itself: `failed password`, `disk (sda)` and `C:\Temp` match exactly that text. This differs from [drop rules](drop-rules.md#rule-fields) and [severity rules](severity-rules.md#rule-fields), where `*` and `?` in the message pattern are wildcards. Here they are not, except that a `*` alone matches every log.
 
 Tick it to match variations with one pattern:
 
