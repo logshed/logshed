@@ -27,6 +27,13 @@ In the examples below, replace `<LOGSHED_IP>` with LogShed's IP address, and `15
    ```text
    *.* @@<LOGSHED_IP>:1514
    ```
+
+   **On a busy server**, use this in place of the TCP line. If LogShed hangs or the network stalls, the short line can hold up rsyslog, and with it the server's own log files. This version keeps up to 10,000 logs waiting for LogShed, in memory only, so a restart can lose them. If there are more, LogShed misses some, but the server's own logs carry on:
+   ```text
+   *.* action(type="omfwd" target="<LOGSHED_IP>" port="1514" protocol="tcp"
+              queue.type="LinkedList" queue.size="10000"
+              queue.timeoutEnqueue="0" action.resumeRetryCount="-1")
+   ```
 3. Restart rsyslog:
    ```bash
    sudo systemctl restart rsyslog

@@ -46,7 +46,7 @@ If it appears in the Console, LogShed is fine and the problem is in the device's
 
 ## UDP or TCP Syslog
 
-**Use TCP** when the device offers it, above all for logs you cannot afford to lose, such as firewall and login logs. When LogShed is busy it slows TCP senders down instead of losing their messages. Only a long stall, such as deleting a large number of logs, can lose some. On rsyslog and syslog-ng, give a busy TCP target a queue of its own, so that a slow connection does not hold up the programs writing the logs: the `queue.type` line in [this rsyslog example](syslog-tls.md#rsyslog-82108-or-later) shows how.
+**Use TCP** when the device offers it, above all for logs you cannot afford to lose, such as firewall and login logs. When LogShed is busy it slows TCP senders down instead of losing their messages. Only a long stall, such as deleting a large number of logs, can lose some.
 
 **UDP** works everywhere and is fine for quiet devices, but it can lose messages in a burst. Neither the device nor LogShed can get them back. The navbar shows how many were lost as **UDP lost**.
 

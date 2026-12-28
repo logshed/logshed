@@ -52,10 +52,11 @@ action(type="omfwd" target="logshed.lan" port="6514" protocol="tcp"
        StreamDriver="ossl" StreamDriverMode="1"
        StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logshed.lan"
        StreamDriver.CAFile="/etc/rsyslog.d/logshed-ca.pem"
-       queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+       queue.type="LinkedList" queue.size="10000"
+       queue.timeoutEnqueue="0" action.resumeRetryCount="-1")
 ```
 
-`StreamDriver.CAFile` is your `ca.pem`. `StreamDriverPermittedPeers` must match a name in LogShed's certificate. With GnuTLS, write `StreamDriver="gtls"`.
+`StreamDriver.CAFile` is your `ca.pem`. `StreamDriverPermittedPeers` must match a name in LogShed's certificate. With GnuTLS, write `StreamDriver="gtls"`. The last two lines keep up to 10,000 logs waiting in memory while LogShed cannot be reached. After that, new logs for LogShed are dropped, so that the server's own logs carry on.
 
 If LogShed asks for a client certificate, add `StreamDriver.CertFile="/etc/rsyslog.d/sender.pem"` and `StreamDriver.KeyFile="/etc/rsyslog.d/sender-key.pem"`.
 
