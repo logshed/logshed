@@ -9,7 +9,7 @@ The variables for encryption, cookies, reverse proxies, outgoing connections and
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `LOGSHED_SECRET_KEY` | *(auto-generated)* | Docker Compose only | Master key that protects session cookies and the secrets stored in the database. Unset or blank, LogShed generates one in `/data/.secret_key`. Changing it later makes the stored secrets unreadable. See [Setting your own secret key](#setting-your-own-secret-key). | 1.0.0 |
-| `COOKIE_SECURE` | `false` | Web UI or Compose | The `Secure` flag on session cookies. `true` always sets it. `false` leaves it off, except after an SSO sign-in with an `https` App URL. Unset, the **Force Secure Session Cookies** switch decides: on always sets it, off sets it only for requests LogShed knows came over HTTPS. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
+| `COOKIE_SECURE` | *(empty)* | Web UI or Compose | Whether browsers may send the session cookie over HTTPS only (its `Secure` flag). `true`: always, so signing in at a plain `http://` address stops working. `false`: never, except after a single sign-on with an `https` App URL. Empty: the **Force Secure Session Cookies** switch decides. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
 | `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated IP addresses or CIDR blocks of your reverse proxies, for example `172.18.0.5`. LogShed believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from these. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
 | `TRUST_DOCKER_PROXIES` | `false` | Web UI or Compose | `true` trusts every address in `172.16.0.0/12` as a proxy. Not used while `TRUSTED_PROXIES` is set. Prefer `TRUSTED_PROXIES`: with this on, clients that reach LogShed through Docker's own port forwarding or hairpin NAT can fake their address and avoid the login limit. LogShed logs a warning at startup while it is in effect. | 1.1.0 |
 | `TLS_HYBRID_ONLY` | `false` | Docker Compose only | Advanced. `true` makes every TLS connection LogShed makes or accepts use hybrid post-quantum key exchange (X25519MLKEM768, which needs TLS 1.3), or fail. Read [Hybrid-only key exchange](#hybrid-only-key-exchange) first: several things stop working. | 2.0.0 |
@@ -55,7 +55,14 @@ Set `TRUSTED_PROXIES` to the address your proxy connects from, usually its conta
 - TRUSTED_PROXIES=172.18.0.5
 ```
 
-LogShed then sees each visitor's own address, which the login limit uses. That address is also the default source address of logs sent to the HTTP ingest API. If the proxy sends `X-Forwarded-Proto: https`, session cookies get the `Secure` flag too.
+LogShed then sees each visitor's own address, which the login limit uses. That address is also the default source address of logs sent to the HTTP ingest API.
+
+**Session cookies.** With the `Secure` flag, browsers send the session cookie over HTTPS only. While `COOKIE_SECURE` is empty, the **Force Secure Session Cookies** switch decides:
+
+- **Off** (the default): the cookie gets the flag when LogShed knows that the sign-in came over HTTPS. Behind a proxy in `TRUSTED_PROXIES`, it knows this from the header `X-Forwarded-Proto: https`. After a single sign-on, an `https` App URL is enough.
+- **On:** the cookie always gets the flag.
+
+Some setups need more:
 
 - **The proxy does not send `X-Forwarded-Proto`:** set `COOKIE_SECURE=true`, or turn on **Force Secure Session Cookies**. Browsers then keep the session only over HTTPS, so signing in at a plain `http://` address stops working.
 - **Your Docker network has IPv6:** since 2.0.0 the web port listens on IPv6 too, so the proxy may connect over it. List both addresses, for example `TRUSTED_PROXIES=172.18.0.5,fd00:5e7:1::5`.
