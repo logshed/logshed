@@ -83,7 +83,7 @@ LogShed supports heterogeneous, multi-host homelab configurations across bare me
    Mount `/var/run/docker.sock:/var/run/docker.sock:ro` into the LogShed container. Default `DOCKER_HOST=unix:///var/run/docker.sock` and `DOCKER_SOURCE_ALIAS=docker`.
 
 2. **Single Remote Docker Host (Socket Proxy):**
-   Connect directly to a remote Docker daemon or Docker socket proxy (such as `tecnativa/docker-socket-proxy`) without mounting any local socket:
+   Connect to a Docker socket proxy on the other machine (such as `tecnativa/docker-socket-proxy`), behind a firewall that lets only LogShed in, without mounting any local socket. Never open the Docker daemon's own port 2375 to the network: it has no password. For a daemon, use mutual TLS ([Other Docker hosts](../configuration/docker.md#other-docker-hosts)):
    ```env
    DOCKER_HOST=tcp://192.168.1.50:2375
    DOCKER_SOURCE_ALIAS=remote-docker

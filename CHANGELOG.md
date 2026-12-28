@@ -59,7 +59,7 @@ Read these before updating from 1.5.x. If you skip versions, read the notes of e
 - **One Create Rule from Log button in the log drawer,** with a menu for a drop, alert or severity rule.
 - **Alert notifications end with a short "View in LogShed" link** in place of a long address.
 - **Rule lists have one header:** export, import and resetting the counters are in its `...` menu.
-- **Smaller interface changes.** Clicking the logo on the Console clears its filters, the search help opens when you point at it, schedules use the browser's time picker, the volume chart says **Matching logs** when a time period narrows it, and icons and Settings cards look the same everywhere.
+- **Smaller interface changes.** Clicking the logo on the Console clears its filters, the search help opens when you point at it, schedules use the browser's time picker, the volume chart says **Matching logs** when a time period narrows it, the Docker host dialog warns about an address without mTLS, and icons and Settings cards look the same everywhere.
 - **Apprise 2.4,** with more notification services, among them CUPS, CallMeBot, VK, WAHA, Vikunja and WirePusher.
 - **Shorter documentation pages,** one per topic, also on a searchable website: [docs.logshed.dev](https://docs.logshed.dev). LogShed's help links open it, and the old addresses still lead to the new pages.
 

@@ -233,6 +233,38 @@ describe('Docker host dialogs opened from elsewhere (the log drawer)', () => {
     expect(screen.getByText('Primary Docker endpoint name is fixed.')).toBeInTheDocument();
   });
 
+  it('warns about an address without mTLS, and only then', async () => {
+    stubApi();
+    render(<DockerHostFormModal editingHost={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const url = await screen.findByLabelText(/^Docker Endpoint URL/);
+    const warning = () => screen.queryByText(/Without mTLS, this connection has no password/);
+    expect(warning()).toBeNull();
+    fireEvent.change(url, { target: { value: 'unix:///var/run/docker.sock' } });
+    expect(warning()).toBeNull();
+    fireEvent.change(url, { target: { value: 'https://192.168.1.50:2376' } });
+    expect(warning()).toBeNull();
+    fireEvent.change(url, { target: { value: 'http://192.168.1.50:2375' } });
+    expect(warning()).toBeInTheDocument();
+    fireEvent.change(url, { target: { value: 'tcp://192.168.1.50:2375' } });
+    expect(warning()).toBeInTheDocument();
+    expect(url).toHaveAccessibleDescription(/Never open Docker's own port 2375 to your network/);
+    expect(screen.getByRole('link', { name: 'How to connect safely' })).toHaveAttribute(
+      'href',
+      'https://docs.logshed.dev/configuration/docker#other-docker-hosts'
+    );
+    fireEvent.click(screen.getByLabelText(/Use Mutual TLS/));
+    expect(warning()).toBeNull();
+  });
+
+  it('shows the warning beside the badge of an address a variable sets', async () => {
+    stubApi();
+    const primary = { ...HOSTS[0], url: 'tcp://dockerproxy:2375', env_overrides: { url: 'DOCKER_HOST' } };
+    render(<DockerHostFormModal editingHost={primary} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByLabelText(/^Docker Endpoint URL/)).toHaveAccessibleDescription(
+      /Locked by DOCKER_HOST.*Without mTLS/
+    );
+  });
+
   it('opens the add dialog filled in from the request', async () => {
     stubApi([]);
     renderWithQuery(<DockerHostsTab initialAddHost={{ name: 'Media Box', url: 'tcp://10.0.0.30:2375', source_alias: 'media' }} />);

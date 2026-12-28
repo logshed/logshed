@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Lock, Play, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, ExternalLink, Lock, Play, XCircle } from 'lucide-react';
 import { DockerEndpoint, DockerEndpointCreate, DockerEndpointUpdate, DockerEndpointTestResult } from '../../types.ts';
 import { createDockerEndpoint, updateDockerEndpoint, testDockerEndpoint } from '../../api/dockerHosts.ts';
 import { Modal } from '../common/Modal.tsx';
@@ -58,6 +58,9 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
   const [modalTestResult, setModalTestResult] = useState<DockerEndpointTestResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // Nothing but a firewall protects a connection to another machine without mTLS
+  const unprotected = !tlsEnabled && /^\s*(tcp|http):\/\//i.test(url);
 
   const currentFields = JSON.stringify([
     name,
@@ -232,16 +235,37 @@ export const DockerHostFormModal: React.FC<DockerHostFormModalProps> = ({
 
         <TextField
           label={<>Docker Endpoint URL {REQUIRED_MARK}</>}
-          help="A local socket path (unix:///var/run/docker.sock) or a remote TCP address (tcp://192.168.1.50:2375)."
+          help="The Docker socket on this machine (unix:///var/run/docker.sock), or the address of a Docker host with mTLS (tcp://192.168.1.50:2376) or of a socket proxy (tcp://dockerproxy:2375)."
           id="host-url"
           type="text"
-          placeholder="unix:///var/run/docker.sock or tcp://192.168.1.50:2375"
+          placeholder="unix:///var/run/docker.sock or tcp://192.168.1.50:2376"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           required
           mono
           disabled={Boolean(urlLock)}
-          hint={urlLock && <EnvLock envVar={urlLock} />}
+          hint={
+            (urlLock || unprotected) && (
+              <>
+                <EnvLock envVar={urlLock} />
+                {unprotected && (
+                  <span className={`block text-warning-300 ${urlLock ? 'mt-1' : ''}`}>
+                    Without mTLS, this connection has no password. Never open Docker's own port 2375 to your network:
+                    anyone who can reach it controls that machine.{' '}
+                    <a
+                      href="https://docs.logshed.dev/configuration/docker#other-docker-hosts"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-accent-400 hover:underline"
+                    >
+                      <span>How to connect safely</span>
+                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                    </a>
+                  </span>
+                )}
+              </>
+            )
+          }
         />
 
         <TextField
