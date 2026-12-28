@@ -1,6 +1,6 @@
 # Getting Started
 
-LogShed collects syslog and Docker logs from every host in your lab in one container, with a live console, full-text search and alerts.
+LogShed collects syslog (the way most routers, NAS boxes and servers send logs) and Docker logs from every host in your lab in one container, with a live console, full-text search and alerts.
 
 1. [Install LogShed](install.md) with Docker Compose, `docker run` or Unraid's Apps tab.
 2. Point your devices at it. Most send [syslog](guides/syslog.md), and containers on the same machine [show up by themselves](guides/docker.md).
