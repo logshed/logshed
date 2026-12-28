@@ -15,7 +15,7 @@ Send system events, connections and file transfer logs from a Synology NAS to Lo
 4. Fill in the connection:
    - **Server**: LogShed's IP address.
    - **Port**: `1514` (or `514` if you mapped it).
-   - **Transfer protocol**: **UDP**.
+   - **Transfer protocol**: **TCP**. [UDP or TCP](syslog.md#udp-or-tcp-syslog) explains the difference.
    - **Log format**: **BSD (RFC 3164)** or **IETF (RFC 5424)**. LogShed reads both.
 5. Under **Filter**, choose what to send: System, Connection, File Transfer.
 6. Select **Apply**.

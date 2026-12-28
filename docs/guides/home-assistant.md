@@ -23,7 +23,7 @@ This page is about sending logs to LogShed. To show LogShed's own figures and co
 5. Fill in the connection, then select **Submit**:
    - **Syslog server host**: LogShed's IP address.
    - **Syslog server port**: `1514` (or `514` if you mapped it).
-   - **Transport protocol**: **UDP**.
+   - **Transport protocol**: **TCP**. [UDP or TCP](syslog.md#udp-or-tcp-syslog) explains the difference.
    - **Syslog facility**: `local0` (the default) or `daemon`.
    - **Batch max size**: `1`, so each entry is sent at once. Otherwise a single warning can wait up to two minutes.
 6. Choose what to send, then select **Submit**:
