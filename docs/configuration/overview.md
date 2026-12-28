@@ -29,11 +29,11 @@ services:
     container_name: logshed
     restart: unless-stopped
     ports:
-      - "8080:8080"        # Web Dashboard and REST API
-      - "1514:1514/udp"    # Syslog UDP Ingestion (or 514:1514/udp)
-      - "1514:1514/tcp"    # Syslog TCP Ingestion (or 514:1514/tcp)
+      - "8080:8080"        # Web interface and REST API
+      - "1514:1514/udp"    # Syslog over UDP (or 514:1514/udp)
+      - "1514:1514/tcp"    # Syslog over TCP (or 514:1514/tcp)
     environment:
-      # --- Required Bootstrap Settings ---
+      # The user that should own ./data: run "id" to see your numbers
       - PUID=1000
       - PGID=1000
       # Set TZ to your own time zone (for example Europe/London or America/New_York).
