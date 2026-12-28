@@ -98,7 +98,7 @@ export const NetworkProxyCard: React.FC<NetworkProxyCardProps> = ({
           help="Comma-separated IP addresses or CIDR ranges allowed to set X-Forwarded-For. Add 127.0.0.1 for a proxy or tunnel that shares LogShed's network. Changes apply at once."
           id="trusted-proxies"
           type="text"
-          placeholder="10.0.0.0/8, 192.168.1.1"
+          placeholder="172.18.0.5"
           value={trustedProxies}
           onChange={(e) => form.set('trusted_proxies', e.target.value)}
           disabled={Boolean(lock('trusted_proxies'))}
