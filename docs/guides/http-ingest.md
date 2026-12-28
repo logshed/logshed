@@ -81,7 +81,17 @@ Fluent Bit sends the text as `log` and the time as `date`, which LogShed reads. 
 - **Body size:** 5 MiB. Change it with [`INGEST_MAX_BODY_BYTES`](../configuration/syslog.md#http-ingest-and-rule-patterns).
 - **Entries:** 10,000 per request.
 - **Text:** `message` and `raw` are cut to 65,536 characters each; `source_ip`, `source_alias` and `app_name` to 255.
-- **Timestamps:** a timestamp that LogShed cannot read, that is more than 30 days old (or older than `MAX_RETENTION_DAYS`, if you set it), or that is more than 5 minutes in the future is replaced with the time LogShed received the entry. Logs older than your retention, 14 days unless you changed it on the **Storage** page, are deleted at the next cleanup, so raise it before you import old logs.
+- **Timestamps:** some are replaced with the time LogShed received the entry. See [Importing old logs](#importing-old-logs).
+
+### Importing old logs
+
+Raise the [retention](../configuration/core.md#storage-and-retention) first. Logs older than it (14 days unless you changed it on the **Storage** page) are deleted at the next cleanup. The **Storage** page goes up to 30 days. For older logs, set `MAX_RETENTION_DAYS` to more days than the age of your oldest log before you import, and read [what removing it later deletes](../configuration/core.md#storage-and-retention).
+
+LogShed replaces a timestamp with the time it received the entry when the timestamp:
+
+- cannot be read;
+- is more than 30 days old, or older than `MAX_RETENTION_DAYS` if you set it;
+- is more than 5 minutes in the future.
 
 ## When a request is refused
 
