@@ -102,12 +102,15 @@ Use this for any file from `/data/backups/`. To restore your own copy of the fol
 3. Run the restore in a temporary container that uses the same `/data`:
 
    ```
-   docker run --rm --volumes-from logshed -e PUID=99 -e PGID=100 ghcr.io/logshed/logshed:2.0.0 python -m app.cli restore logshed-backup-upgrade-1.5-to-2.0.0-settings-20270113T120000Z.tar.gz
+   docker run --rm --volumes-from logshed \
+     -e PUID=1000 -e PGID=1000 \
+     ghcr.io/logshed/logshed:2.0.0 \
+     python -m app.cli restore logshed-backup-upgrade-1.5-to-2.0.0-settings-20270113T120000Z.tar.gz
    ```
 
    Change these to match your setup:
    - `logshed`, after `--volumes-from`: your container's name (`LogShed` on Unraid, with capitals).
-   - `PUID` and `PGID`: the values your container uses. If you set `DATA_DIR` or `DB_PATH`, add them with `-e` too.
+   - `PUID` and `PGID`: the values your container uses (`99` and `100` in the Unraid template). If you set `DATA_DIR` or `DB_PATH`, add them with `-e` too.
    - The image tag: the newest LogShed version you have run on this folder, **even if you want to go back to an older one**. LogShed 1.3.x has no `restore` command.
    - The backup's name.
 
