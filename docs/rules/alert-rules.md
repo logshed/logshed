@@ -113,8 +113,6 @@ LogShed checks a regular expression when you save it and refuses one that is not
 
 **If a rule with a regular expression switched itself off**, its pattern was too slow. LogShed stops each match after 50 ms and counts it as no match. After 20 such timeouts within 5 minutes it disables the rule and logs an error that names it. Simplify the pattern, for example by replacing `.*` with something narrower, then switch the rule on again. This applies to drop rules too. The time limit is [`USER_REGEX_TIMEOUT_MS`](../configuration/syslog.md).
 
-**Upgrading from before 1.4.0:** your rules keep matching as they did. LogShed ticks the box for each pattern it used to read as a regular expression, and does the same for rule files exported from 1.3.x.
-
 ### Threshold Count, Window Duration and Count matches
 
 These appear for a Threshold rule. It fires when at least **Threshold Count** logs (1 to 10000) match within **Window Duration** seconds (up to 86400, one day).
@@ -173,3 +171,7 @@ The rules list shows how often each alert rule fired ("Fired 3x") and how many l
 - **Every rule:** open **More actions** (`...`) at the top of the Alert Rules, Drop Rules or Severity Rules tab and choose **Reset all counters**.
 
 Only the count is cleared. An alert rule keeps its "Last triggered" time and its alerts in History. Changing what a drop rule matches (its host, app, pattern or severity) also resets its count.
+
+## Upgrading from before 1.4.0
+
+Your rules keep matching as they did. LogShed ticks the box for each pattern it used to read as a regular expression, and does the same for rule files exported from 1.3.x.
