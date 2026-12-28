@@ -6,6 +6,9 @@ You can change most of this in **Settings > Sources**, where the local Docker ho
 
 ## The local Docker host
 
+> [!WARNING]
+> Any program that can use the Docker socket can control the host. For more protection, use a [socket proxy](#use-a-socket-proxy). If your socket belongs to the `root` group, LogShed has to join that group to read it and logs a warning at start: a proxy avoids that too.
+
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web UI or Compose | The Docker socket (`unix:///path/to/socket`) or socket proxy (`tcp://host:port`). `none`, `off` or `disabled` turns collection from the local host off. | 1.0.0 |
@@ -14,9 +17,6 @@ You can change most of this in **Settings > Sources**, where the local Docker ho
 | `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Source name for the local host's logs. Read only on a new install; after that, change it in **Settings > Sources**, which also updates your rules and saved views. | 1.1.0 |
 
 On a new install, the values of these variables are also saved as Primary Docker's settings. If you installed with `DOCKER_HOST=none` or `ENABLE_DOCKER=false` and remove the variable later, collection stays off until you change the host in **Settings > Sources**.
-
-> [!WARNING]
-> Any program that can use the Docker socket can control the host. For more protection, use a [socket proxy](#use-a-socket-proxy). If your socket belongs to the `root` group, LogShed has to join that group to read it and logs a warning at start: a proxy avoids that too.
 
 ### Use a socket proxy
 
