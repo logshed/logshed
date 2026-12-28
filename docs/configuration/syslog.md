@@ -14,7 +14,7 @@ The variables for receiving logs over syslog and HTTP, and the time limit for ru
 
 The settings marked **Web UI or Compose** are in **Settings > Advanced**. A change there applies at once.
 
-**If a sender's TCP connections are refused**, LogShed logs a warning that says which limit was reached. For `per-IP`, raise `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`. For the total or `per-/64`, raise `SYSLOG_MAX_TCP_CONNECTIONS`: all IPv6 addresses in the same /64 network share half of it (125 by default).
+**If a sender's TCP connections are refused**, LogShed logs a warning that says which limit was reached. For `per-IP`, raise `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`. For the total or `per-/64`, raise `SYSLOG_MAX_TCP_CONNECTIONS`: all IPv6 addresses in the same /64 network (usually one home network) share half of it (125 by default).
 
 **If LogShed warns at start that the UDP receive buffer is smaller than requested**, the Docker host limits it, and UDP messages can be lost in a burst. Raise `net.core.rmem_max` on the host, not in the Compose file: Docker refuses it there. The commands are in [UDP or TCP Syslog](../guides/syslog.md#udp-or-tcp-syslog). To keep the small buffer and silence the warning, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size the warning gives.
 
