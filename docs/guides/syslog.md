@@ -42,7 +42,12 @@ If it appears in the Console, LogShed is fine and the problem is in the device's
 
 **The times are hours out.** Many devices send local time without saying which time zone it is. LogShed reads such times as its own time zone or as UTC, whichever is closer to now. Set `TZ` on the LogShed container to the time zone your devices use.
 
-**The device sends over IPv6.** LogShed listens on IPv6 too, but its container needs a network with IPv6: for example Unraid's `br0` with IPv6 turned on, or a Compose network with `enable_ipv6: true`. Without it, Docker normally passes these logs on over IPv4, so all IPv6 senders appear under one gateway address such as `172.17.0.1`. If Docker's `docker-proxy` is turned off, they do not arrive at all. A link-local sender needs its interface in the host alias, for example `fe80::1%eth0`.
+**The device sends over IPv6.** LogShed listens on IPv6 too, but its container needs a network with IPv6: for example Unraid's `br0` with IPv6 turned on, or a Compose network with `enable_ipv6: true`. Without it:
+
+- Docker normally passes the logs on over IPv4, so all IPv6 senders appear under one address such as `172.17.0.1`.
+- If Docker's `docker-proxy` is turned off, the logs do not arrive at all.
+
+For a sender with a link-local address (one that starts with `fe80::`), add the network interface to the address in its host alias, for example `fe80::1%eth0`.
 
 ## UDP or TCP Syslog
 
