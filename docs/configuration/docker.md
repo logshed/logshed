@@ -40,6 +40,8 @@ services:
       - DOCKER_HOST=tcp://dockerproxy:2375
 ```
 
+Then run `docker compose up -d`. In **Settings > Sources**, **Primary Docker** should say **Connected**.
+
 Do not publish the proxy's port 2375: anyone who can reach it can read your containers' logs, settings and files. If LogShed runs on another machine, see [Other Docker hosts](#other-docker-hosts).
 
 ## Other Docker hosts
