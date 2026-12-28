@@ -107,7 +107,7 @@ Put a JSON file in `/data/presets/alerts/` or `/data/presets/drops/` and it appe
 }
 ```
 
-- An alert preset needs `id`, `name` and `rule_type`. The other fields have defaults: a count of 1, a window of 60 seconds, a cooldown of 300 seconds and AI diagnosis on. A `silence` preset needs its own `window_seconds`, 300 or more. `rule_type` is `pattern`, `threshold`, `rate`, `silence` or `new_pattern`.
+- An alert preset needs `id`, `name` and `rule_type`. The other fields have defaults: a count of 1, a window of 60 seconds, a cooldown of 300 seconds and AI diagnosis on. A `silence` preset needs its own `window_seconds`, 300 or more. `rule_type` is `pattern`, `threshold`, `rate` (Rate Spike), `silence` (Quiet Source) or `new_pattern`.
 - An alert preset can also set `filter_app`, `filter_host` (names or addresses separated by commas, `*` allowed) and `filter_severity` (0 to 7).
 - A drop preset needs `id`, `name` and `message_pattern`. It can also set `description`, `app_pattern`, `source_pattern` (hosts), `is_regex` and `severity_threshold`. `severity_threshold` (0 to 7) drops only that level and less severe ones: use `6` to keep warnings and errors. Without it, every severity is dropped. Set `is_regex` to `true` if `message_pattern` is a regular expression.
 - Without a `category`, the preset is listed under **Other**.
