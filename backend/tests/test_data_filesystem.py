@@ -70,7 +70,7 @@ class TestWarningText:
         assert dfs.warning_for(Path("/data"), "fuse.shfs") == (
             "The data folder /data is on a fuse.shfs file system (an Unraid user share under /mnt/user). "
             "SQLite can corrupt its database on network and FUSE file systems: "
-            "map /data to /mnt/cache/appdata/logshed or another local disk. See docs/CONFIGURATION.md."
+            "map /data to /mnt/cache/appdata/logshed or another local disk. See https://docs.logshed.dev/configuration/data-folder"
         )
 
     @pytest.mark.parametrize("fstype", ["nfs", "nfs4", "cifs", "smb3", "smbfs"])

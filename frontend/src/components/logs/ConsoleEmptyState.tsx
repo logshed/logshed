@@ -1,5 +1,5 @@
 import React from 'react';
-import { FilterX, Inbox, Info } from 'lucide-react';
+import { ExternalLink, FilterX, Inbox, Info } from 'lucide-react';
 import { CopyButton } from '../common/CopyButton.tsx';
 import { Button } from '../common/Button.tsx';
 
@@ -64,7 +64,17 @@ const FirstRunCard: React.FC<Pick<ConsoleEmptyStateProps, 'syslogPort' | 'syslog
             Set up Docker hosts
           </Button>
         )}
-        <p className="text-fg-muted">See Sending Logs in the documentation for device guides.</p>
+        <p>
+          <a
+            href="https://docs.logshed.dev/#send-logs-from"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-accent-400 hover:underline"
+          >
+            <span>Guides for routers, NAS and servers</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
+        </p>
       </div>
     </div>
   );

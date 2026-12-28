@@ -188,7 +188,7 @@ export const SeverityRuleModal: React.FC<SeverityRuleModalProps> = ({
               Rule Name <span className="text-fg-muted font-normal text-[11px]">(Optional)</span>
             </label>
             <a
-              href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#severity-rules"
+              href="https://docs.logshed.dev/rules/severity-rules"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"

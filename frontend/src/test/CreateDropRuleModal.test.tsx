@@ -141,10 +141,10 @@ describe('CreateDropRuleModal Component', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('links the drop rules guide to the Ingestion Drop Rules anchor', () => {
+  it('links to the drop rules page', () => {
     render(<CreateDropRuleModal isOpen={true} onClose={onClose} onSuccess={onSuccess} ruleToEdit={null} />);
     const link = getByTooltip(document.body, 'Open Drop Rules Documentation');
-    expect(link.getAttribute('href')).toMatch(/RULES_GUIDE\.md#ingestion-drop-rules$/);
+    expect(link.getAttribute('href')).toMatch(/docs\.logshed\.dev\/rules\/drop-rules$/);
   });
 });
 

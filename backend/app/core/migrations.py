@@ -1278,7 +1278,7 @@ class DatabaseNewerThanAppError(RuntimeError):
             f"this version understands schema {latest_version} at most. LogShed will not start, so that it does "
             "not change data the newer version wrote. Start the newer version again, or go back by restoring "
             "the copy of the data folder made before that upgrade, or a backup the newer version made. "
-            "See 'Going back to an older version' in docs/CONFIGURATION.md."
+            "See https://docs.logshed.dev/configuration/upgrading#going-back-to-an-older-version"
         )
 
 # Indexes made redundant by another index: the UNIQUE autoindex on api_tokens.token_hash, or the

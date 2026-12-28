@@ -218,16 +218,38 @@ def test_links_in_the_docs_exist():
     assert not broken, "broken links:\n" + "\n".join(broken)
 
 
+def _site_file(page: str) -> str:
+    """The file behind an address on docs.logshed.dev, which publishes only the pages in its sidebar (pages.ts)."""
+    pages = (REPO_ROOT / "docs-site" / ".vitepress" / "pages.ts").read_text(encoding="utf-8")
+    renamed = {new: old for old, new in re.findall(r"^  '([^']+\.md)': '([^']+\.md)',$", pages.split("movedPages")[0], re.M)}
+    file = f"{page or 'index'}.md"
+    published = set(re.findall(r"^ +\['([^']+\.md)', '", pages, re.M)) - set(renamed.values()) | set(renamed)
+    return f"docs/{renamed.get(file, file)}" if file in published else f"{page} (not a page on the site)"
+
+
+def test_an_address_the_site_does_not_have_is_found():
+    for page, file in (("", "index.md"), ("api-scopes", "API_SCOPES.md"), ("rules/drop-rules", "rules/drop-rules.md")):
+        assert _site_file(page) == f"docs/{file}"
+        assert (DOCS / file).exists()
+    for page in ("API_SCOPES", "RULES_GUIDE", "spec/api/endpoints-v1", "SPEC", "configuration/docker.md", "gone"):
+        assert not (REPO_ROOT / _site_file(page)).exists(), page
+
+
 def test_links_from_the_app_to_the_docs_exist():
-    """The app links to the files on GitHub's main branch, which this tree becomes at the release."""
-    sources = [*(REPO_ROOT / "frontend" / "src").rglob("*.ts*"), *(REPO_ROOT / "backend" / "app").rglob("*.py")]
-    links = {
-        (path.relative_to(REPO_ROOT), file, anchor)
-        for path in sources
-        for file, anchor in re.findall(
-            r"github\.com/logshed/logshed/blob/main/([\w./-]+\.md)(?:#([\w-]+))?", path.read_text(encoding="utf-8")
-        )
-    }
+    """The app links to docs.logshed.dev and to files on GitHub, both made from main, which this tree becomes."""
+    sources = [
+        REPO_ROOT / "unraid-template.xml",
+        REPO_ROOT / ".env.example",
+        *(REPO_ROOT / "frontend" / "src").rglob("*.ts*"),
+        *(REPO_ROOT / "backend" / "app").rglob("*.py"),
+    ]
+    links = set()
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        for file, anchor in re.findall(r"github\.com/logshed/logshed/blob/main/([\w./-]+\.md)(?:#([\w-]+))?", text):
+            links.add((path.relative_to(REPO_ROOT), file, anchor))
+        for page, anchor in re.findall(r"https://docs\.logshed\.dev/([\w./-]*)(?:#([\w-]+))?", text):
+            links.add((path.relative_to(REPO_ROOT), _site_file(page), anchor))
     assert links, "the app links to no documentation page: has the address changed?"
     broken = [f"{path}: {file}#{anchor}" for path, file, anchor in links if _problem(REPO_ROOT / file, anchor)]
     assert not broken, f"links in the app to missing pages or headings: {sorted(broken)}"

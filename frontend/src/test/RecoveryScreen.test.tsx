@@ -98,6 +98,10 @@ describe('StartupGate and RecoveryScreen', () => {
       `/api/system/backups/${DETAILS.backup_filename}/download`
     );
     expect(screen.getByText(/The backup above still matches the database, so no new one is made/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Help with a stopped upgrade' })).toHaveAttribute(
+      'href',
+      'https://docs.logshed.dev/configuration/upgrading#if-an-upgrade-stops-recovery-mode'
+    );
     expect(screen.queryByText('The app')).not.toBeInTheDocument();
   });
 
@@ -185,6 +189,7 @@ describe('StartupGate and RecoveryScreen', () => {
     expect(screen.queryByText(/unchanged/)).not.toBeInTheDocument();
     expect(screen.getByText(/The version you ran before cannot run on the database now/)).toHaveTextContent('restore the backup made before this upgrade');
     expect(screen.getByText(/Runs the upgrade again, backing up the database first/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Help with a stopped upgrade' })).toBeInTheDocument();
   });
 
   it('follows the upgrade when another tab already retried it', async () => {

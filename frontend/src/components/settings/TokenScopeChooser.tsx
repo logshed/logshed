@@ -88,7 +88,7 @@ export const TokenScopeChooser: React.FC<TokenScopeChooserProps> = ({
         </span>
         <Tooltip content="Open the API Token Scopes Guide">
           <a
-            href="https://github.com/logshed/logshed/blob/main/docs/API_SCOPES.md"
+            href="https://docs.logshed.dev/api-scopes"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"

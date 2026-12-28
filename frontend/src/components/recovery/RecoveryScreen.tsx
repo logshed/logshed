@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, AlertTriangle, Download, LogOut, RefreshCw } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Download, ExternalLink, LogOut, RefreshCw } from 'lucide-react';
 import { backupDownloadUrl, fetchRecovery, retryUpgrade } from '../../api/backups.ts';
 import { fetchHealth } from '../../api/system.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
@@ -241,8 +241,19 @@ export const RecoveryScreen: React.FC<{ initialHealth: HealthResponse }> = ({ in
             <p className="text-fg font-medium">Or go back to the version you ran before</p>
             <p className="text-fg-muted">
               {moved
-                ? `The version you ran before cannot run on the database now. Stop the container, restore the backup made before this upgrade with the restore command ("Restoring a backup" in the configuration guide), then start the version you ran before.`
-                : `Set the container's image tag to the version you ran before this upgrade (${releaseLabel(d?.current_release ?? health.upgrade?.from_release, d?.current_schema ?? health.upgrade?.from_schema)}) and start it again. That works while the database is unchanged, as it is now. See "Going back to an older version" in the configuration guide.`}
+                ? `The version you ran before cannot run on the database now. Stop the container, restore the backup made before this upgrade with the restore command, then start the version you ran before.`
+                : `Set the container's image tag to the version you ran before this upgrade (${releaseLabel(d?.current_release ?? health.upgrade?.from_release, d?.current_schema ?? health.upgrade?.from_schema)}) and start it again. That works while the database is unchanged, as it is now.`}
+            </p>
+            <p>
+              <a
+                href="https://docs.logshed.dev/configuration/upgrading#if-an-upgrade-stops-recovery-mode"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-accent-400 hover:underline"
+              >
+                <span>Help with a stopped upgrade</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
             </p>
           </div>
         </div>

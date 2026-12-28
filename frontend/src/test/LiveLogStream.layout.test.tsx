@@ -367,7 +367,10 @@ describe('Console empty states', () => {
       ).toBeInTheDocument();
       expect(screen.getByText(onboardingLoggerCommand())).toBeInTheDocument();
       expect(onboardingLoggerCommand()).toBe('logger -n <logshed-host> -P 1514 "Hello from LogShed"');
-      expect(screen.getByText('See Sending Logs in the documentation for device guides.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Guides for routers, NAS and servers' })).toHaveAttribute(
+        'href',
+        'https://docs.logshed.dev/#send-logs-from'
+      );
       expect(screen.queryByText('Waiting for new logs...')).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: /Copy/ }));

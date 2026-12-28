@@ -178,7 +178,7 @@ class TestDatabaseNewerThanApp:
         errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR and r.name == "app.main"]
         assert len(errors) == 1
         assert str(startup_env) in errors[0] and "schema 99" in errors[0]
-        assert "Going back to an older version" in errors[0]
+        assert "/configuration/upgrading#going-back-to-an-older-version" in errors[0]
         master_key.assert_not_called()
         queue_consumer.assert_not_called()
         syslog_server.assert_not_called()
@@ -206,7 +206,7 @@ class TestDataFolderFileSystem:
         assert warnings == [
             f"The data folder {startup_env.parent} is on a fuse.shfs file system (an Unraid user share under /mnt/user). "
             "SQLite can corrupt its database on network and FUSE file systems: "
-            f"map {startup_env.parent} to /mnt/cache/appdata/logshed or another local disk. See docs/CONFIGURATION.md."
+            f"map {startup_env.parent} to /mnt/cache/appdata/logshed or another local disk. See https://docs.logshed.dev/configuration/data-folder"
         ]
 
     async def test_a_local_disk_logs_no_warning(self, startup_env, monkeypatch, caplog):

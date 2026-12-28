@@ -872,7 +872,7 @@ describe('ApiTokensTab Component', () => {
       const { modal } = await openEdit(readOnlyToken);
       expect(modal.getByRole('link', { name: /Scope Guide/ })).toHaveAttribute(
         'href',
-        'https://github.com/logshed/logshed/blob/main/docs/API_SCOPES.md'
+        'https://docs.logshed.dev/api-scopes'
       );
     });
 

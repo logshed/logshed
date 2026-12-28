@@ -439,7 +439,7 @@ export const CreateDropRuleModal: React.FC<CreateDropRuleModalProps> = ({
             </label>
             <Tooltip content="Open Drop Rules Documentation">
               <a
-                href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#ingestion-drop-rules"
+                href="https://docs.logshed.dev/rules/drop-rules"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"

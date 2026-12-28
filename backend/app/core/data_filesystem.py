@@ -65,7 +65,7 @@ def warning_for(folder: Path, fstype: str | None) -> str | None:
         return None
     advice = (
         "SQLite can corrupt its database on network and FUSE file systems: "
-        f"keep {folder} on a local disk. See docs/CONFIGURATION.md."
+        f"keep {folder} on a local disk. See https://docs.logshed.dev/configuration/data-folder"
     )
     if fstype in NETWORK_TYPES:
         return f"The data folder {folder} is on a network share ({fstype}). {advice}"
@@ -73,7 +73,7 @@ def warning_for(folder: Path, fstype: str | None) -> str | None:
         return (
             f"The data folder {folder} is on a fuse.shfs file system (an Unraid user share under /mnt/user). "
             "SQLite can corrupt its database on network and FUSE file systems: "
-            f"map {folder} to /mnt/cache/appdata/logshed or another local disk. See docs/CONFIGURATION.md."
+            f"map {folder} to /mnt/cache/appdata/logshed or another local disk. See https://docs.logshed.dev/configuration/data-folder"
         )
     if fstype in ("fuse", "fuseblk") or fstype.startswith("fuse."):
         return f"The data folder {folder} is on a {fstype} file system. {advice}"

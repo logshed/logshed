@@ -460,7 +460,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
             <label htmlFor={`${fieldId}-rule-name`} className={LABEL_TEXT_CLASS}>Rule Name</label>
             <Tooltip content="Open Alert Rules Documentation">
               <a
-                href="https://github.com/logshed/logshed/blob/main/docs/RULES_GUIDE.md#alert-rules"
+                href="https://docs.logshed.dev/rules/alert-rules"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[10px] text-accent-400 hover:underline"
