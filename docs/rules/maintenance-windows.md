@@ -18,6 +18,8 @@ Under **Scheduled Maintenance Windows**, click **Add Schedule** and choose daily
 
 Backup scripts, Home Assistant and other tools can start and end the same windows. The Maintenance tab has ready-made commands under **External Automation (API cURL Snippets)**, which call `POST /api/v1/maintenance/enable`. An AI assistant can do it [over MCP](../mcp/setup.md). Each needs an [API token](../API_SCOPES.md) with `maintenance:write`.
 
+Older scripts that send `log_handling: "drop_errors"` still work, but no logs are dropped: it now does the same as `silence_alerts`.
+
 ## What is held back
 
 | Window | What happens |
@@ -32,5 +34,3 @@ The host can be its name in the Console, its IP address or a pattern such as `na
 If windows overlap, one without a host or app holds back every alert for as long as it runs. The [daily digest](daily-digest.md) is still sent during maintenance.
 
 To get rid of noisy logs permanently, use a [drop rule](drop-rules.md) instead.
-
-Older scripts that send `log_handling: "drop_errors"` still work, but no logs are dropped: it now does the same as `silence_alerts`.
