@@ -44,7 +44,9 @@ LogShed runs as one Docker container and keeps everything in one folder. This pa
 
 Then go to [First sign-in](#first-sign-in).
 
-The Docker socket is there so that LogShed can read your containers' logs. To use a socket proxy instead, see [Docker log tailing settings](configuration/docker.md). For the other variables, see [Configuring LogShed](configuration/overview.md).
+The Docker socket is there so that LogShed can read your containers' logs. Any program that can use the socket can control the host, and `:ro` does not prevent that. For more protection, use a [socket proxy](configuration/docker.md#use-a-socket-proxy).
+
+For the other variables, see [Configuring LogShed](configuration/overview.md).
 
 ## Docker run
 
