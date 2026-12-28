@@ -40,18 +40,51 @@ services:
       - DOCKER_HOST=tcp://dockerproxy:2375
 ```
 
-Do not publish the proxy's port 2375: anyone who can reach it can read your containers' logs, settings and files.
+Do not publish the proxy's port 2375: anyone who can reach it can read your containers' logs, settings and files. If LogShed runs on another machine, see [Other Docker hosts](#other-docker-hosts).
 
 ## Other Docker hosts
 
-Add them with **Add Docker Host** in **Settings > Sources**, or list them in a variable:
+LogShed can also collect from Docker on other machines. Prepare each machine first, then add it to LogShed.
+
+> [!WARNING]
+> Never open the Docker daemon's own port 2375 to your network. It has no password, and anyone who can reach it controls that machine.
+
+### Prepare the other machine
+
+Choose one of these:
+
+- **TLS (recommended).** The connection is encrypted, and only a client with a certificate you made can connect. [Make the certificates](#the-weak-key-badge), set up Docker on that machine with [Docker's guide](https://docs.docker.com/engine/security/protect-access/#use-tls-https-to-protect-the-docker-daemon-socket), then add the host in LogShed with **Use Mutual TLS (mTLS)** ticked, as described in [TLS to a Docker host](#tls-to-a-docker-host). In LogShed, the host's address then usually ends in port `2376`. Keep LogShed's key file private: it gives full control of that machine.
+- **A socket proxy behind a firewall.** LogShed can then only read, but the connection has no password and no encryption. The firewall is its only protection, so use this only on a network you trust, and only if that machine has a firewall that is switched on and blocks incoming connections by default.
+
+To set up the socket proxy:
+
+1. On the other machine, let only LogShed reach port 2375. With `ufw`, for example:
+
+   ```bash
+   sudo ufw allow from <LOGSHED_IP> to any port 2375 proto tcp
+   ```
+
+   `<LOGSHED_IP>` is the address of the machine LogShed runs on, or the container's own address if it has one on your network. `sudo ufw status verbose` should show `Status: active` and `deny (incoming)`. If it says `inactive`, first allow SSH (`sudo ufw allow ssh`) and everything else you use on that machine, and only then run `sudo ufw enable`. Otherwise you can lock yourself out.
+2. Start the `dockerproxy` service from [Use a socket proxy](#use-a-socket-proxy) there, with the line `network_mode: host` added. Do not use `ports:` instead: Docker lets published ports past firewalls such as `ufw`, so everyone on your network could connect.
+3. From a computer that is **not** the LogShed machine, run this with the other machine's address:
+
+   ```bash
+   curl -m 5 http://192.168.1.50:2375/version
+   ```
+
+   It must fail. If it prints version details, the firewall is not protecting the port: stop the proxy until it does. In Windows PowerShell, write `curl.exe` in place of `curl`.
+4. Add the host as described below. In **Settings > Sources** it should say **Connected**. If it does not, the proxy may not be running, and the test in step 3 proved nothing: fix the connection, then repeat step 3.
+
+### Add the host
+
+Add hosts with **Add Docker Host** in **Settings > Sources**, or list them in a variable:
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `DOCKER_ADDITIONAL_HOSTS` | *(empty)* | Docker Compose only | Docker hosts to add at start-up, as a JSON list. | 1.3.0 |
 | `DOCKER_ALLOWED_SOCKETS` | *(empty)* | Docker Compose only | Comma-separated extra socket paths you may enter for a Docker host, for example `/run/podman/podman.sock`. Mount the socket into the container too, and make sure `PUID` or `PGID` can read and write it. | 1.3.0 |
 
-An example of `DOCKER_ADDITIONAL_HOSTS`:
+An example of `DOCKER_ADDITIONAL_HOSTS`, for a machine with a socket proxy:
 
 ```json
 [{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]

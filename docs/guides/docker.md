@@ -13,7 +13,7 @@ LogShed needs access to Docker on the host, in one of two ways:
   ```
 - **A Docker socket proxy**, if you prefer not to mount the socket. Set `DOCKER_HOST` to its address. See [Docker log tailing settings](../configuration/docker.md).
 
-To collect from other machines too, select **Add Docker Host** in **Settings > Sources**.
+To collect from other machines too, [prepare each one first](../configuration/docker.md#other-docker-hosts), then select **Add Docker Host** in **Settings > Sources**.
 
 ## Check that logs arrive
 
