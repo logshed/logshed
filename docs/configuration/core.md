@@ -1,18 +1,18 @@
 # Retention, time zone and other basic settings
 
-The variables for the container itself, how long logs are kept, the MCP server and rarely changed options. Most installs need only `PUID`, `PGID` and `TZ`. See [Configuring LogShed](overview.md) for how variables and the web UI work together.
+The variables for the container itself, how long logs are kept, the MCP server and rarely changed options. Most installs need only `PUID`, `PGID` and `TZ`. See [Configuring LogShed](overview.md) for how variables and the web interface work together.
 
 ## Core settings
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `PORT` | `8080` | Docker Compose only | Port inside the container for the web UI, REST API, MCP and HTTP ingest, over IPv4 and IPv6. | 1.0.0 |
+| `PORT` | `8080` | Docker Compose only | Port inside the container for the web interface, REST API, MCP and HTTP ingest, over IPv4 and IPv6. | 1.0.0 |
 | `DATA_DIR` | `/data` | Docker Compose only | Folder for the database, encryption key and your own rule presets. See [The data folder](data-folder.md). | 1.0.0 |
 | `PUID` | `1000` | Docker Compose only | User ID LogShed runs as. The files in `/data` are handed to this user at every start. `0` (root) is refused. | 1.0.0 |
 | `PGID` | `1000` | Docker Compose only | Group ID LogShed runs as. `0` (root) is refused. | 1.0.0 |
 | `TZ` | `UTC` | Docker Compose only | Your time zone, for example `America/New_York` or `Europe/London`. Used for syslog timestamps without a zone, maintenance schedules and the daily digest. | 1.0.0 |
-| `APP_URL` | *(empty)* | Web UI or Compose | The address you open LogShed at, for example `https://logs.example.com`. Used in notification links, MCP URLs and single sign-on. Must start with `http://` or `https://` and have no path after the host. In the web UI: **Settings > Application > Public Instance URL**. | 1.1.0 |
-| `INTERNAL_LOG_LEVEL` | `WARNING` | Web UI or Compose | Which of LogShed's own messages are stored as logs: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` or `DISABLED` (the numbers `10` to `50` of the standard levels also work). Called `LOGSHED_INTERNAL_LOG_LEVEL` before 2.0.0; that name still works. | 1.1.0 |
+| `APP_URL` | *(empty)* | Web interface or Compose | The address you open LogShed at, for example `https://logs.example.com`. Used in notification links, MCP URLs and single sign-on. Must start with `http://` or `https://` and have no path after the host. In the web interface: **Settings > Application > Public Instance URL**. | 1.1.0 |
+| `INTERNAL_LOG_LEVEL` | `WARNING` | Web interface or Compose | Which of LogShed's own messages are stored as logs: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` or `DISABLED` (the numbers `10` to `50` of the standard levels also work). Called `LOGSHED_INTERNAL_LOG_LEVEL` before 2.0.0; that name still works. | 1.1.0 |
 
 If the container stops at once with `LogShed refuses to start`, `PUID` or `PGID` is set to `0`. Set both to a user that is not root.
 
@@ -36,8 +36,8 @@ For figures such as the number of logs received, use `GET /api/v1/system/metrics
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `MAX_RETENTION_DAYS` | *(empty)* | Web UI or Compose | How many days logs are kept, a whole number from `1` to `36500`. When empty, the slider on the **Storage** page decides: 14 days by default, from 1 to 30. | 1.0.0 |
-| `AUTO_BACKUP_ON_MIGRATION` | `true` | Web UI or Compose | Back up the database before an upgrade that changes its structure. Set to `false` only if the disk has no room for a backup. In the web UI: **Back up the database before upgrades** on the **Storage** page. See [Database Backups](backups.md#database-backups). | 1.4.0 |
+| `MAX_RETENTION_DAYS` | *(empty)* | Web interface or Compose | How many days logs are kept, a whole number from `1` to `36500`. When empty, the slider on the **Storage** page decides: 14 days by default, from 1 to 30. | 1.0.0 |
+| `AUTO_BACKUP_ON_MIGRATION` | `true` | Web interface or Compose | Back up the database before an upgrade that changes its structure. Set to `false` only if the disk has no room for a backup. In the web interface: **Back up the database before upgrades** on the **Storage** page. See [Database Backups](backups.md#database-backups). | 1.4.0 |
 | `DB_PATH` | *(empty)* | Docker Compose only | Another path for the database file. Kept for old installs; use `DATA_DIR` instead. | 1.0.0 |
 | `SECRET_KEY_PATH` | *(empty)* | Docker Compose only | Another path for the encryption key file. Kept for old installs; use `DATA_DIR` instead. | 1.0.0 |
 
@@ -60,7 +60,7 @@ These control the server that lets AI clients query your logs. To set it up, see
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `ENABLE_MCP` | `false` | Web UI or Compose | Turns the MCP server on. In the web UI: **Settings > API & MCP Access**. Called `LOGSHED_ENABLE_MCP` before 2.0.0; that name still works. | 1.3.0 |
+| `ENABLE_MCP` | `false` | Web interface or Compose | Turns the MCP server on. In the web interface: **Settings > API & MCP Access**. Called `LOGSHED_ENABLE_MCP` before 2.0.0; that name still works. | 1.3.0 |
 | `MCP_ALLOW_QUERY_TOKEN` | `false` | Docker Compose only | Accepts the API token in the URL (`?token=`), for MCP clients that cannot send an `Authorization: Bearer` header. | 1.3.0 |
 
 > [!WARNING]

@@ -1,6 +1,6 @@
 # AI provider settings
 
-LogShed can ask an AI model to explain logs and to add a diagnosis to alerts. You choose the provider: a cloud service, or a model on your own network. You set it all up in the web UI. Only the timeout can also be set with a variable.
+LogShed can ask an AI model to explain logs and to add a diagnosis to alerts. You choose the provider: a cloud service, or a model on your own network. You set it all up in the web interface. Only the timeout can also be set with a variable.
 
 To let an assistant such as Claude Desktop or Cursor search your logs instead, [set up the MCP server](../mcp/setup.md). It needs no AI provider in LogShed.
 
@@ -26,7 +26,7 @@ To let an assistant such as Claude Desktop or Cursor search your logs instead, [
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `AI_TIMEOUT` | `45.0` | Web UI or Compose | Seconds to wait for a complete AI answer, above `0` and at most `3600`. In the web UI: **Settings > Advanced > Request Timeout (seconds)**. Called `LOGSHED_AI_TIMEOUT` before 2.0.0; that name still works. | 1.1.0 |
+| `AI_TIMEOUT` | `45.0` | Web interface or Compose | Seconds to wait for a complete AI answer, above `0` and at most `3600`. In the web interface: **Settings > Advanced > Request Timeout (seconds)**. Called `LOGSHED_AI_TIMEOUT` before 2.0.0; that name still works. | 1.1.0 |
 
 **If analyses time out**, raise `AI_TIMEOUT`. Models that think first, such as Gemini, can send nothing for up to a minute when the provider is busy, and the timeout covers that time too. While you wait, the dialog says "Waiting for \<model>: thinking models can take a minute before they write".
 

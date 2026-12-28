@@ -558,8 +558,8 @@ describe('Navbar maintenance and health handling', () => {
   });
 
   it.each([
-    ['web_ui', '(Web UI)'],
-    ['admin: ben', '(Web UI)'],
+    ['web_ui', '(web interface)'],
+    ['admin: ben', '(web interface)'],
     ['mcp', '(MCP)'],
     ['MCP client', '(MCP)'],
     ['api_token: Backup', '(API: Backup)'],

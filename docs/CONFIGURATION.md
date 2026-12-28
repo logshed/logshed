@@ -18,7 +18,7 @@ Older links to this file still work: each heading below says where its text is n
 
 ## Where Should I Configure Settings?
 
-Now in [Configuring LogShed](configuration/overview.md#variable-or-web-ui).
+Now in [Configuring LogShed](configuration/overview.md#variable-or-web-interface).
 
 ## The Three-Tier Configuration Hierarchy
 
@@ -74,7 +74,7 @@ Now in [Retention, time zone and other basic settings](configuration/core.md#adv
 
 ## Settings Configured Strictly in the Web UI
 
-Now in [Configuring LogShed](configuration/overview.md#set-only-in-the-web-ui).
+Now in [Configuring LogShed](configuration/overview.md#set-only-in-the-web-interface).
 
 ## Data Persistence Paths
 

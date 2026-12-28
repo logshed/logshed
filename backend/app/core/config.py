@@ -481,7 +481,7 @@ def warn_primary_docker_env(stored: Optional[dict[str, Any]]) -> None:
     if raw is not None and raw.strip() and parse_bool(raw, None) is None:
         logger.warning(
             f"ENABLE_DOCKER is set to a value LogShed cannot use ({raw.strip()!r}), so it is ignored and Primary "
-            "Docker can be turned on or off in the web UI. Correct or remove it in the container's settings."
+            "Docker can be turned on or off in the web interface. Correct or remove it in the container's settings."
         )
     if not stored:
         return
@@ -695,7 +695,7 @@ def warn_env_overrides(db_settings: dict[str, str]) -> None:
                     f"Remove {other_name} from the container's settings."
                 )
                 continue
-            where = f"the setting is locked by {name}" if name else "the setting can be changed in the web UI"
+            where = f"the setting is locked by {name}" if name else "the setting can be changed in the web interface"
             logger.warning(
                 f"{other_name} is set to a value LogShed cannot use{shown}, so it is ignored and {where}. "
                 "Correct or remove it in the container's settings."
@@ -720,9 +720,9 @@ def warn_env_overrides(db_settings: dict[str, str]) -> None:
         if same_setting_value(spec.key, stored_value, value):
             continue
         if spec.sensitive:
-            detail = "a different value saved in the web UI"
+            detail = "a different value saved in the web interface"
         else:
-            detail = f"the value saved in the web UI ({stored_value!r} replaced by {value!r})"
+            detail = f"the value saved in the web interface ({stored_value!r} replaced by {value!r})"
         logger.warning(
             f"{name} overrides {detail}, and the field is locked. Remove {name} from the container's "
             "settings to use the saved value again."

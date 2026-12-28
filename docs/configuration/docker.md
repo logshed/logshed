@@ -11,10 +11,10 @@ You can change most of this in **Settings > Sources**, where the local Docker ho
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web UI or Compose | The Docker socket (`unix:///path/to/socket`) or socket proxy (`tcp://host:port`). `none`, `off` or `disabled` turns collection from the local host off. | 1.0.0 |
-| `ENABLE_DOCKER` | `true` | Web UI or Compose | Turns collection from the local host on or off. It cannot turn it on while `DOCKER_HOST` is `none`. | 1.1.0 |
-| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web UI or Compose | Comma-separated names or IDs of containers to leave out. | 1.1.0 |
-| `DOCKER_SOURCE_ALIAS` | `docker` | Web UI or Compose | Source name for the local host's logs. Read only on a new install; after that, change it in **Settings > Sources**, which also updates your rules and saved views. | 1.1.0 |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Web interface or Compose | The Docker socket (`unix:///path/to/socket`) or socket proxy (`tcp://host:port`). `none`, `off` or `disabled` turns collection from the local host off. | 1.0.0 |
+| `ENABLE_DOCKER` | `true` | Web interface or Compose | Turns collection from the local host on or off. It cannot turn it on while `DOCKER_HOST` is `none`. | 1.1.0 |
+| `DOCKER_EXCLUDE_CONTAINERS` | *(empty)* | Web interface or Compose | Comma-separated names or IDs of containers to leave out. | 1.1.0 |
+| `DOCKER_SOURCE_ALIAS` | `docker` | Web interface or Compose | Source name for the local host's logs. Read only on a new install; after that, change it in **Settings > Sources**, which also updates your rules and saved views. | 1.1.0 |
 
 On a new install, the values of these variables are also saved as Primary Docker's settings. If you installed with `DOCKER_HOST=none` or `ENABLE_DOCKER=false` and remove the variable later, collection stays off until you change the host in **Settings > Sources**.
 
@@ -92,7 +92,7 @@ An example of `DOCKER_ADDITIONAL_HOSTS`, for a machine with a socket proxy:
 [{"name": "remote-node", "url": "tcp://192.168.1.50:2375", "source_alias": "remote-docker"}]
 ```
 
-Each host needs a `name` and a `url`; one without them is skipped with a warning in the log. LogShed adds a host only if none with that name exists, so your later changes in the web UI are kept. That also means a host you delete there comes back at the next start while it is still in the variable.
+Each host needs a `name` and a `url`; one without them is skipped with a warning in the log. LogShed adds a host only if none with that name exists, so your later changes in the web interface are kept. That also means a host you delete there comes back at the next start while it is still in the variable.
 
 **If saving a host fails:**
 

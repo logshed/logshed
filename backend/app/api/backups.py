@@ -1,5 +1,5 @@
 """
-Database backups from the web UI: the list, "Create backup now", download and delete.
+Database backups from the web interface: the list, "Create backup now", download and delete.
 
 A backup from the web UI copies with VACUUM INTO (core/backup.py), so logging carries on, and it
 takes the shared operation lock, so it never overlaps a prune, a Compact or another backup. It
@@ -216,7 +216,7 @@ async def create_backup_now(user: dict = Depends(get_current_user)) -> BackupJob
         except db_backup.BackupCancelled:
             _update_job(state="failed", error="The backup stopped because LogShed is shutting down.", finished_at=_now_iso())
         except (db_backup.BackupError, OSError, sqlite3.Error) as e:
-            logger.warning(f"The backup from the web UI failed: {e}")
+            logger.warning(f"The backup from the web interface failed: {e}")
             _update_job(state="failed", error=f"The backup failed: {e}", finished_at=_now_iso())
         else:
             _update_job(
@@ -256,7 +256,7 @@ async def delete_backup(filename: str, user: dict = Depends(get_current_user)) -
             path.unlink()
         except FileNotFoundError:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such backup.")
-        logger.info(f"Database backup {path.name} deleted from the web UI.")
+        logger.info(f"Database backup {path.name} deleted from the web interface.")
 
     await asyncio.to_thread(_delete)
     return MessageResponse(status="ok")

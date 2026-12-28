@@ -18,7 +18,7 @@ import { MobileBottomDock } from './MobileBottomDock.tsx';
 export const formatInitiator = (initiatedBy: string): string => {
   if (!initiatedBy) return '';
   if (initiatedBy === 'web_ui' || initiatedBy.startsWith('admin: ') || initiatedBy === 'admin') {
-    return ' (Web UI)';
+    return ' (web interface)';
   }
   if (initiatedBy === 'mcp' || initiatedBy.startsWith('MCP') || initiatedBy.startsWith('mcp: ')) {
     return ' (MCP)';

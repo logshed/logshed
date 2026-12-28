@@ -7,12 +7,12 @@ The variables for receiving logs over syslog and HTTP, and the time limit for ru
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `SYSLOG_PORT` | `1514` | Docker Compose only | Port inside the container for syslog over UDP and TCP, `1` to `65535`, over IPv4 and IPv6. | 1.0.0 |
-| `SYSLOG_MAX_TCP_CONNECTIONS` | `250` | Web UI or Compose | Most TCP connections open at the same time. | 1.1.0 |
-| `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP` | `20` | Web UI or Compose | Most TCP connections open from one address, so one host cannot use them all. | 1.3.0 |
-| `SYSLOG_TCP_INACTIVITY_TIMEOUT` | `0.0` | Web UI or Compose | Closes a TCP connection that has sent nothing for this many seconds, up to `86400`. `0` never closes it. | 1.1.0 |
+| `SYSLOG_MAX_TCP_CONNECTIONS` | `250` | Web interface or Compose | Most TCP connections open at the same time. | 1.1.0 |
+| `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP` | `20` | Web interface or Compose | Most TCP connections open from one address, so one host cannot use them all. | 1.3.0 |
+| `SYSLOG_TCP_INACTIVITY_TIMEOUT` | `0.0` | Web interface or Compose | Closes a TCP connection that has sent nothing for this many seconds, up to `86400`. `0` never closes it. | 1.1.0 |
 | `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` | `8388608` (8 MiB) | Docker Compose only | Buffer LogShed asks the system for, to hold bursts of UDP messages. `0` keeps the system's own size; the largest value is `2147483647`. | 1.3.0 |
 
-The settings marked **Web UI or Compose** are in **Settings > Advanced**. A change there applies at once.
+The settings marked **Web interface or Compose** are in **Settings > Advanced**. A change there applies at once.
 
 **If a sender's TCP connections are refused**, LogShed logs a warning that says which limit was reached. For `per-IP`, raise `SYSLOG_MAX_TCP_CONNECTIONS_PER_IP`. For the total or `per-/64`, raise `SYSLOG_MAX_TCP_CONNECTIONS`: all IPv6 addresses in the same /64 network (usually one home network) share half of it (125 by default).
 

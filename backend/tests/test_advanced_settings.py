@@ -316,7 +316,7 @@ class TestEnvironmentWins:
         assert len(lines) == 1, lines
         assert lines[0].startswith("AI_TIMEOUT is set to a value LogShed cannot use ('abc'), so it is ignored")
         assert "the setting is locked by LOGSHED_AI_TIMEOUT" in lines[0]
-        assert "web UI" not in lines[0]
+        assert "web interface" not in lines[0]
 
     def test_an_old_name_with_a_different_value_is_reported_as_ignored(self, monkeypatch, caplog):
         monkeypatch.setenv("AI_TIMEOUT", "60")
@@ -349,8 +349,8 @@ class TestEnvironmentWins:
             warn_env_overrides(stored)
         lines = [r.getMessage() for r in caplog.records]
         assert len(lines) == 2, lines
-        assert any("APP_URL overrides the value saved in the web UI" in line and "https://db.example.com" in line for line in lines)
-        assert any(line.startswith("OIDC_CLIENT_SECRET overrides a different value saved in the web UI") for line in lines)
+        assert any("APP_URL overrides the value saved in the web interface" in line and "https://db.example.com" in line for line in lines)
+        assert any(line.startswith("OIDC_CLIENT_SECRET overrides a different value saved in the web interface") for line in lines)
         assert "secret-value" not in caplog.text
 
     def test_nothing_is_said_without_variables_or_saved_values(self, monkeypatch, caplog):

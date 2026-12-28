@@ -784,7 +784,7 @@ async def _enter_recovery(db_path, run: MigrationRun, error: BaseException) -> N
         f"The database upgrade from {release_label(run.from_version)} (schema {run.from_version}) to LogShed "
         f"{APP_VERSION} (schema {run.target_version}) stopped "
         f"({'backup' if stage == 'backup' else 'migration'} failed): {detail} LogShed is in recovery mode and is not "
-        "receiving logs; open the web UI to retry, or go back to the version you ran before."
+        "receiving logs; open the web interface to retry, or go back to the version you ran before."
     )
     lifecycle.set_recovery(marker)
     await _notify_recovery(marker)
@@ -883,7 +883,7 @@ async def _enter_legacy_logs(db_path) -> None:
     count = figures.count if figures else 0
     logger.warning(
         f"The database still holds {count:,} logs from before LogShed 1.4.0, which LogShed {APP_VERSION} cannot "
-        "read where they are. LogShed is not receiving logs until you keep or delete them: open the web UI to choose."
+        "read where they are. LogShed is not receiving logs until you keep or delete them: open the web interface to choose."
     )
     lifecycle.set_legacy_logs()
     await _notify_legacy_logs(count)
@@ -991,7 +991,7 @@ async def lifespan(app: FastAPI):
             logger.error(
                 f"The last database upgrade from {release_label(marker.get('from_schema'))} (schema {marker.get('from_schema')}) "
                 f"to LogShed {APP_VERSION} (schema {marker.get('target_schema')}) failed "
-                f"({marker.get('error')}). LogShed starts in recovery mode and is not receiving logs; open the web UI "
+                f"({marker.get('error')}). LogShed starts in recovery mode and is not receiving logs; open the web interface "
                 "to retry, or go back to the version you ran before."
             )
             lifecycle.set_recovery(marker)
@@ -1247,7 +1247,7 @@ class LifecycleMiddleware:
             response = JSONResponse(
                 status_code=503,
                 content={
-                    "detail": "LogShed is waiting for a decision about the logs from before 1.4.0: open the web UI "
+                    "detail": "LogShed is waiting for a decision about the logs from before 1.4.0: open the web interface "
                     "to keep or delete them."
                 },
                 headers=headers,
@@ -1262,7 +1262,7 @@ class LifecycleMiddleware:
                 return
             response = JSONResponse(
                 status_code=503,
-                content={"detail": "LogShed is in recovery mode after a failed upgrade: open the web UI to retry it."},
+                content={"detail": "LogShed is in recovery mode after a failed upgrade: open the web interface to retry it."},
                 headers=headers,
             )
         elif method in ("GET", "HEAD") and path == _THEME_BOOT_PATH:
