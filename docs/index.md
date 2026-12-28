@@ -25,6 +25,15 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [Add an AI provider, so that LogShed can explain logs and alerts](configuration/ai.md)
 - [Let an AI assistant such as Claude Desktop search your logs](mcp/setup.md)
 
+## When something is wrong
+
+- [No logs arrive](guides/syslog.md#no-logs-arrive)
+- [The dot in the navbar is amber](guides/syslog.md#when-the-amber-dot-turns-on), or [logs are being lost](guides/syslog.md#reading-the-navbar-health-figures)
+- [You forgot the password](install.md#forgotten-password)
+- [Single sign-on does not work](single-sign-on/troubleshooting.md)
+- [A log holds a password or another secret](configuration/data-folder.md#deleting-a-log-that-holds-a-secret)
+- [The container seems to use a lot of memory](configuration/data-folder.md#why-the-container-seems-to-use-a-lot-of-memory)
+
 ## Help
 
 Ask in [Discussions](https://github.com/logshed/logshed/discussions), or report a bug in [Issues](https://github.com/logshed/logshed/issues). What changed in each version is in the [changelog](../CHANGELOG.md).
