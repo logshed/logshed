@@ -57,7 +57,13 @@ Search, count and download take the same filters, all optional:
 | `app_name` | App name. Repeat it for more, up to 50 |
 | `severity` | This severity and worse: a name such as `error`, or a number from `0` (emergency) to `7` (debug) |
 | `severity_max` | The same, as a number only. `severity` wins when both are sent |
-| `from`, `to` | Start and end: an ISO 8601 time, or a [relative time](conventions.md#time-filters) such as `1h`, `7d` or `today` |
+| `from`, `to` | Start and end: an ISO 8601 time, or a relative time (see below) |
+
+A relative time is one of these:
+
+- a number with `s`, `m`, `h`, `d` or `w`, counted back from now: `30s`, `1h`, `7d`
+- `today` or `since_midnight`: 00:00 today, in the server's time zone (`TZ`)
+- `yesterday`: 00:00 yesterday, in the server's time zone
 
 All three answer `503` when the database is busy, and `504` when the search takes over 2 minutes. For a `504`, narrow the time range or the search text.
 
