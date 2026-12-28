@@ -132,4 +132,4 @@ Since 2.0.0, a line that starts with its own time and level is stored without th
 
 The newer pattern no longer holds the level, so it matches these lines at every level, errors too. Set a **Severity Range** if you want to drop only the less severe ones. The dialog also says when the newer pattern covers lines the old one did not.
 
-LogShed shows this once new logs have arrived in the newer form. It cannot check rules you wrote yourself, or alert rules.
+LogShed shows this once new logs have arrived in the newer form. It cannot check rules you wrote yourself, or alert rules. If a drop rule of your own looks for a time or a level such as `[warn]` at the start of a line, take that part out of the **Message Pattern** and set a **Severity Range** instead.
