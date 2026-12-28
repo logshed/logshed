@@ -51,7 +51,7 @@ These connect to LogShed directly.
 1. Open the MCP configuration:
    - In Cursor: Go to **Cursor Settings > Features > MCP**, or edit `.cursor/mcp.json`.
    - In Windsurf: Go to **Settings > Model Context Protocol** (Windsurf accepts either `"url"` or `"serverUrl"`).
-   - In Antigravity CLI: Add to your active MCP configuration file.
+   - In Antigravity (app, IDE or CLI): Edit `~/.gemini/config/mcp_config.json`.
 2. Add LogShed:
    ```json
    {
