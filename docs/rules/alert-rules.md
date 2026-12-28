@@ -135,7 +135,13 @@ If the AI call fails, the alert is still sent and says why it has no diagnosis. 
 
 ## New Pattern rules
 
-LogShed groups log lines that differ only in details such as numbers and addresses into patterns. A New Pattern rule fires when a pattern appears that LogShed has not seen on any host before, from the hosts and apps you choose, with a log at the **Severity Filter** level or worse (`Error (3) and more severe` unless you change it). One alert lists all the new patterns found together.
+LogShed groups log lines that differ only in details such as numbers and addresses into patterns. A New Pattern rule fires when a pattern appears for the first time. All of these must be true:
+
+- LogShed has not seen the pattern on any host before.
+- It comes from the hosts and apps you choose.
+- At least one of its logs is at the **Severity Filter** level or worse (`Error (3) and more severe` unless you change it).
+
+One alert lists all the new patterns found together.
 
 These do not count as new:
 
