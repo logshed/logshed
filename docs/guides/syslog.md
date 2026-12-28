@@ -31,7 +31,7 @@ Send a test message from another Linux machine, with LogShed's address in place 
 logger -n <LOGSHED_IP> -P 1514 "Hello from LogShed"
 ```
 
-This tests UDP. Add `-T` to test TCP, and use `514` if you mapped it.
+This tests UDP. Add `-T` to test TCP, and use `514` if you mapped it. If you have no other Linux machine, run it on the Docker host. That does not test the network between your devices and LogShed, and it does not work if LogShed has its own IP address on Unraid's `br0`: Unraid normally keeps the host from reaching such containers.
 
 If it appears in the Console, LogShed is fine and the problem is in the device's settings. If it does not:
 
