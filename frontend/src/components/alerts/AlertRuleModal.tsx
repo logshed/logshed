@@ -121,7 +121,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
   const [resetError, setResetError] = useState<string | null>(null);
   const [formRuleType, setFormRuleType] = useState<AlertRuleType>('threshold');
   const [formChannelId, setFormChannelId] = useState<number | null>(null);
-  // Off: the rule only records to History (Target Channel "None")
+  // Off: the rule only records to History (Notification Target "None")
   const [formNotify, setFormNotify] = useState<boolean>(true);
   const [formFilterApps, setFormFilterApps] = useState<string[]>([]);
   const [formFilterHosts, setFormFilterHosts] = useState<string[]>([]);
@@ -481,7 +481,7 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           />
         </div>
 
-        {/* Rule Type & Target Channel */}
+        {/* Rule Type & Notification Target */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <label id={`${fieldId}-rule-type-label`} htmlFor={`${fieldId}-rule-type`} className={LABEL_TEXT_CLASS}>Rule Type</label>
@@ -498,13 +498,13 @@ export const AlertRuleModal: React.FC<AlertRuleModalProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label id={`${fieldId}-target-channel-label`} htmlFor={`${fieldId}-target-channel`} className={LABEL_TEXT_CLASS}>Target Channel</label>
+            <label id={`${fieldId}-target-channel-label`} htmlFor={`${fieldId}-target-channel`} className={LABEL_TEXT_CLASS}>Notification Target</label>
             <SelectDropdown
               variant="panel"
               fieldClassName={SELECT_FIELD_CLASS}
               id={`${fieldId}-target-channel`}
               labelledBy={`${fieldId}-target-channel-label`}
-              label="Target Channel"
+              label="Notification Target"
               options={targetChannelOptions(channels)}
               value={targetChannelValue(formNotify, formChannelId)}
               onChange={(v) => {

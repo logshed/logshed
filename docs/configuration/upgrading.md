@@ -23,7 +23,7 @@ During the upgrade the web interface shows the progress, and LogShed receives no
 
 If the backup or a step of the upgrade fails, LogShed stops in recovery mode. It receives no logs until you act, and restarting the container does not help: it comes back to the same screen. The step that failed has been rolled back, so the database is not left half changed.
 
-You get one notification on every enabled notification channel. Open the web interface and sign in. The screen shows the error, the free disk space and how much a backup needs, and a download link for the backup if one was made. Then choose one of these:
+You get one notification on every enabled notification target. Open the web interface and sign in. The screen shows the error, the free disk space and how much a backup needs, and a download link for the backup if one was made. Then choose one of these:
 
 - **Retry the upgrade**, after you fixed the cause. Most often that is too little disk space. If the backup is already made and the database has not changed, it is used again.
 - **Upgrade without a backup**, if the disk has no room for one. Copy `/data` to another disk first: without that copy you cannot go back.
@@ -37,7 +37,7 @@ For monitoring: in recovery mode `/api/health` answers `200` with `"status": "mi
 
 ## Logs from before 1.4.0
 
-LogShed 1.4.0 changed how logs are stored, and left the older ones where they were. LogShed 2.0.0 can no longer read them there. If you still have any when you upgrade to 2.0.0, it stops, sends a notification to every enabled channel, and asks what to do with them. **It receives no logs until you choose.**
+LogShed 1.4.0 changed how logs are stored, and left the older ones where they were. LogShed 2.0.0 can no longer read them there. If you still have any when you upgrade to 2.0.0, it stops, sends a notification to every enabled notification target, and asks what to do with them. **It receives no logs until you choose.**
 
 You have such logs only if you are updating from 1.3.x or older now, or did so more recently than your retention (14 days unless you changed it).
 

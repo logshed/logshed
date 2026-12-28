@@ -67,9 +67,9 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
       const res = await sendDailyDigest();
       if (res.status === 'ok') {
         const channelLabel = res.channel_id
-          ? (channels.find((c) => c.id === res.channel_id)?.name || `Channel #${res.channel_id}`)
+          ? (channels.find((c) => c.id === res.channel_id)?.name || `Target #${res.channel_id}`)
           : hasActiveChannel
-          ? 'All Enabled Channels'
+          ? 'All Enabled Targets'
           : null;
         if (channelLabel && !res.notification_sent) {
           onFeedback({
@@ -148,21 +148,21 @@ export const DailyDigestCard: React.FC<DailyDigestCardProps> = ({
 
       {digestEnabled && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Target Channel" id="digest-target-channel" className="min-w-0">
+          <Field label="Notification Target" id="digest-target-channel" className="min-w-0">
             {({ id, labelId }) => (
               <SelectDropdown
                 variant="panel"
                 fieldClassName={SELECT_FIELD_CLASS}
                 id={id}
                 labelledBy={labelId}
-                label="Target Channel"
+                label="Notification Target"
                 options={[
-                  { value: '', label: hasActiveChannel ? 'All Enabled Channels' : 'None (History only)' },
+                  { value: '', label: hasActiveChannel ? 'All Enabled Targets' : 'None (History only)' },
                   ...[...channels]
                     .sort((a, b) => compareNames(a.name, b.name) || a.id - b.id)
                     .map((ch) => ({
                       value: String(ch.id),
-                      label: `Channel: ${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}`,
+                      label: `Target: ${ch.name}${ch.is_enabled ? '' : ' (Disabled)'}`,
                     })),
                 ]}
                 value={String(digestChannelId ?? '')}

@@ -138,7 +138,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
       const updated = await updateNotificationChannel(channel.id, { is_enabled: !channel.is_enabled });
       setChannels((prev) => prev.map((c) => (c.id === channel.id ? updated : c)));
     } catch (err: any) {
-      setFeedbackMsg({ text: err.message || 'Failed to update channel status.', isError: true });
+      setFeedbackMsg({ text: err.message || 'Failed to update target status.', isError: true });
     }
   };
 
@@ -449,7 +449,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
 
           <div className="pt-1">
             <Checkbox
-              label="Channel active (enabled for alerting)"
+              label="Target active (enabled for alerting)"
               checked={formEnabled}
               onChange={(e) => setFormEnabled(e.target.checked)}
             />
@@ -518,7 +518,7 @@ export const NotificationsCard: React.FC<NotificationsCardProps> = ({
         <p className="text-xs text-fg-soft">
           Are you sure you want to delete notification target{' '}
           <strong className="text-fg-strong font-semibold">{channelToDelete?.name}</strong>?
-          This will permanently remove the channel from alerting pipelines.
+          This will permanently remove the target from alerting pipelines.
         </p>
       </ConfirmDialog>
     </Card>

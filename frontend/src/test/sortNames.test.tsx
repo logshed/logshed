@@ -102,7 +102,7 @@ describe('case-insensitive alphabetical sorting for dropdowns and pickers', () =
       makeNotificationChannel({ id: 3, name: 'Pushover', is_enabled: false }),
     ];
     expect(targetChannelOptions(channels)).toEqual([
-      { value: '', label: 'All Enabled Channels' },
+      { value: '', label: 'All Enabled Targets' },
       { value: '2', label: 'discord' },
       { value: '3', label: 'Pushover (Disabled)' },
       { value: '1', label: 'Slack' },
@@ -130,13 +130,13 @@ describe('case-insensitive alphabetical sorting for dropdowns and pickers', () =
         onSubmit={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /Target Channel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Notification Target/i }));
     const optionTexts = screen.getAllByRole('option').map((el) => el.textContent?.trim());
     expect(optionTexts).toEqual([
-      'All Enabled Channels',
-      'Channel: discord',
-      'Channel: Pushover (Disabled)',
-      'Channel: Slack',
+      'All Enabled Targets',
+      'Target: discord',
+      'Target: Pushover (Disabled)',
+      'Target: Slack',
     ]);
   });
 });

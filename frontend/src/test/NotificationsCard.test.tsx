@@ -225,13 +225,13 @@ describe('NotificationsCard Component', () => {
     expect(
       screen.getByText('No active notification target: digests are kept in History only.')
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Target Channel/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Notification Target$/i)).toBeNull();
     expect(screen.queryByLabelText(/Schedule Time/i)).toBeNull();
     expect(screen.getByText('Send Digest Now')).toBeInTheDocument();
 
-    // Ticking the checkbox reveals Target Channel (disabled with History-only fallback) and Schedule Time
+    // Ticking the checkbox reveals Notification Target (disabled with History-only fallback) and Schedule Time
     fireEvent.click(checkbox);
-    expect(screen.getByLabelText(/Target Channel/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^Notification Target$/i)).toBeDisabled();
     expect(screen.getByLabelText(/Schedule Time/i)).not.toBeDisabled();
   });
 
@@ -268,15 +268,15 @@ describe('NotificationsCard Component', () => {
       expect(screen.getByLabelText('Delete Homelab Discord')).toBeInTheDocument();
     });
     // The channel list and schedule time are hidden while the digest is off
-    expect(screen.queryByLabelText(/Target Channel/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Notification Target$/i)).toBeNull();
     expect(screen.queryByLabelText(/Schedule Time/i)).toBeNull();
 
     fireEvent.click(screen.getByLabelText(/Enable 24-hour daily digest rollup/i));
     expect(onDigestChange).toHaveBeenLastCalledWith('enabled', true);
 
-    const channelSelect = screen.getByLabelText(/Target Channel/i);
+    const channelSelect = screen.getByLabelText(/^Notification Target$/i);
     expect(channelSelect).not.toBeDisabled();
-    chooseOption(channelSelect, 'Channel: Homelab Discord');
+    chooseOption(channelSelect, 'Target: Homelab Discord');
     expect(onDigestChange).toHaveBeenLastCalledWith('channelId', 1);
 
     const timeInput = screen.getByLabelText(/Schedule Time/i);
@@ -318,7 +318,7 @@ describe('NotificationsCard Component', () => {
     renderWithQuery(<DigestHarness settings={{ daily_digest_enabled: true, daily_digest_channel_id: 1 } as SystemSettings} />);
     // Wait for the channels: the message names the channel only once the list has loaded
     await waitFor(() => {
-      expect(shownValue(screen.getByLabelText(/Target Channel/i))).toBe('Channel: Homelab Discord');
+      expect(shownValue(screen.getByLabelText(/^Notification Target$/i))).toBe('Target: Homelab Discord');
     });
     fireEvent.click(screen.getByText('Send Digest Now'));
 
@@ -342,7 +342,7 @@ describe('NotificationsCard Component', () => {
       />
     );
     await waitFor(() => {
-      expect(shownValue(screen.getByLabelText(/Target Channel/i))).toBe('Channel: Homelab Discord');
+      expect(shownValue(screen.getByLabelText(/^Notification Target$/i))).toBe('Target: Homelab Discord');
     });
 
     fireEvent.click(screen.getByLabelText('Delete Homelab Discord'));

@@ -649,17 +649,17 @@ class NotifierService:
                     if plain_url:
                         decrypted_urls.append(plain_url)
                 except Exception as e:
-                    logger.error(f"Failed to decrypt notification channel URL: {e}")
+                    logger.error(f"Failed to decrypt notification target URL: {e}")
             return decrypted_urls
 
         try:
             urls = await run_db_query(_fetch_channel_urls, custom_db_path=Path(db_path))
         except Exception as exc:
-            logger.error(f"Error querying notification channels: {exc}")
+            logger.error(f"Error querying notification targets: {exc}")
             return False
 
         if not urls:
-            logger.debug("No active notification channels found for dispatch.")
+            logger.debug("No active notification targets found for dispatch.")
             return False
 
         loop = asyncio.get_running_loop()

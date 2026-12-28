@@ -182,14 +182,14 @@ class TestAlertsApi:
         rule = (await client.post("/api/alerts/rules", json={"name": "Channel Check"}, headers=auth_headers)).json()
         res = await client.put(f"/api/alerts/rules/{rule['id']}", json={"channel_id": 99999}, headers=auth_headers)
         assert res.status_code == 400
-        assert res.json()["detail"] == "Notification channel 99999 does not exist."
+        assert res.json()["detail"] == "Notification target 99999 does not exist."
 
         preset_id = (await client.get("/api/alerts/presets", headers=auth_headers)).json()[0]["id"]
         res = await client.post(
             f"/api/alerts/presets/{preset_id}/install", json={"channel_id": 99999}, headers=auth_headers
         )
         assert res.status_code == 400
-        assert res.json()["detail"] == "Notification channel 99999 does not exist."
+        assert res.json()["detail"] == "Notification target 99999 does not exist."
         assert len((await client.get("/api/alerts/rules", headers=auth_headers)).json()) == 1
 
     @pytest.mark.asyncio

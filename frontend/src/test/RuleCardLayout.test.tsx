@@ -103,7 +103,7 @@ describe('Rule cards: name on its own line, badges below', () => {
 
 describe('Alert rule target', () => {
   it('shows a History-only rule as History only, with no warning, whatever its channel status', () => {
-    const getChannelStatus = vi.fn(() => ({ name: 'All Enabled Channels', warning: '1 or more target channels disabled', isInvalid: true }));
+    const getChannelStatus = vi.fn(() => ({ name: 'All Enabled Targets', warning: '1 or more targets disabled', isInvalid: true }));
     render(
       <AlertRulesTab
         rules={[{ ...alertRule(1, 0), notify: false }, alertRule(2, 0)]}
@@ -128,7 +128,7 @@ describe('Alert rule target', () => {
       />
     );
     expect(screen.getAllByText('History only')).toHaveLength(1);
-    expect(screen.getAllByText('(1 or more target channels disabled)')).toHaveLength(1);
+    expect(screen.getAllByText('(1 or more targets disabled)')).toHaveLength(1);
     expect(getChannelStatus).toHaveBeenCalledTimes(1);
   });
 

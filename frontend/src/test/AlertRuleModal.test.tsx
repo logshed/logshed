@@ -163,12 +163,12 @@ describe('AlertRuleModal Component', () => {
       <AlertRuleModal isOpen={true} ruleToEdit={mockRule} channels={channels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
     );
     const ruleType = screen.getByLabelText('Rule Type');
-    const channel = screen.getByLabelText('Target Channel');
+    const channel = screen.getByLabelText('Notification Target');
     const severity = screen.getByLabelText('Severity Filter (Optional)');
     expect(shownValue(ruleType)).toBe('Threshold (Sliding Window)');
     expect(shownValue(channel)).toBe('Discord Ops');
     expect(shownValue(severity)).toBe('Error (3) and more severe');
-    expect(optionLabels(channel)).toEqual(['All Enabled Channels', 'Discord Ops', 'Email (Disabled)', 'None (History only)']);
+    expect(optionLabels(channel)).toEqual(['All Enabled Targets', 'Discord Ops', 'Email (Disabled)', 'None (History only)']);
 
     chooseOption(ruleType, 'Pattern (Immediate Match)');
     chooseOption(channel, 'Email (Disabled)');
@@ -213,7 +213,7 @@ describe('AlertRuleModal Component', () => {
       <AlertRuleModal isOpen={true} ruleToEdit={mockRule} channels={channels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
     );
     expect(screen.getByTestId('alert-rule-no-enabled-channels-warning')).toBeInTheDocument();
-    chooseOption(screen.getByLabelText('Target Channel'), 'None (History only)');
+    chooseOption(screen.getByLabelText('Notification Target'), 'None (History only)');
     expect(screen.queryByTestId('alert-rule-no-enabled-channels-warning')).not.toBeInTheDocument();
     expect(screen.getByTestId('alert-rule-history-only-note')).toHaveTextContent('no notification is sent');
     fireEvent.click(screen.getByRole('button', { name: 'Update Rule' }));
@@ -229,7 +229,7 @@ describe('AlertRuleModal Component', () => {
     render(
       <AlertRuleModal isOpen={true} ruleToEdit={rule} channels={mockChannels} availableApps={[]} onClose={onClose} onSuccess={onSuccess} />
     );
-    const channel = screen.getByLabelText('Target Channel');
+    const channel = screen.getByLabelText('Notification Target');
     expect(shownValue(channel)).toBe('None (History only)');
     expect(screen.getByLabelText('Also record when logs arrive again')).toBeChecked();
     expect(screen.queryByLabelText('Tell me when logs arrive again')).not.toBeInTheDocument();
@@ -894,7 +894,7 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
     expect(helpText('Threshold Count')).toBe('Fires when this many or more logs match within the window.');
   });
 
-  it('warns under Target Channel when no notification targets exist and links to Settings', () => {
+  it('warns under Notification Target when no notification targets exist and links to Settings', () => {
     const onClose = vi.fn();
     const onNavigateToSettings = vi.fn();
     render(
@@ -955,7 +955,7 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
     expect(helpText('AI Root-Cause Incident Enrichment')).toMatch(/IP addresses and host names are not masked/);
   });
 
-  it('warns on New Alert Rule when every target is disabled and defaults to All Enabled Channels', () => {
+  it('warns on New Alert Rule when every target is disabled and defaults to All Enabled Targets', () => {
     const disabledOnly = mockChannels.map((ch) => ({ ...ch, is_enabled: false }));
     render(
       <AlertRuleModal
@@ -967,7 +967,7 @@ describe('AlertRuleModal threshold help and missing target warning', () => {
         onSuccess={vi.fn()}
       />
     );
-    expect(screen.getByRole('button', { name: /Target Channel/i })).toHaveTextContent('All Enabled Channels');
+    expect(screen.getByRole('button', { name: /Notification Target/i })).toHaveTextContent('All Enabled Targets');
     expect(screen.getByTestId('alert-rule-no-enabled-channels-warning')).toHaveTextContent(
       /All notification targets are disabled/
     );

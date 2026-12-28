@@ -43,7 +43,7 @@ Behind a reverse proxy that is not in `TRUSTED_PROXIES`, every visitor counts as
 
 Webhooks and notifications may go to LAN addresses by default. Set `ALLOW_PRIVATE_NOTIFICATION_TARGETS=false` to allow only public ones. Loopback (`localhost`), link-local and cloud metadata addresses are refused either way.
 
-LogShed checks the address when you save or test a channel, and again before each send. It does not follow HTTP redirects unless the channel's URL adds `redirect=yes`.
+LogShed checks the address when you save or test a notification target, and again before each send. It does not follow HTTP redirects unless the target's URL adds `redirect=yes`.
 
 If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set (in any letter case), notifications go through that proxy. The proxy itself may be on a loopback or private address.
 

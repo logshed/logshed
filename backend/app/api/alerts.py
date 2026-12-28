@@ -380,7 +380,7 @@ def _require_notification_channel(conn: sqlite3.Connection, channel_id: int) -> 
     if not conn.execute("SELECT id FROM notification_channels WHERE id = ?", (channel_id,)).fetchone():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Notification channel {channel_id} does not exist.",
+            detail=f"Notification target {channel_id} does not exist.",
         )
 
 

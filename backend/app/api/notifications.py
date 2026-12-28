@@ -141,7 +141,7 @@ async def update_notification_channel(
     if not existing:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Notification channel {channel_id} not found.",
+            detail=f"Notification target {channel_id} not found.",
         )
 
     current_name = existing["name"] if hasattr(existing, "keys") else existing[1]
@@ -210,12 +210,12 @@ async def delete_notification_channel(
     if deleted_count == 0:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Notification channel {channel_id} not found.",
+            detail=f"Notification target {channel_id} not found.",
         )
 
     return MessageResponse(
         status="ok",
-        detail=f"Notification channel {channel_id} deleted successfully.",
+        detail=f"Notification target {channel_id} deleted successfully.",
     )
 
 
@@ -241,15 +241,15 @@ async def test_notification(
         if not encrypted_url:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Notification channel {payload.channel_id} not found.",
+                detail=f"Notification target {payload.channel_id} not found.",
             )
         try:
             target_url = decrypt_channel_url(encrypted_url)
         except Exception:
-            logger.exception("Failed to decrypt notification channel %s URL", payload.channel_id)
+            logger.exception("Failed to decrypt notification target %s URL", payload.channel_id)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to decrypt the notification channel URL. See server logs for details.",
+                detail="Failed to decrypt the notification target URL. See server logs for details.",
             )
     elif payload.url is not None and payload.url.strip():
         target_url = payload.url.strip()

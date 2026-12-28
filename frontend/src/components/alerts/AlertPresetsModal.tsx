@@ -16,7 +16,7 @@ export interface AlertPresetsModalProps {
   presets: AlertPreset[];
   rules: AlertRule[];
   channels: NotificationChannel[];
-  /** The Target Channel picker's value (see utils/targetChannel.ts) */
+  /** The Notification Target picker's value (see utils/targetChannel.ts) */
   presetTarget: string;
   onSelectTarget: (value: string) => void;
   onInstallPreset: (preset: AlertPreset) => Promise<void> | void;
@@ -35,7 +35,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
   installingPresetId,
 }) => {
   const { category, setCategory, options, visible } = usePresetCategoryFilter(presets, isOpen);
-  // With no notification target, a preset installed for All Enabled Channels notifies once one is added
+  // With no notification target, a preset installed for All Enabled Targets notifies once one is added
   const showNoTargetsHint = channels.length === 0 && parseTargetChannel(presetTarget).notify;
 
   const handleGoToSettings = () => {
@@ -75,7 +75,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
             )}
             <div className="flex items-center gap-2 shrink-0">
               <label id="target-channel-select-label" htmlFor="target-channel-select" className="text-xs text-fg-muted w-24 sm:w-auto">
-                Target Channel:
+                Notification Target:
               </label>
               <div className="w-52">
                 <SelectDropdown
@@ -83,7 +83,7 @@ export const AlertPresetsModal: React.FC<AlertPresetsModalProps> = ({
                   fieldClassName="bg-raised border-line rounded-lg px-2.5 py-1.5 text-fg"
                   id="target-channel-select"
                   labelledBy="target-channel-select-label"
-                  label="Target Channel"
+                  label="Notification Target"
                   options={targetChannelOptions(channels)}
                   value={presetTarget}
                   onChange={onSelectTarget}

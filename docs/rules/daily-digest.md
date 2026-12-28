@@ -5,7 +5,7 @@ The daily digest is one message a day that sums up the last 24 hours: which sour
 ## Turn it on
 
 1. Go to **Settings > Application > Daily Digest** and tick **Enable 24-hour daily digest rollup**.
-2. Choose a **Target Channel**, or keep **All Enabled Channels**.
+2. Choose a **Notification Target**, or keep **All Enabled Targets**.
 3. Set the **Schedule Time** (default `09:00`). It uses the server's time zone, from the container's `TZ` variable, not your browser's.
 4. Save the card.
 

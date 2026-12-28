@@ -18,7 +18,7 @@ If you are not sure, start with **Pattern** for something that should never happ
 
 ## Set up a notification target
 
-A target is where LogShed sends its messages. Some screens call it a channel. You need one before a rule can notify you.
+A target is where LogShed sends its messages. You need one before a rule can notify you.
 
 1. Open **Settings > Application** and select **New Target**.
 2. Enter a **Target Name** and the **Notification URL** for your service:
@@ -42,7 +42,7 @@ A target is where LogShed sends its messages. Some screens call it a channel. Yo
 1. Open **Operations > Alert Rules** and select **New Rule**.
 2. Enter a **Rule Name**. It appears in the notification title.
 3. Choose the **Rule Type** and fill in the settings that appear under it.
-4. Choose a **Target Channel**: one notification target, **All Enabled Channels**, or **None (History only)**.
+4. Choose a **Notification Target**: one of your targets, **All Enabled Targets**, or **None (History only)**.
 5. Narrow the rule down with the host, app and severity filters and a **Match Pattern**. A log must pass every one you fill in.
 6. Select **Check last 24h** to see what the rule would have matched, and adjust it.
 7. Select **Create Rule**.
@@ -66,9 +66,9 @@ Quiet Source and New Pattern rules have neither test, because they do not match 
 
 ## Rule settings
 
-### Target Channel
+### Notification Target
 
-**All Enabled Channels** sends to every enabled notification target. **None (History only)** records each firing in History, with its AI diagnosis if that is on, but sends nothing. Use it to try out a rule before letting it reach your phone.
+**All Enabled Targets** sends to every enabled notification target. **None (History only)** records each firing in History, with its AI diagnosis if that is on, but sends nothing. Use it to try out a rule before letting it reach your phone.
 
 ### Host Filter and App Filter
 

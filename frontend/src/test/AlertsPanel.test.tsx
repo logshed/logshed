@@ -688,7 +688,7 @@ describe('AlertsPanel Component', () => {
     });
 
     // Select target channel
-    const channelSelect = screen.getByLabelText(/Target Channel:/i);
+    const channelSelect = screen.getByLabelText(/Notification Target:/i);
     chooseOption(channelSelect, mockChannels[0].name);
     expect(shownValue(channelSelect)).toBe(mockChannels[0].name);
 
@@ -709,7 +709,7 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
     fireEvent.click(await screen.findByRole('button', { name: /^Presets/i }));
     await screen.findByText('Alert Presets Library');
-    const channelSelect = screen.getByLabelText(/Target Channel:/i);
+    const channelSelect = screen.getByLabelText(/Notification Target:/i);
     expect(optionLabels(channelSelect).at(-1)).toBe('None (History only)');
     chooseOption(channelSelect, 'None (History only)');
     fireEvent.click(screen.getAllByRole('button', { name: /Install Rule/i })[0]);
@@ -726,9 +726,9 @@ describe('AlertsPanel Component', () => {
     render(<AlertsPanel />);
     fireEvent.click(await screen.findByRole('button', { name: /^Presets/i }));
     await screen.findByText('Alert Presets Library');
-    const channelSelect = screen.getByLabelText(/Target Channel:/i);
-    expect(optionLabels(channelSelect)).toEqual(['All Enabled Channels', 'None (History only)']);
-    // All Enabled Channels with no target: the hint says how to add one
+    const channelSelect = screen.getByLabelText(/Notification Target:/i);
+    expect(optionLabels(channelSelect)).toEqual(['All Enabled Targets', 'None (History only)']);
+    // All Enabled Targets with no target: the hint says how to add one
     expect(screen.getByTestId('alert-presets-no-channels-warning')).toHaveTextContent(/No notification targets yet: add one in Settings > Application/);
     chooseOption(channelSelect, 'None (History only)');
     expect(screen.queryByTestId('alert-presets-no-channels-warning')).toBeNull();
@@ -816,9 +816,9 @@ describe('AlertsPanel Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Orphan Channel Rule')).toBeInTheDocument();
       expect(screen.queryByText('Channel Inactive')).toBeNull();
-      expect(screen.getByText('(Channel not found or deleted)')).toBeInTheDocument();
+      expect(screen.getByText('(Target not found or deleted)')).toBeInTheDocument();
       expect(screen.getByText('All Channels Rule')).toBeInTheDocument();
-      expect(screen.getByText('(1 or more target channels disabled)')).toBeInTheDocument();
+      expect(screen.getByText('(1 or more targets disabled)')).toBeInTheDocument();
     });
   });
 

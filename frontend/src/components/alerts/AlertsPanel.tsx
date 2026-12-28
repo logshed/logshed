@@ -168,7 +168,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
 
   // Presets installation state
   const [installingPresetId, setInstallingPresetId] = useState<string | null>(null);
-  // The Presets dialog's Target Channel, as its picker's value
+  // The Presets dialog's Notification Target, as its picker's value
   const [presetTarget, setPresetTarget] = useState<string>('');
 
   // Pre-index notification channels into a lookup Map using useMemo for O(1) lookups
@@ -384,13 +384,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
       const anyDisabled = channels.some((c) => !c.is_enabled);
       if (channels.length > 0 && anyDisabled) {
         return {
-          name: 'All Enabled Channels',
-          warning: '1 or more target channels disabled',
+          name: 'All Enabled Targets',
+          warning: '1 or more targets disabled',
           isInvalid: true,
         };
       }
       return {
-        name: 'All Enabled Channels',
+        name: 'All Enabled Targets',
         warning: null,
         isInvalid: false,
       };
@@ -398,15 +398,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ onNavigateToSettings }
     const found = channelMap.get(channelId);
     if (!found) {
       return {
-        name: `Channel #${channelId}`,
-        warning: 'Channel not found or deleted',
+        name: `Target #${channelId}`,
+        warning: 'Target not found or deleted',
         isInvalid: true,
       };
     }
     if (!found.is_enabled) {
       return {
         name: found.name,
-        warning: 'Target channel is disabled',
+        warning: 'Target is disabled',
         isInvalid: true,
       };
     }
