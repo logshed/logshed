@@ -18,7 +18,7 @@ Your provider's screens use these words:
 
 - **Client** (or application): the entry for LogShed at the provider. It has a client ID, and usually a client secret, which works like a password.
 - **Redirect URI** (or callback URL): the LogShed address the provider sends you back to.
-- **Issuer URL**: the provider's own address, which LogShed uses to find its settings.
+- **Issuer URL**: the address where LogShed finds the provider's settings. For some providers it includes a path.
 - **Scopes** and **claims**: what LogShed asks for, and what the provider answers, such as your groups.
 
 Create an OpenID Connect client at the provider with this redirect URI, exactly:
