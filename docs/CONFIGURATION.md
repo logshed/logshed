@@ -11,7 +11,7 @@ Every setting LogShed has, in container environment variables and in the web int
 - [The data folder](configuration/data-folder.md)
 - [Backups](configuration/backups.md)
 - [Upgrading and going back](configuration/upgrading.md)
-- [Moving the configuration to another server](configuration/moving-servers.md)
+- [Moving to another server](configuration/moving-servers.md)
 
 Older links to this file still work: each heading below says where its text is now.
 
@@ -77,7 +77,7 @@ Now in [Configuring LogShed](configuration/overview.md#set-only-in-the-web-ui).
 
 ## Data Persistence Paths
 
-Now in [The data folder](configuration/data-folder.md), [Backups](configuration/backups.md), [Upgrading and going back](configuration/upgrading.md), [Moving the configuration to another server](configuration/moving-servers.md).
+Now in [The data folder](configuration/data-folder.md), [Backups](configuration/backups.md), [Upgrading and going back](configuration/upgrading.md), [Moving to another server](configuration/moving-servers.md).
 
 ### Backing Up `/data`
 
@@ -97,4 +97,4 @@ Now in [Upgrading and going back](configuration/upgrading.md#going-back-to-an-ol
 
 ### Moving the Configuration to Another Server
 
-Now in [Moving the configuration to another server](configuration/moving-servers.md).
+Now in [Moving to another server](configuration/moving-servers.md).

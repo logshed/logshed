@@ -1,4 +1,4 @@
-# Moving the configuration to another server
+# Moving to another server
 
 There are two ways to move LogShed to another server:
 
