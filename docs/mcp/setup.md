@@ -1,4 +1,4 @@
-# Set up the MCP server
+# Connect an AI assistant (MCP)
 
 MCP (Model Context Protocol) is a standard way to let an AI assistant, such as Claude Desktop or Cursor, use other programs. With LogShed's MCP server turned on, you can ask "why did Nextcloud restart this morning?" and the assistant searches your logs itself, so you do not have to copy log lines into a chat.
 

@@ -56,7 +56,7 @@ If you lower the slider and that would delete anything, LogShed first shows what
 
 ## Model Context Protocol (MCP)
 
-These control the server that lets AI clients query your logs. To set it up, see [Set up the MCP server](../mcp/setup.md).
+These control the server that lets AI clients query your logs. To set it up, see [Connect an AI assistant (MCP)](../mcp/setup.md).
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
