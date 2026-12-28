@@ -25,12 +25,12 @@ A tool refuses an argument it does not have and lists the ones it accepts.
 
 | Argument | Meaning |
 |---|---|
-| `query` | Words to search for. See below. |
+| `query` | Words to search for. See below the table. |
 | `apps`, `sources` | Lists of app names, and of host names or IP addresses. |
 | `severity` or `severity_max` | This severity or worse: a name such as `"error"`, or a number from 0 (Emergency) to 7 (Debug). `severity_max` takes only a number. |
 | `from_time`, `to_time` | A date and time, or a relative time such as `"1h"`, `"24h"` or `"since_midnight"`. |
 
-In `query`, every word must match, and a word of three or more letters also matches longer words that start with it (`time` finds `timeout`). Shorter words match only as whole words, unless they end in `*`. Put a phrase in double quotes. Combine words with `AND`, `OR`, `NOT` and brackets, and search one field with `app:`, `host:` or `msg:`, for example `host:pve1 AND msg:refused`. If LogShed cannot read the query as written, it searches for the plain words and says why in `query_fallback_reason`.
+`query` takes the same words, quotes, `AND`, `OR`, `NOT`, brackets and prefixes as the Console, for example `host:pve1 AND msg:refused`. [Use the search box](../search.md#use-the-search-box) lists them with examples. If LogShed cannot read the query as written, it searches for the plain words and says why in `query_fallback_reason`.
 
 `query_logs` also takes:
 
