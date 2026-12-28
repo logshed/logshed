@@ -27,7 +27,12 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
 ```
 
-Make the digest with `authelia crypto hash generate pbkdf2 --variant sha512`, and give LogShed the plain secret. The issuer is Authelia's address, such as `https://auth.example.com`.
+To make the client secret, run `authelia crypto hash generate pbkdf2 --variant sha512 --random`. It prints two lines:
+
+- **Random Password** is the secret. Enter it in LogShed.
+- **Digest** goes in Authelia's configuration, as `client_secret`.
+
+The issuer is Authelia's address, such as `https://auth.example.com`.
 
 If you use `OIDC_ALLOWED_GROUPS`, set `OIDC_SCOPES` (or **Scopes**) to `openid profile email groups`.
 
