@@ -65,7 +65,7 @@ A relative time is one of these:
 - `today` or `since_midnight`: 00:00 today, in the server's time zone (`TZ`)
 - `yesterday`: 00:00 yesterday, in the server's time zone
 
-All three answer `503` when the database is busy, and `504` when the search takes over 2 minutes. For a `504`, narrow the time range or the search text.
+Search, count and download answer `503` when the database is busy, and `504` when the search takes over 2 minutes. For a `504`, narrow the time range or the search text.
 
 ### Send logs
 
