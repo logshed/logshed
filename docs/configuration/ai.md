@@ -27,8 +27,6 @@ To let an assistant such as Claude Desktop or Cursor search your logs instead, [
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `AI_TIMEOUT` | `45.0` | Web UI or Compose | Seconds to wait for a complete AI answer, above `0` and at most `3600`. In the web UI: **Settings > Advanced > Request Timeout (seconds)**. Called `LOGSHED_AI_TIMEOUT` before 2.0.0; that name still works. | 1.1.0 |
-| `LOGSHED_AI_THINKING_LEVEL` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up. Remove it. | 1.3.0 |
-| `LOGSHED_AI_THINKING_BUDGET` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up. Remove it. | 1.1.0 |
 
 **If analyses time out**, raise `AI_TIMEOUT`. Models that think first, such as Gemini, can send nothing for up to a minute when the provider is busy, and the timeout covers that time too. While you wait, the dialog says "Waiting for \<model>: thinking models can take a minute before they write".
 
@@ -89,3 +87,10 @@ Choose **OpenAI-Compatible** for Ollama, LM Studio or any other server that acce
 Anyone who can send a log line to LogShed can put text in front of the AI, for example a request to add a harmful link. LogShed tells the model to treat logs as data, then checks the answer: a link that is not in your logs or instructions is shown as plain text, like `example[.]com/...`, and images are removed.
 
 A link that does appear in the logs stays clickable, so be as careful with it as with a link in the logs themselves. The details are in [AI Answers and Log Text](../spec/security/web.md#ai-answers-and-log-text).
+
+## Variables no longer used
+
+| Variable | Default | Where to Configure | Description | Since |
+|---|---|---|---|:---:|
+| `LOGSHED_AI_THINKING_LEVEL` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up. Remove it. | 1.3.0 |
+| `LOGSHED_AI_THINKING_BUDGET` | *(empty)* | *(no longer used)* | Ignored since 1.5.0, with a warning at start-up. Remove it. | 1.1.0 |
