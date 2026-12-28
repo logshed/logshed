@@ -103,7 +103,7 @@ Nothing from a refused request is stored.
 | `401` | The token is missing, not valid or expired. | Check the `Authorization` header, and the token's **Expires** date in the token list. |
 | `403` | The token lacks the `logs:write` scope. | Edit the token's scopes. |
 | `413` | The body is too large, or has more than 10,000 entries. | Send smaller batches. |
-| `422` | An entry uses a name reserved for LogShed: `source_ip` `docker` or starting with `docker:`, or `127.0.0.1` together with `source_alias` `logshed`. | Use another `source_ip`. |
+| `422` | An entry uses a name reserved for LogShed: a `source_ip` that is `docker` or starts with `docker:`, or the `source_ip` `127.0.0.1` together with the `source_alias` `logshed`. | Use another `source_ip`. |
 | `429` | The token sent more than 6,000 requests in a minute. | Wait for the number of seconds in the `Retry-After` header, and put more entries in each request. |
 
 Inside a list, values that are not objects are skipped instead, and the rest of the list is stored. They are not counted in `dropped`.
