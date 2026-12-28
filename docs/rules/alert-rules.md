@@ -18,7 +18,7 @@ If you are not sure, start with **Pattern** for something that should never happ
 
 ## Set up a notification target
 
-A target is where LogShed sends its messages. You need one before a rule can notify you.
+A target is where LogShed sends its messages. Some screens call it a channel. You need one before a rule can notify you.
 
 1. Open **Settings > Application** and click **New Target**.
 2. Enter a **Target Name** and the **Notification URL** for your service:
