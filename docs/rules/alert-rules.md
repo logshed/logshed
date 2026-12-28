@@ -137,7 +137,7 @@ LogShed groups log lines that differ only in details such as numbers and address
 
 - LogShed has not seen the pattern on any host before.
 - It comes from the hosts and apps you choose.
-- At least one of its logs is at the **Severity Filter** level or worse (`Error (3) and more severe` unless you change it).
+- When LogShed first finds it, at least one of its logs is at the **Severity Filter** level or worse (`Error (3) and more severe` unless you change it). A worse log later does not fire the rule.
 
 One alert lists all the new patterns found together.
 
