@@ -1,12 +1,14 @@
 # Upgrading and going back
 
-Most upgrades need nothing from you: change the image tag and start the container. This page covers what to do first if you might want to go back, and what to do when an upgrade stops, asks about old logs, or has to be undone.
+Most upgrades need nothing from you: get the new image and start the container, as described in [Updating](../install.md#updating). If your image tag is a version number, change it to the new version first. This page covers what to do first if you might want to go back, and what to do when an upgrade stops, asks about old logs, or has to be undone.
 
 ## Before you upgrade
 
+**Note the version you run now**, for example `v1.5.3`. It is under **About LogShed** in **Settings > Application**. You need it if you want to go back: the image tag `latest`, which the [install page](../install.md) uses, does not say which version you had.
+
 LogShed backs up the database before an upgrade that changes it. When you upgrade from 1.3.x or later, **that backup holds your settings, rules and history, but no logs**. If you go back with it, you lose the logs.
 
-To be able to go back with your logs, do one of these before you change the image tag:
+To be able to go back with your logs, do one of these before you upgrade:
 
 - On 1.4.0 or later, select **Create backup now** on the **Storage** page. This backup includes the logs.
 - On any version, stop the container and [copy the whole `/data` folder](backups.md#backing-up-data). Always do this on versions before 1.4.0, or if you turned backups before upgrades off.
@@ -22,10 +24,10 @@ You get one notification on every enabled notification channel. Open the web int
 - **Retry the upgrade**, after you fixed the cause. Most often that is too little disk space. If the backup is already made and the database has not changed, it is used again.
 - **Upgrade without a backup**, if the disk has no room for one. Copy `/data` to another disk first: without that copy you cannot go back.
 - **Go back to the version you ran before.** What to do depends on what the screen says about your database:
-  - **Your database is unchanged:** set the image tag back and start the container. That is all.
+  - **Your database is unchanged:** [set the image tag to the older version](#set-the-image-tag-to-the-older-version) and start the container. That is all.
   - **Your database now matches** a newer version: some steps finished, so the old version cannot run on it. [Restore the backup](backups.md#restoring-a-backup) made before the upgrade, then start the old version.
 
-If a newer release fixes the problem, set the image tag to that release. It tries the upgrade again by itself.
+If a newer release fixes the problem, [update](../install.md#updating) to that release. If your image tag is a version number, change it first. LogShed tries the upgrade again by itself.
 
 For monitoring: in recovery mode `/api/health` answers `200` with `"status": "migration_failed"`, and other API requests get `503`. During an upgrade the status is `"upgrading"`.
 
@@ -57,7 +59,7 @@ For monitoring: while LogShed waits for your choice, `/api/health` answers `200`
 
 ## Going back to an older version
 
-If the upgrade did not change the database, as with most patch releases (1.3.0 to 1.3.1, for example), set the image tag back and start the container.
+If the upgrade did not change the database, as with most patch releases (1.3.0 to 1.3.1, for example), [set the image tag to the older version](#set-the-image-tag-to-the-older-version) and start the container.
 
 If it did, changing the tag is not enough. This is the case between 1.2.x, 1.3.x, 1.4.x, 1.5.x and 2.0.0. **Never start 1.3.0 or older on an upgraded database:** those versions do not check, and can damage it. From 1.3.1 on, the older version refuses to start, and `docker logs` shows an error like this:
 
@@ -74,3 +76,16 @@ The container may restart in a loop and repeat the error. Your data is safe: Log
 3. **Restore your own copy of `/data`** made before the upgrade. Follow [Restoring a copy of `/data`](backups.md#restoring-a-copy-of-data).
 
 With 2 and 3, settings changed and logs received after the backup or copy was made are lost to the older version. Keep `.secret_key` with the database: without it, the stored passwords and keys cannot be read.
+
+### Set the image tag to the older version
+
+If the upgrade changed the database, restore a backup or your copy of `/data` **before** you start the older version, as described above.
+
+In your Compose file or Unraid template, put the version you ran before in place of `latest` or the newer version, for example `ghcr.io/logshed/logshed:1.5.3`. Leave out the `v` that **About LogShed** shows. Then recreate the container: `docker compose up -d`, or **Apply** on Unraid. While the tag is a version number, LogShed stays on that version: put `latest` back when you want updates again.
+
+If you did not note the version, look at the file names in `/data/backups/`:
+
+- **The automatic backup** shows the release line. `upgrade-1.5-to-2.0.0` means you ran a 1.5 release: the tag `1.5` gives you the newest of them. Use only a file whose name has the version you are leaving after `-to-`. Any other is from an earlier upgrade, and points to a version that is too old.
+- **A manual or scheduled backup** shows the exact version you ran when it was made, such as `manual-1.5.3`. Use the newest one from before the upgrade.
+
+There is no automatic backup if the upgrade did not change the database, if you turned backups before upgrades off, or if you chose **Upgrade without a backup**. LogShed also deletes automatic and manual backups after 30 days.
