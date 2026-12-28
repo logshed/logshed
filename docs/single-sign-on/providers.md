@@ -34,9 +34,9 @@ To make the client secret, run `authelia crypto hash generate pbkdf2 --variant s
 
 The issuer is Authelia's address, such as `https://auth.example.com`.
 
-If you use `OIDC_ALLOWED_GROUPS`, set `OIDC_SCOPES` (or **Scopes**) to `openid profile email groups`.
+If you use **Allowed Groups** (`OIDC_ALLOWED_GROUPS`), set **Scopes** (`OIDC_SCOPES`) to `openid profile email groups`.
 
-For a public client, set `public: true` and `token_endpoint_auth_method: 'none'`, leave out `client_secret`, and leave `OIDC_CLIENT_SECRET` empty.
+For a public client, set `public: true` and `token_endpoint_auth_method: 'none'`, leave out `client_secret`, and leave **Client Secret** (`OIDC_CLIENT_SECRET`) empty.
 
 ## Authentik
 
@@ -45,13 +45,13 @@ For a public client, set `public: true` and `token_endpoint_auth_method: 'none'`
 
 The issuer is `https://authentik.example.com/application/o/<application slug>/`.
 
-`OIDC_ALLOWED_GROUPS` needs no extra scope: Authentik's default `profile` scope puts the user's groups in the `groups` claim.
+**Allowed Groups** (`OIDC_ALLOWED_GROUPS`) needs no extra scope: Authentik's default `profile` scope puts the user's groups in the `groups` claim.
 
 ## Pocket ID
 
-Add an **OIDC Client** with callback URL `https://logshed.example.com/api/auth/oidc/callback`. The issuer is Pocket ID's address, such as `https://id.example.com`. If you make it a **Public Client**, there is no secret: leave `OIDC_CLIENT_SECRET` empty.
+Add an **OIDC Client** with callback URL `https://logshed.example.com/api/auth/oidc/callback`. The issuer is Pocket ID's address, such as `https://id.example.com`. If you make it a **Public Client**, there is no secret: leave **Client Secret** (`OIDC_CLIENT_SECRET`) empty.
 
-If you use `OIDC_ALLOWED_GROUPS`, set `OIDC_SCOPES` (or **Scopes**) to `openid profile email groups`. Use the group's **Name**, not its **Friendly Name**. Pocket ID fills in the Name from the friendly name and may change it: the friendly name `logshed-admins` became the Name `logshed_admins`.
+If you use **Allowed Groups** (`OIDC_ALLOWED_GROUPS`), set **Scopes** (`OIDC_SCOPES`) to `openid profile email groups`. Use the group's **Name**, not its **Friendly Name**. Pocket ID fills in the Name from the friendly name and may change it: the friendly name `logshed-admins` became the Name `logshed_admins`.
 
 ## Keycloak
 
@@ -59,7 +59,7 @@ In your realm, create a client: **OpenID Connect**, **Client authentication** on
 
 To limit who can sign in, use either realm roles or groups:
 
-- **A realm role:** set `OIDC_GROUPS_CLAIM=realm_access.roles` and put the role in `OIDC_ALLOWED_GROUPS`. By default Keycloak puts realm roles only in the access token, which LogShed does not read. Turn on **Add to ID token** (or **Add to userinfo**) for the **realm roles** mapper (**Client scopes > roles > Mappers**).
+- **A realm role:** set **Groups Claim** (`OIDC_GROUPS_CLAIM`) to `realm_access.roles` and put the role in **Allowed Groups** (`OIDC_ALLOWED_GROUPS`). By default Keycloak puts realm roles only in the access token, which LogShed does not read. Turn on **Add to ID token** (or **Add to userinfo**) for the **realm roles** mapper (**Client scopes > roles > Mappers**).
 - **A group:** add a **Group Membership** mapper with the claim name `groups` and **Add to ID token** on. Turn **Full group path** off, otherwise the claim holds `/admins` rather than `admins`.
 
 ## A custom certificate authority
