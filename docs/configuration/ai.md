@@ -6,13 +6,16 @@ To let an assistant such as Claude Desktop or Cursor search your logs instead, [
 
 ## Set up a provider
 
+> [!WARNING]
+> LogShed sends log text to the provider you choose. It masks passwords, tokens and keys it finds, but not host names, IP addresses or user names, and it cannot catch every secret. Check the provider's privacy and data retention terms first.
+>
+> **Alert rules send logs without asking you each time.** Once AI is on, every rule with **AI Root-Cause Incident Enrichment** ticked sends the logs behind an alert when it fires. Almost all [alert presets](../rules/presets.md) have it ticked. Before you start, untick it in the rules whose logs must stay private.
+
 1. In **Settings > Application**, tick **Enable AI Features**.
 2. Choose an **AI Provider**: [Google Gemini](#google-gemini), [OpenAI](#openai), [Anthropic Claude](#anthropic-claude), [OpenRouter](#openrouter) or [OpenAI-Compatible](#openai-compatible-providers).
 3. Enter its API key. The sections below say where to get one. The key is stored encrypted.
 4. Click **Look Up Models** and choose one, or type a model name.
 5. Click **Save**.
-
-Prompts contain your log text. LogShed masks passwords, tokens and keys it finds, but not host names, IP addresses or user names, and it cannot catch every secret. Check the provider's privacy and data retention terms first.
 
 ## Use it
 
