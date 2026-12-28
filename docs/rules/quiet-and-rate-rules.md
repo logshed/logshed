@@ -2,7 +2,7 @@
 
 Two kinds of [alert rule](alert-rules.md) watch how many logs arrive instead of what they say. A **Quiet Source** rule tells you when a host or app stops sending logs. A **Rate Spike** rule tells you when logs suddenly pour in, and which app or host is behind it.
 
-## Quiet Sources
+## Quiet sources
 
 Use this to notice a NAS that is down, a Docker host that lost its connection, or a router that stopped forwarding its logs after a firmware update.
 

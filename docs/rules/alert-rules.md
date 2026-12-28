@@ -163,7 +163,7 @@ In **Operations > History**, open the alert and click **Inspect in Console**. Th
 - [Drop rules](drop-rules.md) and [severity rules](severity-rules.md) run first, so a dropped log never reaches an alert rule, and a changed severity is the one the rule sees.
 - LogShed's own logs about alerts, notifications and AI analysis never trigger a rule, so that a rule cannot set itself off.
 
-## Resetting Counters
+## Resetting counters
 
 The rules list shows how often each alert rule fired ("Fired 3x") and how many logs each drop rule dropped.
 

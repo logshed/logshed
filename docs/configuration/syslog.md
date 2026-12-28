@@ -2,7 +2,7 @@
 
 The variables for receiving logs over syslog and HTTP, and the time limit for rule patterns. The defaults suit most home labs. To connect a device, start with [Syslog over UDP or TCP](../guides/syslog.md).
 
-## Syslog Listener
+## Syslog listener
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
@@ -31,7 +31,7 @@ TLS encrypts logs on their way to LogShed, for senders on a VPS, a remote site o
 
 All of these files must be readable by `PUID`. If any of them cannot be loaded, LogShed logs an error, leaves TLS off, carries on with plain syslog and tries again every 30 seconds. A renewed certificate is picked up within 5 minutes, without a restart.
 
-## HTTP Ingest and Rule Patterns
+## HTTP ingest and rule patterns
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|

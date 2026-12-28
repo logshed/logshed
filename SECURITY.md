@@ -1,6 +1,6 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
 Security fixes are applied to the latest stable minor release series.
 
@@ -9,7 +9,7 @@ Security fixes are applied to the latest stable minor release series.
 | 2.0.x | Yes |
 | < 2.0.0 | No (please upgrade to 2.0.0+) |
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
 **Please do not report security vulnerabilities through public GitHub issues.**
 
@@ -22,7 +22,7 @@ When submitting a report, please include:
 
 We will acknowledge receipt of your report within 7 days and work with you to validate and remediate the issue before public disclosure.
 
-## Security Model
+## Security model
 
 LogShed is built for home networks and personal servers with one administrator. It trusts that administrator and the machine it runs on. It does not trust the logs it receives, because anyone who can reach a log source can write to them.
 

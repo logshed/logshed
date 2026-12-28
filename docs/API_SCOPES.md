@@ -1,4 +1,4 @@
-# API Token Scopes Guide
+# API token scopes
 
 API tokens let scripts, log shippers, dashboards and AI assistants use LogShed without the web login. Each token has a list of scopes that decide what it may do.
 
@@ -11,7 +11,7 @@ To create a token:
 
 Apps send it in the header `Authorization: Bearer ls_live_...`.
 
-## Choosing Scopes
+## Choosing scopes
 
 Find the job in the table. The names are presets in the token dialog. For a job marked Custom, choose **Custom** and tick the scopes yourself.
 
@@ -63,7 +63,7 @@ The token dialog offers these presets. Each is just a saved list of scopes.
 
 A token without the scope a request needs gets a `403` response. Over MCP, a tool the token may not use returns an error that names the missing scope.
 
-## Custom Scopes
+## Custom scopes
 
 When no preset fits, choose **Custom** in the token dialog and tick what you need. At least one scope is required. The list starts from the preset you had selected, or from the token's current scopes when you edit one. After **Full Access** it starts from **AI Assistant / MCP (Read Only)**, so you do not grant everything by accident.
 
@@ -105,7 +105,7 @@ After you change the token's scopes with **Edit**, reload the integration in Hom
 
 Maintenance windows started from Home Assistant show `API - <token name>` as their trigger. If you rename the token, older windows keep the old name.
 
-## Changing a Token Later
+## Changing a token later
 
 Use **Edit** in the token list to rename a token or change its scopes. The token string stays the same, so the apps holding it need no update, and the change applies to their next request. When an edit adds access, the dialog lists what the token gains before you save. An AI assistant whose token loses `logs:read` is disconnected.
 

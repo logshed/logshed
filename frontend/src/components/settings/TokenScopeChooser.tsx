@@ -86,7 +86,7 @@ export const TokenScopeChooser: React.FC<TokenScopeChooserProps> = ({
         <span id={`${idPrefix}-scope-heading`} className="text-xs font-medium text-fg-soft">
           Scopes
         </span>
-        <Tooltip content="Open the API Token Scopes Guide">
+        <Tooltip content="Open the API token scopes page">
           <a
             href="https://docs.logshed.dev/api-scopes"
             target="_blank"

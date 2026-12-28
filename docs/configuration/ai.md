@@ -63,7 +63,7 @@ One OpenRouter key gives you models from many providers. Choose **OpenRouter** a
 
 If you already reach OpenRouter through **OpenAI-Compatible**, that keeps working. To switch, choose **OpenRouter** and enter the key again, because each provider has its own.
 
-## OpenAI-Compatible Providers
+## OpenAI-compatible providers
 
 Choose **OpenAI-Compatible** for Ollama, LM Studio or any other server that accepts OpenAI-style requests. Set its base URL, and an API key if it needs one. The preset list beside the field fills in the common addresses.
 

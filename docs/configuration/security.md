@@ -66,7 +66,7 @@ What stops working while it is on:
 
 Error messages for refused connections name the setting. It needs the image's own entrypoint: with a custom `entrypoint` in Compose it has no effect, and LogShed logs an error at startup. A custom `command` is fine.
 
-## Single Sign-On (OIDC)
+## Single sign-on (OIDC)
 
 Sign in through an identity provider such as Authelia, Authentik, Pocket ID or Keycloak, as well as or instead of the admin password. [Set up single sign-on](../single-sign-on/setup.md) has the steps, and explains how to avoid locking yourself out.
 

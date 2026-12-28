@@ -41,7 +41,7 @@ LogShed gives you a central place for your homelab logs in a **single container*
 > [!NOTE]
 > LogShed is built for home networks and personal servers, not multi-tenant businesses or high-volume enterprise infrastructure.
 
-## Quick Start
+## Quick start
 
 You need Docker Engine 24.0 or later. Save this as `docker-compose.yml`:
 
@@ -140,7 +140,7 @@ The guides are in [`docs/`](docs/index.md). These are good places to start:
 - [Connect an AI assistant](docs/mcp/setup.md) (MCP) and [API tokens](docs/API_SCOPES.md)
 - [Technical reference](docs/SPEC.md)
 
-## System Requirements
+## System requirements
 
 - **Docker Engine** 24.0 or later, on `linux/amd64` or `linux/arm64`.
 - **A local disk for `/data`** (ext4, btrfs, zfs or an SSD cache pool). On a network share (NFS, SMB) or an Unraid user share (`/mnt/user/`), the database can be corrupted.
@@ -154,7 +154,7 @@ With one core (two threads) of an Intel Core i3-12100, LogShed 2.0.0 beta builds
 
 Disk use is about **52 MB per 100,000 logs**, and memory use about **325 MB**. See [all the figures and how they were measured](docs/performance.md).
 
-## How LogShed Is Built
+## How LogShed is built
 
 For transparency, LogShed has been created using AI coding assistants to write the code. I decide what LogShed does and how it is designed, and all merges and releases are carried out by me after I have personally tested and approved the work.
 
@@ -165,7 +165,7 @@ For transparency, LogShed has been created using AI coding assistants to write t
 
 It runs as a single process: Python, FastAPI and SQLite on the backend, React on the frontend. To work on it, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Support the Project
+## Support the project
 
 LogShed is free and maintained in spare time. If it is useful to you, you can support it through [GitHub Sponsors](https://github.com/sponsors/BenHornerTech) or [Buy Me a Coffee](https://buymeacoffee.com/benhornertech). A star on GitHub also helps others find it.
 

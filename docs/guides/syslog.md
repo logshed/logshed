@@ -49,7 +49,7 @@ If it appears in the Console, LogShed is fine and the problem is in the device's
 
 For a sender with a link-local address (one that starts with `fe80::`), add the network interface to the address in its host alias, for example `fe80::1%eth0`.
 
-## UDP or TCP Syslog
+## UDP or TCP syslog
 
 **Use TCP** when the device offers it, above all for logs you cannot afford to lose, such as firewall and login logs. When LogShed is busy it slows TCP senders down instead of losing their messages. Only a long stall, such as deleting a large number of logs, can lose some.
 
@@ -72,7 +72,7 @@ Then restart the LogShed container. This is a setting of the host: Docker refuse
 
 If you cannot change the host, set `SYSLOG_UDP_RECEIVE_BUFFER_BYTES` to the size in the warning. That only silences the warning; the buffer stays small.
 
-## Reading the Navbar Health Figures
+## Reading the navbar health figures
 
 The figures next to the LogShed logo show whether LogShed is keeping up. Select the rate to open the **Ingestion health** panel with all of them. On a phone, the navbar itself shows only the rate and any losses.
 

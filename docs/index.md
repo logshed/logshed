@@ -1,4 +1,4 @@
-# Getting Started
+# Getting started
 
 LogShed collects syslog (the way most routers, NAS boxes and servers send logs) and Docker logs from every host in your lab in one container, with a live console, full-text search and alerts.
 

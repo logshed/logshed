@@ -2,7 +2,7 @@
 
 The variables for the container itself, how long logs are kept, the MCP server and rarely changed options. Most installs need only `PUID`, `PGID` and `TZ`. See [Configuring LogShed](overview.md) for how variables and the web UI work together.
 
-## Core Settings
+## Core settings
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
@@ -32,7 +32,7 @@ Point an uptime monitor such as Uptime Kuma at `http://<YOUR_SERVER_IP>:8080/api
 
 For figures such as the number of logs received, use `GET /api/v1/system/metrics` with an API token that has the `system:read` scope. It answers in JSON. See the [REST API](../spec/api/endpoints-v1.md).
 
-## Storage and Retention
+## Storage and retention
 
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
