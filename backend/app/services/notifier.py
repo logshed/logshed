@@ -598,7 +598,7 @@ class NotifierService:
         self,
         url: str,
         title: str = "LogShed Notification Test",
-        body: str = "**LogShed Test:** Connection successful! LogShed is configured to send alerts to this channel.",
+        body: str = "**LogShed Test:** Connection successful! LogShed is configured to send alerts to this target.",
         body_format: str = apprise.NotifyFormat.MARKDOWN,
     ) -> Tuple[bool, str]:
         """

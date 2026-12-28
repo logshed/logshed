@@ -52,7 +52,7 @@ A target is where LogShed sends its messages. You need one before a rule can not
 If you have already seen the line you want to be told about:
 
 1. Select the line in the Console, then **Create Rule from Log > Alert Rule**. The new rule starts with that log's host, its app if LogShed knows it, and its severity if it is a warning or worse.
-2. In the **From log** box, select the part of the message that identifies the problem, then select **Use selection as pattern**. Leave out parts that change each time, such as times and process IDs.
+2. In the **From log** box, highlight the part of the message that identifies the problem, then select **Use selection as pattern**. Leave out parts that change each time, such as times and process IDs.
 3. Remove the host from **Host Filter** if you want to watch every host.
 4. Choose the rule type and target, then select **Create Rule**. You return to the same log.
 

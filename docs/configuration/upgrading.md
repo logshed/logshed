@@ -23,7 +23,7 @@ During the upgrade the web interface shows the progress, and LogShed receives no
 
 If the backup or a step of the upgrade fails, LogShed stops in recovery mode. It receives no logs until you act, and restarting the container does not help: it comes back to the same screen. The step that failed has been rolled back, so the database is not left half changed.
 
-You get one notification on every enabled notification target. Open the web interface and sign in. The screen shows the error, the free disk space and how much a backup needs, and a download link for the backup if one was made. Then choose one of these:
+You get one notification to every enabled notification target. Open the web interface and sign in. The screen shows the error, the free disk space and how much a backup needs, and a download link for the backup if one was made. Then choose one of these:
 
 - **Retry the upgrade**, after you fixed the cause. Most often that is too little disk space. If the backup is already made and the database has not changed, it is used again.
 - **Upgrade without a backup**, if the disk has no room for one. Copy `/data` to another disk first: without that copy you cannot go back.

@@ -10,7 +10,7 @@ If you want to keep the logs and only stop their alerts, use a [severity rule](s
 ## Drop a log you see in the Console
 
 1. Select the log entry, then **Create Rule from Log** and **Drop Rule**. LogShed fills in a name, the host, the app and the message.
-2. Shorten the **Message Pattern** to the part that repeats. A pattern that still holds a time, a number or an ID matches only that one line. You can also select the repeating part in the **Sample Log Message** box, then select **Use selection as pattern**.
+2. Shorten the **Message Pattern** to the part that repeats. A pattern that still holds a time, a number or an ID matches only that one line. You can also highlight the repeating part in the **Sample Log Message** box, then select **Use selection as pattern**.
 3. Under **Severity Range**, choose `Info (6) and less severe` unless you also want to lose warnings and errors that match.
 4. Select **Dry-Run Test** to check that the sample line matches. Then change the sample to a line you want to keep, and check that it does not. Set **Sample Severity** too: while it is `Unspecified`, the test ignores the severity range.
 5. Select **Check last 24h** to see how many stored logs the rule would have dropped, with the newest five. Look for anything you would miss.
