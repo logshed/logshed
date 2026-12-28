@@ -30,17 +30,6 @@ In the pattern, `<*>` stands for one value that changes and `<**>` for several w
 
 Back in the **Patterns** view, the pattern now has a **Drop enabled** badge (**Drop disabled** if you turn the rule off), and its button reads **Edit rule** and opens that rule. The badge shows even when the rule covers only some hosts or severities, so other logs with that pattern may still be stored: click **Edit rule** to widen it. Only rules made from the pattern show there: a rule you wrote yourself, installed from a preset, or whose expression you changed does not. If LogShed later widens the pattern to cover more lines, the older rule no longer shows on it either.
 
-### When a rule no longer matches new logs
-
-Since 2.0.0, a line that starts with its own time and level is stored without them. Logs stored before the upgrade keep the old text, so the **Patterns** view can show the same line twice: `[info] [Jobs]: Starting <*>` for old logs and `[Jobs]: Starting <*>` for new ones. A rule made from the old pattern never matches.
-
-- **In the Patterns view**, **Drop rule** on the old pattern starts from the newer one, and the dialog says why. If the newer pattern already has a rule, the old one shows that rule's badge and **Edit rule**.
-- **On the Drop Rules tab**, a rule made from the old pattern says **No longer matches new logs**. **Update rule** opens it with the newer pattern filled in and everything else as it was. Nothing changes until you save. If another rule already drops everything this one would, the button is **Delete** instead.
-
-The newer pattern no longer holds the level, so it matches these lines at every level, errors too. Set a **Severity Range** if you want to drop only the less severe ones. The dialog also says when the newer pattern covers lines the old one did not.
-
-LogShed shows this once new logs have arrived in the newer form. It cannot check rules you wrote yourself, or alert rules.
-
 ## Rule fields
 
 | Field | What it does |
@@ -129,3 +118,14 @@ LogShed does not change these, so check them yourself:
 ## Copy rules to another server
 
 In the **More actions** (`...`) menu on the Drop Rules tab, choose **Export all rules** to save your rules as a JSON file, and **Import rules (JSON)** to load one. See [export and import rules](presets.md#export-and-import-rules).
+
+## After upgrading to 2.0.0: rules that no longer match
+
+Since 2.0.0, a line that starts with its own time and level is stored without them. Logs stored before the upgrade keep the old text, so the **Patterns** view can show the same line twice: `[info] [Jobs]: Starting <*>` for old logs and `[Jobs]: Starting <*>` for new ones. A rule made from the old pattern never matches.
+
+- **In the Patterns view**, **Drop rule** on the old pattern starts from the newer one, and the dialog says why. If the newer pattern already has a rule, the old one shows that rule's badge and **Edit rule**.
+- **On the Drop Rules tab**, a rule made from the old pattern says **No longer matches new logs**. **Update rule** opens it with the newer pattern filled in and everything else as it was. Nothing changes until you save. If another rule already drops everything this one would, the button is **Delete** instead.
+
+The newer pattern no longer holds the level, so it matches these lines at every level, errors too. Set a **Severity Range** if you want to drop only the less severe ones. The dialog also says when the newer pattern covers lines the old one did not.
+
+LogShed shows this once new logs have arrived in the newer form. It cannot check rules you wrote yourself, or alert rules.

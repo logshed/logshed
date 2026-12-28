@@ -15,6 +15,8 @@ To be able to go back with your logs, do one of these before you upgrade:
 
 During the upgrade the web interface shows the progress, and LogShed receives no logs. Do not restart the container until it has finished.
 
+**After an upgrade to 2.0.0**, a drop rule made from a log pattern may no longer match new logs. See [how to update it](../rules/drop-rules.md#after-upgrading-to-200-rules-that-no-longer-match).
+
 ## Recovery mode
 
 If the backup or a step of the upgrade fails, LogShed stops in recovery mode. It receives no logs until you act, and restarting the container does not help: it comes back to the same screen. The step that failed has been rolled back, so the database is not left half changed.
