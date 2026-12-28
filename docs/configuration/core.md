@@ -1,4 +1,4 @@
-# Core, storage, MCP and advanced settings
+# Retention, time zone and other basic settings
 
 The variables for the container itself, how long logs are kept, the MCP server and rarely changed options. Most installs need only `PUID`, `PGID` and `TZ`. See [Configuring LogShed](overview.md) for how variables and the web UI work together.
 

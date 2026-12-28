@@ -17,6 +17,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [Discard noisy logs](rules/drop-rules.md)
 - [Hold back alerts while you work on a machine](rules/maintenance-windows.md)
 - [Get a daily summary](rules/daily-digest.md)
+- [Change how long logs are kept](configuration/core.md#storage-and-retention)
 - [Back up LogShed](configuration/backups.md)
 - [Use LogShed from the keyboard](accessibility.md)
 - [Upgrade, or go back to an older version](configuration/upgrading.md)

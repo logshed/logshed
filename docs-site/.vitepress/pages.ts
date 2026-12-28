@@ -17,7 +17,7 @@ const guides: [string, Page[]][] = [
     'Configuration',
     [
       ['configuration/overview.md', 'Configuring LogShed'],
-      ['configuration/core.md', 'Core, storage, MCP and advanced'],
+      ['configuration/core.md', 'Retention, time zone and other basics'],
       ['configuration/syslog.md', 'Syslog and ingest'],
       ['configuration/docker.md', 'Docker log tailing'],
       ['configuration/security.md', 'Security and sign-in'],

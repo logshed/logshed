@@ -12,7 +12,7 @@ You can run LogShed with only a few variables in `docker-compose.yml` and do the
 
 Every variable is listed on one of these pages, with its default. The **Where to Configure** column says **Docker Compose only** or **Web UI or Compose**.
 
-- [Core, storage, MCP and advanced settings](core.md)
+- [Retention, time zone and other basic settings](core.md)
 - [Syslog and ingest settings](syslog.md)
 - [Docker log tailing settings](docker.md)
 - [AI provider settings](ai.md)

@@ -3,7 +3,7 @@
 Every setting LogShed has, in container environment variables and in the web interface, and what it keeps in `/data`.
 
 - [Configuring LogShed](configuration/overview.md)
-- [Core, storage, MCP and advanced settings](configuration/core.md)
+- [Retention, time zone and other basic settings](configuration/core.md)
 - [Syslog and ingest settings](configuration/syslog.md)
 - [Docker log tailing settings](configuration/docker.md)
 - [AI provider settings](configuration/ai.md)
@@ -29,7 +29,7 @@ Now in [Configuring LogShed](configuration/overview.md#example-docker-composeyml
 
 ## Core Settings
 
-Now in [Core, storage, MCP and advanced settings](configuration/core.md#core-settings).
+Now in [Retention, time zone and other basic settings](configuration/core.md#core-settings).
 
 ## Syslog Listener
 
@@ -45,7 +45,7 @@ Now in [Docker log tailing settings](configuration/docker.md).
 
 ## Storage and Retention
 
-Now in [Core, storage, MCP and advanced settings](configuration/core.md#storage-and-retention).
+Now in [Retention, time zone and other basic settings](configuration/core.md#storage-and-retention).
 
 ## AI Provider
 
@@ -53,7 +53,7 @@ Now in [AI provider settings](configuration/ai.md).
 
 ## Model Context Protocol (MCP)
 
-Now in [Core, storage, MCP and advanced settings](configuration/core.md#model-context-protocol-mcp).
+Now in [Retention, time zone and other basic settings](configuration/core.md#model-context-protocol-mcp).
 
 ## Security
 
@@ -69,7 +69,7 @@ Now in [Security and sign-in settings](configuration/security.md#single-sign-on-
 
 ## Advanced
 
-Now in [Core, storage, MCP and advanced settings](configuration/core.md#advanced).
+Now in [Retention, time zone and other basic settings](configuration/core.md#advanced).
 
 ## Settings Configured Strictly in the Web UI
 
