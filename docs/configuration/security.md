@@ -80,7 +80,7 @@ Some setups need more:
 
 - **The proxy does not send `X-Forwarded-Proto`:** set `COOKIE_SECURE=true`, or turn on **Force Secure Session Cookies**. Browsers then keep the session only over HTTPS, so signing in at a plain `http://` address stops working.
 - **Your Docker network has IPv6:** since 2.0.0 the web port listens on IPv6 too, so the proxy may connect over it. List both addresses, for example `TRUSTED_PROXIES=172.18.0.5,fd00:5e7:1::5`.
-- **The proxy shares LogShed's network:** a sidecar in the same network, or a proxy or tunnel on the host with `network_mode: host`, connects from loopback. Loopback is trusted only when you list it: `TRUSTED_PROXIES=127.0.0.1,::1`.
+- **The proxy shares LogShed's network:** a sidecar in the same network, or a proxy or tunnel on the host with `network_mode: host`, connects from loopback (`127.0.0.1` or `::1`, the machine's address for itself). Loopback is trusted only when you list it: `TRUSTED_PROXIES=127.0.0.1,::1`.
 
 > [!WARNING]
 > List loopback only if that proxy adds the client's address to `X-Forwarded-For` (as nginx's `$proxy_add_x_forwarded_for` does) or replaces the header. If it passes the client's own header on unchanged, anyone can send a different address with each attempt and get past the login limit.
