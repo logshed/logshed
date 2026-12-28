@@ -1,4 +1,4 @@
-# External REST API v1 endpoints
+# REST API
 
 The endpoints that scripts, dashboards and other programs can call with an API token: send logs, search and count them, read alerts and system figures, and start and end maintenance.
 
