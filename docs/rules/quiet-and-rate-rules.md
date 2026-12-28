@@ -22,7 +22,7 @@ Routers, firewalls and Docker hosts log all the time, so 15 or 30 minutes suits 
 ### What it watches
 
 - **Hosts and Apps both empty:** every host alias and enabled Docker host in **Settings > Sources**. A device without an alias is not watched, so give it one or enter its address.
-- **Hosts:** names or addresses of aliases and Docker hosts, or an alias's TLS certificate name, with wildcards if you like. For a device without an alias, enter its full IP address. The list also offers names marked "self-reported": without an alias, such a name watches nothing, and **List sources** says so.
+- **Hosts:** pick a host alias or a Docker host, by name or address. Wildcards work. For a device without an alias, enter its full IP address. **Do not pick a name marked "self-reported"** unless you also give the device an alias: without one, that name watches nothing. **List sources** shows this. An alias's TLS certificate name works too.
 - **Apps:** exact names, without `*` or `?`. With hosts, each app is watched on each host. Without hosts, an app counts as quiet when no host sends its logs. An app is watched from its first log after you save the rule.
 
 ### When it alerts
