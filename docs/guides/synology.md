@@ -22,6 +22,6 @@ Send system events, connections and file transfer logs from a Synology NAS to Lo
 
 ## Check that logs arrive
 
-Select **Send test log** in Log Center, then open the **Console** in LogShed. The test message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Select **Send test log** in Log Center, then open the **Console** in LogShed. The test message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

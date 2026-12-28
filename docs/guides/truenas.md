@@ -23,7 +23,7 @@ In TrueNAS 25.04, enter the address and port in **Syslog Server** and choose **T
 
 ## Check that logs arrive
 
-Run `logger "Hello from TrueNAS"` in **System > Shell**, then open the **Console** in LogShed. The message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Run `logger "Hello from TrueNAS"` in **System > Shell**, then open the **Console** in LogShed. The message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).
 

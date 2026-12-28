@@ -77,6 +77,6 @@ In the examples below, replace `<LOGSHED_IP>` with LogShed's IP address, and `15
 
 ## Check that logs arrive
 
-Run `logger "Hello from this server"` on the server, then open the **Console** in LogShed. The message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Run `logger "Hello from this server"` on the server, then open the **Console** in LogShed. The message and later logs appear there. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

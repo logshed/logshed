@@ -24,6 +24,6 @@ pfSense sends the older BSD syslog format (RFC 3164). LogShed reads it as it is.
 
 ## Check that logs arrive
 
-Open the **Console** in LogShed. Firewall log lines have the app name `filterlog`. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Open the **Console** in LogShed. Firewall log lines have the app name `filterlog`. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).

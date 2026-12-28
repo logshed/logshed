@@ -30,6 +30,7 @@ const guides: [string, Page[]][] = [
       ['guides/syslog.md', 'Syslog over UDP or TCP'],
       ['guides/syslog-tls.md', 'Syslog over TLS'],
       ['guides/docker.md', 'Docker containers'],
+      ['guides/host-aliases.md', 'Name your devices (host aliases)'],
       ['guides/opnsense.md', 'OPNsense'],
       ['guides/pfsense.md', 'pfSense'],
       ['guides/unifi.md', 'UniFi Network'],

@@ -13,6 +13,7 @@ How to send logs to LogShed from network appliances, hypervisors, NAS devices, L
 - [Home Assistant](guides/home-assistant.md)
 - [Linux with rsyslog or syslog-ng](guides/linux.md)
 - [Docker containers](guides/docker.md)
+- [Name your devices (host aliases)](guides/host-aliases.md)
 - [HTTP ingest API](guides/http-ingest.md)
 
 Older links to this file still work: each heading below says where its text is now.

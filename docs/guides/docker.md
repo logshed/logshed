@@ -23,7 +23,7 @@ LogShed leaves out its own container's logs, and those of any container named `l
 
 ## How container logs are named
 
-- **Source** is the Docker host's alias. The local host starts as `docker`. Change it on the host in **Settings > Sources**.
+- **Source** is the Docker host's alias. The local host starts as `docker`. Change it on the host in **Settings > Sources**. See [Name your devices](host-aliases.md#docker-hosts).
 - **App** is the Compose service name if there is one, then the Swarm service name, then the container name. To choose the name yourself, add the label `logshed.alias` to the container:
   ```yaml
   labels:

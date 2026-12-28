@@ -104,20 +104,7 @@ If a device seems to have gone silent, check whether a drop rule covers it. Drop
 
 ## Renaming a host
 
-When you rename a syslog host alias or a Docker host alias under **Settings > Sources**, LogShed updates everything that names the host by its old alias:
-
-- drop rules, severity rules and alert rules
-- running maintenance windows and maintenance schedules
-- saved views
-
-If you delete a syslog host alias, the same places are changed to the host's IP address.
-
-LogShed does not change these, so check them yourself:
-
-- **Patterns** such as `nas*`: make sure they still fit the new name.
-- **A name that another host still uses:** rules and views keep it, because it still matches that host.
-- **The first alias you give a host:** before that, its logs carry the name it sends, or its IP address. A rule written for the name it sends stops matching once the host has an alias. Use the IP address in the rule, which keeps matching, or edit the rule after you add the alias.
-- **Links and bookmarks** that contain the old name.
+When you rename a host, LogShed updates the rules that name it, except patterns such as `nas*`. See [Renaming a host](../guides/host-aliases.md#renaming-a-host).
 
 ## Copy rules to another server
 

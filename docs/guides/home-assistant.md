@@ -35,7 +35,7 @@ This page is about sending logs to LogShed. To show LogShed's own figures and co
 
 ## Check that logs arrive
 
-Open the **Console** in LogShed. The next warning or error in **Settings > System > Logs** in Home Assistant should appear there too, under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Open the **Console** in LogShed. The next warning or error in **Settings > System > Logs** in Home Assistant should appear there too, under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).
 

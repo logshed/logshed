@@ -21,7 +21,7 @@ UniFi's names for these settings change between versions. UniFi sends many of th
 
 ## Check that logs arrive
 
-Open the **Console** in LogShed. Lines from your UniFi devices appear as they are sent. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, select **Add Host Alias** in **Settings > Sources**.
+Open the **Console** in LogShed. Lines from your UniFi devices appear as they are sent. They are listed under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
 
 If nothing shows up, see [No logs arrive](syslog.md#no-logs-arrive).
 

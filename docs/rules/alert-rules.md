@@ -78,7 +78,7 @@ A host matches by the name the Console shows or by its IP address. A name marked
 
 The host list may hold up to 255 characters and the app list 100. If a list gets too long, use a wildcard.
 
-If you rename a host later, LogShed updates most rules for you: see [Renaming a host](drop-rules.md#renaming-a-host).
+If you rename a host later, LogShed updates most rules for you: see [Renaming a host](../guides/host-aliases.md#renaming-a-host).
 
 ### Severity Filter
 
