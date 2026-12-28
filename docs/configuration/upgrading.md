@@ -15,7 +15,7 @@ To be able to go back with your logs, do one of these before you upgrade:
 
 During the upgrade the web interface shows the progress, and LogShed receives no logs. Do not restart the container until it has finished.
 
-**After an upgrade to 2.0.0**, a drop rule made from a log pattern may no longer match new logs. See [how to update it](../rules/drop-rules.md#after-upgrading-to-200-rules-that-no-longer-match).
+**After an upgrade to 2.0.0**, a drop rule may no longer match new logs if it was made from a log pattern, or if its text looks for a time or level at the start of a line. LogShed marks only the first kind. See [rules that no longer match](../rules/drop-rules.md#after-upgrading-to-200-rules-that-no-longer-match).
 
 ## Recovery mode
 
