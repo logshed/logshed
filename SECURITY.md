@@ -38,7 +38,7 @@ LogShed is built for home networks and personal servers with one administrator. 
 ### What it does not protect against
 
 - **Fake or intercepted syslog.** Plain syslog has no sign-in and no encryption: anyone who can reach port `1514` can send logs under any name, and anyone on the path can read them. Syslog over TLS encrypts them, but checks the sender only if you [require client certificates](docs/guides/syslog-tls.md#who-can-send).
-- **Direct exposure to the internet.** Reach the web interface (port `8080`) through a VPN such as Tailscale or WireGuard, or a [reverse proxy with HTTPS](docs/configuration/security.md#behind-a-reverse-proxy). LogShed's web port does not use HTTPS itself. A web proxy does not protect syslog: keep port `1514` on your own network or a VPN.
+- **Direct exposure to the internet.** Reach the web interface (port `8080`) through a VPN such as Tailscale or WireGuard, or a [reverse proxy with HTTPS](docs/configuration/reverse-proxy.md). LogShed's web port does not use HTTPS itself. A web proxy does not protect syslog: keep port `1514` on your own network or a VPN.
 - **A new install that others can reach.** The first person to open it chooses the administrator password, so do that straight after you start it.
 - **Different levels of access.** There is one administrator account, with no other users or roles. Everyone who signs in can read every log and change the settings.
 - **Someone who can read `/data`.** The logs themselves are not encrypted. The encryption key is in the same folder unless you [set your own and no key file is left there](docs/configuration/security.md#setting-your-own-secret-key), so a copy of the whole folder also gives access to the stored secrets.

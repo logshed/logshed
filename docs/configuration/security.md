@@ -49,7 +49,7 @@ If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set (in any letter case), notif
 
 ## Behind a reverse proxy
 
-Set `TRUSTED_PROXIES` to your proxy's address, or LogShed takes every visitor for the proxy. [Behind a reverse proxy](reverse-proxy.md) says how to find the address and check it. It also covers session cookies, a Console that keeps reconnecting, an iPhone that hangs, and TLS keys for the proxy.
+Set `TRUSTED_PROXIES` to your proxy's address, or LogShed takes every visitor for the proxy. [Behind a reverse proxy](reverse-proxy.md) says how to find the address and check it. List only the proxy itself, not a network range or a Docker gateway, or visitors may be able to fake their address. It also covers session cookies, a Console that keeps reconnecting, an iPhone that hangs, and TLS keys for the proxy.
 
 ## Hybrid-only key exchange
 
