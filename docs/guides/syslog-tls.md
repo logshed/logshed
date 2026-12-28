@@ -4,9 +4,9 @@ Plain syslog can be read by anyone on the network path, and anything that can re
 
 ## Turning it on
 
-You need a name or address that your senders use to reach LogShed, and a certificate for it. The steps below make your own certificate authority (CA). A certificate from a public CA works too: see [Let's Encrypt](#lets-encrypt-certbot).
+You need a name or address that your senders use to reach LogShed, and a certificate for it. The steps below make your own certificate authority (CA): a certificate that vouches for other certificates. Your senders get a copy of it (`ca.pem`), and then trust the certificate you give LogShed (`syslog.pem`). A certificate from a public CA works too: see [Let's Encrypt](#lets-encrypt-certbot).
 
-1. Make the CA and LogShed's certificate. Replace `logshed.lan` and `192.168.1.20` with the name and address your senders use:
+1. Make the CA and LogShed's certificate. Run these commands in a new folder on a Linux computer (or in WSL on Windows), not on the LogShed host. Replace `logshed.lan` and `192.168.1.20` with the name and address your senders use:
 
    ```bash
    openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
@@ -18,7 +18,7 @@ You need a name or address that your senders use to reach LogShed, and a certifi
      -out syslog.pem -extfile syslog.ext
    ```
 
-   Keep `ca-key.pem` private and off the LogShed host: whoever has it can make certificates your senders trust.
+   Keep the folder: you need it to renew the certificate. Keep `ca-key.pem` private and off the LogShed host: whoever has it can make certificates your senders trust.
 
 2. Copy `syslog.pem` and `syslog-key.pem` into a `certs` folder in LogShed's data folder, so the container sees them in `/data/certs/`. LogShed must be able to read them as the user set in `PUID`; it takes ownership of everything under `/data` at start.
 
