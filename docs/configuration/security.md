@@ -84,7 +84,7 @@ Some setups need more:
 > List loopback only if that proxy adds the client's address to `X-Forwarded-For` (as nginx's `$proxy_add_x_forwarded_for` does) or replaces the header. If it passes the client's own header on unchanged, anyone can send a different address with each attempt and get past the login limit.
 
 > [!WARNING]
-> List only the proxies themselves, not a range that your visitors' own addresses are in. LogShed skips every trusted address when it looks for the visitor's, so a visitor inside the range can send a made-up one and get past the login limit. **Trust Docker proxies** (`TRUST_DOCKER_PROXIES`) covers all of `172.16.0.0/12`: do not use it if your network is in that range.
+> List only the proxies themselves, not a range that your visitors' own addresses are in. LogShed skips every trusted address when it looks for the visitor's, so a visitor inside the range can send a made-up one and get past the login limit. **Trust Docker Bridge Networks** (`TRUST_DOCKER_PROXIES`) covers all of `172.16.0.0/12`: do not use it if your network is in that range.
 
 ### If the Console keeps reconnecting
 
