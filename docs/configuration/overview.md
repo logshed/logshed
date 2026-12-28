@@ -63,7 +63,7 @@ When a setting can come from either place, LogShed uses the first of these that 
 2. The value saved in the web UI.
 3. LogShed's default.
 
-**To unlock a field**, remove the variable from your Compose file or Unraid template and recreate the container. The value you last saved in the web UI was kept, and applies again.
+**To unlock a field**, remove the variable from your Compose file or Unraid template and recreate the container. The value you last saved in the web UI was kept, and applies again. Before you remove `MAX_RETENTION_DAYS`, read [what that deletes](core.md#storage-and-retention).
 
 `DOCKER_SOURCE_ALIAS` is the one exception: it only sets the starting value on a new install, and never locks the field.
 

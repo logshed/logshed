@@ -41,7 +41,14 @@ For figures such as the number of logs received, use `GET /api/v1/system/metrics
 | `DB_PATH` | *(empty)* | Docker Compose only | Another path for the database file. Kept for old installs; use `DATA_DIR` instead. | 1.0.0 |
 | `SECRET_KEY_PATH` | *(empty)* | Docker Compose only | Another path for the encryption key file. Kept for old installs; use `DATA_DIR` instead. | 1.0.0 |
 
-**To keep logs longer than 30 days**, set `MAX_RETENTION_DAYS`. It sets the retention itself, not only the upper limit, and locks the slider. If you remove it later, the value last saved on the **Storage** page applies again (14 days if you never changed it, 30 at most). LogShed deletes older logs as soon as it starts, without asking. The same happens if you set the variable to fewer days than you keep now.
+**To keep logs longer than 30 days**, set `MAX_RETENTION_DAYS`. It sets the retention itself, not only the upper limit, and locks the slider.
+
+> [!WARNING]
+> Each of these deletes logs and alert history as soon as LogShed starts, without asking:
+> - **Removing `MAX_RETENTION_DAYS`**, or giving it a value LogShed cannot use, such as `0` or `90d`. The value last saved on the **Storage** page applies again: 14 days if you never changed it, 30 at most.
+> - **Setting it to fewer days than you keep now.**
+>
+> If you may still want the older logs, [make a backup](backups.md#make-a-backup-now) first and download it.
 
 **When logs are deleted.** LogShed cleans up at start-up and a few minutes after midnight UTC. It deletes a whole UTC day at once, so a log can stay up to a day longer than the retention. **Log Files** on the **Storage** page shows when each day goes.
 
