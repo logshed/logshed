@@ -75,7 +75,7 @@ Every backup must leave 10% of the disk free (at least 2 GiB, at most 20 GiB), s
 If there is not enough room:
 
 - A backup you started, or a scheduled one, stops and says how much space it needs. You can stop the container and [copy `/data`](#backing-up-data) to another disk instead.
-- An upgrade does not start, and LogShed waits in [recovery mode](upgrading.md#recovery-mode).
+- An upgrade does not start, and LogShed waits in [recovery mode](upgrading.md#if-an-upgrade-stops-recovery-mode).
 
 LogShed never deletes a backup early to make room. Delete those you no longer need in the card. An interrupted backup can leave a `.tmp` file in `/data/backups/`. It is deleted after a day, or you can delete it yourself when no backup is running.
 

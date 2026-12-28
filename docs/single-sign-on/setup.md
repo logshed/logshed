@@ -125,5 +125,5 @@ This changes the password and ends every session, but does not bring the passwor
 
 Keep the password you set at first run somewhere safe, even if you never sign in with it. These still ask for it, whatever the SSO settings say:
 
-- [Recovery mode](../configuration/upgrading.md#recovery-mode) and the [logs from before 1.4.0](../configuration/upgrading.md#logs-from-before-140) screen.
+- [Recovery mode](../configuration/upgrading.md#if-an-upgrade-stops-recovery-mode) and the [logs from before 1.4.0](../configuration/upgrading.md#logs-from-before-140) screen.
 - [Exporting the configuration](../configuration/moving-servers.md) with its secrets. An export carries the card's settings too. If it turns password sign-in off, that waits for an SSO sign-in on the new server.

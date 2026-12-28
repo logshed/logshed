@@ -17,7 +17,9 @@ During the upgrade the web interface shows the progress, and LogShed receives no
 
 **After an upgrade to 2.0.0**, a drop rule may no longer match new logs if it was made from a log pattern, or if its text looks for a time or level at the start of a line. LogShed marks only the first kind. See [rules that no longer match](../rules/drop-rules.md#after-upgrading-to-200-rules-that-no-longer-match).
 
-## Recovery mode
+<a id="recovery-mode"></a>
+
+## If an upgrade stops (recovery mode)
 
 If the backup or a step of the upgrade fails, LogShed stops in recovery mode. It receives no logs until you act, and restarting the container does not help: it comes back to the same screen. The step that failed has been rolled back, so the database is not left half changed.
 

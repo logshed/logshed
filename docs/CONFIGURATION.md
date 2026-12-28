@@ -85,7 +85,7 @@ Now in [Backups](configuration/backups.md#backing-up-data).
 
 ### Recovery mode
 
-Now in [Upgrading and going back](configuration/upgrading.md#recovery-mode).
+Now in [Upgrading and going back](configuration/upgrading.md#if-an-upgrade-stops-recovery-mode).
 
 ### Logs from before 1.4.0
 
