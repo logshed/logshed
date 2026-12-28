@@ -53,7 +53,7 @@ LogShed can also collect from Docker on other machines. Prepare each machine fir
 
 Choose one of these:
 
-- **TLS (recommended).** The connection is encrypted, and only a client with a certificate you made can connect. [Make the certificates](#the-weak-key-badge), set up Docker on that machine with [Docker's guide](https://docs.docker.com/engine/security/protect-access/#use-tls-https-to-protect-the-docker-daemon-socket), then add the host in LogShed with **Use Mutual TLS (mTLS)** ticked, as described in [TLS to a Docker host](#tls-to-a-docker-host). In LogShed, the host's address then usually ends in port `2376`. Keep LogShed's key file private: it gives full control of that machine.
+- **TLS (recommended).** The connection is encrypted, and only a client with a certificate you made can connect. Follow [TLS to a Docker host](#tls-to-a-docker-host). LogShed's key file gives full control of that machine, so keep it private.
 - **A socket proxy behind a firewall.** LogShed can then only read, but the connection has no password and no encryption. The firewall is its only protection, so use this only on a network you trust, and only if that machine has a firewall that is switched on and blocks incoming connections by default.
 
 To set up the socket proxy:
@@ -100,31 +100,75 @@ Each host needs a `name` and a `url`; one without them is skipped with a warning
 
 ## TLS to a Docker host
 
-Edit the host in **Settings > Sources**, tick **Use Mutual TLS (mTLS)** and paste in the certificates. **Verify TLS host name** is on by default, so the certificate must list the name or IP address in the URL. If you connect by IP address and the certificate does not list it, reissue the certificate or turn the option off for that host.
+These steps are for a Linux machine where systemd starts Docker, such as Debian or Ubuntu. On another system, set the options in step 3 as [Docker's guide](https://docs.docker.com/engine/security/protect-access/#use-tls-https-to-protect-the-docker-daemon-socket) describes; the other steps are the same.
+
+1. **Make the certificates.** Run this in a new folder on a Linux computer (or in WSL on Windows). Replace `docker.lan` and `192.168.1.50` with the Docker host's name and address:
+
+   ```sh
+   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
+     -keyout ca-key.pem -out ca.pem -subj "/CN=Docker CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
+   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+     -keyout server-key.pem -out server.csr -subj "/CN=docker.lan"
+   printf 'subjectAltName=DNS:docker.lan,IP:192.168.1.50\nextendedKeyUsage=serverAuth\n' > server.ext
+   openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out server-cert.pem -extfile server.ext
+   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+     -keyout client-key.pem -out client.csr -subj "/CN=logshed"
+   printf 'extendedKeyUsage=clientAuth\n' > client.ext
+   openssl x509 -req -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out client-cert.pem -extfile client.ext
+   ```
+
+   Keep the folder: you need it to renew the certificates. Keep `ca-key.pem` and `client-key.pem` private, because whoever has one of them can control the Docker host.
+
+2. **Copy `ca.pem`, `server-cert.pem` and `server-key.pem` to the Docker host.** There, in the folder you copied them to, run:
+
+   ```bash
+   sudo mkdir -p /etc/docker/tls
+   sudo install -m 0600 ca.pem server-cert.pem server-key.pem /etc/docker/tls/
+   ```
+
+3. **Turn on TLS in Docker.** Print the line that starts Docker on that machine:
+
+   ```bash
+   systemctl cat docker | grep '^ExecStart='
+   ```
+
+   Run `sudo systemctl edit docker`, and add the three lines below between the two comments at the top. The empty `ExecStart=` is needed. The last line is the one you just printed (the last one, if there were several), with everything from `-H tcp://` added at its end:
+
+   ```ini
+   [Service]
+   ExecStart=
+   ExecStart=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock -H tcp://0.0.0.0:2376 --tlsverify --tlscacert=/etc/docker/tls/ca.pem --tlscert=/etc/docker/tls/server-cert.pem --tlskey=/etc/docker/tls/server-key.pem
+   ```
+
+   Never leave out `--tlsverify`: it is what makes Docker refuse everyone without a certificate from you. Then restart Docker. This usually stops the containers on that machine, and only those with a restart policy start again by themselves:
+
+   ```bash
+   sudo systemctl restart docker
+   ```
+
+   If Docker does not start, `journalctl -u docker` shows why. To undo the change, delete the lines you added from `/etc/systemd/system/docker.service.d/override.conf`, then run `sudo systemctl daemon-reload`, `sudo systemctl reset-failed docker` and `sudo systemctl restart docker`.
+
+   If the machine has a firewall, let LogShed's address reach port 2376.
+
+4. **Check that Docker refuses strangers.** On the machine LogShed runs on, run this with the Docker host's address:
+
+   ```bash
+   curl -k -m 5 https://192.168.1.50:2376/version
+   ```
+
+   It must end in an error about a certificate, such as `alert certificate required`. If it prints version details, `--tlsverify` is missing: undo the change until you have fixed it. If the connection times out or is refused, the test proves nothing: check the firewall and that Docker is running, then try again.
+
+5. **Add the host in LogShed.** In **Settings > Sources**, select **Add Docker Host** and enter the address with port 2376, such as `tcp://192.168.1.50:2376`. Tick **Use Mutual TLS (mTLS)** and paste in the contents of `ca.pem`, `client-cert.pem` and `client-key.pem`. The host should then say **Connected**.
+
+**Verify TLS host name** is on by default, so the certificate must list the name or IP address in the URL. If you connect by IP address and the certificate does not list it, make the certificate again or turn the option off for that host.
+
+**The Docker host's and LogShed's certificates last 825 days**, and LogShed does not warn you before they expire. To renew them, run the two `openssl x509` commands of step 1 again in the same folder. Replace `/etc/docker/tls/server-cert.pem` on the Docker host and restart Docker, which stops containers as in step 3. Then edit the host in LogShed and paste in the new `client-cert.pem`.
 
 ### The "Weak key" badge
 
-A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 3072 bits. After an NSA advisory in December 2026, such keys may be forgeable. LogShed still connects, but P-384 or RSA-3072 keys are safer.
-
-To make new certificates with P-384 keys, replace `docker.lan` and `192.168.1.50` with your host's name and address:
-
-```sh
-openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
-  -keyout ca-key.pem -out ca.pem -subj "/CN=Docker CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
-  -keyout server-key.pem -out server.csr -subj "/CN=docker.lan"
-printf 'subjectAltName=DNS:docker.lan,IP:192.168.1.50\nextendedKeyUsage=serverAuth\n' > server.ext
-openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out server-cert.pem -extfile server.ext
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
-  -keyout client-key.pem -out client.csr -subj "/CN=logshed"
-printf 'extendedKeyUsage=clientAuth\n' > client.ext
-openssl x509 -req -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 825 -out client-cert.pem -extfile client.ext
-```
+A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 3072 bits. After an NSA advisory in December 2026, such keys may be forgeable. LogShed still connects, but P-384 or RSA-3072 keys are safer. To replace them, make new certificates with the steps above: the commands use P-384.
 
 For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the `keyUsage` part of the first command: LogShed refuses a CA certificate without it.
-
-- The Docker host needs `ca.pem`, `server-cert.pem` and `server-key.pem` (`--tlsverify --tlscacert --tlscert --tlskey`).
-- LogShed needs `ca.pem`, `client-cert.pem` and `client-key.pem`.
 
 ## Timing
 
