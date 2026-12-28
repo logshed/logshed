@@ -26,6 +26,7 @@ The `?` in the search box shows the same list. A few more rules:
 - **Addresses:** the search box finds an address in the text of a message. To see the logs a device sent from an address, use the **Host / IP** filter.
 - **`OR` and `NOT` together:** use brackets to show what belongs together, as in `(error OR warning) token`. Both also work in small letters. To search for the word itself, put it in quotes: `"not"`.
 - **A search LogShed cannot read as written**, such as one with an unclosed quote, is done with its plain words instead. The Console then says "Searched as plain words" and why.
+- **Apostrophes:** type a space instead. `can't connect` does not find a log with those words, but `can t connect` does.
 
 If a search stops because it takes too long, choose a shorter time range or make the search more specific.
 
@@ -63,7 +64,14 @@ Select **Patterns** beside the search box or the filters. LogShed groups lines t
 - **To find new problems,** sort by **Newest first**, and set **Severity** to **Error (3) and more severe**.
 - **To see the logs in a pattern,** select it. Your browser's Back button returns to the patterns.
 
-The search and the filters work here too. The search looks at the pattern's text, though, so it cannot find a number or address that the pattern shows as `<*>`. Counts go by blocks of 15 minutes, or by whole hours for logs more than 2 days old, so a short period can count a few logs too many.
+The filters work here too. The search works a little differently:
+
+- It looks at the pattern's text, so it cannot find a number or address that the pattern shows as `<*>`.
+- It also finds a word in the middle of another: `cron` finds `acronym`.
+- It ignores brackets, and accents matter.
+- It looks for a host name only after `host:`.
+
+Counts go by blocks of 15 minutes, or by whole hours for logs more than 2 days old, so a short period can count a few logs too many.
 
 ## Download logs
 
@@ -73,7 +81,7 @@ The search and the filters work here too. The search looks at the pattern's text
 4. If you will share the file, tick **Mask secrets**. LogShed then replaces the passwords, tokens and keys it finds in each message with `[REDACTED]`. It cannot find every secret, so look through the file first.
 5. Select **Download**.
 
-A file holds at most the newest 100,000 logs of the search, and its times are in UTC. To get older ones, set **To** before the oldest log in the file and download again.
+A file holds at most the newest 100,000 logs of the search, and its times are in UTC. To get older ones, set **To** before the oldest log in the file and download again. **To** uses the server's time zone, so convert the time in the file first.
 
 While you look at the logs of one pattern, you can download only the logs you tick.
 
