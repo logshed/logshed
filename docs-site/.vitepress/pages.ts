@@ -8,6 +8,7 @@ const guides: [string, Page[]][] = [
     'Start here',
     [
       ['index.md', 'Getting Started'],
+      ['search.md', 'Search your logs'],
       ['install.md', 'Install LogShed'],
       ['performance.md', 'Performance'],
       ['accessibility.md', 'Keyboard and accessibility'],

@@ -14,6 +14,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 
 ## Common tasks
 
+- [Search your logs](search.md)
 - [Give your devices names](guides/host-aliases.md)
 - [Discard noisy logs](rules/drop-rules.md)
 - [Hold back alerts while you work on a machine](rules/maintenance-windows.md)

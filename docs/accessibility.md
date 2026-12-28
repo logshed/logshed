@@ -17,7 +17,7 @@ LogShed is made to work from the keyboard as well as with a mouse or on a phone.
 
 The keys that move, open and select work when the log list has the focus. To get there, press Tab when the page opens and choose **Skip to log list**. Moving through the logs pauses auto-scroll, so new logs do not move the one you are on.
 
-The `?` in the search box lists the same shortcuts, beside the search syntax.
+The `?` in the search box lists the same shortcuts, beside the [search syntax](search.md#use-the-search-box).
 
 ## The rest of LogShed
 
