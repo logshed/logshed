@@ -55,7 +55,19 @@ Set `TRUSTED_PROXIES` to the address your proxy connects from, usually its conta
 - TRUSTED_PROXIES=172.18.0.5
 ```
 
-LogShed then sees each visitor's own address, which the login limit uses. That address is also the default source address of logs sent to the HTTP ingest API.
+To find the address, run this with your proxy container's name:
+
+```bash
+docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' <PROXY_CONTAINER>
+```
+
+It prints each Docker network the proxy is in, with its address there. Use the address on the network it shares with LogShed. If the proxy runs on another machine, use that machine's address instead. Docker can give the container another address when it is recreated. To prevent that, give the network a `subnet` and the proxy a fixed `ipv4_address` in the Compose file.
+
+To check the setting, [send a test log](../guides/http-ingest.md#send-your-first-log) from another computer. In the command, put your proxy's address, such as `https://logshed.example.com`, in place of `http://<LOGSHED_IP>:8080`, and leave out `source_alias`. In the **Console**, the log's source should be that computer's address, or the name you gave it. If it is the proxy's address instead, put that address in `TRUSTED_PROXIES`.
+
+If it is an address ending in `.1` that belongs to neither, it is probably a Docker network's gateway. **Do not list a gateway:** other visitors can arrive from it too, and could then fake their address. Put the proxy and LogShed on the same Docker network, and let the proxy connect to LogShed by its container name.
+
+With the proxy in `TRUSTED_PROXIES`, LogShed sees each visitor's own address, which the login limit uses. That address is also the default source address of logs sent to the HTTP ingest API.
 
 **Session cookies.** With the `Secure` flag, browsers send the session cookie over HTTPS only. While `COOKIE_SECURE` is empty, the **Force Secure Session Cookies** switch decides:
 
