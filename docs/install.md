@@ -78,8 +78,10 @@ To install without Community Applications, copy [`unraid-template.xml`](../unrai
 ## First sign-in
 
 1. Open `http://<YOUR_SERVER_IP>:8080` in your browser.
-2. Choose an administrator password of 8 to 128 characters. There is no username.
+2. Choose an administrator password of 8 to 128 characters. There is no username. Do this straight away: until a password is set, anyone who can open this page can choose it.
 3. Open the **Console**. The logs of your local containers appear as they are written.
+
+If the page does not open, run `docker logs logshed` (on Unraid, `docker logs LogShed`). `LogShed refuses to start` means that `PUID` or `PGID` is `0`: set both to a user that is not root.
 
 What to do next:
 
