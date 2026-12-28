@@ -1,6 +1,6 @@
 # Security and sign-in settings
 
-The variables for encryption, cookies, reverse proxies, outgoing connections and single sign-on. If LogShed runs behind a reverse proxy, set `TRUSTED_PROXIES`. Most other installs can leave everything here at its default.
+The variables for encryption, cookies, reverse proxies, outgoing connections and single sign-on. If LogShed runs [behind a reverse proxy](reverse-proxy.md), set `TRUSTED_PROXIES`. Most other installs can leave everything here at its default.
 
 ## Security
 
@@ -9,8 +9,8 @@ The variables for encryption, cookies, reverse proxies, outgoing connections and
 | Variable | Default | Where to Configure | Description | Since |
 |---|---|---|---|:---:|
 | `LOGSHED_SECRET_KEY` | *(auto-generated)* | Docker Compose only | Master key that protects session cookies and the secrets stored in the database. Unset or blank, LogShed generates one in `/data/.secret_key`. Changing it later makes the stored secrets unreadable. See [Setting your own secret key](#setting-your-own-secret-key). | 1.0.0 |
-| `COOKIE_SECURE` | *(empty)* | Web UI or Compose | Whether browsers may send the session cookie over HTTPS only (its `Secure` flag). `true`: always, so signing in at a plain `http://` address stops working. `false`: never, except after a single sign-on with an `https` App URL. Empty: the **Force Secure Session Cookies** switch decides. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
-| `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated IP addresses of your reverse proxies, for example `172.18.0.5`, or ranges (CIDR blocks such as `172.18.0.0/24`). LogShed believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from these. See [Behind a reverse proxy](#behind-a-reverse-proxy). | 1.1.0 |
+| `COOKIE_SECURE` | *(empty)* | Web UI or Compose | Whether browsers may send the session cookie over HTTPS only (its `Secure` flag). `true`: always, so signing in at a plain `http://` address stops working. `false`: never, except after a single sign-on with an `https` App URL. Empty: the **Force Secure Session Cookies** switch decides. See [Session cookies](reverse-proxy.md#session-cookies). | 1.1.0 |
+| `TRUSTED_PROXIES` | *(empty)* | Web UI or Compose | Comma-separated IP addresses of your reverse proxies, for example `172.18.0.5`, or ranges (CIDR blocks such as `172.18.0.0/24`). LogShed believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from these. See [Behind a reverse proxy](reverse-proxy.md). | 1.1.0 |
 | `TRUST_DOCKER_PROXIES` | `false` | Web UI or Compose | `true` trusts every address in `172.16.0.0/12`, a range Docker uses for its networks, as a proxy. Not used while `TRUSTED_PROXIES` is set. Use `TRUSTED_PROXIES` instead if you can: with this on, some visitors can fake their address and avoid the login limit (those who arrive through Docker's own port forwarding or hairpin NAT). LogShed logs a warning at startup while it is in effect. | 1.1.0 |
 | `TLS_HYBRID_ONLY` | `false` | Docker Compose only | Advanced. `true` makes every TLS connection LogShed makes or accepts use hybrid post-quantum key exchange (X25519MLKEM768, which needs TLS 1.3), or fail. Read [Hybrid-only key exchange](#hybrid-only-key-exchange) first: several things stop working. | 2.0.0 |
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | `true` | Web UI or Compose | `false` stops notifications and webhooks from going to private (LAN) addresses, including names that resolve to them. See [Where notifications may go](#where-notifications-may-go). | 1.1.0 |
@@ -49,70 +49,7 @@ If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set (in any letter case), notif
 
 ## Behind a reverse proxy
 
-A reverse proxy passes requests on, so LogShed sees the proxy's address instead of the visitor's. The proxy reports the visitor's address in a header called `X-Forwarded-For`, and whether they used HTTPS in `X-Forwarded-Proto`. Anyone can send these headers, so LogShed believes them only from the addresses you list.
-
-Set `TRUSTED_PROXIES` to the address your proxy connects from, usually its container IP:
-
-```yaml
-- TRUSTED_PROXIES=172.18.0.5
-```
-
-To find the address, run this with your proxy container's name:
-
-```bash
-docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' <PROXY_CONTAINER>
-```
-
-It prints each Docker network the proxy is in, with its address there. Use the address on the network it shares with LogShed. If the proxy runs on another machine, use that machine's address instead. Docker can give the container another address when it is recreated. To prevent that, give the network a `subnet` and the proxy a fixed `ipv4_address` in the Compose file.
-
-To check the setting, [send a test log](../guides/http-ingest.md#send-your-first-log) from another computer. In the command, put your proxy's address, such as `https://logshed.example.com`, in place of `http://<LOGSHED_IP>:8080`, and leave out `source_alias`. In the **Console**, the log's source should be that computer's address, or the name you gave it. If it is the proxy's address instead, put that address in `TRUSTED_PROXIES`.
-
-If it is an address ending in `.1` that belongs to neither, it is probably a Docker network's gateway. **Do not list a gateway:** other visitors can arrive from it too, and could then fake their address. Put the proxy and LogShed on the same Docker network, and let the proxy connect to LogShed by its container name.
-
-With the proxy in `TRUSTED_PROXIES`, LogShed sees each visitor's own address, which the login limit uses. That address is also the default source address of logs sent to the HTTP ingest API.
-
-**Session cookies.** With the `Secure` flag, browsers send the session cookie over HTTPS only. While `COOKIE_SECURE` is empty, the **Force Secure Session Cookies** switch decides:
-
-- **Off** (the default): the cookie gets the flag when LogShed knows that the sign-in came over HTTPS. Behind a proxy in `TRUSTED_PROXIES`, it knows this from the header `X-Forwarded-Proto: https`. After a single sign-on, an `https` App URL is enough.
-- **On:** the cookie always gets the flag.
-
-Some setups need more:
-
-- **The proxy does not send `X-Forwarded-Proto`:** set `COOKIE_SECURE=true`, or turn on **Force Secure Session Cookies**. Browsers then keep the session only over HTTPS, so signing in at a plain `http://` address stops working.
-- **Your Docker network has IPv6:** since 2.0.0 the web port listens on IPv6 too, so the proxy may connect over it. List both addresses, for example `TRUSTED_PROXIES=172.18.0.5,fd00:5e7:1::5`.
-- **The proxy shares LogShed's network:** a sidecar in the same network, or a proxy or tunnel on the host with `network_mode: host`, connects from loopback (`127.0.0.1` or `::1`, the machine's address for itself). Loopback is trusted only when you list it: `TRUSTED_PROXIES=127.0.0.1,::1`.
-
-> [!WARNING]
-> List loopback only if that proxy adds the client's address to `X-Forwarded-For` (as nginx's `$proxy_add_x_forwarded_for` does) or replaces the header. If it passes the client's own header on unchanged, anyone can send a different address with each attempt and get past the login limit.
-
-> [!WARNING]
-> List only the proxies themselves, not a range that your visitors' own addresses are in. LogShed skips every trusted address when it looks for the visitor's, so a visitor inside the range can send a made-up one and get past the login limit. **Trust Docker Bridge Networks** (`TRUST_DOCKER_PROXIES`) covers all of `172.16.0.0/12`: do not use it if your network is in that range.
-
-### If the Console keeps reconnecting
-
-If the Console reloads its list about every 40 seconds, the proxy is holding back the live stream. Turn off buffering and compression for `text/event-stream` responses. LogShed already sends `X-Accel-Buffering: no`, which tells nginx not to buffer them.
-
-The proxy does not need to compress LogShed's web files: they are sent compressed already. API responses are not.
-
-### If an iPhone hangs after being locked
-
-If reloading LogShed on an iPhone hangs for up to a minute after the phone was locked, turn off HTTP/3 (QUIC) for LogShed's host in the proxy. iOS drops the HTTP/3 connection when the phone locks, and the browser keeps trying it after unlock. HTTP/2 reconnects at once.
-
-Also have the host send `Alt-Svc: clear`, or phones that were offered HTTP/3 keep using it until the proxy's offer expires (a day on NPMplus). In NPMplus, add this to the host's Advanced tab:
-
-```nginx
-add_header Alt-Svc 'clear' always;
-```
-
-Some proxies, NPMplus among them, still answer HTTP/3 on port 443 for every host while any one host has it on.
-
-### TLS keys for the reverse proxy
-
-This is optional hardening. Your proxy's certificate and key exchange are what protect the web login. After the December 2026 NSA advisory, prefer an RSA-3072 or P-384 certificate to P-256 (the default in Caddy and certbot), and offer hybrid key exchange:
-
-- **Caddy:** `tls { key_type p384 }` in the site block (or `rsa4096`). Caddy built with Go 1.24 or later offers X25519MLKEM768 by default.
-- **nginx:** `certbot --key-type ecdsa --elliptic-curve secp384r1` (or `--key-type rsa --rsa-key-size 3072`), and `ssl_ecdh_curve X25519MLKEM768:X25519;` with OpenSSL 3.5 or later (`X25519MLKEM768` alone refuses browsers without it).
-- **Traefik:** `keyType: EC384` (or `RSA4096`) under the ACME resolver, and `curvePreferences: [X25519MLKEM768, X25519]` in the TLS options (Traefik 3.4 or later, built with Go 1.24).
+Set `TRUSTED_PROXIES` to your proxy's address, or LogShed takes every visitor for the proxy. [Behind a reverse proxy](reverse-proxy.md) says how to find the address and check it. It also covers session cookies, a Console that keeps reconnecting, an iPhone that hangs, and TLS keys for the proxy.
 
 ## Hybrid-only key exchange
 

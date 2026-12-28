@@ -46,7 +46,7 @@ Send a `POST` to `/api/v1/ingest` with the token in an `Authorization: Bearer <t
 
 Each entry is stored as one log. LogShed does not join lines, so send a stack trace as one entry with line breaks in `message`. Terminal formatting codes and control characters are removed, and your drop rules apply.
 
-If LogShed is behind a reverse proxy and you leave out `source_ip`, list the proxy in `TRUSTED_PROXIES` (see [Security settings](../configuration/security.md)). Otherwise every entry gets the proxy's address.
+If LogShed is behind a reverse proxy and you leave out `source_ip`, list the proxy in `TRUSTED_PROXIES` (see [Behind a reverse proxy](../configuration/reverse-proxy.md)). Otherwise every entry gets the proxy's address.
 
 ### Fluent Bit
 

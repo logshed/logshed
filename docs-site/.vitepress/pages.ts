@@ -21,6 +21,7 @@ const guides: [string, Page[]][] = [
       ['configuration/syslog.md', 'Syslog and ingest'],
       ['configuration/docker.md', 'Docker log collection'],
       ['configuration/security.md', 'Security and sign-in'],
+      ['configuration/reverse-proxy.md', 'Behind a reverse proxy'],
     ],
   ],
   [

@@ -8,6 +8,7 @@ Every setting LogShed has, in container environment variables and in the web int
 - [Docker log collection settings](configuration/docker.md)
 - [AI provider settings](configuration/ai.md)
 - [Security and sign-in settings](configuration/security.md)
+- [Behind a reverse proxy](configuration/reverse-proxy.md)
 - [The data folder](configuration/data-folder.md)
 - [Backups](configuration/backups.md)
 - [Upgrading and going back](configuration/upgrading.md)

@@ -21,7 +21,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [Back up LogShed](configuration/backups.md)
 - [Use LogShed from the keyboard](accessibility.md)
 - [Upgrade, or go back to an older version](configuration/upgrading.md)
-- [Run LogShed behind a reverse proxy](configuration/security.md)
+- [Run LogShed behind a reverse proxy](configuration/reverse-proxy.md)
 - [Sign in through Authelia, Authentik or another provider](single-sign-on/setup.md)
 - [Add an AI provider, so that LogShed can explain logs and alerts](configuration/ai.md)
 - [Let an AI assistant such as Claude Desktop search your logs](mcp/setup.md)

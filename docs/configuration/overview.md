@@ -18,6 +18,8 @@ Every variable is listed on one of these pages, with its default. The **Where to
 - [AI provider settings](ai.md)
 - [Security and sign-in settings](security.md)
 
+To run LogShed behind nginx, Caddy, Traefik or another proxy, see [Behind a reverse proxy](reverse-proxy.md).
+
 Changes in the web UI apply as soon as you save them, without a restart. A changed variable applies when the container is recreated, for example with `docker compose up -d`.
 
 ## Which value wins
