@@ -5,7 +5,7 @@ Every setting LogShed has, in container environment variables and in the web int
 - [Configuring LogShed](configuration/overview.md)
 - [Retention, time zone and other basic settings](configuration/core.md)
 - [Syslog and ingest settings](configuration/syslog.md)
-- [Docker log tailing settings](configuration/docker.md)
+- [Docker log collection settings](configuration/docker.md)
 - [AI provider settings](configuration/ai.md)
 - [Security and sign-in settings](configuration/security.md)
 - [The data folder](configuration/data-folder.md)
@@ -41,7 +41,7 @@ Now in [Syslog and ingest settings](configuration/syslog.md#http-ingest-and-rule
 
 ## Docker Log Tailing
 
-Now in [Docker log tailing settings](configuration/docker.md).
+Now in [Docker log collection settings](configuration/docker.md).
 
 ## Storage and Retention
 

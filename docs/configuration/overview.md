@@ -14,7 +14,7 @@ Every variable is listed on one of these pages, with its default. The **Where to
 
 - [Retention, time zone and other basic settings](core.md)
 - [Syslog and ingest settings](syslog.md)
-- [Docker log tailing settings](docker.md)
+- [Docker log collection settings](docker.md)
 - [AI provider settings](ai.md)
 - [Security and sign-in settings](security.md)
 

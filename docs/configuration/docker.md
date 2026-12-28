@@ -1,4 +1,4 @@
-# Docker log tailing settings
+# Docker log collection settings
 
 LogShed collects the logs of the containers on the machine it runs on, through the Docker socket you mount into it. Use these settings to leave containers out, use a socket proxy, or add other Docker hosts. For how container logs are named, see [Docker containers](../guides/docker.md).
 
