@@ -12,7 +12,7 @@ LogShed runs as one Docker container and keeps everything in one folder. This pa
 
 ## Docker Compose
 
-1. Save this as `docker-compose.yml`:
+1. Save this as `docker-compose.yml` in a new folder. LogShed keeps its data beside it, in `./data`:
 
    ```yaml
    services:
@@ -36,7 +36,7 @@ LogShed runs as one Docker container and keeps everything in one folder. This pa
    ```
 
 2. Set `TZ` to your time zone, and `PUID` and `PGID` to the user that should own the files in `./data`. They cannot be `0` (root).
-3. Start the container:
+3. Start the container from that folder:
 
    ```bash
    docker compose up -d
