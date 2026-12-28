@@ -42,6 +42,8 @@ docker exec <container> python -m app.cli backup
 
 LogShed keeps receiving logs meanwhile. If a cleanup or another backup is running, the button gives an error: try again when that has finished. The backup holds the settings, rules, history and all logs.
 
+**LogShed deletes this backup after 30 days.** To keep it longer, select **Download** beside it in the card, or copy it out of `/data/backups/`.
+
 The card lists all backups, newest first, each with **Download** and **Delete**. Those without logs are marked **Settings only, no logs**.
 
 ### Back up on a schedule
