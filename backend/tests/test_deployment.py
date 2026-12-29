@@ -467,6 +467,29 @@ class TestGitHubWorkflow:
             "attestations": "write",
         }
 
+    def test_release_notes_hold_the_changelog_section_and_how_to_verify(self, tmp_path):
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        step = next(s for s in jobs["create-release"]["steps"] if s.get("id") == "notes")
+        assert step["env"]["DIGEST"] == "${{ needs.tag-image.outputs.digest }}"
+        (tmp_path / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## [2.0.0] - 2027-01-05\n\n### Added\n- First.\n\n### Fixed\n- Last.\n\n## [1.5.3] - 2026-12-26\n- Old.\n"
+        )
+        digest = "sha256:" + "a" * 64
+        env = {
+            "PATH": os.environ["PATH"],
+            "DIGEST": digest,
+            "GITHUB_REF_NAME": "v2.0.0",
+            "GITHUB_REPOSITORY": "logshed/logshed",
+        }
+        subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
+        notes = (tmp_path / "release_notes.md").read_text()
+        assert notes.startswith("### Added\n- First.\n\n### Fixed\n- Last.\n\n### Verify this release\n")
+        assert "Old." not in notes
+        assert f"\nghcr.io/logshed/logshed@{digest}\n" in notes
+        # The same command as in SECURITY.md, whose example names 2.0.0
+        command = re.search(r"^gh attestation verify .*?(?=\n```)", notes, re.M | re.S).group()
+        assert command in (REPO_ROOT / "SECURITY.md").read_text()
+
     def test_every_platform_is_built_on_its_own_kind_of_machine_and_tagged(self):
         jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
         build = jobs["build-and-scan"]

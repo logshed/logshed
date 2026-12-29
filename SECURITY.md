@@ -22,6 +22,27 @@ When submitting a report, please include:
 
 We will acknowledge receipt of your report within 7 days and work with you to validate and remediate the issue before public disclosure.
 
+## Verify a release
+
+GitHub builds every release image from the public source. From version 2.0.0, it also signs a statement that names the commit the image was built from. To check it, install the [GitHub CLI](https://cli.github.com/) 2.68 or later (the one in Debian 13's own packages is too old), sign in with `gh auth login`, and run this with the version you want to check in both places:
+
+```bash
+gh attestation verify oci://ghcr.io/logshed/logshed:2.0.0 \
+  --repo logshed/logshed \
+  --signer-workflow logshed/logshed/.github/workflows/build-publish.yml \
+  --source-ref refs/tags/v2.0.0
+```
+
+It ends with an error if the image was not built by LogShed's release workflow from that version's tag. For Docker Hub, use `oci://docker.io/logshed/logshed:2.0.0`: both registries serve the same image.
+
+A tag can be moved to another image, but a digest always means the same one. To run exactly the image you checked, use the digest from its [release notes](https://github.com/logshed/logshed/releases) in place of the tag: `ghcr.io/logshed/logshed@sha256:...`. To see the digest of an image you have already pulled, use the tag you pulled, such as `latest`:
+
+```bash
+docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/logshed/logshed:latest
+```
+
+This proves where the image came from. It does not prove that the code has no faults, and building the same commit yourself gives a slightly different image, because each build installs the newest Debian fixes.
+
 ## Security model
 
 LogShed is built for home networks and personal servers with one administrator. It trusts that administrator and the machine it runs on. It does not trust the logs it receives, because anyone who can reach a log source can write to them.

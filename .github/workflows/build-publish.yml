@@ -228,7 +228,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Extract release notes from CHANGELOG.md
+      - name: Write the release notes from CHANGELOG.md and the image's digest
+        id: notes
+        env:
+          DIGEST: ${{ needs.tag-image.outputs.digest }}
         run: |
           python3 - << 'EOF'
           import os
@@ -250,6 +253,29 @@ jobs:
 
           if not notes:
               notes = f"Release {tag}"
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          image = f"ghcr.io/{repository}"
+          notes += f"""
+
+          ### Verify this release
+
+          The image's digest is the same on every registry:
+
+          ```
+          {image}@{os.environ["DIGEST"]}
+          ```
+
+          To check that GitHub built it from this version's source, with the GitHub CLI 2.68 or later:
+
+          ```bash
+          gh attestation verify oci://{image}:{version} \\
+            --repo {repository} \\
+            --signer-workflow {repository}/.github/workflows/build-publish.yml \\
+            --source-ref refs/tags/{tag}
+          ```
+
+          [What this proves, and what it does not](https://github.com/{repository}/blob/{tag}/SECURITY.md#verify-a-release)"""
 
           Path("release_notes.md").write_text(notes + "\n", encoding="utf-8")
           EOF

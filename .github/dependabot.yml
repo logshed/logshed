@@ -1,5 +1,6 @@
 # Keeps the GitHub Actions current: the workflows pin each one to a commit, so nothing else updates them.
-# Packages are updated by hand. Dependabot reads this file from the default branch only.
+# Packages are updated by hand. Dependabot reads this file from the default branch only, and opens its pull
+# requests there. While a release branch is open, make the same change on that branch instead of merging.
 version: 2
 updates:
   - package-ecosystem: github-actions
