@@ -30,9 +30,21 @@ The last line gives the totals, for example `Last 24h: 5,000 logs, 12 errors or 
 
 To get a link in the notification that opens the Console on the last day's errors, set **Public Instance URL** under **Settings > Application**. When there are new error patterns, a second link opens **Patterns** with the newest first.
 
+### On the lock screen
+
+A phone shows only the first lines of a notification until you open it, so the digest starts with what needs a look and names the first few:
+
+```text
+4 new error patterns: sshd, plex, nginx and 1 more
+3 alerts fired: Disk failing (2), UPS on battery
+85 errors or worse in 12,400 logs
+```
+
+How many lines fit depends on the phone. The names of sources, apps and alert rules can be read on a locked phone. To prevent that, hide notification previews in the phone's settings. Under **Operations > History**, the digest starts with one line of counts instead.
+
 ## When nothing is wrong
 
-If no source is quiet, no error is new and no alert fired, the digest starts with one line instead, such as `28 sources logged, no new error patterns.` Any maintenance windows are still listed.
+If no source is quiet, no error is new and no alert fired, the digest starts with one line instead, such as `28 sources logged, no new error patterns.` In the notification, a line with the errors and logs follows it. Any maintenance windows are still listed.
 
 Once LogShed has more than 48 hours of logs, it also compares the sources with the day before. If that changed, the digest lists what **Stopped logging** and **Started logging**, and the first line may read `28 sources logged (5 fewer than the day before), no new error patterns.`
 

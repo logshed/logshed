@@ -253,6 +253,62 @@ def digest_headline(rollup: dict[str, Any], quiet: list[Any]) -> str:
 # Rows listed per section, as for the new error patterns: Pushover cuts a message at 1,024
 # characters, so a busy day's lists would push the totals and the link off the end
 ROWS_SHOWN = NEW_PATTERNS_SHOWN
+# Longest name in the notification's opening lines, so that each fits a lock screen and the
+# links after them stay within what Pushover keeps
+SUMMARY_NAME_CHARS = 28
+
+
+def _summary_name(name: Any) -> str:
+    """A name on one line for the notification's opening lines, cut to SUMMARY_NAME_CHARS."""
+    text = " ".join(str(name).split())
+    return text if len(text) <= SUMMARY_NAME_CHARS else text[:SUMMARY_NAME_CHARS].rstrip() + "..."
+
+
+def _quiet_name(source: Any) -> str:
+    """The app first ("backup on nas"), so a cut takes the end of a long host name and not the app."""
+    app = getattr(source, "app", None)
+    # A rule that names apps and no host watches the app itself: its name is the app
+    return _summary_name(f"{app} on {source.name}" if app and app != source.name else source.name)
+
+
+def _named(names: list[str], more: int) -> str:
+    """The names in a row, closed with how many are left out: "a, b, c and 2 more"."""
+    return ", ".join(names) + (f" and {more:,} more" if more > 0 else "")
+
+
+def notification_summary(rollup: dict[str, Any], quiet: list[Any]) -> str:
+    """
+    The notification's opening lines, which are all a phone's lock screen shows: a line for each
+    thing that needs a look, with the first names (or the all-clear line), then the errors and logs.
+    """
+    lines: list[str] = []
+    if not rollup["total_logs"] or not needs_attention(rollup, quiet):
+        lines.append(digest_headline(rollup, quiet))
+    if quiet:
+        names = [_quiet_name(q) for q in quiet[:ROWS_SHOWN]]
+        lines.append(f"{_plural(len(quiet), 'quiet source', 'quiet sources')}: {_named(names, len(quiet) - len(names))}")
+    if rollup["new_error_patterns"]:
+        count = rollup["new_error_patterns"]
+        # An app with several of the newest patterns is named once
+        names = [_summary_name(app) for app in dict.fromkeys(p[0] or "(no app)" for p in rollup["new_patterns"])]
+        line = _plural(count, "new error pattern", "new error patterns")
+        lines.append(f"{line}: {_named(names, count - len(rollup['new_patterns']))}" if names else line)
+    if rollup["alerts_fired"]:
+        rules = rollup["alerts_fired"]
+        names = [
+            _summary_name(a["rule"]) + (f" ({a['count']:,})" if a["count"] > 1 else "") for a in rules[:ROWS_SHOWN]
+        ]
+        more = len(rules) - len(names)
+        line = f"{_plural(sum(a['count'] for a in rules), 'alert fired', 'alerts fired')}: {_named(names, more)}"
+        lines.append(line + (f" {'rule' if more == 1 else 'rules'}" if more > 0 else ""))
+    if rollup["total_logs"]:
+        lines.append(
+            f"{_plural(rollup['total_errors'], 'error or worse', 'errors or worse')} "
+            f"in {_plural(rollup['total_logs'], 'log', 'logs')}"
+        )
+    # Names can come from a received line, so none may add a Markdown link. The two spaces make each
+    # line end a line break in every Markdown app: some join lines with only a newline between them
+    return "  \n".join(escape_markdown(line) for line in lines)
 
 
 def _and_more(lines: list[str], total: int, noun: str = "") -> None:
@@ -265,19 +321,21 @@ def format_digest_body(
     rollup: dict[str, Any],
     quiet: list[Any],
     app_url: str = "",
-    escape_log_text: bool = False,
+    for_notification: bool = False,
 ) -> str:
     """
     Format markdown body for notification push and alert history storage. quiet is the quiet-source
     list (system_metrics.quiet_sources_now, each with name, app and last_seen). Pattern templates are
-    log text, so they are redacted before they leave LogShed. escape_log_text (the notification) shows
-    source and app names, which a received line can set, with no Markdown link in them.
+    log text, so they are redacted before they leave LogShed. for_notification opens with
+    notification_summary instead of the one-line headline, and shows source and app names, which a
+    received line can set, with no Markdown link in them.
     """
     def shown(name: Any) -> str:
-        return escape_markdown(str(name)) if escape_log_text else str(name)
+        return escape_markdown(str(name)) if for_notification else str(name)
 
-    # The summary line first: it is all a phone's notification shows before it is opened
-    body_parts: list[str] = [digest_headline(rollup, quiet)]
+    # The summary first: it is all a phone's notification shows before it is opened
+    summary = notification_summary(rollup, quiet) if for_notification else digest_headline(rollup, quiet)
+    body_parts: list[str] = [summary]
     # The links next: a service that cuts a long message (Pushover, 1,024 characters of HTML) cuts the
     # end of the lists and the totals, never a link
     if app_url and app_url.strip():
@@ -404,7 +462,7 @@ async def run_daily_digest(
 
     # Format notification body and title
     app_url = str(get_cached_setting("app_url", "")).strip().rstrip("/")
-    digest_body = format_digest_body(rollup, quiet, app_url=app_url, escape_log_text=True)
+    digest_body = format_digest_body(rollup, quiet, app_url=app_url, for_notification=True)
     history_body = format_digest_body(rollup, quiet, app_url="")
     notification_title = "LogShed: Daily Digest"
 

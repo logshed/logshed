@@ -28,6 +28,7 @@ from app.services.daily_digest import (
     compute_daily_digest_rollup,
     digest_headline,
     format_digest_body,
+    notification_summary,
     run_daily_digest,
 )
 from app.services.drop_filter import init_drop_filter
@@ -447,9 +448,11 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
             for i in range(6)
         ],
     )
-    body = format_digest_body(rollup, quiet, app_url="https://logshed.home.example")
+    body = format_digest_body(rollup, quiet, app_url="https://logshed.home.example", for_notification=True)
     summary, link, patterns_link, *sections = body.split("\n\n")
-    assert summary == "12 quiet sources, 40 new error patterns, 936 alerts fired."
+    assert [line.split(":")[0] for line in summary.split("  \n")] == [
+        "12 quiet sources", "40 new error patterns", "936 alerts fired", "12 errors or worse in 5,000 logs",
+    ]
     assert link.startswith("[Link to LogShed (Last 24h, Error+)](https://logshed.home.example/?time=")
     assert patterns_link.startswith("[Link to Patterns (Last 24h, Error+, newest first)](https://logshed.home.example/?view=patterns&")
     assert [len(s.split("\n")) for s in sections[:4]] == [5, 5, 5, 5]  # heading, three rows, "and N more"
@@ -459,9 +462,68 @@ def test_format_digest_body_stays_within_pushover_on_a_busy_day():
     assert sections[4] == "Last 24h: 5,000 logs, 12 errors or worse, storage +1.2 MB."
     # What Pushover keeps: the first 1,024 characters of the HTML Apprise makes from the Markdown
     kept = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, body)[:1024]
-    assert summary in kept
+    assert all(line in kept for line in summary.split("  \n"))
+    # The app that went quiet is named, however long its host's name is
+    assert summary.startswith("12 quiet sources: container-name-00 on docker-..., container-name-01 on")
     assert "Link to LogShed (Last 24h, Error+)</a>" in kept
     assert "Link to Patterns (Last 24h, Error+, newest first)</a>" in kept
+
+
+def test_the_notification_opens_with_the_names_a_lock_screen_shows():
+    """The first lines name what needs a look; the History body keeps the one line of counts, and the rest is the same."""
+    rollup = _rollup(
+        new_error_patterns=5,
+        new_patterns=[("sshd", "a", "", 3), (None, "b", "", 3), ("sshd", "c", "", 2)],
+        alerts_fired=[{"rule": "Disk failing", "count": 2}, {"rule": "UPS on battery", "count": 1}],
+    )
+    quiet = [SimpleNamespace(name="nas", app="backup", last_seen=None), SimpleNamespace(name="printer", app=None, last_seen=None)]
+    summary, *rest = format_digest_body(rollup, quiet, for_notification=True).split("\n\n")
+    assert summary.split("  \n") == [
+        "2 quiet sources: backup on nas, printer",
+        "5 new error patterns: sshd, (no app) and 2 more",
+        "3 alerts fired: Disk failing (2), UPS on battery",
+        "12 errors or worse in 5,000 logs",
+    ]
+    history_summary, *history_rest = format_digest_body(rollup, quiet).split("\n\n")
+    assert history_summary == "2 quiet sources, 5 new error patterns, 3 alerts fired."
+    assert rest == history_rest
+
+
+def test_notification_summary_edge_cases():
+    # All clear: the same first line as History, then the errors and logs
+    assert notification_summary(_rollup(total_logs=1, total_errors=1), []) == (
+        "14 sources logged, no new error patterns.  \n1 error or worse in 1 log"
+    )
+    # No logs at all: said first, with the quiet sources when a rule names them
+    silent = _rollup(sources=0, total_logs=0, total_errors=0)
+    assert notification_summary(silent, []) == "No logs received in the last 24 hours."
+    nas = SimpleNamespace(name="nas", app=None, last_seen=None)
+    assert notification_summary(silent, [nas]) == "No logs received in the last 24 hours.  \n1 quiet source: nas"
+    # A rule that names an app and no host: the source is the app, named once
+    sshd = SimpleNamespace(name="sshd", app="sshd", last_seen=None)
+    assert notification_summary(_rollup(), [sshd]).startswith("1 quiet source: sshd  \n")
+    # Two apps whose names are the same up to the cut are still two
+    twins = [("a" * 30 + end, "t", "", 3) for end in "xy"]
+    assert notification_summary(_rollup(new_error_patterns=2, new_patterns=twins), []).count("a" * 28 + "...") == 2
+    # More rules than fit
+    rules = [{"rule": name, "count": 1} for name in "abcd"]
+    assert "4 alerts fired: a, b, c and 1 more rule  \n" in notification_summary(_rollup(alerts_fired=rules), [])
+    # A name from a received line stays on its line, is cut when long and cannot add a link
+    odd = [("x\n\n[t](http://evil.example)", "a", "", 3), ("n" * 60, "b", "", 3)]
+    first = notification_summary(_rollup(new_error_patterns=2, new_patterns=odd), []).split("  \n")[0]
+    assert "[t](" not in first.replace("\\[", "")
+    assert first.endswith(", " + "n" * 28 + "...")
+
+
+def test_the_notification_summary_keeps_its_lines_in_pushover():
+    from apprise import NotifyFormat
+    from apprise.conversion import convert_between
+
+    from app.services.notifier import _clean_pushover_message
+
+    rollup = _rollup(new_error_patterns=1, new_patterns=[("sshd", "a", "", 3)])
+    html = convert_between(NotifyFormat.MARKDOWN, NotifyFormat.HTML, format_digest_body(rollup, [], for_notification=True))
+    assert _clean_pushover_message(html).split("\n")[:2] == ["1 new error pattern: sshd", "12 errors or worse in 5,000 logs"]
 
 
 def test_the_digest_links_to_the_new_error_patterns_it_reports():
@@ -511,8 +573,8 @@ async def test_run_daily_digest_dispatches_and_records_history(tmp_path: Path):
     # Verify notification body includes the link to LogShed
     sent_body = mock_notifier.send_notification.call_args[1]["body"]
     assert "[Link to LogShed (Last 24h, Error+)](http://localhost:8000/" in sent_body
-    # Nothing quiet, new or fired: the all-clear line, the link, then the totals
-    assert sent_body.startswith("4 sources logged, no new error patterns.\n\n[Link to LogShed")
+    # Nothing quiet, new or fired: the all-clear line with the errors and logs, the link, then the totals
+    assert sent_body.startswith("4 sources logged, no new error patterns.  \n6 errors or worse in 11 logs\n\n[Link to LogShed")
     assert re.search(r"\n\nLast 24h: 11 logs, 6 errors or worse, storage [^\n]+$", sent_body)
     assert (res["sources"], res["quiet_sources"], res["new_error_patterns"], res["alerts_fired"]) == (4, 0, 0, 0)
 
@@ -546,7 +608,7 @@ async def test_run_daily_digest_lists_the_quiet_sources(tmp_path: Path):
             patch("app.services.system_metrics.quiet_sources_now", return_value=quiet):
         res = await run_daily_digest(db_file, force=True)
     body = mock_notifier.send_notification.call_args[1]["body"]
-    assert body.startswith("1 quiet source.\n\n### Quiet sources (1)\n- **nas**: last log ")
+    assert body.startswith("1 quiet source: nas  \n6 errors or worse in 11 logs\n\n### Quiet sources (1)\n- **nas**: last log ")
     assert "sources logged" not in body
     assert res["quiet_sources"] == 1
     with open_db(db_file) as conn:
