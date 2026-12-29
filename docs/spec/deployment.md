@@ -28,6 +28,8 @@ The check fails on a status of 400 or above, on no answer within 4 seconds and o
 ### Publishing and Vulnerability Scan
 `.github/workflows/build-publish.yml` builds `linux/amd64` and `linux/arm64` at the same time, each on a machine of its own kind. Each job pushes its image to GHCR without a tag and scans that digest with Grype and Docker Scout. Only when both platforms have passed are the two joined into one image, which gets the tags and is copied to Docker Hub, so the scanned images are the published ones. A Critical or High vulnerability that has a fix stops the run before any tag moves; the settings, and the list of accepted findings, are in `.grype.yaml`. Docker Scout (`.github/scripts/scout-image.sh`) reports what the image's Docker Hub page shows and needs a Docker account; when it cannot scan, the run goes on with a warning, so a Docker Hub failure does not hold back a release. `.github/workflows/image-scan.yml` runs the Grype scan (`.github/scripts/scan-image.sh`, which also works on a local build) when a push or pull request changes a file that decides what is installed, and every Monday on the published `latest`. The runtime stage is built without the cache and upgrades the base image's Debian packages, so each build has the current ones.
 
+Every action in `.github/workflows/` is pinned to a full commit SHA, with its version in a comment, because a tag can be moved to other code and the publishing jobs hold registry tokens. `.github/dependabot.yml` proposes new versions once a month, in one pull request.
+
 ### Network Ports
 * `8080/tcp`: Web UI and REST API (configurable via `PORT` environment variable).
 * `1514/udp` and `1514/tcp`: Syslog ingestion listeners (configurable via `SYSLOG_PORT` environment variable).

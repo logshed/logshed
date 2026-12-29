@@ -1,0 +1,17 @@
+# Keeps the GitHub Actions current: the workflows pin each one to a commit, so nothing else updates them.
+# Packages are updated by hand. Dependabot reads this file from the default branch only.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A compromised release is usually found within days
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: Chore

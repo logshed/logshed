@@ -563,6 +563,18 @@ class TestGitHubWorkflow:
             assert "scan-image.sh" in job["steps"][-1]["run"]
         assert os.access(SCAN_SCRIPT_PATH, os.X_OK)
 
+    def test_every_action_is_pinned_to_a_commit(self):
+        """A tag can be moved to other code, and these jobs hold the tokens that publish the image."""
+        workflows = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
+        assert workflows
+        for path in workflows:
+            uses = [line.strip() for line in path.read_text().splitlines() if re.match(r"\s*(- )?uses:", line)]
+            assert uses, path.name
+            for line in uses:
+                assert re.fullmatch(r"(- )?uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", line), f"{path.name}: {line}"
+        updates = yaml.safe_load((REPO_ROOT / ".github" / "dependabot.yml").read_text())["updates"]
+        assert "github-actions" in [update["package-ecosystem"] for update in updates]
+
     def test_ci_workflow_and_issue_templates_valid_yaml(self):
         ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
         assert ci_path.exists(), ".github/workflows/ci.yml must exist"
