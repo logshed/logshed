@@ -441,6 +441,32 @@ class TestGitHubWorkflow:
         for part in (jobs["build-and-scan"], steps[scan], jobs["tag-image"], tag):
             assert "if" not in part and "continue-on-error" not in part
 
+    def test_every_published_digest_is_signed(self):
+        """Both platforms are signed before a tag moves, and the joined image as soon as it has a digest."""
+        jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
+        steps = jobs["tag-image"]["steps"]
+        tag = next(i for i, s in enumerate(steps) if s.get("id") == "tag")
+        signed = {s["with"]["subject-digest"]: i for i, s in enumerate(steps) if "actions/attest@" in s.get("uses", "")}
+        assert signed.pop("${{ steps.tag.outputs.digest }}") > tag
+        assert set(signed) == {f"${{{{ needs.build-and-scan.outputs.digest-{arch} }}}}" for arch in ("amd64", "arm64")}
+        assert max(signed.values()) < tag
+        for step in steps:
+            assert "if" not in step and "continue-on-error" not in step
+            if "actions/attest@" in step.get("uses", ""):
+                assert step["with"]["subject-name"] == "ghcr.io/${{ github.repository }}"
+
+    def test_only_the_job_that_signs_can_sign(self):
+        workflow = yaml.safe_load(WORKFLOW_PATH.read_text())
+        signing = {"id-token", "attestations"}
+        assert not signing & set(workflow["permissions"])
+        assert [name for name, job in workflow["jobs"].items() if signing & set(job.get("permissions", {}))] == ["tag-image"]
+        assert workflow["jobs"]["tag-image"]["permissions"] == {
+            "contents": "read",
+            "packages": "write",
+            "id-token": "write",
+            "attestations": "write",
+        }
+
     def test_every_platform_is_built_on_its_own_kind_of_machine_and_tagged(self):
         jobs = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]
         build = jobs["build-and-scan"]

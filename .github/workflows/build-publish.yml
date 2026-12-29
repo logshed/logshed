@@ -116,9 +116,15 @@ jobs:
 
   # Runs only when every platform was built and passed its scans.
   tag-image:
-    name: Give the scanned images their tags
+    name: Sign the scanned images and give them their tags
     needs: build-and-scan
     runs-on: ubuntu-latest
+    # Only this job can sign, and it runs none of the project's code or packages.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     outputs:
       tags: ${{ needs.build-and-scan.outputs.tags }}
       digest: ${{ steps.tag.outputs.digest }}
@@ -132,6 +138,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Signed statements that this workflow built the image, and from which commit. SECURITY.md says how
+      # to check them. They come before the tags, so a failure to sign normally stops the run before a tag moves.
+      - name: Sign where the amd64 image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.build-and-scan.outputs.digest-amd64 }}
+
+      - name: Sign where the arm64 image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.build-and-scan.outputs.digest-arm64 }}
 
       - name: Join the platforms into one image and give it its tags
         id: tag
@@ -150,6 +170,13 @@ jobs:
           # An image's digest is the SHA-256 of its manifest.
           digest="$(docker buildx imagetools inspect --raw "${args[1]}" | sha256sum | cut -d ' ' -f 1)"
           echo "digest=sha256:$digest" >> "$GITHUB_OUTPUT"
+
+      # The digest that a version tag points to, on both registries
+      - name: Sign where the joined image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
 
   # A job of its own, so a Docker Hub failure never holds back the GHCR image or the
   # GitHub release: fix the cause and re-run only this job. It copies the published
