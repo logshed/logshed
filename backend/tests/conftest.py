@@ -153,6 +153,17 @@ def auto_reset_settings_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True, scope="session")
+def delete_test_files_after_the_run(request, tmp_path_factory):
+    """A full run leaves about 1 GB, pytest keeps three runs, and /tmp is often held in memory. Each run (with
+    xdist, each worker) deletes its own folder only. pytest's retention settings cannot do this: a count of 0
+    also deletes the files of other runs in progress, and the policy "failed" deletes them between tests, while
+    connections are still open. To look at the files afterwards, run with --basetemp=<folder> (and -n 0)."""
+    yield
+    if hasattr(request.config, "workerinput") or not request.config.getoption("basetemp"):
+        shutil.rmtree(tmp_path_factory.getbasetemp(), ignore_errors=True)
+
+
+@pytest.fixture(autouse=True, scope="session")
 def fast_password_hasher():
     """Use minimal Argon2id cost parameters in tests; production cost adds ~125ms per hash.
     Verification reads parameters from the hash itself, so production-cost hashes still verify."""
