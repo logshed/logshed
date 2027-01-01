@@ -207,32 +207,33 @@ class TestRunScheduledBackup:
     @pytest.mark.asyncio
     async def test_keep_last_n_prunes_only_scheduled_and_age_expiry_skips_scheduled(self, backup_schedule_env: Path):
         folder = db_backup.backups_dir(backup_schedule_env)
-        # Create one manual backup and 3 scheduled backups with distinct timestamps
+        # One manual backup and two older scheduled ones. Dated from today, because create_backup
+        # also deletes expired backups by the real clock
+        today = datetime.datetime.now(_UTC).replace(microsecond=0)
         manual = db_backup.create_backup(
             backup_schedule_env,
             kind=db_backup.manual_kind(),
             schema_version=5,
             method=db_backup.METHOD_WITHOUT_LOGS,
-            now=datetime.datetime(2026, 12, 1, 1, 0, tzinfo=_UTC),
+            now=today - datetime.timedelta(days=10),
         )
         s1 = db_backup.create_backup(
             backup_schedule_env,
             kind=db_backup.scheduled_kind(without_logs=True),
             schema_version=5,
             method=db_backup.METHOD_WITHOUT_LOGS,
-            now=datetime.datetime(2026, 10, 1, 3, 0, tzinfo=_UTC),
+            now=today - datetime.timedelta(days=90),
         )
         s2 = db_backup.create_backup(
             backup_schedule_env,
             kind=db_backup.scheduled_kind(without_logs=True),
             schema_version=5,
             method=db_backup.METHOD_WITHOUT_LOGS,
-            now=datetime.datetime(2026, 11, 1, 3, 0, tzinfo=_UTC),
+            now=today - datetime.timedelta(days=60),
         )
 
         # Age expiry (> 30 days) must NOT delete scheduled backups s1/s2
-        now_epoch = datetime.datetime(2026, 12, 15, 0, 0, tzinfo=_UTC).timestamp()
-        deleted_age, _ = db_backup.prune_backups(folder, now=now_epoch)
+        deleted_age, _ = db_backup.prune_backups(folder, now=today.timestamp())
         assert deleted_age == 0
         assert s1.path.exists() and s2.path.exists() and manual.path.exists()
 
