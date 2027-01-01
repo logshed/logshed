@@ -68,7 +68,7 @@ Some proxies, NPMplus among them, still answer HTTP/3 on port 443 for every host
 
 ## TLS keys for the reverse proxy
 
-This is optional hardening. Your proxy's certificate and key exchange are what protect the web login. After the December 2026 NSA advisory, prefer an RSA-3072 or P-384 certificate to P-256 (the default in Caddy and certbot), and offer hybrid key exchange:
+This is optional hardening. Your proxy's certificate and key exchange are what protect the web login. After the December 2026 NSA advisory, prefer an RSA-3072 or P-384 certificate to P-256 (the default in Caddy and certbot), and offer hybrid key exchange. [Which key type to use](../guides/syslog-tls.md#which-key-type-to-use) says how long each key type is expected to last. For each proxy:
 
 - **Caddy:** `tls { key_type p384 }` in the site block (or `rsa4096`). Caddy built with Go 1.24 or later offers X25519MLKEM768 by default.
 - **nginx:** `certbot --key-type ecdsa --elliptic-curve secp384r1` (or `--key-type rsa --rsa-key-size 3072`), and `ssl_ecdh_curve X25519MLKEM768:X25519;` with OpenSSL 3.5 or later (`X25519MLKEM768` alone refuses browsers without it).

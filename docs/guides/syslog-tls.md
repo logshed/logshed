@@ -9,7 +9,7 @@ You need a name or address that your senders use to reach LogShed, and a certifi
 1. Make the CA and LogShed's certificate. Run these commands in a new folder on a Linux computer (or in WSL on Windows), not on the LogShed host. Replace `logshed.lan` and `192.168.1.20` with the name and address your senders use:
 
    ```bash
-   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
+   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 1825 \
      -keyout ca-key.pem -out ca.pem -subj "/CN=LogShed syslog CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
      -keyout syslog-key.pem -out syslog.csr -subj "/CN=logshed.lan"
@@ -144,10 +144,11 @@ All but the first turn the navbar's dot amber. While the listener is off, LogShe
 
 ### Renew the certificates you made
 
-The certificates for LogShed and for the senders last 825 days when you make them with the commands on this page.
+The certificates for LogShed and for the senders last 825 days when you make them with the commands on this page, and the CA lasts five years.
 
 - **LogShed's certificate:** run the last `openssl x509` command of [step 1](#turning-it-on) again in the same folder, and copy the new `syslog.pem` over the old one. LogShed uses it within 5 minutes.
 - **The senders' certificates:** LogShed does not warn you about these, so note their date. Run the last command under [Who can send](#who-can-send) again with that sender's name, copy the new certificate over its `sender.pem`, and restart its syslog service. If you no longer have its `.csr` file, run all the commands there again and replace the key too. On OPNsense, import the new certificate and key, and pick them in the destination.
+- **The CA:** LogShed does not warn you about this one either. Before its five years are over, make a new CA and new certificates with all the commands on this page, and give every sender the new `ca.pem`.
 
 ## A sender cannot connect
 
@@ -193,6 +194,8 @@ sudo RENEWED_LINEAGE=/etc/letsencrypt/live/logshed.example.com /etc/letsencrypt/
 ### Which key type to use
 
 Use P-384, as in the commands above, or RSA-3072. After the NSA's December 2026 advisory, P-256 and Ed25519 keys are no longer recommended and may be forgeable. LogShed still accepts them and notes it in its log at start. Certbot makes P-256 keys by default: add `--key-type ecdsa --elliptic-curve secp384r1` to get P-384.
+
+P-384 and RSA-3072 are good for some years, not for ever: [NIST's schedule](https://csrc.nist.gov/projects/crypto-transitions/timelines) advises against them after 2028 and no longer allows them after 2032, when post-quantum keys should have replaced them. P-256 and Ed25519 are already advised against, and no longer allowed after 2027. These dates are rules for the US government and a guide for everyone else.
 
 ## With TLS_HYBRID_ONLY
 

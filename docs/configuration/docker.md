@@ -107,7 +107,7 @@ These steps are for a Linux machine where systemd starts Docker, such as Debian 
 1. **Make the certificates.** Run this in a new folder on a Linux computer (or in WSL on Windows). Replace `docker.lan` and `192.168.1.50` with the Docker host's name and address:
 
    ```sh
-   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 \
+   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 1825 \
      -keyout ca-key.pem -out ca.pem -subj "/CN=Docker CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
      -keyout server-key.pem -out server.csr -subj "/CN=docker.lan"
@@ -166,11 +166,15 @@ These steps are for a Linux machine where systemd starts Docker, such as Debian 
 
 **The Docker host's and LogShed's certificates last 825 days**, and LogShed does not warn you before they expire. To renew them, run the two `openssl x509` commands of step 1 again in the same folder. Replace `/etc/docker/tls/server-cert.pem` on the Docker host and restart Docker, which stops containers as in step 3. Then edit the host in LogShed and paste in the new `client-cert.pem`.
 
+**The CA lasts five years.** Before then, run all of step 1 again in a new folder, and replace the files on the Docker host and in LogShed.
+
 ### The "Weak key" badge
 
 A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 2048 bits. After an NSA advisory in December 2026, P-256 and Ed25519 keys may be forgeable, and RSA keys that short are no longer safe. LogShed still connects, but P-384 or RSA-3072 keys are safer. To replace them, make new certificates with the steps above: the commands use P-384.
 
 For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the `keyUsage` part of the first command: LogShed refuses a CA certificate without it.
+
+P-384 and RSA-3072 are good for some years, not for ever: [NIST's schedule](https://csrc.nist.gov/projects/crypto-transitions/timelines) advises against them after 2028 and no longer allows them after 2032, when post-quantum keys should have replaced them. P-256 and Ed25519 are already advised against, and no longer allowed after 2027. These dates are rules for the US government and a guide for everyone else.
 
 ## Timing
 
