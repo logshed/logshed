@@ -149,7 +149,7 @@ def expiry_warning(not_after: datetime, now: datetime, warn_from: Optional[datet
 def report_certificate_key(cert_file: str) -> None:
     """
     One line about the listener certificate's key: info for a key the NSA advisory casts doubt on
-    (P-256, Ed25519, RSA under 3072 bits), a warning for RSA under 2048 bits, nothing otherwise.
+    (P-256, Ed25519), a warning for RSA under 2048 bits, nothing otherwise.
     """
     try:
         from cryptography import x509

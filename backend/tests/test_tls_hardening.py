@@ -71,6 +71,7 @@ def certs() -> dict[str, str]:
         "p256": _cert_pem(ec.generate_private_key(ec.SECP256R1())),
         "p384": _cert_pem(ec.generate_private_key(ec.SECP384R1())),
         "ed25519": _cert_pem(ed25519.Ed25519PrivateKey.generate()),
+        "rsa1024": _cert_pem(rsa.generate_private_key(public_exponent=65537, key_size=1024)),
         "rsa2048": _cert_pem(rsa.generate_private_key(public_exponent=65537, key_size=2048)),
         "rsa3072": _cert_pem(rsa.generate_private_key(public_exponent=65537, key_size=3072)),
     }
@@ -79,7 +80,7 @@ def certs() -> dict[str, str]:
 class TestKeyWarnings:
     @pytest.mark.parametrize(
         "kind, key_name",
-        [("p256", "P-256"), ("ed25519", "Ed25519"), ("rsa2048", "RSA-2048")],
+        [("p256", "P-256"), ("ed25519", "Ed25519"), ("rsa1024", "RSA-1024")],
     )
     def test_weak_keys_warn(self, certs, kind, key_name):
         warnings = describe_weak_keys(certs[kind], "CA certificate")
@@ -87,7 +88,7 @@ class TestKeyWarnings:
             f"CA certificate key is {key_name}, which may be forgeable: reissue it with RSA-3072 or P-384."
         ]
 
-    @pytest.mark.parametrize("kind", ["p384", "rsa3072"])
+    @pytest.mark.parametrize("kind", ["p384", "rsa2048", "rsa3072"])
     def test_strong_keys_do_not_warn(self, certs, kind):
         assert describe_weak_keys(certs[kind], "CA certificate") == []
 
@@ -103,7 +104,7 @@ class TestKeyWarnings:
         ]
 
     def test_docker_key_warnings_cover_ca_and_client(self, certs):
-        warnings = docker_key_warnings(certs["rsa2048"], certs["ed25519"])
+        warnings = docker_key_warnings(certs["p256"], certs["ed25519"])
         assert [w.split(" key is ")[0] for w in warnings] == ["CA certificate", "Client certificate"]
 
 

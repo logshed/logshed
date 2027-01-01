@@ -801,6 +801,7 @@ class TestTLSContextAndConfig:
         cases = {
             "p256": ec.generate_private_key(ec.SECP256R1()),
             "rsa1024": rsa.generate_private_key(public_exponent=65537, key_size=1024),
+            "rsa2048": rsa.generate_private_key(public_exponent=65537, key_size=2048),
             "p384": ec.generate_private_key(ec.SECP384R1()),
         }
         for label, key in cases.items():
@@ -808,6 +809,7 @@ class TestTLSContextAndConfig:
         with caplog.at_level(logging.INFO, logger="app.collectors.syslog_tls"):
             report_certificate_key(str(tmp_path / "p256.pem"))
             report_certificate_key(str(tmp_path / "rsa1024.pem"))
+            report_certificate_key(str(tmp_path / "rsa2048.pem"))
             report_certificate_key(str(tmp_path / "p384.pem"))
         lines = [(r.levelname, r.getMessage()) for r in caplog.records]
         assert lines[0][0] == "INFO" and "key is P-256" in lines[0][1]

@@ -1,9 +1,11 @@
 """
 Key strength warnings for certificates users give LogShed.
 
-After the December 2026 NSA advisory, 256-bit elliptic curve keys (P-256, Ed25519) and RSA keys
-under 3072 bits may be forgeable well before quantum computers arrive; RSA-3072 and P-384 are the
-stopgap. LogShed warns about such keys but never refuses them, so users have time to reissue.
+After the December 2026 NSA advisory, 256-bit elliptic curve keys (P-256, Ed25519) may be forgeable
+well before quantum computers arrive, and RSA keys under 2048 bits are too short. LogShed warns about
+such keys but never refuses them, so users have time to reissue. RSA-2048 gets no warning: NIST's
+schedule of 30 December 2026 gives it the same dates as RSA-3072 and P-384. Those two are still what
+LogShed recommends for a new key.
 """
 
 from functools import lru_cache
@@ -13,7 +15,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
 
 RECOMMENDED_KEYS = "RSA-3072 or P-384"
-MIN_RSA_BITS = 3072
+MIN_RSA_BITS = 2048
 MIN_EC_BITS = 384
 
 _CURVE_NAMES = {"secp256r1": "P-256", "secp384r1": "P-384", "secp521r1": "P-521", "secp224r1": "P-224"}
@@ -65,7 +67,7 @@ def _weak_key_warnings(pem: str, label: str) -> tuple[str, ...]:
 
 def describe_weak_keys(pem: Optional[str], label: str) -> list[str]:
     """
-    One warning for each certificate in pem whose key is weaker than RSA-3072 or P-384.
+    One warning for each certificate in pem whose key is weak (see describe_key).
     label names the field in the warning ("CA certificate", "Client certificate").
     """
     if not pem or not pem.strip():

@@ -179,7 +179,7 @@ class DockerEndpointResponse(BaseModel):
     latency_ms: Optional[float] = None
     # When any of the host's containers last sent a log (ISO 8601, UTC)
     last_seen: Optional[str] = None
-    # Weak CA or client certificate keys (P-256, Ed25519, RSA under 3072 bits) while TLS is on
+    # Weak CA or client certificate keys (P-256, Ed25519, RSA under 2048 bits) while TLS is on
     key_warnings: list[str] = Field(default_factory=list)
     # Host 1 only: {field: variable} for url, enabled and exclude_containers when DOCKER_HOST,
     # ENABLE_DOCKER or DOCKER_EXCLUDE_CONTAINERS sets them; the fields above show those values

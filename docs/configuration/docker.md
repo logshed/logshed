@@ -168,7 +168,7 @@ These steps are for a Linux machine where systemd starts Docker, such as Debian 
 
 ### The "Weak key" badge
 
-A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 3072 bits. After an NSA advisory in December 2026, such keys may be forgeable. LogShed still connects, but P-384 or RSA-3072 keys are safer. To replace them, make new certificates with the steps above: the commands use P-384.
+A host shows **Weak key** when its CA or client certificate uses a P-256 or Ed25519 key, or an RSA key under 2048 bits. After an NSA advisory in December 2026, P-256 and Ed25519 keys may be forgeable, and RSA keys that short are no longer safe. LogShed still connects, but P-384 or RSA-3072 keys are safer. To replace them, make new certificates with the steps above: the commands use P-384.
 
 For RSA, use `-newkey rsa:3072` in place of `-newkey ec -pkeyopt ec_paramgen_curve:P-384`. Keep the `keyUsage` part of the first command: LogShed refuses a CA certificate without it.
 
