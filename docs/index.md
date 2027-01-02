@@ -35,7 +35,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 - [You forgot the password](install.md#forgotten-password)
 - [Single sign-on does not work](single-sign-on/troubleshooting.md)
 - [A log holds a password or another secret](configuration/data-folder.md#deleting-a-log-that-holds-a-secret)
-- [The container seems to use a lot of memory](configuration/data-folder.md#why-the-container-seems-to-use-a-lot-of-memory)
+- [How to read the container's memory figure](configuration/data-folder.md#how-to-read-the-containers-memory-figure)
 
 ## Help
 

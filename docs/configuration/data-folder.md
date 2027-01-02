@@ -65,11 +65,11 @@ Only newly written data is compressed. Each day's logs go to a new file, so all 
 
 The database sizes LogShed shows are the sizes before compression. The disk's free and used space include the saving.
 
-## Why the container seems to use a lot of memory
+## How to read the container's memory figure
 
-`docker stats` and the Unraid Docker page count cached files as the container's memory. After a search over many days or a large delete, they can show several GiB while LogShed itself uses a few hundred MiB. This is normal: the system frees the cache as soon as something else needs the memory.
+LogShed itself normally uses a few hundred MiB. `docker stats` and the Unraid Docker page also count files the system keeps in its cache, so after a search over many days or a large delete their figure can be much higher. The system frees that cache as soon as something else needs the memory.
 
-To see the real figure, run:
+To see LogShed's own figure, run:
 
 ```
 docker exec <container> grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat
