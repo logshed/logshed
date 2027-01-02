@@ -62,6 +62,18 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Whether a template has a word that says something: one with no placeholder, or with letters or
+ * digits beside it (`port=<*>`, not `<*>,`), as pattern_miner._is_fixed_word. One without matches
+ * nearly any line of its length, so no drop rule is offered for it.
+ */
+export function hasFixedWord(template: string): boolean {
+  return template.split(' ').some((word) => {
+    const rest = word.replaceAll(MULTI_WILDCARD, '').replaceAll(WILDCARD, '');
+    return rest !== '' && (rest === word || /[\p{L}\p{N}]/u.test(rest));
+  });
+}
+
 /** The most words the miner keeps from a line (pattern_miner.MAX_TOKENS): a longer line's template has its first words only. */
 const MAX_TEMPLATE_WORDS = 80;
 

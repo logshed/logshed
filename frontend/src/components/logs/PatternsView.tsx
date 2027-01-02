@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, FilterX, Layers, RefreshCw } from 'lucide-react';
 import { DropRule, LogFilterParams, PatternListResponse, PatternSummary } from '../../types.ts';
-import { fetchPatterns, PatternSortField } from '../../api/patterns.ts';
+import { fetchPatterns, hasFixedWord, PatternSortField } from '../../api/patterns.ts';
 import { fetchDropRules } from '../../api/dropRules.ts';
 import { getCachedServerTimezone } from '../../api/settings.ts';
 import { formatAgo, formatLocalTimestamp } from '../../utils/formatters.ts';
@@ -79,7 +79,10 @@ function dropRuleOf(pat: PatternSummary, rules: DropRule[]): DropRule | undefine
 const DropRuleBadge: React.FC<{ rule: DropRule | undefined }> = ({ rule }) =>
   rule ? <Badge tone={rule.is_enabled ? 'accent' : 'neutral'}>{rule.is_enabled ? 'Drop enabled' : 'Drop disabled'}</Badge> : null;
 
-/** Makes a drop rule from a pattern, or edits the one it has. Its name adds the app and the start of the template. */
+/**
+ * Makes a drop rule from a pattern, or edits the one it has. Its name adds the app and the start of
+ * the template. Nothing for a pattern of placeholders only, whose rule would drop every message.
+ */
 const DropRuleButton: React.FC<{
   pat: PatternSummary;
   rule: DropRule | undefined;
@@ -88,6 +91,7 @@ const DropRuleButton: React.FC<{
   title?: string;
   className?: string;
 }> = ({ pat, rule, onCreate, onEdit, title, className }) => {
+  if (!rule && !hasFixedWord((pat.newer_pattern ?? pat).template)) return null;
   const words = rule ? 'Edit rule' : 'Drop rule';
   const start = pat.template.length > 60 ? `${pat.template.slice(0, 60)}...` : pat.template;
   return (

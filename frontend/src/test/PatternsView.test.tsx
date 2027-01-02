@@ -4,7 +4,7 @@ import { PatternsView } from '../components/logs/PatternsView.tsx';
 import { TemplateText } from '../components/logs/TemplateText.tsx';
 import * as dropRulesApi from '../api/dropRules.ts';
 import * as patternsApi from '../api/patterns.ts';
-import { templateToDropRule } from '../api/patterns.ts';
+import { hasFixedWord, templateToDropRule } from '../api/patterns.ts';
 import type { DropRule, PatternListResponse, PatternSummary } from '../types.ts';
 import { makeDropRule, makePatternSummary } from './apiFixtures.ts';
 
@@ -50,6 +50,19 @@ const mockResponse: PatternListResponse = {
   sparkline_start: '2026-12-09T13:00:00Z',
   sparkline_end: '2026-12-10T12:00:00Z',
 };
+
+describe('hasFixedWord', () => {
+  it.each([
+    ['<*> <*> <*>', false],
+    ['<*>, [<**>] <**>', false],
+    ['<*> port=<*>', true],
+    ['<*> \u00fcber<*>', true],
+    ['<*> closed', true],
+    ['---- <*>', true],
+  ])('%s -> %s', (template, expected) => {
+    expect(hasFixedWord(template)).toBe(expected);
+  });
+});
 
 describe('templateToDropRule', () => {
   // Drop rules' regular expressions are matched case-insensitively against the whole message
@@ -596,6 +609,15 @@ describe('PatternsView', () => {
       expect(onCreateDropRule).not.toHaveBeenCalled();
       // The overflow row has neither
       expect(within(screen.getAllByTestId('pattern-row')[1]).queryByText(/rule/i)).toBeNull();
+    });
+
+    it('offers no Drop rule on a pattern of placeholders only, but still edits a rule it has', async () => {
+      const wildcards = { ...samplePattern, template: '<*> <*> <*>' };
+      const { row, card, rerender, props } = await show([], [wildcards]);
+      for (const box of [row, card]) expect(within(box).queryByRole('button', { name: /rule/i })).toBeNull();
+      vi.mocked(dropRulesApi.fetchDropRules).mockResolvedValue([fromPattern({ pattern_template: '<*> <*> <*>' })]);
+      rerender(<PatternsView {...props} dropRulesVersion={1} />);
+      expect(await within(row).findByRole('button', { name: /^Edit rule for/ })).toBeInTheDocument();
     });
 
     it('says when the rule is turned off, and still edits it', async () => {
