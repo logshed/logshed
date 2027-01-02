@@ -55,6 +55,9 @@ describe('hasFixedWord', () => {
   it.each([
     ['<*> <*> <*>', false],
     ['<*>, [<**>] <**>', false],
+    ['<*> <*>: Info: <*> <*>', false],
+    ['[WARN] <*>', false],
+    ['<*>: Info: Web <*> <*>', true],
     ['<*> port=<*>', true],
     ['<*> \u00fcber<*>', true],
     ['<*> closed', true],

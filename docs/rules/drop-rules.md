@@ -22,7 +22,7 @@ To start from an empty form, go to **Operations > Drop Rules** and select **New 
 
 ## Drop a whole log pattern
 
-The Console's **Patterns** view groups lines that differ only in their numbers, names or IDs. Select **Drop rule** on a pattern to drop every line with that shape. LogShed fills in the app too. Set a **Severity Range** here as well. A pattern with no fixed words, such as `<*> <*>`, has no **Drop rule** button, because a rule made from it would drop every message from the app.
+The Console's **Patterns** view groups lines that differ only in their numbers, names or IDs. Select **Drop rule** on a pattern to drop every line with that shape. LogShed fills in the app too. Set a **Severity Range** here as well. A pattern with no fixed words besides a level, such as `<*> <*>` or `Info: <*> <*>`, has no **Drop rule** button, because a rule made from it would drop unrelated messages.
 
 In the pattern, `<*>` stands for one value that changes and `<**>` for several words, for example `Downloading Poster for <*> [<**>] <*>`. The rule matches the whole line, not a part of it. For a very long line, the pattern covers the first 80 words and the rule matches lines that start that way.
 

@@ -62,13 +62,21 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Log level words, as pattern_miner._LEVEL_TAGS: nearly every line has one, so they say nothing about a pattern. */
+const LEVEL_TAGS = new Set([
+  'trace', 'debug', 'dbg', 'info', 'inf', 'information', 'notice', 'warn', 'warning', 'wrn', 'error', 'err',
+  'eror', 'fatal', 'ftl', 'critical', 'crit', 'alert', 'emerg', 'verbose', 'vrb',
+]);
+
 /**
- * Whether a template has a word that says something: one with no placeholder, or with letters or
- * digits beside it (`port=<*>`, not `<*>,`), as pattern_miner._is_fixed_word. One without matches
- * nearly any line of its length, so no drop rule is offered for it.
+ * Whether a template has a word that says something: not a level word (`Info:`), and one with no
+ * placeholder, or with letters or digits beside it (`port=<*>`, not `<*>,`), as
+ * pattern_miner._is_fixed_word. One without matches nearly any line of its length, so no drop rule
+ * is offered for it.
  */
 export function hasFixedWord(template: string): boolean {
   return template.split(' ').some((word) => {
+    if (LEVEL_TAGS.has(word.replace(/^[[\]():]+|[[\]():]+$/g, '').toLowerCase())) return false;
     const rest = word.replaceAll(MULTI_WILDCARD, '').replaceAll(WILDCARD, '');
     return rest !== '' && (rest === word || /[\p{L}\p{N}]/u.test(rest));
   });

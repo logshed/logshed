@@ -419,7 +419,12 @@ def _same_for_merge(a: str, b: str) -> bool:
 
 @lru_cache(maxsize=8192)
 def _is_fixed_word(tok: str) -> bool:
-    """A template word that says something: no wildcard in it, or text beside it ("port=<*>", not "<*>," or "[<**>]")."""
+    """
+    A template word that says something: not a level word ("Info:"), and no wildcard in it or text
+    beside it ("port=<*>", not "<*>," or "[<**>]").
+    """
+    if _is_level_tag(tok):
+        return False
     if WILD not in tok and WILD_MULTI not in tok:
         return True
     return any(c.isalnum() for c in tok.replace(WILD_MULTI, "").replace(WILD, ""))
@@ -429,13 +434,17 @@ def _keeps_fixed_word(tpl: list[str], toks: list[str]) -> bool:
     """
     Whether merging a template and a line of the same length leaves a fixed word. Wildcards count as
     matched in the similarity, so without this a template with enough of them takes in a line it
-    shares no word with, becomes all wildcards and then takes every line of its length. Two sides
-    with no fixed word to lose ("12 34" and "56 78") may merge.
+    shares no word with, becomes all wildcards and then takes every line of its length. Level words
+    do not count, since most of an app's lines share one. Two sides with no fixed word may merge
+    when their level words agree ("12 INFO" and "56 INFO", not "56 ERROR").
     """
     for a, b in zip(tpl, toks):
         if _is_fixed_word(a if a == b else _merge_token(a, b)):
             return True
-    return not any(map(_is_fixed_word, tpl)) and not any(map(_is_fixed_word, toks))
+    return all(
+        a == b or not (_is_fixed_word(a) or _is_fixed_word(b) or _is_level_tag(a) or _is_level_tag(b))
+        for a, b in zip(tpl, toks)
+    )
 
 
 def _passes_floor(pre: int, post: int) -> bool:

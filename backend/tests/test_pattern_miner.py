@@ -613,3 +613,31 @@ def test_a_variable_template_is_not_left_without_a_fixed_word():
     node, created, _ = miner.match_or_create("media", "10 20 deleted /media/My Show/Season 1/one.mkv")
     assert created is True
     assert (first.template, node.template) == ("<*> <*> INFO <**>", "<*> <*> deleted <**>")
+
+
+def test_a_level_word_alone_does_not_hold_a_merge_together():
+    miner = DrainMiner()
+    for line in (
+        "2026-12-02 13:15:54.1: Info: Web Socket active",
+        "2026-12-02 13:15:55.2: Info: Starting HA interface",
+        "2026-12-02 13:15:56.3: Info: Web Socket closed",
+    ):
+        miner.match_or_create("predbat", line)
+    assert sorted(node.template for node in miner.by_id.values()) == [
+        "<*> <*>: Info: Starting HA interface",
+        "<*> <*>: Info: Web Socket <*>",
+    ]
+
+
+def test_a_stored_template_of_wildcards_and_a_level_takes_no_more_lines_with_words():
+    miner = DrainMiner()
+    miner.load_existing(7, "predbat", "<*> <*>: Info: <*> <*> <*>", False)
+    assert miner.best_match("predbat", tokenize_message("2026-12-02 13:15:54.1: Info: Web Socket active")) is None
+    assert miner.best_match("predbat", tokenize_message("2026-12-02 13:15:54.1: Info: 1 2 3")).pattern_id == 7
+
+
+def test_lines_of_values_with_different_levels_stay_apart():
+    miner = DrainMiner()
+    for line in ("10 20 INFO 30", "11 21 ERROR 31", "12 22 INFO 32"):
+        miner.match_or_create("meter", line)
+    assert sorted(node.template for node in miner.by_id.values()) == ["<*> <*> ERROR <*>", "<*> <*> INFO <*>"]

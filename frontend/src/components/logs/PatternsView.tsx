@@ -81,7 +81,7 @@ const DropRuleBadge: React.FC<{ rule: DropRule | undefined }> = ({ rule }) =>
 
 /**
  * Makes a drop rule from a pattern, or edits the one it has. Its name adds the app and the start of
- * the template. Nothing for a pattern of placeholders only, whose rule would drop every message.
+ * the template. Nothing for a pattern of placeholders and level words only, whose rule would drop unrelated messages.
  */
 const DropRuleButton: React.FC<{
   pat: PatternSummary;
