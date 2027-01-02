@@ -558,3 +558,58 @@ def test_masked_words_are_remembered_up_to_a_length_only():
     assert tokenize_message(line) == first
     info = pm._mask_short_token.cache_info()
     assert (info.misses, info.hits) == (5, 5)
+
+
+_ACCESS = "[supervisor.api.middleware.security] /supervisor/info access from cebe7a76_hassio_google_drive_backup"
+_HOST_INFO = "[supervisor.host.info] Updating local host information"
+_HOST_NETWORK = "[supervisor.host.network] Updating local network information"
+_HOST_RELOAD = "[supervisor.host.manager] Host information reload completed"
+
+
+def test_lines_that_share_no_word_never_merge_into_a_template_of_wildcards_only():
+    miner = DrainMiner()
+    access, _, _ = miner.match_or_create("supervisor", _ACCESS)
+    assert access.template == "[supervisor.api.middleware.security] <*> access from <*>"
+    for line in (_HOST_INFO, _HOST_NETWORK, _HOST_RELOAD, _ACCESS):
+        miner.match_or_create("supervisor", line)
+    assert sorted(node.template for node in miner.by_id.values()) == [
+        "<*> Updating local <*> information",
+        "[supervisor.api.middleware.security] <*> access from <*>",
+        "[supervisor.host.manager] Host information reload completed",
+    ]
+
+
+def test_a_stored_template_of_wildcards_only_takes_no_more_lines_with_words():
+    miner = DrainMiner()
+    miner.load_existing(7, "supervisor", "<*> <*> <*> <*> <*>", False)
+    assert miner.best_match("supervisor", tokenize_message(_HOST_RELOAD)) is None
+    node, created, _ = miner.match_or_create("supervisor", _HOST_RELOAD)
+    assert created is True
+    assert node.template == _HOST_RELOAD
+    # A line of values only still belongs to it
+    assert miner.match_or_create("supervisor", "1 2 3 4 5")[0].pattern_id == 7
+
+
+def test_a_line_of_values_only_does_not_wipe_a_templates_words():
+    miner = DrainMiner()
+    first, _, _ = miner.match_or_create("meter", "10.5 20 kWh")
+    second, created, _ = miner.match_or_create("meter", "10.5 20 30")
+    assert created is True
+    assert (first.template, second.template) == ("<*> <*> kWh", "<*> <*> <*>")
+
+
+def test_a_shared_key_is_a_fixed_word_that_allows_a_merge():
+    miner = DrainMiner()
+    miner.match_or_create("app", "10 20 state=open")
+    node, created, _ = miner.match_or_create("app", "11 21 state=closed")
+    assert created is False
+    assert node.template == "<*> <*> state=<*>"
+
+
+def test_a_variable_template_is_not_left_without_a_fixed_word():
+    miner = DrainMiner()
+    first, _, _ = miner.match_or_create("media", "10 20 INFO /media/My Show/Season 1/one.mkv")
+    assert first.template == "<*> <*> INFO <**>"
+    node, created, _ = miner.match_or_create("media", "10 20 deleted /media/My Show/Season 1/one.mkv")
+    assert created is True
+    assert (first.template, node.template) == ("<*> <*> INFO <**>", "<*> <*> deleted <**>")

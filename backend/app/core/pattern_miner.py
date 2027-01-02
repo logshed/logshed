@@ -417,6 +417,27 @@ def _same_for_merge(a: str, b: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=8192)
+def _is_fixed_word(tok: str) -> bool:
+    """A template word that says something: no wildcard in it, or text beside it ("port=<*>", not "<*>," or "[<**>]")."""
+    if WILD not in tok and WILD_MULTI not in tok:
+        return True
+    return any(c.isalnum() for c in tok.replace(WILD_MULTI, "").replace(WILD, ""))
+
+
+def _keeps_fixed_word(tpl: list[str], toks: list[str]) -> bool:
+    """
+    Whether merging a template and a line of the same length leaves a fixed word. Wildcards count as
+    matched in the similarity, so without this a template with enough of them takes in a line it
+    shares no word with, becomes all wildcards and then takes every line of its length. Two sides
+    with no fixed word to lose ("12 34" and "56 78") may merge.
+    """
+    for a, b in zip(tpl, toks):
+        if _is_fixed_word(a if a == b else _merge_token(a, b)):
+            return True
+    return not any(map(_is_fixed_word, tpl)) and not any(map(_is_fixed_word, toks))
+
+
 def _passes_floor(pre: int, post: int) -> bool:
     """Whether a variable template keeps enough anchors around its <**>."""
     return (pre >= ANCHOR_FLOOR and post >= ANCHOR_FLOOR) or pre >= PREFIX_ONLY_FLOOR
@@ -751,7 +772,8 @@ class DrainMiner:
         The pattern a tokenized line belongs to: the most similar one in the leaves it routes to
         (the first on a tie), then among the app's variable templates (which win only when more
         similar), when it reaches the similarity threshold; None when none does. A template whose
-        status code differs from the line's never matches. Reads the tree only.
+        status code differs from the line's never matches, nor does one that would be left with no
+        fixed word. Reads the tree only.
         """
         n = len(toks)
         best: Optional[PatternNode] = None
@@ -769,7 +791,7 @@ class DrainMiner:
                     elif _token_matches(a, b):
                         same += 1
                 sim = same / n if n else 1.0
-                if sim > best_sim:
+                if sim > best_sim and _keeps_fixed_word(candidate.tokens, toks):
                     best = candidate
                     best_sim = sim
         groups = self.multi.get(app_name)
@@ -780,7 +802,8 @@ class DrainMiner:
             for key in product(*[(k,) if k == WILD else (k, WILD) for k in padded]):
                 for candidate in groups.get(key, ()):
                     sim = _variable_similarity(candidate.tokens, toks)
-                    if sim > best_sim:
+                    # A longer line keeps the template's anchors (_variable_similarity)
+                    if sim > best_sim and (len(candidate.tokens) != n or _keeps_fixed_word(candidate.tokens, toks)):
                         best = candidate
                         best_sim = sim
         if best is not None and (best_sim >= self.similarity or n == 0):
