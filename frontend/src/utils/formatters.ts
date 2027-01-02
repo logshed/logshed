@@ -34,6 +34,7 @@ const LEVEL_WORDS =
  * - Date with slashes: 2026/09/12 07:43:00
  * - Day-first slash date: 03/10/2026 16:00:33 or [03/10/2026 16:00:33]
  * - BSD syslog timestamp: Sep 12 06:35:02 or [Sep 12 06:35:02]
+ * - With a colon after it (Predbat): 2026-12-02 13:15:54.037549: Info: ...
  * Real zone abbreviations are listed explicitly so uppercase words (POST, HOST, TEST) are not eaten,
  * and spaced numeric offsets require a valid UTC offset so 4-digit signed codes stay intact.
  */
@@ -54,7 +55,7 @@ const TS_BODY_PATTERN =
 
 // A bracketed time of day alone (Jellyfin's console: [11:13:48]) is also a leading timestamp
 const LEADING_TIMESTAMP_REGEX = new RegExp(
-  `^(?:\\[(?:${TS_BODY_PATTERN}|\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\]|${TS_BODY_PATTERN})(?:[ \\t]+|(?=\\[))`
+  `^(?:\\[(?:${TS_BODY_PATTERN}|\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\]|${TS_BODY_PATTERN})(?::?[ \\t]+|(?=\\[))`
 );
 
 // The level words the collectors read; in brackets also Serilog's three-letter levels and MariaDB's Note

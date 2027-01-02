@@ -82,6 +82,7 @@ def logfmt_message(text: str) -> Optional[str]:
 # - Day-first slash datetime: 03/10/2026 16:00:33, [03/10/2026 16:00:33]
 # - BSD syslog timestamp: Sep 12 06:35:02, [Sep 12 06:35:02]
 # - Bracketed time of day only (Jellyfin's console): [11:13:48]
+# - Any unbracketed one with a colon after it (Predbat): 2026-12-02 13:15:54.037549: Info: ...
 # Real zone abbreviations are listed explicitly so uppercase message words (POST, HOST, TEST)
 # are never consumed as a time zone, and spaced numeric offsets require a valid UTC offset
 # (hours 00-14, minutes 00/30/45) so 4-digit signed codes like -1004 or +8080 stay intact.
@@ -103,7 +104,7 @@ _TS_BODY = (
 _RE_BRACKETED_LEADING_TS = re.compile(
     r"^\[(?:" + _TS_BODY + r"|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\](?:[ \t]+|(?=\[))"
 )
-_RE_UNBRACKETED_LEADING_TS = re.compile(r"^" + _TS_BODY + r"(?:[ \t]+|(?=\[))")
+_RE_UNBRACKETED_LEADING_TS = re.compile(r"^" + _TS_BODY + r"(?::?[ \t]+|(?=\[))")
 _BSD_MONTH_PREFIXES = frozenset(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 )
