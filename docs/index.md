@@ -10,7 +10,7 @@ To look around first, open the [live demo](https://demo.logshed.dev). It runs in
 
 ## Send logs from
 
-[OPNsense](guides/opnsense.md), [pfSense](guides/pfsense.md), [UniFi](guides/unifi.md), [Proxmox VE](guides/proxmox.md), [Synology DSM](guides/synology.md), [TrueNAS](guides/truenas.md), [Home Assistant](guides/home-assistant.md), [Linux](guides/linux.md), [Docker](guides/docker.md) or [your own scripts](guides/http-ingest.md).
+[OPNsense](guides/opnsense.md), [pfSense](guides/pfsense.md), [UniFi](guides/unifi.md), [Proxmox VE](guides/proxmox.md), [Synology DSM](guides/synology.md), [TrueNAS](guides/truenas.md), [Unraid](guides/unraid.md), [Home Assistant](guides/home-assistant.md), [Linux](guides/linux.md), [Docker](guides/docker.md) or [your own scripts](guides/http-ingest.md).
 
 ## Common tasks
 

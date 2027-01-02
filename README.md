@@ -134,7 +134,7 @@ The [LogShed integration](https://github.com/logshed/homeassistant-logshed) adds
 The guides are in [`docs/`](docs/index.md). These are good places to start:
 
 - [Install and update](docs/install.md)
-- [Send logs](docs/SENDING_LOGS.md) from OPNsense, pfSense, UniFi, Proxmox VE, Synology DSM, TrueNAS, Home Assistant, Linux and Docker
+- [Send logs](docs/SENDING_LOGS.md) from OPNsense, pfSense, UniFi, Proxmox VE, Synology DSM, TrueNAS, Unraid, Home Assistant, Linux and Docker
 - [Configuration](docs/configuration/overview.md)
 - [Alert rules](docs/rules/alert-rules.md)
 - [Connect an AI assistant](docs/mcp/setup.md) (MCP) and [API tokens](docs/API_SCOPES.md)

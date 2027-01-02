@@ -4,7 +4,7 @@ Most network devices, NAS boxes and servers can send their logs to another machi
 
 ## Point a device at LogShed
 
-1. In the device's settings, look for "remote logging" or "syslog server". There are step-by-step pages for [OPNsense](opnsense.md), [pfSense](pfsense.md), [UniFi](unifi.md), [Proxmox VE](proxmox.md), [Synology](synology.md), [TrueNAS](truenas.md), [Home Assistant](home-assistant.md) and [Linux](linux.md).
+1. In the device's settings, look for "remote logging" or "syslog server". There are step-by-step pages for [OPNsense](opnsense.md), [pfSense](pfsense.md), [UniFi](unifi.md), [Proxmox VE](proxmox.md), [Synology](synology.md), [TrueNAS](truenas.md), [Unraid](unraid.md), [Home Assistant](home-assistant.md) and [Linux](linux.md).
 2. Enter LogShed's IP address and port `1514`. LogShed listens there for both UDP and TCP. If the device can only send to port 514, see [Use port 514](#use-port-514).
 3. Choose UDP or TCP. If you are not sure, [TCP is safer](#udp-or-tcp-syslog).
 4. Open the **Console** in LogShed. New logs appear under the name the device reports, or its IP address if it reports none. To choose the name yourself, [add a host alias](host-aliases.md).
@@ -31,7 +31,7 @@ Send a test message from another Linux machine, with LogShed's address in place 
 logger -n <LOGSHED_IP> -P 1514 "Hello from LogShed"
 ```
 
-This tests UDP. Add `-T` to test TCP, and use `514` if you mapped it. If you have no other Linux machine, run it on the Docker host. That does not test the network between your devices and LogShed, and it does not work if LogShed has its own IP address on Unraid's `br0`: Unraid normally keeps the host from reaching such containers.
+This tests UDP. Add `-T` to test TCP, and use `514` if you mapped it. If you have no other Linux machine, run it on the Docker host. That does not test the network between your devices and LogShed, and it does not work if LogShed has its own IP address on Unraid's `br0`: Unraid normally keeps the host from reaching such containers, until you [allow it](unraid.md#if-logshed-has-its-own-ip-address-on-this-server).
 
 If it appears in the Console, LogShed is fine and the problem is in the device's settings. If it does not:
 

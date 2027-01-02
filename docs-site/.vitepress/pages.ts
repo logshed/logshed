@@ -38,6 +38,7 @@ const guides: [string, Page[]][] = [
       ['guides/proxmox.md', 'Proxmox VE'],
       ['guides/synology.md', 'Synology DSM'],
       ['guides/truenas.md', 'TrueNAS'],
+      ['guides/unraid.md', 'Unraid'],
       ['guides/home-assistant.md', 'Home Assistant'],
       ['guides/linux.md', 'Linux'],
       ['guides/http-ingest.md', 'HTTP ingest API'],
